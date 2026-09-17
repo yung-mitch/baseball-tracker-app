@@ -5,7 +5,7 @@ import { createClient } from '@supabase/supabase-js'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as SecureStore from 'expo-secure-store'
 import * as aesjs from 'aes-js'
-import { AppState } from 'react-native'
+import { AppState, Platform } from 'react-native'
 
 // expo-secure-store caps each value at ~2 KB — too small for a full Supabase
 // JWT session. LargeSecureStore stores only a random AES-256 key in SecureStore
@@ -59,20 +59,27 @@ class LargeSecureStore {
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL!
 const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY!
 
+// LargeSecureStore is built on expo-secure-store + AsyncStorage, both native
+// APIs. Expo Router statically renders the web build on the server (no
+// `window`), and AsyncStorage's web shim isn't SSR-safe — so on web we defer
+// to supabase-js's own SSR-safe default storage instead of our native store.
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
-    storage: new LargeSecureStore(),
+    storage: Platform.OS === 'web' ? undefined : new LargeSecureStore(),
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,
   },
 })
 
-// Auto-refresh the session only while the app is foregrounded.
-AppState.addEventListener('change', (state) => {
-  if (state === 'active') {
-    supabase.auth.startAutoRefresh()
-  } else {
-    supabase.auth.stopAutoRefresh()
-  }
-})
+// Auto-refresh the session only while the app is foregrounded. Native only —
+// on web this has no meaningful foreground/background state during SSR.
+if (Platform.OS !== 'web') {
+  AppState.addEventListener('change', (state) => {
+    if (state === 'active') {
+      supabase.auth.startAutoRefresh()
+    } else {
+      supabase.auth.stopAutoRefresh()
+    }
+  })
+}
