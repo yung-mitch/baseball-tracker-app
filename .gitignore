@@ -46,3 +46,7 @@ example
 
 # Superpowers SDD scratch
 .superpowers/
+
+# Supabase local stack
+supabase/.branches
+supabase/.temp
