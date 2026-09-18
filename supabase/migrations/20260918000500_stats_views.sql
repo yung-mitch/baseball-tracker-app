@@ -1,0 +1,274 @@
+-- ============================================================
+-- Derived statistics: the app's entire read surface.
+--
+-- Nothing here is stored. Every number is recomputed from the event spine,
+-- so an undo (game_events.undone_at) is felt immediately and identically by
+-- every statistic. Each view below therefore filters `undone_at is null`.
+--
+-- SECURITY: every view is declared `security_invoker = true`. Views created
+-- by `postgres` otherwise execute with the owner's privileges, which bypasses
+-- row level security on the underlying tables — one authenticated user would
+-- read every other owner's box scores through these views. With
+-- security_invoker the per-table `owner_id = auth.uid()` policies from
+-- migrations 0100-0400 apply to view reads exactly as they do to table reads.
+--
+-- Terminal plate-appearance results that are NOT batting events:
+--   'inning_ended'            the PA was abandoned because the third out was
+--                             made on the bases mid-count. Official scoring
+--                             charges neither a plate appearance nor an at bat.
+--   'strikeout_dropped_third' IS a real at bat and a real strikeout for both
+--                             batter and pitcher; it is NOT a hit and NOT an
+--                             on-base event, even though the batter reached.
+-- ============================================================
+
+-- ============================================================
+-- Helper: which pitcher was responsible for each play?
+-- Resolved by finding the pitching appearance for the FIELDING team whose
+-- entry event precedes the play and whose exit event does not.
+--
+-- `pitching_appearances_one_active` (unique on (game_id, team_id) where
+-- exited_event_id is null) guarantees at most one open appearance per team
+-- per game, so this seq window cannot match two appearances at once.
+-- ============================================================
+
+create view public.v_play_pitcher with (security_invoker = true) as
+select
+  pl.id       as play_id,
+  pl.owner_id,
+  pl.game_id,
+  hi.id       as half_inning_id,
+  app.pitcher_id
+from public.plays pl
+join public.game_events e   on e.id = pl.event_id and e.undone_at is null
+join public.half_innings hi on hi.id = e.half_inning_id
+join public.pitching_appearances app
+  on app.game_id = e.game_id
+ and app.team_id = hi.fielding_team_id
+join public.game_events ent on ent.id = app.entered_event_id
+left join public.game_events ex on ex.id = app.exited_event_id
+where ent.seq <= e.seq
+  and (ex.seq is null or ex.seq > e.seq);
+
+-- ============================================================
+-- Batting
+-- ============================================================
+
+create view public.v_batting_stats with (security_invoker = true) as
+with counted as (
+  select
+    pa.owner_id,
+    pa.game_id,
+    pa.batter_id as player_id,
+    -- 'inning_ended' means the batter never completed his turn at bat: the
+    -- third out was made on the bases. No plate appearance is charged.
+    count(*) filter (where pa.result is distinct from 'inning_ended')         as pa,
+    -- 'strikeout_dropped_third' is deliberately absent from this exclusion
+    -- list: reaching on a dropped third strike is still an at bat.
+    count(*) filter (where pa.result not in
+      ('walk','intentional_walk','hbp','sac_fly','sac_bunt','catcher_interference',
+       'inning_ended'))                                                       as ab,
+    -- Hits. 'strikeout_dropped_third' is NOT here: the batter reached, but on
+    -- the catcher's miss, not on a hit. Keeping it out is also what makes the
+    -- OBP formula below correct, since reaching this way is not an on-base
+    -- event under official scoring.
+    count(*) filter (where pa.result in ('single','double','triple','home_run')) as h,
+    count(*) filter (where pa.result = 'single')      as singles,
+    count(*) filter (where pa.result = 'double')      as doubles,
+    count(*) filter (where pa.result = 'triple')      as triples,
+    count(*) filter (where pa.result = 'home_run')    as hr,
+    count(*) filter (where pa.result in ('walk','intentional_walk')) as bb,
+    count(*) filter (where pa.result = 'hbp')         as hbp,
+    count(*) filter (where pa.result in
+      ('strikeout_swinging','strikeout_looking','strikeout_dropped_third'))    as k,
+    count(*) filter (where pa.result = 'sac_fly')     as sf,
+    coalesce(sum(pa.rbi), 0)                          as rbi
+  from public.plate_appearances pa
+  join public.game_events e on e.id = pa.start_event_id and e.undone_at is null
+  where pa.is_complete
+  group by pa.owner_id, pa.game_id, pa.batter_id
+)
+select
+  c.*,
+  round(c.h::numeric / nullif(c.ab, 0), 3) as avg,
+  round((c.h + c.bb + c.hbp)::numeric / nullif(c.ab + c.bb + c.hbp + c.sf, 0), 3) as obp,
+  round((c.singles + 2*c.doubles + 3*c.triples + 4*c.hr)::numeric / nullif(c.ab, 0), 3) as slg,
+  round(
+    (c.h + c.bb + c.hbp)::numeric / nullif(c.ab + c.bb + c.hbp + c.sf, 0)
+    + (c.singles + 2*c.doubles + 3*c.triples + 4*c.hr)::numeric / nullif(c.ab, 0), 3) as ops
+from counted c;
+
+-- ============================================================
+-- Pitching
+--
+-- NOTE ON EARNED RUNS: official rule 9.16 requires reconstructing the inning as
+-- it would have gone without errors. This view uses a documented simplification:
+-- a run is UNEARNED if the runner who scored reached base via an error, or if
+-- the play that scored them was charged with an error. This is correct for the
+-- common cases and wrong for rare ones (e.g. an error that merely extends an
+-- inning). Revisit if box scores disagree with the official scorer.
+-- ============================================================
+
+create view public.v_pitching_stats with (security_invoker = true) as
+with outs as (
+  select vpp.owner_id, vpp.game_id, vpp.pitcher_id, sum(pl.outs_recorded) as outs_recorded
+  from public.plays pl
+  join public.v_play_pitcher vpp on vpp.play_id = pl.id
+  group by vpp.owner_id, vpp.game_id, vpp.pitcher_id
+),
+runs as (
+  select
+    vpp.owner_id, vpp.game_id, vpp.pitcher_id,
+    count(*)                                          as r,
+    count(*) filter (where not ra_flag.unearned)      as er
+  from public.runner_advances ra
+  join public.plays pl on pl.id = ra.play_id
+  join public.v_play_pitcher vpp on vpp.play_id = pl.id
+  cross join lateral (
+    select (pl.play_type = 'error'
+            or exists (select 1 from public.fielding_credits fc
+                        where fc.play_id = pl.id and fc.credit_type = 'error')) as unearned
+  ) ra_flag(unearned)
+  where ra.to_base = 4 and not ra.is_out
+  group by vpp.owner_id, vpp.game_id, vpp.pitcher_id
+),
+batters as (
+  select
+    pa.owner_id, pa.game_id, pa.pitcher_id,
+    -- Same reasoning as the batter's PA count: a turn at bat abandoned when the
+    -- third out was made on the bases is not a batter faced.
+    count(*) filter (where pa.result is distinct from 'inning_ended')          as bf,
+    count(*) filter (where pa.result in ('single','double','triple','home_run')) as h,
+    count(*) filter (where pa.result in ('walk','intentional_walk'))           as bb,
+    -- The pitcher is credited with the strikeout even when a dropped third
+    -- strike lets the batter reach first.
+    count(*) filter (where pa.result in
+      ('strikeout_swinging','strikeout_looking','strikeout_dropped_third'))    as k
+  from public.plate_appearances pa
+  join public.game_events e on e.id = pa.start_event_id and e.undone_at is null
+  where pa.is_complete
+  group by pa.owner_id, pa.game_id, pa.pitcher_id
+),
+pitch_counts as (
+  select pa.owner_id, pa.game_id, pa.pitcher_id, count(p.id) as pitches
+  from public.pitches p
+  join public.plate_appearances pa on pa.id = p.plate_appearance_id
+  join public.game_events e on e.id = p.event_id and e.undone_at is null
+  group by pa.owner_id, pa.game_id, pa.pitcher_id
+)
+select
+  b.owner_id,
+  b.game_id,
+  b.pitcher_id                                  as player_id,
+  coalesce(o.outs_recorded, 0)                  as outs_recorded,
+  round(coalesce(o.outs_recorded, 0) / 3.0, 1)  as ip,
+  b.bf, b.h, b.bb, b.k,
+  coalesce(pc.pitches, 0)                       as pitches,
+  coalesce(r.r, 0)                              as r,
+  coalesce(r.er, 0)                             as er,
+  round(coalesce(r.er, 0) * 27.0 / nullif(coalesce(o.outs_recorded, 0), 0), 2) as era,
+  round((b.bb + b.h)::numeric / nullif(coalesce(o.outs_recorded, 0) / 3.0, 0), 2) as whip
+from batters b
+left join outs        o  on o.game_id  = b.game_id and o.pitcher_id  = b.pitcher_id
+left join runs        r  on r.game_id  = b.game_id and r.pitcher_id  = b.pitcher_id
+left join pitch_counts pc on pc.game_id = b.game_id and pc.pitcher_id = b.pitcher_id;
+
+-- ============================================================
+-- Fielding
+-- ============================================================
+
+create view public.v_fielding_stats with (security_invoker = true) as
+select
+  fc.owner_id,
+  pl.game_id,
+  fc.player_id,
+  fc.position,
+  count(*) filter (where fc.credit_type = 'putout') as po,
+  count(*) filter (where fc.credit_type = 'assist') as a,
+  count(*) filter (where fc.credit_type = 'error')  as e,
+  round(
+    (count(*) filter (where fc.credit_type in ('putout','assist')))::numeric
+    / nullif(count(*), 0), 3) as fielding_pct
+from public.fielding_credits fc
+join public.plays pl      on pl.id = fc.play_id
+join public.game_events ev on ev.id = pl.event_id and ev.undone_at is null
+group by fc.owner_id, pl.game_id, fc.player_id, fc.position;
+
+-- ============================================================
+-- Linescore
+-- ============================================================
+
+-- Each metric is computed in its own lateral. A single flat join would fan out:
+-- one play with two runner_advances would duplicate the plate_appearance row
+-- and double-count hits.
+create view public.v_linescore with (security_invoker = true) as
+select
+  hi.owner_id,
+  hi.game_id,
+  hi.inning_number,
+  hi.half,
+  hi.batting_team_id,
+  coalesce(r.runs, 0)    as runs,
+  coalesce(h.hits, 0)    as hits,
+  coalesce(er.errors, 0) as errors
+from public.half_innings hi
+left join lateral (
+  select count(*) as runs
+  from public.game_events e
+  join public.plays pl            on pl.event_id = e.id
+  join public.runner_advances ra  on ra.play_id = pl.id
+  where e.half_inning_id = hi.id and e.undone_at is null
+    and ra.to_base = 4 and not ra.is_out
+) r on true
+left join lateral (
+  select count(*) as hits
+  from public.plate_appearances pa
+  join public.game_events e on e.id = pa.result_event_id and e.undone_at is null
+  where pa.half_inning_id = hi.id and pa.is_complete
+    and pa.result in ('single','double','triple','home_run')
+) h on true
+left join lateral (
+  select count(*) as errors
+  from public.game_events e
+  join public.plays pl           on pl.event_id = e.id
+  join public.fielding_credits fc on fc.play_id = pl.id
+  where e.half_inning_id = hi.id and e.undone_at is null
+    and fc.credit_type = 'error'
+) er on true;
+
+-- ============================================================
+-- Pitcher workload — a compliance artifact, not a vanity stat.
+-- Most youth leagues mandate pitch limits and required rest days.
+-- pitching_appearances stores only the FACT of entering and leaving; the pitch
+-- count and the rest ladder are derived here, against the ruleset frozen onto
+-- the game.
+-- ============================================================
+
+create view public.v_pitcher_workload with (security_invoker = true) as
+select
+  app.owner_id,
+  app.game_id,
+  app.pitcher_id,
+  g.scheduled_at::date                     as game_date,
+  coalesce(pc.pitches, 0)                  as pitches_thrown,
+  coalesce(rest.rest_days, 0)              as rest_days_required,
+  (g.scheduled_at::date + coalesce(rest.rest_days, 0)) as eligible_to_pitch_on
+from public.pitching_appearances app
+join public.games g on g.id = app.game_id
+left join lateral (
+  select count(p.id) as pitches
+  from public.pitches p
+  join public.plate_appearances pa on pa.id = p.plate_appearance_id
+  join public.game_events e on e.id = p.event_id and e.undone_at is null
+  where pa.game_id = app.game_id and pa.pitcher_id = app.pitcher_id
+) pc on true
+left join lateral (
+  select max((rule->>'rest_days')::int) as rest_days
+  from jsonb_array_elements(
+         coalesce(g.ruleset_snapshot->'pitch_count_rest_rules', '[]'::jsonb)) rule
+  where (rule->>'min_pitches')::int <= coalesce(pc.pitches, 0)
+) rest on true;
+
+-- Views need their own select grant; they are not covered by the table grants.
+grant select on public.v_play_pitcher, public.v_batting_stats, public.v_pitching_stats,
+                public.v_fielding_stats, public.v_linescore, public.v_pitcher_workload
+  to authenticated;
