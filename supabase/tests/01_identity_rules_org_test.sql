@@ -1,5 +1,5 @@
 begin;
-select plan(12);
+select plan(13);
 
 -- Tables exist
 select has_table('public', 'profiles',       'profiles table exists');
@@ -63,6 +63,20 @@ select throws_ok(
   '23514',
   null,
   'invalid position code is rejected by CHECK constraint'
+);
+
+-- Soft-deleting a roster entry frees up the (team_id, season_id, player_id)
+-- slot so the same player can be re-added later (e.g. released then rejoins).
+update public.roster_entries
+set deleted_at = now()
+where team_id = '22222222-2222-2222-2222-222222222222'
+  and season_id = '33333333-3333-3333-3333-333333333333'
+  and player_id = '44444444-4444-4444-4444-444444444444';
+
+select lives_ok(
+  $$insert into public.roster_entries (owner_id, team_id, season_id, player_id, jersey_number)
+    values ('11111111-1111-1111-1111-111111111111','22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333','44444444-4444-4444-4444-444444444444','7')$$,
+  're-adding a soft-deleted roster entry for the same player/team/season succeeds'
 );
 
 select * from finish();

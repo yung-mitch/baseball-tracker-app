@@ -131,8 +131,7 @@ create table public.roster_entries (
   active           boolean not null default true,
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now(),
-  deleted_at       timestamptz,
-  unique (team_id, season_id, player_id)
+  deleted_at       timestamptz
 );
 
 -- ============================================================
@@ -160,3 +159,9 @@ grant select, insert, update, delete on all tables in schema public to authentic
 
 create index on public.roster_entries (team_id, season_id);
 create index on public.seasons (league_id);
+
+-- Soft-deleted roster entries (deleted_at is not null) are tombstones and
+-- should not block re-adding the same player to the same team/season.
+create unique index roster_entries_unique_active
+  on public.roster_entries (team_id, season_id, player_id)
+  where deleted_at is null;
