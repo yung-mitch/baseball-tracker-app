@@ -1,5 +1,5 @@
 begin;
-select plan(7);
+select plan(8);
 
 select has_table('public', 'games',        'games table exists');
 select has_table('public', 'half_innings', 'half_innings table exists');
@@ -66,6 +66,18 @@ select is(
   12,
   'batting_order above 9 is allowed for continuous batting order'
 );
+
+-- lineup_slots is the one deliberate exception to the default-privilege
+-- DELETE revoke: a pre-game lineup correction needs a real delete, and
+-- nothing cascades from this table. The fixture row belongs to the fixture
+-- owner, so RLS permits it too.
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}';
+select lives_ok(
+  $$delete from public.lineup_slots where player_id = '66666666-6666-6666-6666-666666666666'$$,
+  'authenticated can delete lineup_slots - the one deliberate exception'
+);
+reset role;
 
 select * from finish();
 rollback;

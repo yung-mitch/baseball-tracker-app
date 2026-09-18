@@ -1,5 +1,5 @@
 begin;
-select plan(13);
+select plan(15);
 
 -- Tables exist
 select has_table('public', 'profiles',       'profiles table exists');
@@ -78,6 +78,25 @@ select lives_ok(
     values ('11111111-1111-1111-1111-111111111111','22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333','44444444-4444-4444-4444-444444444444','7')$$,
   're-adding a soft-deleted roster entry for the same player/team/season succeeds'
 );
+
+-- DELETE is revoked at the default-privilege level (see the top of
+-- 20260918000100_identity_rules_org.sql), so it must be absent on plain
+-- entity tables too, not just the append-only event spine.
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}';
+select throws_ok(
+  $$delete from public.teams where id = '22222222-2222-2222-2222-222222222222'$$,
+  '42501',
+  null,
+  'authenticated cannot delete teams - DELETE is revoked at the default-privilege level'
+);
+select throws_ok(
+  $$delete from public.players where id = '55555555-5555-5555-5555-555555555555'$$,
+  '42501',
+  null,
+  'authenticated cannot delete players - DELETE is revoked at the default-privilege level'
+);
+reset role;
 
 select * from finish();
 rollback;

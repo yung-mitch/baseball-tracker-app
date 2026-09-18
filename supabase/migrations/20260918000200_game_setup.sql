@@ -65,20 +65,20 @@ create trigger lineup_slots_set_updated_at before update on public.lineup_slots
   for each row execute function public.set_updated_at();
 
 -- DELETE is intentionally left out of this grant (see the policy note in
--- 20260918000400_play_resolution.sql). lineup_slots is the one deliberate
--- exception, granted individually below. NOTE: half_innings additionally
--- needs (and gets, in 20260918000400_play_resolution.sql) an explicit
--- `revoke delete`, because Supabase's platform bootstrap grants DELETE to
--- `authenticated` by default on every table regardless of this statement,
--- and half_innings must never allow it — game_events references it with
--- `on delete cascade` through a composite FK.
+-- 20260918000400_play_resolution.sql). Every table created from this point
+-- on already never receives DELETE, because of the default-privilege revoke
+-- at the top of 20260918000100_identity_rules_org.sql. lineup_slots is the
+-- one deliberate exception, granted individually below. half_innings gets an
+-- additional explicit belt-and-braces `revoke delete` in
+-- 20260918000400_play_resolution.sql (it must never allow DELETE —
+-- game_events references it with `on delete cascade` through a composite FK)
+-- even though the default-privilege revoke already covers it.
 grant select, insert, update on all tables in schema public to authenticated;
 
 -- Pre-game setup correction: shortening a batting order needs a real delete, and
--- lineup_slots has no deleted_at and nothing cascades from it. (No explicit
--- revoke exists on this table, so the platform's default DELETE grant
--- remains in effect here — this statement is the intentional counterpart to
--- that default, not the thing making delete possible.)
+-- lineup_slots has no deleted_at and nothing cascades from it. This runs after
+-- the default-privilege revoke above, so it is what actually makes DELETE
+-- possible again for this one table.
 grant delete on public.lineup_slots to authenticated;
 
 create index on public.games (season_id);

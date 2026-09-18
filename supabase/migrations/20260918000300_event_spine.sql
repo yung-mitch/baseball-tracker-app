@@ -114,13 +114,14 @@ end $$;
 -- game_events could still be deleted, deleting one pa_start row would
 -- destroy the whole PA and every pitch in it. DELETE is intentionally left
 -- out of the grant below (see the policy note in
--- 20260918000400_play_resolution.sql), but Supabase's local/platform bootstrap
--- (`ALTER DEFAULT PRIVILEGES ... GRANT ALL ON TABLES TO authenticated`, seeded
--- outside these migrations) still confers DELETE to every table created by
--- `postgres`, so it must also be explicitly revoked here for the privilege to
--- actually be absent.
+-- 20260918000400_play_resolution.sql).
 grant select, insert, update on all tables in schema public to authenticated;
 
+-- Belt-and-braces: 20260918000100_identity_rules_org.sql already revokes
+-- DELETE at the default-privilege level, so these tables never receive it in
+-- the first place. This explicit per-table revoke is redundant defense-in-depth
+-- kept (and tested) on purpose for these audit-critical tables specifically,
+-- not the primary mechanism.
 revoke delete on public.game_events, public.plate_appearances, public.pitches from authenticated;
 
 -- Append-only guard: once written, a game_events row may only have its

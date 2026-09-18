@@ -124,20 +124,20 @@ end $$;
 -- since a pre-game lineup correction needs a real delete and nothing
 -- cascades from it.
 --
--- IMPORTANT: omitting `delete` from this grant is NOT sufficient on its own.
--- Supabase's platform bootstrap seeds a default ACL
--- (`alter default privileges for role postgres in schema public grant all on
--- tables to authenticated`, applied outside these migrations, verified via
--- `pg_default_acl` against the running local stack) that grants DELETE to
--- `authenticated` on every table at CREATE TABLE time regardless of what this
--- migration's own GRANT statement says. So DELETE must still be explicitly
--- revoked per protected table below. half_innings is included here even
--- though it lacks deleted_at and was created in 000200: game_events
--- references it with `on delete cascade` through a composite FK, so leaving
--- its default DELETE grant in place would let a client destroy the event log
--- indirectly.
+-- The primary mechanism is the default-privilege revoke at the top of
+-- 20260918000100_identity_rules_org.sql (`alter default privileges for role
+-- postgres in schema public revoke delete on tables from authenticated`),
+-- which counters Supabase's platform bootstrap default ACL and means every
+-- table created from that point on — including all of these — never
+-- receives DELETE in the first place, regardless of what this migration's
+-- own GRANT statement says.
 grant select, insert, update on all tables in schema public to authenticated;
 
+-- Belt-and-braces: half_innings, plays, and friends already never receive
+-- DELETE via the default-privilege revoke above. This explicit per-table
+-- revoke is redundant defense-in-depth kept (and tested) on purpose,
+-- especially for half_innings, since game_events references it with
+-- `on delete cascade` through a composite FK and it must never allow DELETE.
 revoke delete on public.half_innings,
                 public.plays, public.hit_locations, public.runner_advances,
                 public.fielding_credits, public.substitutions, public.pitching_appearances
