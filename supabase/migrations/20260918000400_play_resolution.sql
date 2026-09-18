@@ -48,7 +48,10 @@ create table public.runner_advances (
                     'fielders_choice','forced','balk','tag_up','defensive_indifference')),
   created_at     timestamptz not null default now(),
   -- A runner is either out or safe at a base, never both.
-  check ((is_out and to_base is null) or (not is_out and to_base is not null))
+  check ((is_out and to_base is null) or (not is_out and to_base is not null)),
+  -- One row per runner moved, not two: a duplicate row for the same runner on
+  -- the same play would silently double-count a run or an out downstream.
+  unique (play_id, runner_id)
 );
 
 create table public.fielding_credits (
@@ -63,7 +66,10 @@ create table public.fielding_credits (
   -- Order within the play, so 6-4-3 notation can be reconstructed exactly.
   sequence    smallint not null check (sequence > 0),
   created_at  timestamptz not null default now(),
-  check (credit_type = 'error' or error_type is null)
+  check (credit_type = 'error' or error_type is null),
+  -- Two fielders cannot share the same slot in the scorebook sequence, or
+  -- string_agg(... order by sequence) becomes non-deterministic.
+  unique (play_id, sequence)
 );
 
 create table public.substitutions (
@@ -112,20 +118,27 @@ begin
   end loop;
 end $$;
 
-grant select, insert, update, delete on all tables in schema public to authenticated;
-
--- These are event payloads under the same append-only audit guarantee as the
--- event spine (game_events/plate_appearances/pitches). Undo sets
--- game_events.undone_at; payload rows must survive for audit, so DELETE is
--- revoked for authenticated regardless of ownership.
+-- DELETE is not included in the grant below for `authenticated`: every table
+-- here is either soft-deleted (deleted_at) or append-only (undone_at).
+-- lineup_slots (20260918000200_game_setup.sql) is the single exception,
+-- since a pre-game lineup correction needs a real delete and nothing
+-- cascades from it.
 --
--- The blanket `grant ... delete ... on all tables in schema public` above
--- re-grants DELETE on every existing table, including game_events,
--- plate_appearances, and pitches whose DELETE privilege Task 4 already
--- revoked. Re-revoking them here (in addition to this migration's own
--- tables) restores that invariant, since privileges are live state, not
--- versioned per-migration.
-revoke delete on public.game_events, public.plate_appearances, public.pitches,
+-- IMPORTANT: omitting `delete` from this grant is NOT sufficient on its own.
+-- Supabase's platform bootstrap seeds a default ACL
+-- (`alter default privileges for role postgres in schema public grant all on
+-- tables to authenticated`, applied outside these migrations, verified via
+-- `pg_default_acl` against the running local stack) that grants DELETE to
+-- `authenticated` on every table at CREATE TABLE time regardless of what this
+-- migration's own GRANT statement says. So DELETE must still be explicitly
+-- revoked per protected table below. half_innings is included here even
+-- though it lacks deleted_at and was created in 000200: game_events
+-- references it with `on delete cascade` through a composite FK, so leaving
+-- its default DELETE grant in place would let a client destroy the event log
+-- indirectly.
+grant select, insert, update on all tables in schema public to authenticated;
+
+revoke delete on public.half_innings,
                 public.plays, public.hit_locations, public.runner_advances,
                 public.fielding_credits, public.substitutions, public.pitching_appearances
   from authenticated;
@@ -137,3 +150,11 @@ create index on public.runner_advances (runner_id);
 create index on public.fielding_credits (play_id);
 create index on public.fielding_credits (player_id);
 create index on public.pitching_appearances (game_id, team_id);
+
+-- At most one OPEN appearance per team per game: Task 6's pitcher-resolution
+-- view finds the appearance whose entry event precedes a play and whose exit
+-- does not, so two simultaneously open appearances for the same team would
+-- make that match ambiguous and double-count.
+create unique index pitching_appearances_one_active
+  on public.pitching_appearances (game_id, team_id)
+  where exited_event_id is null;

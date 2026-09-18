@@ -1,5 +1,5 @@
 begin;
-select plan(10);
+select plan(14);
 
 select has_table('public', 'plays',                 'plays table exists');
 select has_table('public', 'hit_locations',         'hit_locations table exists');
@@ -73,6 +73,52 @@ select throws_ok(
   'a runner marked out cannot also be credited with reaching a base'
 );
 
+-- A runner cannot be moved twice on the same play — that would silently
+-- double-count a run or an out in every Task 6 aggregate.
+select throws_ok(
+  $$insert into public.runner_advances (owner_id, play_id, runner_id, from_base, to_base, is_out, advance_reason)
+    values ('11111111-1111-1111-1111-111111111111','99999999-9999-9999-9999-999999999999',
+            '55555555-5555-5555-5555-555555555555', 2, 3, false, 'forced')$$,
+  '23505',
+  null,
+  'a duplicate (play_id, runner_id) runner_advance is rejected'
+);
+
+-- Two fielders cannot share the same slot in the scorebook sequence — that
+-- would make string_agg(... order by sequence) non-deterministic.
+select throws_ok(
+  $$insert into public.fielding_credits (owner_id, play_id, player_id, position, credit_type, sequence)
+    values ('11111111-1111-1111-1111-111111111111','99999999-9999-9999-9999-999999999999',
+            'aaaaaaaa-0000-0000-0000-000000000001','SS','putout', 1)$$,
+  '23505',
+  null,
+  'a duplicate (play_id, sequence) fielding_credit is rejected'
+);
+
+-- A starting pitcher's appearance anchors to the game_start event.
+insert into public.game_events (id, owner_id, game_id, seq, event_type)
+values ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee','11111111-1111-1111-1111-111111111111',
+        '66666666-6666-6666-6666-666666666666', 2, 'game_start');
+insert into public.players (id, owner_id, first_name, last_name) values
+  ('aaaaaaaa-0000-0000-0000-000000000003','11111111-1111-1111-1111-111111111111','Starting','Pitcher'),
+  ('aaaaaaaa-0000-0000-0000-000000000004','11111111-1111-1111-1111-111111111111','Reliever','Pitcher');
+insert into public.pitching_appearances (owner_id, game_id, team_id, pitcher_id, entered_event_id, entered_in_inning)
+values ('11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666666',
+        '22222222-2222-2222-2222-222222222222','aaaaaaaa-0000-0000-0000-000000000003',
+        'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 1);
+
+-- A second OPEN appearance for the same (game_id, team_id) would make Task 6's
+-- pitcher-resolution view match ambiguously and double-count.
+select throws_ok(
+  $$insert into public.pitching_appearances (owner_id, game_id, team_id, pitcher_id, entered_event_id, entered_in_inning)
+    values ('11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666666',
+            '22222222-2222-2222-2222-222222222222','aaaaaaaa-0000-0000-0000-000000000004',
+            '88888888-8888-8888-8888-888888888888', 1)$$,
+  '23505',
+  null,
+  'a second open pitching_appearance for the same (game_id, team_id) is rejected'
+);
+
 -- plays/hit_locations/runner_advances/fielding_credits/substitutions/pitching_appearances
 -- are event payloads under the same append-only audit guarantee as the event
 -- spine. Undo sets game_events.undone_at; payload rows must survive for audit.
@@ -83,6 +129,19 @@ select throws_ok(
   '42501',
   null,
   'authenticated cannot delete plays - audit trail is protected'
+);
+
+-- Defensive: half_innings has no delete grant either, even though it has no
+-- deleted_at column, because game_events references it with ON DELETE
+-- CASCADE — a delete grant here would let a client destroy the event log
+-- indirectly through the composite FK.
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}';
+select throws_ok(
+  $$delete from public.half_innings where id = '77777777-7777-7777-7777-777777777777'$$,
+  '42501',
+  null,
+  'authenticated cannot delete half_innings - guards the cascade into game_events'
 );
 reset role;
 

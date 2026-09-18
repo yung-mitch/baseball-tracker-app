@@ -109,14 +109,18 @@ begin
   end loop;
 end $$;
 
-grant select, insert, update, delete on all tables in schema public to authenticated;
-
 -- game_events is append-only: history must never be deleted, only undone via
--- undone_at. Revoking DELETE (rather than relying on RLS alone) means the
--- privilege doesn't exist for the role at all, regardless of ownership.
--- plate_appearances/pitches cascade off game_events, so if game_events could
--- still be deleted, deleting one pa_start row would destroy the whole PA and
--- every pitch in it; revoking DELETE on all three closes that path.
+-- undone_at. plate_appearances/pitches cascade off game_events, so if
+-- game_events could still be deleted, deleting one pa_start row would
+-- destroy the whole PA and every pitch in it. DELETE is intentionally left
+-- out of the grant below (see the policy note in
+-- 20260918000400_play_resolution.sql), but Supabase's local/platform bootstrap
+-- (`ALTER DEFAULT PRIVILEGES ... GRANT ALL ON TABLES TO authenticated`, seeded
+-- outside these migrations) still confers DELETE to every table created by
+-- `postgres`, so it must also be explicitly revoked here for the privilege to
+-- actually be absent.
+grant select, insert, update on all tables in schema public to authenticated;
+
 revoke delete on public.game_events, public.plate_appearances, public.pitches from authenticated;
 
 -- Append-only guard: once written, a game_events row may only have its

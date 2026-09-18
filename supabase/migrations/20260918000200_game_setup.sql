@@ -64,7 +64,22 @@ create trigger games_set_updated_at before update on public.games
 create trigger lineup_slots_set_updated_at before update on public.lineup_slots
   for each row execute function public.set_updated_at();
 
-grant select, insert, update, delete on all tables in schema public to authenticated;
+-- DELETE is intentionally left out of this grant (see the policy note in
+-- 20260918000400_play_resolution.sql). lineup_slots is the one deliberate
+-- exception, granted individually below. NOTE: half_innings additionally
+-- needs (and gets, in 20260918000400_play_resolution.sql) an explicit
+-- `revoke delete`, because Supabase's platform bootstrap grants DELETE to
+-- `authenticated` by default on every table regardless of this statement,
+-- and half_innings must never allow it — game_events references it with
+-- `on delete cascade` through a composite FK.
+grant select, insert, update on all tables in schema public to authenticated;
+
+-- Pre-game setup correction: shortening a batting order needs a real delete, and
+-- lineup_slots has no deleted_at and nothing cascades from it. (No explicit
+-- revoke exists on this table, so the platform's default DELETE grant
+-- remains in effect here — this statement is the intentional counterpart to
+-- that default, not the thing making delete possible.)
+grant delete on public.lineup_slots to authenticated;
 
 create index on public.games (season_id);
 create index on public.half_innings (game_id);

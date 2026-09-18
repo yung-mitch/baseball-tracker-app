@@ -155,7 +155,13 @@ end $$;
 
 -- RLS decides WHICH ROWS are visible; these grants decide whether the role can
 -- reach the table at all. Both are required.
-grant select, insert, update, delete on all tables in schema public to authenticated;
+-- DELETE is intentionally left out of this grant: every table here is
+-- soft-deleted (deleted_at). NOTE: omitting it here does not by itself
+-- revoke DELETE, because Supabase's platform bootstrap separately grants it
+-- to `authenticated` by default on every table (see the policy note in
+-- 20260918000400_play_resolution.sql) — these tables do not yet have an
+-- explicit `revoke delete`, so DELETE remains available on them today.
+grant select, insert, update on all tables in schema public to authenticated;
 
 create index on public.roster_entries (team_id, season_id);
 create index on public.seasons (league_id);
