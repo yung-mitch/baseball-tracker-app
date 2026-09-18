@@ -44,8 +44,16 @@ join public.half_innings hi on hi.id = e.half_inning_id
 join public.pitching_appearances app
   on app.game_id = e.game_id
  and app.team_id = hi.fielding_team_id
-join public.game_events ent on ent.id = app.entered_event_id
-left join public.game_events ex on ex.id = app.exited_event_id
+-- An undone pitching change never happened. If the ENTRY event is undone the
+-- appearance attributes nothing at all, so that filter is an inner-join
+-- condition. If the EXIT event is undone the pitcher is still in the game, so
+-- the window must stay OPEN — that filter therefore belongs in the LEFT JOIN
+-- condition, never in the WHERE clause, where it would turn the outer join
+-- inner and drop every pitcher who has not yet left.
+join public.game_events ent
+  on ent.id = app.entered_event_id and ent.undone_at is null
+left join public.game_events ex
+  on ex.id = app.exited_event_id and ex.undone_at is null
 where ent.seq <= e.seq
   and (ex.seq is null or ex.seq > e.seq);
 
@@ -83,8 +91,20 @@ with counted as (
     count(*) filter (where pa.result = 'sac_fly')     as sf,
     coalesce(sum(pa.rbi), 0)                          as rbi
   from public.plate_appearances pa
-  join public.game_events e on e.id = pa.start_event_id and e.undone_at is null
+  -- SHARED UNDO PREDICATE (1 of 3). v_batting_stats, v_pitching_stats' `batters`
+  -- CTE and v_linescore's hits lateral must all gate a plate appearance the same
+  -- way, or the batting line and the box score disagree. Gating only on the start
+  -- event would keep counting a hit whose RESULT event was undone — "undo the last
+  -- play", the most common undo there is. Gating only on the result event would
+  -- keep counting a PA whose start was undone.
+  -- The rule: a PA counts iff its START event is not undone AND its RESULT event
+  -- is either absent or not undone. The result join is a LEFT join because
+  -- result_event_id is nullable (it is `on delete set null`) even where
+  -- is_complete is true; an inner join would silently drop those rows.
+  join public.game_events se on se.id = pa.start_event_id and se.undone_at is null
+  left join public.game_events re on re.id = pa.result_event_id
   where pa.is_complete
+    and (re.id is null or re.undone_at is null)
   group by pa.owner_id, pa.game_id, pa.batter_id
 )
 select
@@ -101,11 +121,33 @@ from counted c;
 -- Pitching
 --
 -- NOTE ON EARNED RUNS: official rule 9.16 requires reconstructing the inning as
--- it would have gone without errors. This view uses a documented simplification:
--- a run is UNEARNED if the runner who scored reached base via an error, or if
--- the play that scored them was charged with an error. This is correct for the
--- common cases and wrong for rare ones (e.g. an error that merely extends an
--- inning). Revisit if box scores disagree with the official scorer.
+-- it would have gone without errors. This view does not do that. What it
+-- actually implements, exactly:
+--
+--   A run is UNEARNED if and only if the PLAY ON WHICH THE RUNNER SCORED was
+--   itself of play_type 'error', or carried a fielding_credit of credit_type
+--   'error'. Nothing else is inspected.
+--
+-- That is right for the common case and leaves three known gaps, all of which
+-- over-count earned runs. They are deviations from official scoring, not bugs
+-- to be patched locally:
+--
+--   1. HOW THE RUNNER REACHED IS NOT CONSIDERED. A runner who reached base on an
+--      error and later scores on a clean hit is charged as EARNED. Fixing this
+--      needs per-runner responsibility tracking from the moment he reached.
+--   2. AN ERROR THAT MERELY EXTENDS AN INNING is invisible here. Runs scored
+--      after a third out that should have been made are charged as earned.
+--      Fixing this needs the full rule-9.16 inning reconstruction.
+--   3. INHERITED RUNNERS ARE CHARGED TO THE WRONG PITCHER. `r` and `er` resolve
+--      through v_play_pitcher, which answers "who was pitching on the play the
+--      run scored on". A reliever is therefore charged with every runner he
+--      inherited, and the pitcher who put them on base is charged with none.
+--      Official scoring charges the runner to the pitcher responsible for him
+--      reaching. Fixing this needs the same per-runner responsibility tracking
+--      as gap 1.
+--
+-- Revisit as one piece of work, not three. Until then, box scores from this view
+-- will disagree with an official scorer in exactly these situations.
 -- ============================================================
 
 create view public.v_pitching_stats with (security_invoker = true) as
@@ -144,8 +186,14 @@ batters as (
     count(*) filter (where pa.result in
       ('strikeout_swinging','strikeout_looking','strikeout_dropped_third'))    as k
   from public.plate_appearances pa
-  join public.game_events e on e.id = pa.start_event_id and e.undone_at is null
+  -- SHARED UNDO PREDICATE (2 of 3) — must stay identical to the one in
+  -- v_batting_stats' `counted` CTE and v_linescore's hits lateral. See the long
+  -- comment there. If these three drift apart, the batting line and the box score
+  -- can report different totals for the same game.
+  join public.game_events se on se.id = pa.start_event_id and se.undone_at is null
+  left join public.game_events re on re.id = pa.result_event_id
   where pa.is_complete
+    and (re.id is null or re.undone_at is null)
   group by pa.owner_id, pa.game_id, pa.pitcher_id
 ),
 pitch_counts as (
@@ -222,8 +270,15 @@ left join lateral (
 left join lateral (
   select count(*) as hits
   from public.plate_appearances pa
-  join public.game_events e on e.id = pa.result_event_id and e.undone_at is null
+  -- SHARED UNDO PREDICATE (3 of 3) — must stay identical to the one in
+  -- v_batting_stats' `counted` CTE and v_pitching_stats' `batters` CTE. See the
+  -- long comment there. This site used to gate on the result event alone while
+  -- the other two gated on the start event alone, so undoing just one of the two
+  -- events made the batting line and the linescore disagree about the same hit.
+  join public.game_events se on se.id = pa.start_event_id and se.undone_at is null
+  left join public.game_events re on re.id = pa.result_event_id
   where pa.half_inning_id = hi.id and pa.is_complete
+    and (re.id is null or re.undone_at is null)
     and pa.result in ('single','double','triple','home_run')
 ) h on true
 left join lateral (
@@ -254,6 +309,10 @@ select
   (g.scheduled_at::date + coalesce(rest.rest_days, 0)) as eligible_to_pitch_on
 from public.pitching_appearances app
 join public.games g on g.id = app.game_id
+-- An undone pitching change never happened, so the appearance it created must
+-- not produce a workload row either. Same rule as v_play_pitcher.
+join public.game_events ent
+  on ent.id = app.entered_event_id and ent.undone_at is null
 left join lateral (
   select count(p.id) as pitches
   from public.pitches p
@@ -263,8 +322,18 @@ left join lateral (
 ) pc on true
 left join lateral (
   select max((rule->>'rest_days')::int) as rest_days
+  -- games.ruleset_snapshot is `jsonb not null` with no shape constraint, so
+  -- pitch_count_rest_rules can legally be an object, a string or a number.
+  -- jsonb_array_elements throws on anything but an array, and because this is a
+  -- view that error would take down EVERY row of v_pitcher_workload — not just
+  -- the game with the malformed snapshot. Type-check first and fall back to an
+  -- empty ladder, so one bad snapshot costs that game its rest days and nothing
+  -- more.
   from jsonb_array_elements(
-         coalesce(g.ruleset_snapshot->'pitch_count_rest_rules', '[]'::jsonb)) rule
+         case when jsonb_typeof(g.ruleset_snapshot->'pitch_count_rest_rules') = 'array'
+              then g.ruleset_snapshot->'pitch_count_rest_rules'
+              else '[]'::jsonb
+         end) rule
   where (rule->>'min_pitches')::int <= coalesce(pc.pitches, 0)
 ) rest on true;
 

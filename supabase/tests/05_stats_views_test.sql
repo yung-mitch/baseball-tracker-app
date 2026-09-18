@@ -1,5 +1,33 @@
+-- ============================================================
+-- Statistics views.
+--
+-- ABOUT THE FIXTURE — PLEASE READ BEFORE "FIXING" IT.
+--
+-- The half inning below is a PER-VIEW PROBE, not a physically legal half
+-- inning. It is shaped to make each view's arithmetic unambiguous, and it
+-- deliberately breaks baseball in several places:
+--
+--   * the same batter comes up five times in a row, all at batting_order 1,
+--     with no one else in the order between them;
+--   * the single records no runner_advances at all, so nobody is left on base;
+--   * the 'inning_ended' plate appearance claims a third out was made on the
+--     bases when only one out exists anywhere in the fixture;
+--   * the catcher is charged a putout and a throwing error on the same play;
+--   * plate appearances 7 and 8 bat after the inning has already ended.
+--
+-- NO ASSERTION DEPENDS ON INNING LEGALITY. None of the views model outs,
+-- lineup order or base occupancy, so none of the above can affect a result.
+-- Every one of these oddities is load-bearing for some assertion instead:
+-- the repeated batter gives one player a full batting line, the out-less
+-- 'strikeout_dropped_third' is what makes K and outs_recorded diverge, and the
+-- 'inning_ended' PA is what proves it is charged as neither PA nor AB.
+--
+-- Making this fixture realistic would require a real nine-man lineup and would
+-- break the assertions without making them test anything more.
+-- ============================================================
+
 begin;
-select plan(31);
+select plan(43);
 
 -- Dates derived from timestamptz (v_pitcher_workload) must not depend on the
 -- machine's local zone, or eligible_to_pitch_on drifts by a day.
@@ -37,7 +65,8 @@ insert into public.players (id, owner_id, first_name, last_name) values
   ('44444444-4444-4444-4444-444444444444','11111111-1111-1111-1111-111111111111','Bat','Ter'),
   ('55555555-5555-5555-5555-555555555555','11111111-1111-1111-1111-111111111111','Pit','Cher'),
   ('aaaaaaaa-0000-0000-0000-000000000001','11111111-1111-1111-1111-111111111111','Run','Ner'),
-  ('aaaaaaaa-0000-0000-0000-000000000003','11111111-1111-1111-1111-111111111111','Catch','Er');
+  ('aaaaaaaa-0000-0000-0000-000000000003','11111111-1111-1111-1111-111111111111','Catch','Er'),
+  ('aaaaaaaa-0000-0000-0000-000000000004','11111111-1111-1111-1111-111111111111','Spare','Arm');
 
 insert into public.games (id, owner_id, home_team_id, away_team_id, status, scheduled_at, ruleset_snapshot)
 values ('66666666-6666-6666-6666-666666666666','11111111-1111-1111-1111-111111111111',
@@ -266,31 +295,71 @@ select is(
 
 -- ------------------------------------------------------------
 -- v_pitcher_workload
+--
+-- A second game carries a MALFORMED ruleset_snapshot: pitch_count_rest_rules is
+-- an object, not an array. games.ruleset_snapshot is `jsonb not null` with no
+-- shape constraint, so the schema permits this. Unguarded,
+-- jsonb_array_elements would throw and take down every row of the view, not
+-- just this game's.
 -- ------------------------------------------------------------
+
+insert into public.games (id, owner_id, home_team_id, away_team_id, status, scheduled_at, ruleset_snapshot)
+values ('66666666-6666-6666-6666-666666666667','11111111-1111-1111-1111-111111111111',
+        '22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333',
+        'final','2026-06-01T18:00:00Z',
+        '{"pitch_count_rest_rules":{"oops":true}}'::jsonb);
+
+insert into public.game_events (id, owner_id, game_id, seq, event_type, half_inning_id)
+values ('e1000000-0000-0000-0000-000000000001','11111111-1111-1111-1111-111111111111',
+        '66666666-6666-6666-6666-666666666667', 1,'game_start', null);
+
+insert into public.pitching_appearances
+  (owner_id, game_id, team_id, pitcher_id, entered_event_id, entered_in_inning)
+values ('11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666667',
+        '22222222-2222-2222-2222-222222222222','aaaaaaaa-0000-0000-0000-000000000004',
+        'e1000000-0000-0000-0000-000000000001', 1);
 
 select is(
   (select pitches_thrown::int from public.v_pitcher_workload
-    where pitcher_id = '55555555-5555-5555-5555-555555555555'),
+    where pitcher_id = '55555555-5555-5555-5555-555555555555'
+      and game_id = '66666666-6666-6666-6666-666666666666'),
   2,
   'v_pitcher_workload derives pitches thrown rather than storing them'
 );
 
 select is(
   (select rest_days_required::int from public.v_pitcher_workload
-    where pitcher_id = '55555555-5555-5555-5555-555555555555'),
+    where pitcher_id = '55555555-5555-5555-5555-555555555555'
+      and game_id = '66666666-6666-6666-6666-666666666666'),
   3,
   'v_pitcher_workload applies the game''s frozen pitch-count rest ladder'
 );
 
 select is(
   (select eligible_to_pitch_on from public.v_pitcher_workload
-    where pitcher_id = '55555555-5555-5555-5555-555555555555'),
+    where pitcher_id = '55555555-5555-5555-5555-555555555555'
+      and game_id = '66666666-6666-6666-6666-666666666666'),
   '2026-05-04'::date,
   'v_pitcher_workload projects the next eligible pitching date'
 );
 
+-- Returning a row at all is the assertion: unguarded, the malformed snapshot
+-- raises 22023 and the whole view fails, including the three rows above.
+select is(
+  (select rest_days_required::int from public.v_pitcher_workload
+    where game_id = '66666666-6666-6666-6666-666666666667'),
+  0,
+  'a non-array pitch_count_rest_rules yields 0 rest days instead of erroring the view'
+);
+
 -- ------------------------------------------------------------
--- Undo: an undone event must vanish from every statistic
+-- Undo, part 1: undoing ONLY the RESULT event.
+--
+-- This is the regression test for the undo asymmetry: v_batting_stats once
+-- gated on the start event alone while v_linescore gated on the result event
+-- alone, so "undo the last play" — which undoes the result event — dropped the
+-- hit from the linescore while the batting line went on counting it.
+-- Both views must move together.
 -- ------------------------------------------------------------
 
 insert into public.game_events (id, owner_id, game_id, seq, event_type, half_inning_id) values
@@ -307,30 +376,78 @@ select is(
   (select h::int from public.v_batting_stats
     where player_id = '44444444-4444-4444-4444-444444444444'),
   3,
-  'a newly recorded double raises the hit total to 3'
+  'a newly recorded double raises the batting hit total to 3'
 );
 
--- Undo is a soft marker: the rows stay, the statistics must not.
+select is(
+  (select hits::int from public.v_linescore
+    where game_id = '66666666-6666-6666-6666-666666666666' and inning_number = 1 and half = 'top'),
+  3,
+  'the same double raises the linescore hit total to 3'
+);
+
+-- Undo the RESULT event only. The start event stays live.
 update public.game_events set undone_at = now()
- where id in ('e0000000-0000-0000-0000-000000000010','e0000000-0000-0000-0000-000000000011');
+ where id = 'e0000000-0000-0000-0000-000000000011';
 
 select is(
   (select h::int from public.v_batting_stats
     where player_id = '44444444-4444-4444-4444-444444444444'),
   2,
-  'undoing the event drops its hit back out of v_batting_stats'
+  'undoing only the result event drops the hit out of v_batting_stats'
 );
 
 select is(
   (select hits::int from public.v_linescore
     where game_id = '66666666-6666-6666-6666-666666666666' and inning_number = 1 and half = 'top'),
   2,
-  'undoing the event drops its hit back out of v_linescore'
+  'undoing only the result event drops the same hit out of v_linescore'
 );
 
 -- ------------------------------------------------------------
--- The views are the read surface for `authenticated`, so they must honour the
--- per-table RLS policies rather than running with the postgres owner's rights.
+-- Undo, part 2: undoing ONLY the START event must work the other way round.
+-- ------------------------------------------------------------
+
+insert into public.game_events (id, owner_id, game_id, seq, event_type, half_inning_id) values
+  ('e0000000-0000-0000-0000-000000000012','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666666',18,'pa_start',    '77777777-7777-7777-7777-777777777777'),
+  ('e0000000-0000-0000-0000-000000000013','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666666',19,'ball_in_play','77777777-7777-7777-7777-777777777777');
+
+insert into public.plate_appearances
+  (id, owner_id, game_id, half_inning_id, start_event_id, result_event_id,
+   batter_id, pitcher_id, batting_order, pa_number_in_game, result, rbi, is_complete)
+values
+  ('fa000000-0000-0000-0000-000000000008','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666666','77777777-7777-7777-7777-777777777777','e0000000-0000-0000-0000-000000000012','e0000000-0000-0000-0000-000000000013','44444444-4444-4444-4444-444444444444','55555555-5555-5555-5555-555555555555',1,8,'triple',0,true);
+
+select is(
+  (select h::int from public.v_batting_stats
+    where player_id = '44444444-4444-4444-4444-444444444444'),
+  3,
+  'a newly recorded triple raises the batting hit total to 3'
+);
+
+-- Undo the START event only. The result event stays live.
+update public.game_events set undone_at = now()
+ where id = 'e0000000-0000-0000-0000-000000000012';
+
+select is(
+  (select h::int from public.v_batting_stats
+    where player_id = '44444444-4444-4444-4444-444444444444'),
+  2,
+  'undoing only the start event drops the hit out of v_batting_stats'
+);
+
+select is(
+  (select hits::int from public.v_linescore
+    where game_id = '66666666-6666-6666-6666-666666666666' and inning_number = 1 and half = 'top'),
+  2,
+  'undoing only the start event drops the same hit out of v_linescore'
+);
+
+-- ------------------------------------------------------------
+-- RLS. The views are the read surface for `authenticated`, so every one of them
+-- must honour the per-table policies rather than running with the postgres
+-- owner's rights. Asserted on all six, not just one: this is the property that
+-- keeps one scorer out of another scorer's games.
 -- ------------------------------------------------------------
 
 set local role authenticated;
@@ -345,13 +462,36 @@ select is(
 
 set local request.jwt.claims = '{"sub":"99999999-9999-9999-9999-999999999999","role":"authenticated"}';
 
-select is(
-  (select count(*)::int from public.v_batting_stats),
-  0,
-  'another authenticated user sees no rows - the views run with invoker rights'
-);
+select is((select count(*)::int from public.v_play_pitcher),     0, 'v_play_pitcher leaks nothing to another authenticated user');
+select is((select count(*)::int from public.v_batting_stats),    0, 'v_batting_stats leaks nothing to another authenticated user');
+select is((select count(*)::int from public.v_pitching_stats),   0, 'v_pitching_stats leaks nothing to another authenticated user');
+select is((select count(*)::int from public.v_fielding_stats),   0, 'v_fielding_stats leaks nothing to another authenticated user');
+select is((select count(*)::int from public.v_linescore),        0, 'v_linescore leaks nothing to another authenticated user');
+select is((select count(*)::int from public.v_pitcher_workload), 0, 'v_pitcher_workload leaks nothing to another authenticated user');
 
 reset role;
+
+-- ------------------------------------------------------------
+-- An undone pitching change must stop attributing plays. Left until last
+-- because it empties v_play_pitcher for this game.
+-- ------------------------------------------------------------
+
+update public.game_events set undone_at = now()
+ where id = 'e0000000-0000-0000-0000-000000000001';
+
+select is(
+  (select count(*)::int from public.v_play_pitcher
+    where game_id = '66666666-6666-6666-6666-666666666666'),
+  0,
+  'undoing the entry event stops the appearance attributing plays in v_play_pitcher'
+);
+
+select is(
+  (select count(*)::int from public.v_pitcher_workload
+    where game_id = '66666666-6666-6666-6666-666666666666'),
+  0,
+  'undoing the entry event removes the appearance from v_pitcher_workload'
+);
 
 select * from finish();
 rollback;
