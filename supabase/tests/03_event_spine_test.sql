@@ -1,9 +1,23 @@
 begin;
-select plan(8);
+select plan(16);
 
 select has_table('public', 'game_events',       'game_events table exists');
 select has_table('public', 'plate_appearances', 'plate_appearances table exists');
 select has_table('public', 'pitches',           'pitches table exists');
+
+-- RLS is on
+select ok(
+  (select relrowsecurity from pg_class where oid = 'public.game_events'::regclass),
+  'RLS is enabled on game_events'
+);
+select ok(
+  (select relrowsecurity from pg_class where oid = 'public.plate_appearances'::regclass),
+  'RLS is enabled on plate_appearances'
+);
+select ok(
+  (select relrowsecurity from pg_class where oid = 'public.pitches'::regclass),
+  'RLS is enabled on pitches'
+);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 values ('00000000-0000-0000-0000-000000000000','11111111-1111-1111-1111-111111111111',
@@ -77,13 +91,56 @@ select throws_ok(
   'balls_before of 4 is rejected — the plate appearance would already be over'
 );
 
--- Undo is non-destructive
-update public.game_events set undone_at = now() where id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+-- A game_start event (Task 5's starting pitcher appearance anchors to this)
+select lives_ok(
+  $$insert into public.game_events (id, owner_id, game_id, seq, event_type)
+    values ('cccccccc-cccc-cccc-cccc-cccccccccccc','11111111-1111-1111-1111-111111111111',
+            '66666666-6666-6666-6666-666666666666', 4, 'game_start')$$,
+  'a game_start event can be recorded'
+);
+
+-- The append-only guard: history cannot be rewritten, only undone
+select throws_ok(
+  $$update public.game_events set seq = 99 where id = '88888888-8888-8888-8888-888888888888'$$,
+  '23514',
+  null,
+  'game_events seq cannot be rewritten'
+);
+
+-- Undo is non-destructive: setting undone_at is the one permitted change
+select lives_ok(
+  $$update public.game_events set undone_at = now() where id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'$$,
+  'undo succeeds — only undone_at may change'
+);
 select is(
   (select count(*)::int from public.pitches),
   1,
   'undoing an event leaves its pitch row physically present for audit'
 );
+
+-- A plate appearance must not contain two "pitch 1" rows
+insert into public.game_events (id, owner_id, game_id, seq, event_type, half_inning_id)
+values ('dddddddd-dddd-dddd-dddd-dddddddddddd','11111111-1111-1111-1111-111111111111',
+        '66666666-6666-6666-6666-666666666666', 5, 'pitch','77777777-7777-7777-7777-777777777777');
+select throws_ok(
+  $$insert into public.pitches (owner_id, event_id, plate_appearance_id, pitch_number, outcome, balls_before, strikes_before)
+    values ('11111111-1111-1111-1111-111111111111','dddddddd-dddd-dddd-dddd-dddddddddddd',
+            '99999999-9999-9999-9999-999999999999', 1, 'ball', 0, 1)$$,
+  '23505',
+  null,
+  'duplicate pitch_number within one plate appearance is rejected'
+);
+
+-- The audit trail cannot be deleted, even by its own owner
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}';
+select throws_ok(
+  $$delete from public.game_events where id = '88888888-8888-8888-8888-888888888888'$$,
+  '42501',
+  null,
+  'authenticated cannot delete game_events - audit trail is protected'
+);
+reset role;
 
 select * from finish();
 rollback;

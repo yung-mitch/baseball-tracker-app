@@ -1,4 +1,13 @@
 -- ============================================================
+-- Cross-game reference guard: a half_inning's (id, game_id) pair must be
+-- addressable as a unit so child tables can be FK'd to "this half_inning,
+-- and it must belong to this game" rather than just "this half_inning".
+-- ============================================================
+
+alter table public.half_innings
+  add constraint half_innings_id_game_unique unique (id, game_id);
+
+-- ============================================================
 -- game_events: the append-only spine.
 -- Holds only identity and ordering; specifics live in typed tables
 -- that join 1:1 or 1:N on event_id.
@@ -9,16 +18,21 @@ create table public.game_events (
   owner_id       uuid not null references public.profiles(id) on delete cascade,
   game_id        uuid not null references public.games(id) on delete cascade,
   -- Monotonic per game, assigned by the client so offline devices can append.
-  seq            bigint not null,
+  seq            bigint not null check (seq > 0),
   event_type     text not null check (event_type in
-                   ('pa_start','pitch','ball_in_play','baserunning',
-                    'substitution','pa_end','inning_end','correction')),
-  half_inning_id uuid references public.half_innings(id) on delete cascade,
+                   ('game_start','pa_start','pitch','ball_in_play','baserunning',
+                    'substitution','pa_end','inning_end','game_end','correction')),
+  half_inning_id uuid,
   recorded_at    timestamptz not null default now(),
   -- Undo sets this. Rows are never deleted; every view filters on it.
   undone_at      timestamptz,
   created_by     uuid references public.profiles(id) on delete set null,
-  unique (game_id, seq)
+  -- What a 'correction' event corrects. Self-FK.
+  corrects_event_id uuid references public.game_events(id),
+  unique (game_id, seq),
+  -- Cross-game guard: this event's half_inning must belong to this event's game.
+  foreign key (half_inning_id, game_id)
+    references public.half_innings (id, game_id) on delete cascade
 );
 
 -- ============================================================
@@ -29,7 +43,7 @@ create table public.plate_appearances (
   id                uuid primary key default gen_random_uuid(),
   owner_id          uuid not null references public.profiles(id) on delete cascade,
   game_id           uuid not null references public.games(id) on delete cascade,
-  half_inning_id    uuid not null references public.half_innings(id) on delete cascade,
+  half_inning_id    uuid not null,
   start_event_id    uuid not null references public.game_events(id) on delete cascade,
   result_event_id   uuid references public.game_events(id) on delete set null,
   batter_id         uuid not null references public.players(id) on delete restrict,
@@ -42,12 +56,19 @@ create table public.plate_appearances (
                        'strikeout_swinging','strikeout_looking',
                        'groundout','flyout','lineout','popout',
                        'sac_fly','sac_bunt','fielders_choice','reached_on_error',
-                       'double_play','triple_play','catcher_interference')),
+                       'double_play','triple_play','catcher_interference',
+                       'strikeout_dropped_third','inning_ended')),
   rbi               smallint not null default 0 check (rbi between 0 and 4),
   is_complete       boolean not null default false,
   created_at        timestamptz not null default now(),
   -- A completed plate appearance must have a result.
-  check (not is_complete or result is not null)
+  check (not is_complete or result is not null),
+  -- Two PAs must not claim the same opening or closing event.
+  unique (start_event_id),
+  unique (result_event_id),
+  -- Cross-game guard: this PA's half_inning must belong to this PA's game.
+  foreign key (half_inning_id, game_id)
+    references public.half_innings (id, game_id) on delete cascade
 );
 
 -- ============================================================
@@ -71,7 +92,9 @@ create table public.pitches (
   -- not a running aggregate over the whole log.
   balls_before         smallint not null check (balls_before between 0 and 3),
   strikes_before       smallint not null check (strikes_before between 0 and 2),
-  created_at           timestamptz not null default now()
+  created_at           timestamptz not null default now(),
+  -- A PA must not contain two "pitch 1" rows.
+  unique (plate_appearance_id, pitch_number)
 );
 
 do $$
@@ -88,7 +111,40 @@ end $$;
 
 grant select, insert, update, delete on all tables in schema public to authenticated;
 
-create index on public.game_events (game_id, seq);
+-- game_events is append-only: history must never be deleted, only undone via
+-- undone_at. Revoking DELETE (rather than relying on RLS alone) means the
+-- privilege doesn't exist for the role at all, regardless of ownership.
+-- plate_appearances/pitches cascade off game_events, so if game_events could
+-- still be deleted, deleting one pa_start row would destroy the whole PA and
+-- every pitch in it; revoking DELETE on all three closes that path.
+revoke delete on public.game_events, public.plate_appearances, public.pitches from authenticated;
+
+-- Append-only guard: once written, a game_events row may only have its
+-- undone_at column changed. Undo is a soft marker, never a rewrite.
+create or replace function public.game_events_append_only()
+returns trigger language plpgsql as $$
+begin
+  if new.id is distinct from old.id
+     or new.owner_id is distinct from old.owner_id
+     or new.game_id is distinct from old.game_id
+     or new.seq is distinct from old.seq
+     or new.event_type is distinct from old.event_type
+     or new.half_inning_id is distinct from old.half_inning_id
+     or new.recorded_at is distinct from old.recorded_at
+     or new.created_by is distinct from old.created_by
+     or new.corrects_event_id is distinct from old.corrects_event_id
+  then
+    raise exception 'game_events is append-only; only undone_at may be modified'
+      using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger game_events_append_only_guard
+  before update on public.game_events
+  for each row execute function public.game_events_append_only();
+
 create index on public.game_events (half_inning_id);
 create index on public.plate_appearances (game_id, batter_id);
 create index on public.plate_appearances (game_id, pitcher_id);
