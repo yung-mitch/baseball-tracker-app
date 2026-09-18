@@ -1,0 +1,89 @@
+begin;
+select plan(8);
+
+select has_table('public', 'game_events',       'game_events table exists');
+select has_table('public', 'plate_appearances', 'plate_appearances table exists');
+select has_table('public', 'pitches',           'pitches table exists');
+
+insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
+values ('00000000-0000-0000-0000-000000000000','11111111-1111-1111-1111-111111111111',
+        'authenticated','authenticated','scorer@example.com','x', now(), now(), now());
+
+insert into public.teams (id, owner_id, name) values
+  ('22222222-2222-2222-2222-222222222222','11111111-1111-1111-1111-111111111111','Rockets'),
+  ('33333333-3333-3333-3333-333333333333','11111111-1111-1111-1111-111111111111','Comets');
+insert into public.players (id, owner_id, first_name, last_name) values
+  ('44444444-4444-4444-4444-444444444444','11111111-1111-1111-1111-111111111111','Bat','Ter'),
+  ('55555555-5555-5555-5555-555555555555','11111111-1111-1111-1111-111111111111','Pit','Cher');
+insert into public.games (id, owner_id, home_team_id, away_team_id, status, ruleset_snapshot)
+values ('66666666-6666-6666-6666-666666666666','11111111-1111-1111-1111-111111111111',
+        '22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333',
+        'in_progress','{"regulation_innings":6}'::jsonb);
+insert into public.half_innings (id, owner_id, game_id, inning_number, half, batting_team_id, fielding_team_id)
+values ('77777777-7777-7777-7777-777777777777','11111111-1111-1111-1111-111111111111',
+        '66666666-6666-6666-6666-666666666666',1,'top',
+        '33333333-3333-3333-3333-333333333333','22222222-2222-2222-2222-222222222222');
+
+insert into public.game_events (id, owner_id, game_id, seq, event_type, half_inning_id)
+values ('88888888-8888-8888-8888-888888888888','11111111-1111-1111-1111-111111111111',
+        '66666666-6666-6666-6666-666666666666', 1, 'pa_start','77777777-7777-7777-7777-777777777777');
+
+-- The ordering guard: two events cannot share a sequence number in one game
+select throws_ok(
+  $$insert into public.game_events (owner_id, game_id, seq, event_type)
+    values ('11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666666', 1, 'pitch')$$,
+  '23505',
+  null,
+  'duplicate (game_id, seq) is rejected — the event log stays totally ordered'
+);
+
+-- An unknown event type is rejected
+select throws_ok(
+  $$insert into public.game_events (owner_id, game_id, seq, event_type)
+    values ('11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666666', 2, 'rain_delay')$$,
+  '23514',
+  null,
+  'unknown event_type is rejected'
+);
+
+insert into public.plate_appearances
+  (id, owner_id, game_id, half_inning_id, start_event_id, batter_id, pitcher_id, batting_order, pa_number_in_game)
+values ('99999999-9999-9999-9999-999999999999','11111111-1111-1111-1111-111111111111',
+        '66666666-6666-6666-6666-666666666666','77777777-7777-7777-7777-777777777777',
+        '88888888-8888-8888-8888-888888888888','44444444-4444-4444-4444-444444444444',
+        '55555555-5555-5555-5555-555555555555', 1, 1);
+
+insert into public.game_events (id, owner_id, game_id, seq, event_type, half_inning_id)
+values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','11111111-1111-1111-1111-111111111111',
+        '66666666-6666-6666-6666-666666666666', 3, 'pitch','77777777-7777-7777-7777-777777777777');
+
+insert into public.pitches (owner_id, event_id, plate_appearance_id, pitch_number, outcome, balls_before, strikes_before)
+values ('11111111-1111-1111-1111-111111111111','aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        '99999999-9999-9999-9999-999999999999', 1, 'called_strike', 0, 0);
+
+select is(
+  (select count(*)::int from public.pitches where outcome = 'called_strike'),
+  1,
+  'a pitch can be recorded against a plate appearance'
+);
+
+-- A count cannot reach 4 balls or 3 strikes before the pitch is thrown
+select throws_ok(
+  $$insert into public.pitches (owner_id, event_id, plate_appearance_id, pitch_number, outcome, balls_before, strikes_before)
+    values ('11111111-1111-1111-1111-111111111111','88888888-8888-8888-8888-888888888888',
+            '99999999-9999-9999-9999-999999999999', 2, 'ball', 4, 0)$$,
+  '23514',
+  null,
+  'balls_before of 4 is rejected — the plate appearance would already be over'
+);
+
+-- Undo is non-destructive
+update public.game_events set undone_at = now() where id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+select is(
+  (select count(*)::int from public.pitches),
+  1,
+  'undoing an event leaves its pitch row physically present for audit'
+);
+
+select * from finish();
+rollback;
