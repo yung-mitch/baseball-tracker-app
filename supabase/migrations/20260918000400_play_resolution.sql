@@ -1,0 +1,139 @@
+create table public.plays (
+  id                  uuid primary key default gen_random_uuid(),
+  owner_id            uuid not null references public.profiles(id) on delete cascade,
+  -- game_id is denormalized from game_events so the statistics views in
+  -- Task 6 do not need an extra join on every aggregate.
+  game_id             uuid not null references public.games(id) on delete cascade,
+  event_id            uuid not null unique references public.game_events(id) on delete cascade,
+  -- Nullable: steals, pickoffs, and wild pitches happen between plate appearances.
+  plate_appearance_id uuid references public.plate_appearances(id) on delete cascade,
+  play_type           text not null check (play_type in
+                        ('hit','out','error','fielders_choice','stolen_base','caught_stealing',
+                         'wild_pitch','passed_ball','balk','pickoff','defensive_indifference')),
+  batted_ball_type    text check (batted_ball_type is null or batted_ball_type in
+                        ('ground','line','fly','popup','bunt')),
+  outs_recorded       smallint not null default 0 check (outs_recorded between 0 and 3),
+  runs_scored         smallint not null default 0 check (runs_scored >= 0),
+  created_at          timestamptz not null default now()
+);
+
+create table public.hit_locations (
+  id           uuid primary key default gen_random_uuid(),
+  owner_id     uuid not null references public.profiles(id) on delete cascade,
+  play_id      uuid not null unique references public.plays(id) on delete cascade,
+  -- Normalized field coordinates, home plate at origin, scaled 0..1 to the park,
+  -- so spray charts aggregate across differently sized fields.
+  landing_x    numeric(5,3) not null,
+  landing_y    numeric(5,3) not null,
+  trajectory   text not null check (trajectory in ('ground','line','fly','popup','bunt')),
+  distance_ft  numeric(5,1),
+  -- The raw drawn polyline, kept for visual fidelity. Never queried, only rendered.
+  stroke_path  jsonb,
+  created_at   timestamptz not null default now()
+);
+
+-- One row PER RUNNER MOVED. Modeling advances as rows rather than columns on
+-- plays is what makes a bases-loaded double play with a run scoring expressible.
+create table public.runner_advances (
+  id             uuid primary key default gen_random_uuid(),
+  owner_id       uuid not null references public.profiles(id) on delete cascade,
+  play_id        uuid not null references public.plays(id) on delete cascade,
+  runner_id      uuid not null references public.players(id) on delete restrict,
+  from_base      smallint not null check (from_base between 0 and 3),  -- 0 = batter at the plate
+  to_base        smallint check (to_base is null or to_base between 1 and 4), -- 4 = scored
+  is_out         boolean not null default false,
+  out_number     smallint check (out_number is null or out_number between 1 and 3),
+  advance_reason text not null check (advance_reason in
+                   ('hit','walk','steal','error','wild_pitch','passed_ball',
+                    'fielders_choice','forced','balk','tag_up','defensive_indifference')),
+  created_at     timestamptz not null default now(),
+  -- A runner is either out or safe at a base, never both.
+  check ((is_out and to_base is null) or (not is_out and to_base is not null))
+);
+
+create table public.fielding_credits (
+  id          uuid primary key default gen_random_uuid(),
+  owner_id    uuid not null references public.profiles(id) on delete cascade,
+  play_id     uuid not null references public.plays(id) on delete cascade,
+  player_id   uuid not null references public.players(id) on delete restrict,
+  position    text not null check (position in
+                ('P','C','1B','2B','3B','SS','LF','CF','RF','DH','EH')),
+  credit_type text not null check (credit_type in ('putout','assist','error')),
+  error_type  text check (error_type is null or error_type in ('fielding','throwing','catching')),
+  -- Order within the play, so 6-4-3 notation can be reconstructed exactly.
+  sequence    smallint not null check (sequence > 0),
+  created_at  timestamptz not null default now(),
+  check (credit_type = 'error' or error_type is null)
+);
+
+create table public.substitutions (
+  id            uuid primary key default gen_random_uuid(),
+  owner_id      uuid not null references public.profiles(id) on delete cascade,
+  event_id      uuid not null unique references public.game_events(id) on delete cascade,
+  game_id       uuid not null references public.games(id) on delete cascade,
+  team_id       uuid not null references public.teams(id) on delete restrict,
+  player_out_id uuid references public.players(id) on delete restrict,
+  player_in_id  uuid not null references public.players(id) on delete restrict,
+  batting_order smallint check (batting_order is null or batting_order > 0),
+  new_position  text check (new_position is null or new_position in
+                  ('P','C','1B','2B','3B','SS','LF','CF','RF','DH','EH')),
+  -- courtesy_runner does NOT remove the replaced player from the game; lineup
+  -- replay must skip it.
+  sub_type      text not null check (sub_type in
+                  ('pinch_hit','pinch_run','defensive','pitching_change',
+                   'courtesy_runner','re_entry')),
+  created_at    timestamptz not null default now()
+);
+
+-- The FACT of a pitcher entering and leaving. Pitch counts and rest eligibility
+-- are derived in Task 6, not stored here.
+create table public.pitching_appearances (
+  id                uuid primary key default gen_random_uuid(),
+  owner_id          uuid not null references public.profiles(id) on delete cascade,
+  game_id           uuid not null references public.games(id) on delete cascade,
+  team_id           uuid not null references public.teams(id) on delete restrict,
+  pitcher_id        uuid not null references public.players(id) on delete restrict,
+  entered_event_id  uuid not null references public.game_events(id) on delete cascade,
+  exited_event_id   uuid references public.game_events(id) on delete set null,
+  entered_in_inning smallint not null check (entered_in_inning > 0),
+  created_at        timestamptz not null default now()
+);
+
+do $$
+declare t text;
+begin
+  foreach t in array array['plays','hit_locations','runner_advances','fielding_credits',
+                           'substitutions','pitching_appearances']
+  loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format(
+      'create policy %I on public.%I for all using (owner_id = auth.uid()) with check (owner_id = auth.uid())',
+      t || '_owner', t);
+  end loop;
+end $$;
+
+grant select, insert, update, delete on all tables in schema public to authenticated;
+
+-- These are event payloads under the same append-only audit guarantee as the
+-- event spine (game_events/plate_appearances/pitches). Undo sets
+-- game_events.undone_at; payload rows must survive for audit, so DELETE is
+-- revoked for authenticated regardless of ownership.
+--
+-- The blanket `grant ... delete ... on all tables in schema public` above
+-- re-grants DELETE on every existing table, including game_events,
+-- plate_appearances, and pitches whose DELETE privilege Task 4 already
+-- revoked. Re-revoking them here (in addition to this migration's own
+-- tables) restores that invariant, since privileges are live state, not
+-- versioned per-migration.
+revoke delete on public.game_events, public.plate_appearances, public.pitches,
+                public.plays, public.hit_locations, public.runner_advances,
+                public.fielding_credits, public.substitutions, public.pitching_appearances
+  from authenticated;
+
+create index on public.plays (game_id);
+create index on public.plays (plate_appearance_id);
+create index on public.runner_advances (play_id);
+create index on public.runner_advances (runner_id);
+create index on public.fielding_credits (play_id);
+create index on public.fielding_credits (player_id);
+create index on public.pitching_appearances (game_id, team_id);
