@@ -1,5 +1,5 @@
 begin;
-select plan(16);
+select plan(18);
 
 select has_table('public', 'game_events',       'game_events table exists');
 select has_table('public', 'plate_appearances', 'plate_appearances table exists');
@@ -42,10 +42,14 @@ insert into public.game_events (id, owner_id, game_id, seq, event_type, half_inn
 values ('88888888-8888-8888-8888-888888888888','11111111-1111-1111-1111-111111111111',
         '66666666-6666-6666-6666-666666666666', 1, 'pa_start','77777777-7777-7777-7777-777777777777');
 
--- The ordering guard: two events cannot share a sequence number in one game
+-- The ordering guard: two events cannot share a sequence number in one game.
+-- half_inning_id is supplied because a 'pitch' event now REQUIRES one (see the
+-- half_inning_id assertion below); without it this would fail the CHECK before
+-- it ever reached the unique index and would assert the wrong thing.
 select throws_ok(
-  $$insert into public.game_events (owner_id, game_id, seq, event_type)
-    values ('11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666666', 1, 'pitch')$$,
+  $$insert into public.game_events (owner_id, game_id, seq, event_type, half_inning_id)
+    values ('11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666666', 1, 'pitch',
+            '77777777-7777-7777-7777-777777777777')$$,
   '23505',
   null,
   'duplicate (game_id, seq) is rejected — the event log stays totally ordered'
@@ -53,11 +57,24 @@ select throws_ok(
 
 -- An unknown event type is rejected
 select throws_ok(
-  $$insert into public.game_events (owner_id, game_id, seq, event_type)
-    values ('11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666666', 2, 'rain_delay')$$,
+  $$insert into public.game_events (owner_id, game_id, seq, event_type, half_inning_id)
+    values ('11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666666', 2, 'rain_delay',
+            '77777777-7777-7777-7777-777777777777')$$,
   '23514',
   null,
   'unknown event_type is rejected'
+);
+
+-- Only 'game_start' and 'game_end' may float free of a half inning. Every
+-- other event happens inside one, and a null here used to be tolerated: it
+-- made the event vanish from v_play_pitcher and reported zero pitching stats
+-- for the half inning instead of raising anything. Now it cannot be written.
+select throws_ok(
+  $$insert into public.game_events (owner_id, game_id, seq, event_type, half_inning_id)
+    values ('11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666666', 20, 'pitch', null)$$,
+  '23514',
+  null,
+  'a pitch event with a null half_inning_id is rejected - it would silently zero out pitching stats'
 );
 
 insert into public.plate_appearances
@@ -139,6 +156,20 @@ select throws_ok(
   '42501',
   null,
   'authenticated cannot delete game_events - audit trail is protected'
+);
+
+-- ...and it cannot be TRUNCATED either, which is the hole DELETE alone left
+-- open. TRUNCATE is not subject to row level security and fires no row
+-- trigger, so it walks straight past both the owner_id policy and the
+-- append-only guard; `truncate ... cascade` would take the whole event log and
+-- every payload table with it. Supabase's bootstrap `grant all on tables`
+-- hands this out by default - the revoke in
+-- 20260918000100_identity_rules_org.sql is what takes it back.
+select throws_ok(
+  $$truncate public.game_events$$,
+  '42501',
+  null,
+  'authenticated cannot truncate game_events - audit trail is protected'
 );
 reset role;
 

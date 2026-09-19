@@ -17,7 +17,7 @@
 -- ============================================================
 
 begin;
-select plan(14);
+select plan(15);
 
 -- Two separate users.
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
@@ -211,6 +211,21 @@ select is(
   (select count(*)::int from public.players),
   0,
   'anon sees no players at all'
+);
+
+-- Seeing nothing is not the same as being unable to destroy everything.
+-- TRUNCATE ignores row level security entirely and fires no row trigger, so
+-- anon's inability to SELECT a single row would not have stopped it from
+-- wiping the table — and `cascade` from game_events took nine tables with it.
+-- Supabase's bootstrap `alter default privileges ... grant all on tables to
+-- anon` handed this out; 20260918000100_identity_rules_org.sql takes it back
+-- at the same level, and 20260918000500_stats_views.sql re-revokes it against
+-- every concrete table as a backstop.
+select throws_ok(
+  $$truncate public.game_events$$,
+  '42501',
+  null,
+  'anon cannot truncate game_events - TRUNCATE bypasses RLS, so the grant is the only guard'
 );
 
 reset role;

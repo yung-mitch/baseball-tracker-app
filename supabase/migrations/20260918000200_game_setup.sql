@@ -84,3 +84,28 @@ grant delete on public.lineup_slots to authenticated;
 create index on public.games (season_id);
 create index on public.half_innings (game_id);
 create index on public.lineup_slots (game_id, team_id);
+
+-- ============================================================
+-- KNOWN GAP, DOCUMENTED NOT FIXED: team columns on game-scoped tables FK to
+-- public.teams GENERICALLY. Nothing ties them to the home_team_id/away_team_id
+-- of the game they belong to, so a row may legally name a team that never
+-- played in that game.
+--
+-- This is not cosmetic. v_play_pitcher (20260918000500_stats_views.sql)
+-- resolves the pitcher for a play by matching
+--   pitching_appearances.team_id = half_innings.fielding_team_id
+-- so a half inning whose fielding_team_id names a team that never played
+-- matches no appearance, and EVERY pitching statistic for that half inning —
+-- outs_recorded, ip, r, er, era, whip — silently vanishes. No error, no row,
+-- just a box score quietly missing an inning.
+--
+-- Closing it properly needs a composite (id, home_team_id, away_team_id) key
+-- on games plus a two-branch check, which no single FK expresses. Until then,
+-- the application layer is what keeps these honest.
+-- ============================================================
+comment on column public.half_innings.batting_team_id is
+  'FKs public.teams generically: NOT constrained to this game''s home/away teams. A team that never played this game is accepted here.';
+comment on column public.half_innings.fielding_team_id is
+  'FKs public.teams generically: NOT constrained to this game''s home/away teams. v_play_pitcher matches pitching_appearances.team_id against this column, so a fielding_team_id naming a team that never played makes every pitching stat for this half inning disappear silently.';
+comment on column public.lineup_slots.team_id is
+  'FKs public.teams generically: NOT constrained to this game''s home/away teams. A lineup may legally be recorded for a team that never played this game.';

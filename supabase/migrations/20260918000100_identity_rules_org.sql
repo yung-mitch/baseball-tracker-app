@@ -1,10 +1,42 @@
--- Supabase's CLI bootstrap seeds
---   alter default privileges for role postgres in schema public grant all on tables to authenticated
--- before any migration runs, which confers DELETE on every table postgres creates here. Counter it
--- once, at the same level, so every table created from this point inherits no-DELETE automatically
--- rather than each migration having to remember to revoke it.
-alter default privileges for role postgres in schema public revoke delete on tables from authenticated;
-alter default privileges for role postgres in schema public revoke delete on tables from anon;
+-- ============================================================
+-- OWN THE WHOLE DEFAULT ACL — not one privilege out of it.
+--
+-- Supabase's CLI bootstrap seeds, before any migration runs:
+--   alter default privileges for role postgres in schema public
+--     grant all on tables to authenticated;   -- and the same for anon
+--
+-- `grant all on tables` is SEVEN privileges, not one:
+--   SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN.
+-- Every table `postgres` creates in this schema from here on inherits all of
+-- them. Revoking only DELETE therefore patched a single hole and left the
+-- other destructive ones wide open:
+--
+--   TRUNCATE (D) — RLS does NOT apply to TRUNCATE, and a BEFORE UPDATE /
+--     BEFORE DELETE trigger never fires for it. `truncate public.game_events
+--     cascade` as `authenticated` (or as `anon`) therefore wiped the audit
+--     trail across nine tables, past both the row-level policies and the
+--     append-only trigger, with nothing to stop it and nothing to show for it.
+--   MAINTAIN (m) — permits VACUUM FULL / CLUSTER / REINDEX, each of which
+--     takes an ACCESS EXCLUSIVE lock on the table: a denial-of-service any
+--     signed-in client could trigger at will.
+--
+-- So the rule for this file is: the default ACL for `authenticated` and `anon`
+-- is ours to define, and it contains exactly SELECT, INSERT and UPDATE. The
+-- revokes below are the primary mechanism — tables created after this point
+-- never receive the revoked privileges in the first place, so no later
+-- migration has to remember anything. 20260918000500_stats_views.sql repeats
+-- the TRUNCATE/MAINTAIN revoke against `all tables in schema public` once every
+-- table exists, as a backstop for anything created outside this chain.
+--
+-- Scope note: `for role postgres` is deliberate and sufficient. Supabase also
+-- carries a second default-ACL entry granted by `supabase_admin`, but a default
+-- ACL only applies to objects created BY that role, and every object in these
+-- migrations is created by `postgres`.
+-- ============================================================
+alter default privileges for role postgres in schema public
+  revoke delete, truncate, maintain on tables from authenticated;
+alter default privileges for role postgres in schema public
+  revoke delete, truncate, maintain on tables from anon;
 
 -- ============================================================
 -- Shared helpers
@@ -39,11 +71,24 @@ create trigger profiles_set_updated_at
   for each row execute function public.set_updated_at();
 
 -- Auto-create a profile whenever a user signs up.
+--
+-- search_path pins pg_temp explicitly at the END of the list. A SECURITY
+-- DEFINER function that leaves pg_temp implicit lets a caller pre-create a
+-- temp object that shadows an unqualified name inside the body; naming it last
+-- means the real public objects always win.
+--
+-- `on conflict (id) do nothing`: this trigger fires inside GoTrue's signup
+-- transaction. If a profile row for this id somehow already exists (a replayed
+-- signup, a manually seeded profile, a restored backup), a duplicate-key error
+-- here would abort the whole INSERT into auth.users and the user could not sign
+-- up at all. The profile already existing is not a reason to refuse a signup.
 create or replace function public.handle_new_user()
-returns trigger language plpgsql security definer set search_path = public as $$
+returns trigger language plpgsql security definer
+set search_path = public, pg_temp as $$
 begin
   insert into public.profiles (id, display_name)
-  values (new.id, coalesce(new.raw_user_meta_data->>'display_name', split_part(new.email, '@', 1)));
+  values (new.id, coalesce(new.raw_user_meta_data->>'display_name', split_part(new.email, '@', 1)))
+  on conflict (id) do nothing;
   return new;
 end;
 $$;
@@ -165,8 +210,9 @@ end $$;
 -- reach the table at all. Both are required.
 -- DELETE is intentionally left out of this grant: every table here is
 -- soft-deleted (deleted_at). These tables are the first ones created after
--- the default-privilege revoke at the top of this file, so they never
--- receive DELETE in the first place, regardless of this GRANT statement.
+-- the default-privilege revokes at the top of this file, so they never
+-- receive DELETE, TRUNCATE or MAINTAIN in the first place, regardless of this
+-- GRANT statement.
 grant select, insert, update on all tables in schema public to authenticated;
 
 create index on public.roster_entries (team_id, season_id);

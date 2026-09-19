@@ -1,5 +1,5 @@
 begin;
-select plan(14);
+select plan(15);
 
 select has_table('public', 'plays',                 'plays table exists');
 select has_table('public', 'hit_locations',         'hit_locations table exists');
@@ -117,6 +117,38 @@ select throws_ok(
   '23505',
   null,
   'a second open pitching_appearance for the same (game_id, team_id) is rejected'
+);
+
+-- ------------------------------------------------------------
+-- Cross-game guard on the denormalized game_id.
+--
+-- plays.game_id is a denormalized copy of its event's game_id, kept so the
+-- statistics views need no extra join. An unconstrained copy can disagree with
+-- its source, and when it does, one v_pitching_stats row describes two
+-- different games: that view groups by plays.game_id while v_play_pitcher
+-- resolves the pitcher through the EVENT's game_id. The composite FK
+-- (event_id, game_id) -> game_events (id, game_id) makes the disagreement
+-- unrepresentable.
+-- ------------------------------------------------------------
+
+insert into public.games (id, owner_id, home_team_id, away_team_id, status, ruleset_snapshot)
+values ('60000000-0000-0000-0000-000000000002','11111111-1111-1111-1111-111111111111',
+        '22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333',
+        'in_progress','{}'::jsonb);
+
+-- A fresh event belonging squarely to the FIRST game.
+insert into public.game_events (id, owner_id, game_id, seq, event_type, half_inning_id)
+values ('e0000000-0000-0000-0000-0000000000f1','11111111-1111-1111-1111-111111111111',
+        '66666666-6666-6666-6666-666666666666', 3, 'ball_in_play',
+        '77777777-7777-7777-7777-777777777777');
+
+select throws_ok(
+  $$insert into public.plays (owner_id, game_id, event_id, play_type, outs_recorded)
+    values ('11111111-1111-1111-1111-111111111111','60000000-0000-0000-0000-000000000002',
+            'e0000000-0000-0000-0000-0000000000f1','out', 1)$$,
+  '23503',
+  null,
+  'a play filed under one game cannot reference another game''s event'
 );
 
 -- plays/hit_locations/runner_advances/fielding_credits/substitutions/pitching_appearances

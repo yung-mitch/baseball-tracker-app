@@ -27,7 +27,7 @@
 -- ============================================================
 
 begin;
-select plan(45);
+select plan(54);
 
 -- Dates derived from timestamptz (v_pitcher_workload) must not depend on the
 -- machine's local zone, or eligible_to_pitch_on drifts by a day.
@@ -352,6 +352,203 @@ select is(
     where game_id = '66666666-6666-6666-6666-666666666667'),
   0,
   'a non-array pitch_count_rest_rules yields 0 rest days instead of erroring the view'
+);
+
+-- ============================================================
+-- A THIRD GAME, on purpose, for three regressions that cannot be expressed in
+-- the fixture above without disturbing its assertions.
+--
+-- It carries: a pitcher who starts, LEAVES, and RE-ENTERS the same game; a
+-- reliever credited with an out but never named on a plate appearance; a batter
+-- whose only trip to the plate is a walk; and NO scheduled_at at all.
+--
+-- Every player here is new. Several assertions above filter on player_id alone
+-- with no game_id, so reusing Bat Ter or Pit Cher would turn those scalar
+-- subqueries into "more than one row returned" errors rather than test
+-- failures.
+-- ============================================================
+
+insert into public.players (id, owner_id, first_name, last_name) values
+  ('aaaaaaaa-0000-0000-0000-000000000005','11111111-1111-1111-1111-111111111111','Re','Entry'),
+  ('aaaaaaaa-0000-0000-0000-000000000006','11111111-1111-1111-1111-111111111111','Third','Batter'),
+  ('aaaaaaaa-0000-0000-0000-000000000007','11111111-1111-1111-1111-111111111111','Walk','Er'),
+  ('aaaaaaaa-0000-0000-0000-000000000008','11111111-1111-1111-1111-111111111111','No','Pa');
+
+-- scheduled_at is NULL: the schema permits it (a pickup game scored on the
+-- spot never had a schedule), and it used to make game_date and
+-- eligible_to_pitch_on both null.
+insert into public.games (id, owner_id, home_team_id, away_team_id, status, scheduled_at, ruleset_snapshot)
+values ('66666666-6666-6666-6666-666666666668','11111111-1111-1111-1111-111111111111',
+        '22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333',
+        'final', null,
+        '{"pitch_count_rest_rules":[{"min_pitches":2,"rest_days":3}]}'::jsonb);
+
+insert into public.half_innings (id, owner_id, game_id, inning_number, half, batting_team_id, fielding_team_id)
+values ('77777777-7777-7777-7777-777777777778','11111111-1111-1111-1111-111111111111',
+        '66666666-6666-6666-6666-666666666668',1,'top',
+        '33333333-3333-3333-3333-333333333333','22222222-2222-2222-2222-222222222222');
+
+insert into public.game_events (id, owner_id, game_id, seq, event_type, half_inning_id) values
+  ('e3000000-0000-0000-0000-000000000001','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668', 1,'game_start',   null),
+  ('e3000000-0000-0000-0000-000000000002','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668', 2,'pa_start',     '77777777-7777-7777-7777-777777777778'),
+  ('e3000000-0000-0000-0000-000000000003','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668', 3,'pitch',        '77777777-7777-7777-7777-777777777778'),
+  ('e3000000-0000-0000-0000-000000000004','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668', 4,'pitch',        '77777777-7777-7777-7777-777777777778'),
+  ('e3000000-0000-0000-0000-000000000005','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668', 5,'pa_end',       '77777777-7777-7777-7777-777777777778'),
+  -- Re Entry leaves...
+  ('e3000000-0000-0000-0000-000000000006','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668', 6,'substitution', '77777777-7777-7777-7777-777777777778'),
+  -- ...and comes back. Legal in most youth rulesets, and the case that made
+  -- v_pitcher_workload report his pitch count twice.
+  ('e3000000-0000-0000-0000-000000000007','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668', 7,'substitution', '77777777-7777-7777-7777-777777777778'),
+  ('e3000000-0000-0000-0000-000000000008','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668', 8,'pa_start',     '77777777-7777-7777-7777-777777777778'),
+  ('e3000000-0000-0000-0000-000000000009','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668', 9,'pitch',        '77777777-7777-7777-7777-777777777778'),
+  ('e3000000-0000-0000-0000-00000000000a','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668',10,'pa_end',       '77777777-7777-7777-7777-777777777778'),
+  -- Re Entry leaves for good; No Pa takes the mound.
+  ('e3000000-0000-0000-0000-00000000000b','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668',11,'substitution', '77777777-7777-7777-7777-777777777778'),
+  ('e3000000-0000-0000-0000-00000000000c','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668',12,'substitution', '77777777-7777-7777-7777-777777777778'),
+  -- An out recorded on No Pa's watch. He is never named on a plate appearance.
+  ('e3000000-0000-0000-0000-00000000000d','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668',13,'ball_in_play', '77777777-7777-7777-7777-777777777778'),
+  ('e3000000-0000-0000-0000-00000000000e','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668',14,'pa_start',     '77777777-7777-7777-7777-777777777778'),
+  ('e3000000-0000-0000-0000-00000000000f','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668',15,'pa_end',       '77777777-7777-7777-7777-777777777778');
+
+-- TWO appearances for the SAME pitcher in the SAME game. The partial unique
+-- index permits this as long as only one is open at a time.
+insert into public.pitching_appearances
+  (owner_id, game_id, team_id, pitcher_id, entered_event_id, exited_event_id, entered_in_inning)
+values
+  ('11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668',
+   '22222222-2222-2222-2222-222222222222','aaaaaaaa-0000-0000-0000-000000000005',
+   'e3000000-0000-0000-0000-000000000001','e3000000-0000-0000-0000-000000000006', 1),
+  ('11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668',
+   '22222222-2222-2222-2222-222222222222','aaaaaaaa-0000-0000-0000-000000000005',
+   'e3000000-0000-0000-0000-000000000007','e3000000-0000-0000-0000-00000000000b', 1),
+  ('11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668',
+   '22222222-2222-2222-2222-222222222222','aaaaaaaa-0000-0000-0000-000000000008',
+   'e3000000-0000-0000-0000-00000000000c', null, 1);
+
+insert into public.plate_appearances
+  (id, owner_id, game_id, half_inning_id, start_event_id, result_event_id,
+   batter_id, pitcher_id, batting_order, pa_number_in_game, result, rbi, is_complete)
+values
+  ('fa300000-0000-0000-0000-000000000001','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668','77777777-7777-7777-7777-777777777778','e3000000-0000-0000-0000-000000000002','e3000000-0000-0000-0000-000000000005','aaaaaaaa-0000-0000-0000-000000000006','aaaaaaaa-0000-0000-0000-000000000005',1,1,'strikeout_swinging',0,true),
+  ('fa300000-0000-0000-0000-000000000002','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668','77777777-7777-7777-7777-777777777778','e3000000-0000-0000-0000-000000000008','e3000000-0000-0000-0000-00000000000a','aaaaaaaa-0000-0000-0000-000000000006','aaaaaaaa-0000-0000-0000-000000000005',1,2,'strikeout_looking',0,true),
+  -- Walk Er's entire night: one walk. 0 AB, so SLG is undefined and the old
+  -- OPS formula returned NULL for a perfect on-base percentage.
+  ('fa300000-0000-0000-0000-000000000003','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668','77777777-7777-7777-7777-777777777778','e3000000-0000-0000-0000-00000000000e','e3000000-0000-0000-0000-00000000000f','aaaaaaaa-0000-0000-0000-000000000007','aaaaaaaa-0000-0000-0000-000000000005',2,3,'walk',0,true);
+
+-- Three pitches total, spread across BOTH of Re Entry's stints.
+insert into public.pitches (owner_id, event_id, plate_appearance_id, pitch_number, outcome, balls_before, strikes_before)
+values ('11111111-1111-1111-1111-111111111111','e3000000-0000-0000-0000-000000000003','fa300000-0000-0000-0000-000000000001',1,'swinging_strike',0,0),
+       ('11111111-1111-1111-1111-111111111111','e3000000-0000-0000-0000-000000000004','fa300000-0000-0000-0000-000000000001',2,'swinging_strike',0,1),
+       ('11111111-1111-1111-1111-111111111111','e3000000-0000-0000-0000-000000000009','fa300000-0000-0000-0000-000000000002',1,'called_strike',0,2);
+
+-- An out on No Pa's watch, attached to no plate appearance at all.
+insert into public.plays (id, owner_id, game_id, event_id, plate_appearance_id, play_type, outs_recorded, runs_scored)
+values ('f3000000-0000-0000-0000-000000000001','11111111-1111-1111-1111-111111111111','66666666-6666-6666-6666-666666666668',
+        'e3000000-0000-0000-0000-00000000000d', null,'out',1,0);
+
+-- ------------------------------------------------------------
+-- v_pitcher_workload: ONE ROW PER GAME-DAY, not per outing.
+--
+-- Re Entry has two pitching_appearances rows in this game. The view used to
+-- emit one row per appearance while counting pitches per GAME, so both rows
+-- showed the full total and sum(pitches_thrown) read 6 instead of 3 — a
+-- fabricated rest-rule violation in the one artifact that exists to police
+-- them.
+-- ------------------------------------------------------------
+
+select is(
+  (select count(*)::int from public.v_pitcher_workload
+    where game_id = '66666666-6666-6666-6666-666666666668'
+      and pitcher_id = 'aaaaaaaa-0000-0000-0000-000000000005'),
+  1,
+  'a pitcher with two appearances in one game yields exactly one workload row'
+);
+
+select is(
+  (select pitches_thrown::int from public.v_pitcher_workload
+    where game_id = '66666666-6666-6666-6666-666666666668'
+      and pitcher_id = 'aaaaaaaa-0000-0000-0000-000000000005'),
+  3,
+  'that single row carries the true game pitch count, not a per-appearance duplicate'
+);
+
+-- ------------------------------------------------------------
+-- v_pitcher_workload: a null scheduled_at must not erase eligibility.
+-- ------------------------------------------------------------
+
+select is(
+  (select game_date from public.v_pitcher_workload
+    where game_id = '66666666-6666-6666-6666-666666666668'
+      and pitcher_id = 'aaaaaaaa-0000-0000-0000-000000000005'),
+  (select created_at::date from public.games where id = '66666666-6666-6666-6666-666666666668'),
+  'game_date falls back to created_at when scheduled_at is null'
+);
+
+-- 3 pitches clears the min_pitches 2 rung, so 3 rest days apply. Before the
+-- fallback this was null + 3 = null: a pitcher who had just thrown showed no
+-- eligibility date at all.
+select is(
+  (select eligible_to_pitch_on from public.v_pitcher_workload
+    where game_id = '66666666-6666-6666-6666-666666666668'
+      and pitcher_id = 'aaaaaaaa-0000-0000-0000-000000000005'),
+  (select created_at::date + 3 from public.games where id = '66666666-6666-6666-6666-666666666668'),
+  'eligible_to_pitch_on is still computed when scheduled_at is null'
+);
+
+-- ------------------------------------------------------------
+-- v_pitching_stats: contributions from EITHER pitcher identity produce a row.
+--
+-- No Pa recorded an out but is named on no plate appearance. The old assembly
+-- selected FROM the plate-appearance CTE and left-joined the outs, so he
+-- produced NO ROW AT ALL — an inning of work missing from the box score with
+-- nothing to indicate it.
+-- ------------------------------------------------------------
+
+select is(
+  (select count(*)::int from public.v_pitching_stats
+    where game_id = '66666666-6666-6666-6666-666666666668'
+      and player_id = 'aaaaaaaa-0000-0000-0000-000000000008'),
+  1,
+  'a pitcher credited with outs but no completed plate appearance still produces a row'
+);
+
+select is(
+  (select outs_recorded::int from public.v_pitching_stats
+    where game_id = '66666666-6666-6666-6666-666666666668'
+      and player_id = 'aaaaaaaa-0000-0000-0000-000000000008'),
+  1,
+  'that row carries the out he actually recorded'
+);
+
+select is(
+  (select bf::int from public.v_pitching_stats
+    where game_id = '66666666-6666-6666-6666-666666666668'
+      and player_id = 'aaaaaaaa-0000-0000-0000-000000000008'),
+  0,
+  'the plate-appearance columns read 0 for him, not null'
+);
+
+-- ------------------------------------------------------------
+-- v_batting_stats: OPS for a batter with walks and no at bats.
+-- ------------------------------------------------------------
+
+select is(
+  (select slg from public.v_batting_stats
+    where game_id = '66666666-6666-6666-6666-666666666668'
+      and player_id = 'aaaaaaaa-0000-0000-0000-000000000007'),
+  null::numeric,
+  'slg is genuinely undefined with zero at bats'
+);
+
+-- OBP is (0 H + 1 BB + 0 HBP) / (0 AB + 1 BB + 0 HBP + 0 SF) = 1.000.
+-- Unguarded, NULL SLG made OPS NULL and a four-walk youth line rendered blank
+-- on the app's main screen.
+select is(
+  (select ops from public.v_batting_stats
+    where game_id = '66666666-6666-6666-6666-666666666668'
+      and player_id = 'aaaaaaaa-0000-0000-0000-000000000007'),
+  1.000::numeric,
+  'ops equals obp when there are no at bats, rather than going blank'
 );
 
 -- ------------------------------------------------------------

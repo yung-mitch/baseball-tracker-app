@@ -30,10 +30,34 @@ create table public.game_events (
   -- What a 'correction' event corrects. Self-FK.
   corrects_event_id uuid references public.game_events(id),
   unique (game_id, seq),
+  -- Only the two game-level bookend events may float free of a half inning.
+  -- Every other event type happens INSIDE one, and a null here is not a
+  -- tolerable shrug: v_play_pitcher joins half_innings inline, so a 'pitch' or
+  -- 'ball_in_play' event with a null half_inning_id drops silently out of every
+  -- pitching aggregate and reports zeros rather than an error. Making the row
+  -- impossible to write turns that silent wrong answer into an insert-time
+  -- rejection at the one moment someone can still fix it.
+  check (event_type in ('game_start','game_end') or half_inning_id is not null),
   -- Cross-game guard: this event's half_inning must belong to this event's game.
   foreign key (half_inning_id, game_id)
     references public.half_innings (id, game_id) on delete cascade
 );
+
+-- ============================================================
+-- Cross-game reference guard, part two: the same trick half_innings uses
+-- above, applied to game_events. Migration 20260918000400_play_resolution.sql
+-- denormalizes game_id onto plays and substitutions so the statistics views
+-- need no extra join; plate_appearances carries one too. A denormalized copy
+-- that nothing constrains is a copy that can disagree with its source, and
+-- when plays.game_id disagrees with plays.event_id's game, v_pitching_stats
+-- (which groups by plays.game_id) and v_play_pitcher (which resolves through
+-- the event's game_id) describe two different games in one row.
+--
+-- Exposing (id, game_id) as a unique pair makes "this event, and it must
+-- belong to this game" expressible as a single foreign key.
+-- ============================================================
+alter table public.game_events
+  add constraint game_events_id_game_unique unique (id, game_id);
 
 -- ============================================================
 -- plate_appearances
@@ -44,7 +68,9 @@ create table public.plate_appearances (
   owner_id          uuid not null references public.profiles(id) on delete cascade,
   game_id           uuid not null references public.games(id) on delete cascade,
   half_inning_id    uuid not null,
-  start_event_id    uuid not null references public.game_events(id) on delete cascade,
+  -- No single-column FK here: the composite one at the bottom of the table
+  -- carries the reference AND pins it to this PA's game.
+  start_event_id    uuid not null,
   result_event_id   uuid references public.game_events(id) on delete set null,
   batter_id         uuid not null references public.players(id) on delete restrict,
   pitcher_id        uuid not null references public.players(id) on delete restrict,
@@ -68,7 +94,12 @@ create table public.plate_appearances (
   unique (result_event_id),
   -- Cross-game guard: this PA's half_inning must belong to this PA's game.
   foreign key (half_inning_id, game_id)
-    references public.half_innings (id, game_id) on delete cascade
+    references public.half_innings (id, game_id) on delete cascade,
+  -- Cross-game guard: this PA's opening event must belong to this PA's game
+  -- too. Without it, game_id is an unconstrained denormalized copy and a PA
+  -- can be filed under one game while its event spine lives in another.
+  foreign key (start_event_id, game_id)
+    references public.game_events (id, game_id) on delete cascade
 );
 
 -- ============================================================
@@ -154,3 +185,34 @@ create index on public.game_events (half_inning_id);
 create index on public.plate_appearances (game_id, batter_id);
 create index on public.plate_appearances (game_id, pitcher_id);
 create index on public.pitches (plate_appearance_id);
+
+-- ============================================================
+-- WHAT "APPEND-ONLY" ACTUALLY COVERS, AND WHAT IT DOES NOT.
+--
+-- The guarantee enforced in the database is: payload rows cannot be DELETED
+-- (no DELETE privilege, no TRUNCATE, no MAINTAIN), and game_events rows cannot
+-- be REWRITTEN (the append-only trigger permits only undone_at to change).
+--
+-- It does NOT cover rewriting the PAYLOAD tables. UPDATE is granted on
+-- plate_appearances and pitches, and no trigger guards their columns. That is
+-- deliberate for one of them and merely unenforced for the other:
+--
+--   plate_appearances.result  MUTABLE BY DESIGN. A plate appearance is opened
+--     when the batter steps in and closed when it resolves, so `result`,
+--     `rbi`, `is_complete` and `result_event_id` must all be settable after
+--     the row is written. There is no way to make this table immutable
+--     without splitting the open and the close into two tables.
+--
+--   pitches                   SHOULD BE TREATED AS IMMUTABLE once written. A
+--     pitch row records something that already happened, in a count that
+--     already existed; nothing about it is legitimately revisable. Correcting
+--     a mis-scored pitch means undoing its event (game_events.undone_at) and
+--     appending the right one, not editing the row. The database does not
+--     currently stop an UPDATE here — that convention lives in the
+--     application. If it is ever worth enforcing, a column-guard trigger
+--     mirroring game_events_append_only() is the way.
+-- ============================================================
+comment on column public.plate_appearances.result is
+  'MUTABLE BY DESIGN: a PA is opened on pa_start and resolved later, so result/rbi/is_complete/result_event_id are set on close. The append-only guarantee covers deletion, not this.';
+comment on table public.pitches is
+  'Treat rows as IMMUTABLE once written: a pitch records a past event in a past count. Correct a mis-scored pitch by undoing its game_event and appending a new one, never by UPDATE. Not enforced by a trigger - the append-only guarantee covers deletion, not rewriting, for payload tables.';

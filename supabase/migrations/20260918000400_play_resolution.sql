@@ -2,9 +2,15 @@ create table public.plays (
   id                  uuid primary key default gen_random_uuid(),
   owner_id            uuid not null references public.profiles(id) on delete cascade,
   -- game_id is denormalized from game_events so the statistics views in
-  -- Task 6 do not need an extra join on every aggregate.
+  -- Task 6 do not need an extra join on every aggregate. The composite FK at
+  -- the bottom of this table is what keeps the copy honest: v_pitching_stats
+  -- groups by THIS column while v_play_pitcher resolves through the EVENT's
+  -- game_id, so if the two could disagree a single view row would describe two
+  -- different games.
   game_id             uuid not null references public.games(id) on delete cascade,
-  event_id            uuid not null unique references public.game_events(id) on delete cascade,
+  -- unique (one play per event) is kept here; the reference itself is the
+  -- composite FK below, which also pins the event to this play's game.
+  event_id            uuid not null unique,
   -- Nullable: steals, pickoffs, and wild pitches happen between plate appearances.
   plate_appearance_id uuid references public.plate_appearances(id) on delete cascade,
   play_type           text not null check (play_type in
@@ -12,10 +18,22 @@ create table public.plays (
                          'wild_pitch','passed_ball','balk','pickoff','defensive_indifference')),
   batted_ball_type    text check (batted_ball_type is null or batted_ball_type in
                         ('ground','line','fly','popup','bunt')),
+  -- AUTHORITATIVE. Read by v_pitching_stats (outs_recorded, ip, era, whip).
   outs_recorded       smallint not null default 0 check (outs_recorded between 0 and 3),
+  -- ADVISORY ONLY — see the comment on the column below. runner_advances is
+  -- the authoritative record of runs; no view reads this.
   runs_scored         smallint not null default 0 check (runs_scored >= 0),
-  created_at          timestamptz not null default now()
+  created_at          timestamptz not null default now(),
+  -- Cross-game guard: this play's event must belong to this play's game, so
+  -- the denormalized game_id above cannot drift from the event spine.
+  foreign key (event_id, game_id)
+    references public.game_events (id, game_id) on delete cascade
 );
+
+comment on column public.plays.runs_scored is
+  'ADVISORY ONLY, not authoritative and not read by any view. Runs are counted from public.runner_advances (to_base = 4 and not is_out) by v_linescore and v_pitching_stats, because only per-runner rows can express a bases-loaded double play with a run scoring. This column is a scorer convenience that may disagree with the advances; trust the advances. Contrast plays.outs_recorded, which IS authoritative and IS read by v_pitching_stats.';
+comment on column public.plays.outs_recorded is
+  'AUTHORITATIVE. v_pitching_stats sums this column for outs_recorded, ip, era and whip. Unlike runs_scored, this is the real source - runner_advances.is_out does not replace it, since an out can be recorded without a runner_advances row.';
 
 create table public.hit_locations (
   id           uuid primary key default gen_random_uuid(),
@@ -75,7 +93,10 @@ create table public.fielding_credits (
 create table public.substitutions (
   id            uuid primary key default gen_random_uuid(),
   owner_id      uuid not null references public.profiles(id) on delete cascade,
-  event_id      uuid not null unique references public.game_events(id) on delete cascade,
+  -- unique (one substitution per event) is kept here; the reference itself is
+  -- the composite FK at the bottom of this table.
+  event_id      uuid not null unique,
+  -- Denormalized, same as plays.game_id, and guarded the same way.
   game_id       uuid not null references public.games(id) on delete cascade,
   team_id       uuid not null references public.teams(id) on delete restrict,
   player_out_id uuid references public.players(id) on delete restrict,
@@ -88,7 +109,11 @@ create table public.substitutions (
   sub_type      text not null check (sub_type in
                   ('pinch_hit','pinch_run','defensive','pitching_change',
                    'courtesy_runner','re_entry')),
-  created_at    timestamptz not null default now()
+  created_at    timestamptz not null default now(),
+  -- Cross-game guard: this substitution's event must belong to this
+  -- substitution's game.
+  foreign key (event_id, game_id)
+    references public.game_events (id, game_id) on delete cascade
 );
 
 -- The FACT of a pitcher entering and leaving. Pitch counts and rest eligibility
