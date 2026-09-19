@@ -22,6 +22,34 @@
 -- ============================================================
 
 -- ============================================================
+-- Which plate appearances count toward statistics?
+--
+-- Defined ONCE, here, and selected from by v_batting_stats, v_pitching_stats
+-- and v_linescore. It guarantees exactly three things: the plate appearance is
+-- complete, its START event is not undone, and its RESULT event is either
+-- absent or not undone. The result join is a LEFT join because result_event_id
+-- is nullable (`on delete set null`) even where is_complete is true, and an
+-- inner join would silently drop those rows.
+--
+-- This view exists because that predicate used to be written out three times
+-- and the copies disagreed: two gated on the start event, one on the result
+-- event. Undoing only the result event — "undo the last play", the commonest
+-- undo in real scoring — therefore left the batting line counting a hit the
+-- linescore had already dropped. One definition cannot drift from itself.
+--
+-- Anything reading plate appearances FOR STATISTICS must come through here.
+-- Read public.plate_appearances directly only to inspect the raw scorebook.
+-- ============================================================
+
+create view public.v_scored_plate_appearances with (security_invoker = true) as
+select pa.*
+from public.plate_appearances pa
+join public.game_events se on se.id = pa.start_event_id and se.undone_at is null
+left join public.game_events re on re.id = pa.result_event_id
+where pa.is_complete
+  and (re.id is null or re.undone_at is null);
+
+-- ============================================================
 -- Helper: which pitcher was responsible for each play?
 -- Resolved by finding the pitching appearance for the FIELDING team whose
 -- entry event precedes the play and whose exit event does not.
@@ -29,6 +57,19 @@
 -- `pitching_appearances_one_active` (unique on (game_id, team_id) where
 -- exited_event_id is null) guarantees at most one open appearance per team
 -- per game, so this seq window cannot match two appearances at once.
+--
+-- KNOWN LIMIT, DELIBERATE: the join to half_innings below is an INNER join, so
+-- a play whose event carries a null half_inning_id drops out of this view, and
+-- therefore out of every pitching aggregate built on it — outs_recorded, ip, r,
+-- er, era, whip — silently, with no error and no row.
+--
+-- An outer join is not the fix. Without a half inning there is no fielding
+-- team, and without a fielding team there is no pitching appearance to match,
+-- so the row would come back with a null pitcher_id and be useless to every
+-- consumer. Valid scoring data always attaches a play to a half inning (the
+-- composite FK on game_events makes a cross-game reference impossible, though
+-- it permits a null one), so this bites only on malformed data — where a silent
+-- zero is the accepted cost of refusing to invent an attribution.
 -- ============================================================
 
 create view public.v_play_pitcher with (security_invoker = true) as
@@ -59,6 +100,13 @@ where ent.seq <= e.seq
 
 -- ============================================================
 -- Batting
+--
+-- RATE COLUMNS ARE PER GAME AND ARE NOT SUMMABLE. avg, obp, slg and ops are
+-- computed from this game's counts alone. A season line means summing the
+-- COMPONENT COUNTS — h, ab, bb, hbp, sf, singles, doubles, triples, hr — and
+-- recomputing the ratios from those totals. Averaging the per-game averages
+-- weights a one-at-bat game the same as a five-at-bat game and yields a
+-- plausible-looking wrong number, which is the worst kind.
 -- ============================================================
 
 create view public.v_batting_stats with (security_invoker = true) as
@@ -90,21 +138,7 @@ with counted as (
       ('strikeout_swinging','strikeout_looking','strikeout_dropped_third'))    as k,
     count(*) filter (where pa.result = 'sac_fly')     as sf,
     coalesce(sum(pa.rbi), 0)                          as rbi
-  from public.plate_appearances pa
-  -- SHARED UNDO PREDICATE (1 of 3). v_batting_stats, v_pitching_stats' `batters`
-  -- CTE and v_linescore's hits lateral must all gate a plate appearance the same
-  -- way, or the batting line and the box score disagree. Gating only on the start
-  -- event would keep counting a hit whose RESULT event was undone — "undo the last
-  -- play", the most common undo there is. Gating only on the result event would
-  -- keep counting a PA whose start was undone.
-  -- The rule: a PA counts iff its START event is not undone AND its RESULT event
-  -- is either absent or not undone. The result join is a LEFT join because
-  -- result_event_id is nullable (it is `on delete set null`) even where
-  -- is_complete is true; an inner join would silently drop those rows.
-  join public.game_events se on se.id = pa.start_event_id and se.undone_at is null
-  left join public.game_events re on re.id = pa.result_event_id
-  where pa.is_complete
-    and (re.id is null or re.undone_at is null)
+  from public.v_scored_plate_appearances pa
   group by pa.owner_id, pa.game_id, pa.batter_id
 )
 select
@@ -119,6 +153,12 @@ from counted c;
 
 -- ============================================================
 -- Pitching
+--
+-- RATE COLUMNS ARE PER GAME AND ARE NOT SUMMABLE. era and whip describe this
+-- game only. A season ERA is sum(er) * 27 / sum(outs_recorded); a season WHIP
+-- is (sum(bb) + sum(h)) / (sum(outs_recorded) / 3.0). Never the average of the
+-- per-game figures — one shutout inning would count as much as a nine-inning
+-- start.
 --
 -- NOTE ON EARNED RUNS: official rule 9.16 requires reconstructing the inning as
 -- it would have gone without errors. This view does not do that. What it
@@ -185,15 +225,7 @@ batters as (
     -- strike lets the batter reach first.
     count(*) filter (where pa.result in
       ('strikeout_swinging','strikeout_looking','strikeout_dropped_third'))    as k
-  from public.plate_appearances pa
-  -- SHARED UNDO PREDICATE (2 of 3) — must stay identical to the one in
-  -- v_batting_stats' `counted` CTE and v_linescore's hits lateral. See the long
-  -- comment there. If these three drift apart, the batting line and the box score
-  -- can report different totals for the same game.
-  join public.game_events se on se.id = pa.start_event_id and se.undone_at is null
-  left join public.game_events re on re.id = pa.result_event_id
-  where pa.is_complete
-    and (re.id is null or re.undone_at is null)
+  from public.v_scored_plate_appearances pa
   group by pa.owner_id, pa.game_id, pa.pitcher_id
 ),
 pitch_counts as (
@@ -222,6 +254,10 @@ left join pitch_counts pc on pc.game_id = b.game_id and pc.pitcher_id = b.pitche
 
 -- ============================================================
 -- Fielding
+--
+-- RATE COLUMN IS PER GAME AND IS NOT SUMMABLE. fielding_pct describes this game
+-- only. A season figure is sum(po + a) / sum(po + a + e), never the average of
+-- the per-game percentages.
 -- ============================================================
 
 create view public.v_fielding_stats with (security_invoker = true) as
@@ -269,16 +305,8 @@ left join lateral (
 ) r on true
 left join lateral (
   select count(*) as hits
-  from public.plate_appearances pa
-  -- SHARED UNDO PREDICATE (3 of 3) — must stay identical to the one in
-  -- v_batting_stats' `counted` CTE and v_pitching_stats' `batters` CTE. See the
-  -- long comment there. This site used to gate on the result event alone while
-  -- the other two gated on the start event alone, so undoing just one of the two
-  -- events made the batting line and the linescore disagree about the same hit.
-  join public.game_events se on se.id = pa.start_event_id and se.undone_at is null
-  left join public.game_events re on re.id = pa.result_event_id
-  where pa.half_inning_id = hi.id and pa.is_complete
-    and (re.id is null or re.undone_at is null)
+  from public.v_scored_plate_appearances pa
+  where pa.half_inning_id = hi.id
     and pa.result in ('single','double','triple','home_run')
 ) h on true
 left join lateral (
@@ -338,6 +366,7 @@ left join lateral (
 ) rest on true;
 
 -- Views need their own select grant; they are not covered by the table grants.
-grant select on public.v_play_pitcher, public.v_batting_stats, public.v_pitching_stats,
+grant select on public.v_scored_plate_appearances, public.v_play_pitcher,
+                public.v_batting_stats, public.v_pitching_stats,
                 public.v_fielding_stats, public.v_linescore, public.v_pitcher_workload
   to authenticated;

@@ -27,12 +27,14 @@
 -- ============================================================
 
 begin;
-select plan(43);
+select plan(45);
 
 -- Dates derived from timestamptz (v_pitcher_workload) must not depend on the
 -- machine's local zone, or eligible_to_pitch_on drifts by a day.
 set local timezone = 'UTC';
 
+select has_view('public', 'v_scored_plate_appearances',
+                'v_scored_plate_appearances exists - the single undo predicate');
 select has_view('public', 'v_play_pitcher',     'v_play_pitcher exists');
 select has_view('public', 'v_batting_stats',    'v_batting_stats exists');
 select has_view('public', 'v_pitching_stats',   'v_pitching_stats exists');
@@ -462,6 +464,7 @@ select is(
 
 set local request.jwt.claims = '{"sub":"99999999-9999-9999-9999-999999999999","role":"authenticated"}';
 
+select is((select count(*)::int from public.v_scored_plate_appearances), 0, 'v_scored_plate_appearances leaks nothing to another authenticated user');
 select is((select count(*)::int from public.v_play_pitcher),     0, 'v_play_pitcher leaks nothing to another authenticated user');
 select is((select count(*)::int from public.v_batting_stats),    0, 'v_batting_stats leaks nothing to another authenticated user');
 select is((select count(*)::int from public.v_pitching_stats),   0, 'v_pitching_stats leaks nothing to another authenticated user');
