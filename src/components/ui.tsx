@@ -1,0 +1,276 @@
+import type { PropsWithChildren } from 'react';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+  type TextInputProps,
+} from 'react-native';
+
+import { ThemedText } from '@/components/themed-text';
+import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+
+/** Minimum touch target on a phone. */
+export const MIN_TOUCH = 44;
+
+export function PrimaryButton({
+  label,
+  onPress,
+  disabled,
+  loading,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  loading?: boolean;
+}) {
+  const theme = useTheme();
+  const inactive = disabled || loading;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!inactive, busy: !!loading }}
+      disabled={inactive}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.primary,
+        { backgroundColor: theme.accent },
+        (pressed || inactive) && styles.dim,
+      ]}>
+      {loading ? (
+        <ActivityIndicator color="#ffffff" />
+      ) : (
+        <ThemedText style={styles.primaryText}>{label}</ThemedText>
+      )}
+    </Pressable>
+  );
+}
+
+/** Text button for navigation headers (Save, Cancel, +). */
+export function HeaderButton({
+  label,
+  accessibilityLabel,
+  onPress,
+  disabled,
+  bold,
+}: {
+  label: string;
+  accessibilityLabel?: string;
+  onPress: () => void;
+  disabled?: boolean;
+  bold?: boolean;
+}) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled: !!disabled }}
+      disabled={disabled}
+      hitSlop={8}
+      onPress={onPress}
+      style={({ pressed }) => [styles.header, (pressed || disabled) && styles.dim]}>
+      <ThemedText
+        style={{ color: theme.accent, fontSize: label === '+' ? 28 : 17, fontWeight: bold ? '700' : '500' }}>
+        {label}
+      </ThemedText>
+    </Pressable>
+  );
+}
+
+export function EmptyState({
+  title,
+  body,
+  actionLabel,
+  onAction,
+}: {
+  title: string;
+  body: string;
+  actionLabel: string;
+  onAction: () => void;
+}) {
+  return (
+    <View style={styles.empty}>
+      <ThemedText type="subtitle" style={styles.center}>
+        {title}
+      </ThemedText>
+      <ThemedText themeColor="textSecondary" style={styles.center}>
+        {body}
+      </ThemedText>
+      <PrimaryButton label={actionLabel} onPress={onAction} />
+    </View>
+  );
+}
+
+export function ErrorText({ children }: PropsWithChildren) {
+  const theme = useTheme();
+  return (
+    <ThemedText type="small" style={{ color: theme.danger }} accessibilityRole="alert">
+      {children}
+    </ThemedText>
+  );
+}
+
+export function LoadingState() {
+  return (
+    <View style={styles.empty}>
+      <ActivityIndicator accessibilityLabel="Loading" />
+    </View>
+  );
+}
+
+export function ListError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <View style={styles.empty}>
+      <ErrorText>{message}</ErrorText>
+      <PrimaryButton label="Try again" onPress={onRetry} />
+    </View>
+  );
+}
+
+export function TextField({
+  label,
+  error,
+  ...input
+}: TextInputProps & { label: string; error?: string | null }) {
+  const theme = useTheme();
+  return (
+    <View style={styles.field}>
+      <ThemedText type="smallBold">{label}</ThemedText>
+      <TextInput
+        accessibilityLabel={label}
+        placeholderTextColor={theme.textSecondary}
+        style={[
+          styles.input,
+          { backgroundColor: theme.backgroundElement, color: theme.text },
+          error ? { borderColor: theme.danger } : null,
+        ]}
+        {...input}
+      />
+      {error ? <ErrorText>{error}</ErrorText> : null}
+    </View>
+  );
+}
+
+/** Single-choice chips. Tapping the selected chip clears it when `allowClear` is set. */
+export function ChipGroup<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  allowClear = true,
+}: {
+  label: string;
+  options: readonly T[];
+  value: T | null;
+  onChange: (next: T | null) => void;
+  allowClear?: boolean;
+}) {
+  const theme = useTheme();
+  return (
+    <View style={styles.field}>
+      <ThemedText type="smallBold">{label}</ThemedText>
+      <View style={styles.chips} accessibilityRole="radiogroup">
+        {options.map((option) => {
+          const selected = option === value;
+          return (
+            <Pressable
+              key={option}
+              accessibilityRole="radio"
+              accessibilityLabel={`${label} ${option}`}
+              accessibilityState={{ selected }}
+              onPress={() => onChange(selected && allowClear ? null : option)}
+              style={({ pressed }) => [
+                styles.chip,
+                { backgroundColor: selected ? theme.accent : theme.backgroundElement },
+                pressed && styles.dim,
+              ]}>
+              <ThemedText style={{ color: selected ? '#ffffff' : theme.text, fontWeight: '600' }}>
+                {option}
+              </ThemedText>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+/** Scrollable form body that keeps focused fields clear of the keyboard. */
+export function FormScreen({ children }: PropsWithChildren) {
+  const theme = useTheme();
+  return (
+    <KeyboardAvoidingView
+      style={[styles.flex, { backgroundColor: theme.background }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView
+        style={styles.flex}
+        contentContainerStyle={styles.form}
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag">
+        {children}
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  primary: {
+    minHeight: MIN_TOUCH,
+    borderRadius: Spacing.two,
+    paddingHorizontal: Spacing.four,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  primaryText: { color: '#ffffff', fontWeight: '600' },
+  dim: { opacity: 0.5 },
+  header: {
+    minHeight: MIN_TOUCH,
+    minWidth: MIN_TOUCH,
+    paddingHorizontal: Spacing.two,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  empty: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.three,
+    padding: Spacing.four,
+  },
+  center: { textAlign: 'center' },
+  field: { gap: Spacing.two },
+  input: {
+    minHeight: MIN_TOUCH,
+    borderRadius: Spacing.two,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    fontSize: 16,
+  },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  chip: {
+    minHeight: MIN_TOUCH,
+    minWidth: MIN_TOUCH,
+    paddingHorizontal: Spacing.three,
+    borderRadius: Spacing.two,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  form: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+    padding: Spacing.three,
+    gap: Spacing.three,
+  },
+});

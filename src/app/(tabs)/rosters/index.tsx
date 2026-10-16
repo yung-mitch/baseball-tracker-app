@@ -1,0 +1,93 @@
+import { Stack, useRouter } from 'expo-router';
+import { FlatList, Pressable, StyleSheet } from 'react-native';
+
+import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
+import { EmptyState, HeaderButton, ListError, LoadingState, MIN_TOUCH } from '@/components/ui';
+import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { useTeams } from '@/lib/roster-api';
+
+export default function RostersScreen() {
+  const router = useRouter();
+  const theme = useTheme();
+  const { data, isPending, isError, error, refetch, isRefetching } = useTeams();
+
+  const newTeam = () => router.push('/rosters/new-team');
+
+  let body;
+  if (isPending) {
+    body = <LoadingState />;
+  } else if (isError) {
+    body = <ListError message={error.message} onRetry={() => void refetch()} />;
+  } else if (data.length === 0) {
+    body = (
+      <EmptyState
+        title="Add your first team"
+        body="Teams hold the players you pick from when you set up a game."
+        actionLabel="Add team"
+        onAction={newTeam}
+      />
+    );
+  } else {
+    body = (
+      <FlatList
+        data={data}
+        keyExtractor={(team) => team.id}
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={styles.list}
+        onRefresh={() => void refetch()}
+        refreshing={isRefetching}
+        renderItem={({ item }) => (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={item.name}
+            onPress={() => router.push({ pathname: '/rosters/team/[id]', params: { id: item.id } })}
+            style={({ pressed }) => [
+              styles.row,
+              { backgroundColor: theme.backgroundElement },
+              pressed && styles.pressed,
+            ]}>
+            <ThemedText style={styles.name}>{item.name}</ThemedText>
+            {item.shortName ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                {item.shortName}
+              </ThemedText>
+            ) : null}
+          </Pressable>
+        )}
+      />
+    );
+  }
+
+  return (
+    <ThemedView style={styles.flex}>
+      <Stack.Screen
+        options={{
+          headerRight: () => <HeaderButton label="+" accessibilityLabel="New team" onPress={newTeam} />,
+        }}
+      />
+      {body}
+    </ThemedView>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  list: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+    padding: Spacing.three,
+    gap: Spacing.two,
+  },
+  row: {
+    minHeight: MIN_TOUCH,
+    borderRadius: Spacing.two,
+    padding: Spacing.three,
+    gap: Spacing.one,
+    justifyContent: 'center',
+  },
+  pressed: { opacity: 0.6 },
+  name: { fontWeight: '600' },
+});
