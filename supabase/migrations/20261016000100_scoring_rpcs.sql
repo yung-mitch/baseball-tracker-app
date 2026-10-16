@@ -13,6 +13,7 @@
 -- UNDO: every count, out, runner and score below is derived from events with
 -- `undone_at is null`. Nothing is cached in a column that undo would have to
 -- remember to rewind, so an undo is simply an UPDATE of game_events.undone_at.
+-- That includes whether a plate appearance is open: see _open_pa.
 --
 -- GRANTS: the three public functions are granted to `authenticated` only. The
 -- `_` helpers are revoked from public and anon. They ARE executable by
@@ -182,12 +183,20 @@ end;
 $$;
 
 -- The plate appearance in progress, or a null row when none is open.
+--
+-- Open = its start event is live AND it is not complete, where complete means
+-- the same thing it means in v_scored_plate_appearances: is_complete with a
+-- result event that is absent or not undone. Undoing the pa_end event of a walk
+-- or strikeout therefore reopens the PA (its live pitches give the count back)
+-- with no column to rewind; _close_pa then overwrites result/result_event_id.
 create function public._open_pa(p_game_id uuid)
 returns public.plate_appearances language sql stable set search_path = public, pg_temp as $$
   select pa.*
     from public.plate_appearances pa
     join public.game_events se on se.id = pa.start_event_id and se.undone_at is null
-   where pa.game_id = p_game_id and not pa.is_complete
+    left join public.game_events re on re.id = pa.result_event_id
+   where pa.game_id = p_game_id
+     and (not pa.is_complete or re.undone_at is not null)
    order by pa.pa_number_in_game desc
    limit 1;
 $$;
@@ -253,9 +262,8 @@ begin
     raise exception 'not a free-base result: %', p_result using errcode = '22023';
   end if;
 
-  select * into v_pa from public.plate_appearances
-   where id = p_pa_id and game_id = p_game_id and not is_complete;
-  if not found then
+  v_pa := public._open_pa(p_game_id);
+  if v_pa.id is distinct from p_pa_id then
     raise exception 'no open plate appearance %', p_pa_id using errcode = '55000';
   end if;
 

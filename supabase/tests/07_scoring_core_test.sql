@@ -9,13 +9,15 @@
 --   g5 runner on 2nd only + ball four
 --   g6 an undone pitch no longer counts
 --   g7 never started (record_pitch must refuse)
+--   g8 undoing a walk reopens the plate appearance
+--   g9 undoing a strikeout reopens the plate appearance
 --
 -- Everything below the fixtures runs as `authenticated`, because the RPCs are
 -- SECURITY INVOKER and RLS (owner_id = auth.uid()) must hold for every write.
 -- ============================================================
 
 begin;
-select plan(60);
+select plan(72);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 values ('00000000-0000-0000-0000-000000000000','11111111-1111-1111-1111-111111111111',
@@ -38,7 +40,7 @@ select ('60000000-0000-0000-0000-00000000000' || n)::uuid,
        '11111111-1111-1111-1111-111111111111',
        '22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333',
        'scheduled', '{}'::jsonb
-from generate_series(1, 7) as n;
+from generate_series(1, 9) as n;
 
 -- Full 9-man lineups for both teams in every game. Batting order 1 pitches
 -- (slot 'P'), which keeps the fixture small; nothing here depends on it.
@@ -398,6 +400,71 @@ select is(public.get_game_state('60000000-0000-0000-0000-000000000006')->>'pitch
           '1', 'an undone pitch is not counted in pitch_number_in_pa');
 select is(public.record_pitch('60000000-0000-0000-0000-000000000006', 'ball')->>'balls',
           '2', 'recording after an undo does not collide with the undone pitch number');
+
+-- ============================================================
+-- g8: undoing ball four reopens the plate appearance
+-- ============================================================
+select public.start_game('60000000-0000-0000-0000-000000000008');
+do $$
+begin
+  for i in 1..4 loop
+    perform public.record_pitch('60000000-0000-0000-0000-000000000008', 'ball');
+  end loop;
+end $$;
+
+-- Undo the 4th ball and the pa_end event that closed the walk.
+update public.game_events set undone_at = now()
+ where id in (select p.event_id from public.pitches p
+                join public.plate_appearances pa on pa.id = p.plate_appearance_id
+               where pa.game_id = '60000000-0000-0000-0000-000000000008' and p.pitch_number = 4
+              union
+              select pa.result_event_id from public.plate_appearances pa
+               where pa.game_id = '60000000-0000-0000-0000-000000000008');
+
+select is(public.get_game_state('60000000-0000-0000-0000-000000000008')->>'pa_open',
+          'true', 'undoing ball four reopens the plate appearance');
+select is(public.get_game_state('60000000-0000-0000-0000-000000000008')->>'balls',
+          '3', 'undoing ball four restores the 3-0 count');
+select is(public.get_game_state('60000000-0000-0000-0000-000000000008')->'batter'->>'batting_order',
+          '1', 'undoing ball four keeps the same batter at the plate');
+select is(public.get_game_state('60000000-0000-0000-0000-000000000008')->'runners'->'first',
+          'null'::jsonb, 'undoing ball four takes the batter back off first base');
+
+select is(public.record_pitch('60000000-0000-0000-0000-000000000008', 'ball')->'runners'->>'first',
+          'a0000000-0000-0000-0000-000000000001', 're-walking the batter after the undo puts him on first again');
+select is(public.get_game_state('60000000-0000-0000-0000-000000000008')->>'pa_open',
+          'false', 'and the plate appearance is closed again');
+
+-- ============================================================
+-- g9: undoing strike three reopens the plate appearance
+-- ============================================================
+select public.start_game('60000000-0000-0000-0000-000000000009');
+select public.record_pitch('60000000-0000-0000-0000-000000000009', 'called_strike');
+select public.record_pitch('60000000-0000-0000-0000-000000000009', 'swinging_strike');
+select public.record_pitch('60000000-0000-0000-0000-000000000009', 'swinging_strike');
+
+update public.game_events set undone_at = now()
+ where id in (select p.event_id from public.pitches p
+                join public.plate_appearances pa on pa.id = p.plate_appearance_id
+               where pa.game_id = '60000000-0000-0000-0000-000000000009' and p.pitch_number = 3
+              union
+              select pa.result_event_id from public.plate_appearances pa
+               where pa.game_id = '60000000-0000-0000-0000-000000000009');
+
+select is(public.get_game_state('60000000-0000-0000-0000-000000000009')->>'pa_open',
+          'true', 'undoing strike three reopens the plate appearance');
+select is(public.get_game_state('60000000-0000-0000-0000-000000000009')->>'strikes',
+          '2', 'undoing strike three restores the two-strike count');
+select is(public.get_game_state('60000000-0000-0000-0000-000000000009')->>'outs',
+          '0', 'undoing strike three takes the out back');
+select is(public.get_game_state('60000000-0000-0000-0000-000000000009')->'batter'->>'batting_order',
+          '1', 'undoing strike three keeps the same batter at the plate');
+
+select is(public.record_pitch('60000000-0000-0000-0000-000000000009', 'called_strike')->>'outs',
+          '1', 'striking the batter out again after the undo records one out');
+select is((select pa.result from public.plate_appearances pa
+            where pa.game_id = '60000000-0000-0000-0000-000000000009' and pa.pa_number_in_game = 1),
+          'strikeout_looking', 'the reopened plate appearance closes with the new result');
 
 -- ============================================================
 -- Guards
