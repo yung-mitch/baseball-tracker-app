@@ -1,8 +1,10 @@
 import {
+  type BallInPlayArgs,
   createGameAndStart,
   endGame,
   fetchGameState,
   fetchPlayerMap,
+  recordBallInPlay,
   recordFreeBase,
   recordPitch,
   undoLast,
@@ -389,5 +391,101 @@ describe('scoring RPCs', () => {
 
     client.rpc.mockResolvedValueOnce({ data: null, error: { message: 'nothing to undo' } });
     await expect(undoLast('g1')).rejects.toThrow('Could not undo. nothing to undo');
+  });
+});
+
+describe('recordBallInPlay', () => {
+  const STATE_AFTER = { ...FRESH_STATE, outs: 1, pa_open: false };
+  const ADVANCES = [
+    { runner_id: 'b', from_base: 0, to_base: 1, is_out: false, advance_reason: 'hit' },
+    { runner_id: 'r1', from_base: 1, to_base: 3, is_out: false, advance_reason: 'hit' },
+  ] as const;
+
+  it('calls record_ball_in_play with every argument and returns the parsed state', async () => {
+    client.rpc.mockResolvedValueOnce({ data: STATE_AFTER, error: null });
+
+    await expect(
+      recordBallInPlay('g1', {
+        result: 'single',
+        battedBallType: 'line',
+        zone: { zone_x: 0.4, zone_y: 0.6 },
+        landing: { landing_x: 0.25, landing_y: 0.75 },
+        advances: [...ADVANCES],
+        rbi: 0,
+      })
+    ).resolves.toEqual(STATE_AFTER);
+
+    expect(client.rpc).toHaveBeenCalledWith('record_ball_in_play', {
+      p_game_id: 'g1',
+      p_result: 'single',
+      p_batted_ball_type: 'line',
+      p_zone_x: 0.4,
+      p_zone_y: 0.6,
+      p_landing_x: 0.25,
+      p_landing_y: 0.75,
+      p_advances: ADVANCES,
+      p_rbi: 0,
+    });
+  });
+
+  it('sends nulls when the pitch zone or the landing spot is absent, and keeps the ball type', async () => {
+    client.rpc.mockResolvedValueOnce({ data: STATE_AFTER, error: null });
+
+    await recordBallInPlay('g1', {
+      result: 'flyout',
+      battedBallType: 'fly',
+      zone: null,
+      landing: null,
+      advances: [],
+      rbi: 1,
+    });
+
+    expect(client.rpc).toHaveBeenLastCalledWith('record_ball_in_play', {
+      p_game_id: 'g1',
+      p_result: 'flyout',
+      p_batted_ball_type: 'fly',
+      p_zone_x: null,
+      p_zone_y: null,
+      p_landing_x: null,
+      p_landing_y: null,
+      p_advances: [],
+      p_rbi: 1,
+    });
+  });
+
+  it('passes pitch zone values outside 0..1 through unclamped', async () => {
+    client.rpc.mockResolvedValueOnce({ data: STATE_AFTER, error: null });
+
+    await recordBallInPlay('g1', {
+      result: 'groundout',
+      battedBallType: 'ground',
+      zone: { zone_x: 1.2, zone_y: -0.3 },
+      landing: null,
+      advances: [],
+      rbi: 0,
+    });
+
+    expect(client.rpc).toHaveBeenLastCalledWith(
+      'record_ball_in_play',
+      expect.objectContaining({ p_zone_x: 1.2, p_zone_y: -0.3 })
+    );
+  });
+
+  it('surfaces a server error and a malformed payload', async () => {
+    const args: BallInPlayArgs = {
+      result: 'single',
+      battedBallType: 'ground',
+      zone: null,
+      landing: null,
+      advances: [],
+      rbi: 0,
+    };
+    client.rpc.mockResolvedValueOnce({ data: null, error: { message: 'two runners cannot be on base 2' } });
+    await expect(recordBallInPlay('g1', args)).rejects.toThrow(
+      'Could not record the at-bat. two runners cannot be on base 2'
+    );
+
+    client.rpc.mockResolvedValueOnce({ data: { status: 'in_progress' }, error: null });
+    await expect(recordBallInPlay('g1', args)).rejects.toThrow('Invalid game state');
   });
 });

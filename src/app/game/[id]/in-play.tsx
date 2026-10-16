@@ -1,0 +1,462 @@
+import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { useRef, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { Field } from '@/components/Field';
+import { RunnerRow } from '@/components/RunnerRow';
+import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
+import { ErrorText, ListError, LoadingState, MIN_TOUCH, PrimaryButton } from '@/components/ui';
+import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import {
+  advancesProblem,
+  buildAtBat,
+  suggestAdvances,
+  type Advance,
+  type Result,
+} from '@/lib/advances';
+import type { FieldPoint } from '@/lib/coords';
+import {
+  useGameState,
+  usePlayerMap,
+  useRecordBallInPlay,
+  type BattedBallType,
+  type PitchZone,
+} from '@/lib/game-api';
+import { formatHalfInning, ordinal, type GameState, type LineupSpot, type PlayerInfo } from '@/lib/game-state';
+
+const RETRY_HINT = 'Tap Confirm at-bat again to retry.';
+
+const RESULTS: readonly { result: Result; label: string; spoken: string }[] = [
+  { result: 'single', label: '1B', spoken: 'Single' },
+  { result: 'double', label: '2B', spoken: 'Double' },
+  { result: 'triple', label: '3B', spoken: 'Triple' },
+  { result: 'home_run', label: 'HR', spoken: 'Home run' },
+  { result: 'groundout', label: 'Ground out', spoken: 'Ground out' },
+  { result: 'flyout', label: 'Fly out', spoken: 'Fly out' },
+  { result: 'reached_on_error', label: 'Error', spoken: 'Reached on error' },
+  { result: 'fielders_choice', label: "Fielder's choice", spoken: "Fielder's choice" },
+];
+
+const BALL_TYPES: readonly { type: BattedBallType; label: string }[] = [
+  { type: 'ground', label: 'Ground' },
+  { type: 'line', label: 'Line' },
+  { type: 'fly', label: 'Fly' },
+  { type: 'popup', label: 'Pop up' },
+  { type: 'bunt', label: 'Bunt' },
+];
+
+/** The ball type a result most likely means; the scorer can override it. */
+const DEFAULT_BALL_TYPE: Record<Result, BattedBallType> = {
+  single: 'ground',
+  double: 'ground',
+  triple: 'ground',
+  home_run: 'ground',
+  groundout: 'ground',
+  flyout: 'fly',
+  reached_on_error: 'ground',
+  fielders_choice: 'ground',
+};
+
+/** "Sam Reed" -> "Sam R." so a name fits beside the runner's choices. */
+function shortName(full: string | undefined): string {
+  if (!full) return 'Unknown player';
+  const parts = full.trim().split(/\s+/);
+  if (parts.length < 2) return parts[0];
+  return `${parts[0]} ${parts[parts.length - 1][0]}.`;
+}
+
+function numberParam(value: string | string[] | undefined): number | null {
+  const raw = Array.isArray(value) ? value[0] : value;
+  if (raw === undefined || raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+export default function InPlayScreen() {
+  const params = useLocalSearchParams<{ id: string; zone_x?: string; zone_y?: string }>();
+  const id = params.id;
+  const router = useRouter();
+  const state = useGameState(id);
+  const players = usePlayerMap(id);
+
+  // Both coordinates, or neither: a half-marked pitch location is not a location.
+  const zoneX = numberParam(params.zone_x);
+  const zoneY = numberParam(params.zone_y);
+  const zone: PitchZone | null = zoneX !== null && zoneY !== null ? { zone_x: zoneX, zone_y: zoneY } : null;
+
+  // Back writes nothing: it only returns to the pitch screen.
+  const goBack = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace(`/game/${id}/pitch` as Href);
+  };
+
+  let title = 'Ball in play';
+  let subtitle: string | null = null;
+  let body;
+  if (state.isPending || players.isPending) {
+    body = <LoadingState />;
+  } else if (state.isError || players.isError) {
+    const failed = [state, players].filter((q) => q.isError);
+    const message = failed.find((q) => q.error)?.error?.message ?? 'Could not load the game.';
+    body = <ListError message={message} onRetry={() => failed.forEach((q) => void q.refetch())} />;
+  } else if (state.data.status !== 'in_progress' || !state.data.batter) {
+    body = (
+      <View style={styles.message}>
+        <ThemedText type="subtitle" style={styles.centered}>
+          Nothing to score
+        </ThemedText>
+        <ThemedText themeColor="textSecondary" style={styles.centered}>
+          {state.data.status === 'in_progress'
+            ? 'There is no batter up right now.'
+            : 'This game is not in progress, so no at-bat can be recorded.'}
+        </ThemedText>
+        <PrimaryButton label="Back to game" onPress={() => router.dismissTo(`/game/${id}` as Href)} />
+      </View>
+    );
+  } else {
+    const batter = state.data.batter;
+    title = `${batter.batting_order}. ${players.data.get(batter.player_id)?.name ?? 'Unknown player'}`;
+    const s = state.data;
+    subtitle =
+      (s.inning !== null && s.half !== null ? `${formatHalfInning(s.inning, s.half)} · ` : '') +
+      `${s.outs} ${s.outs === 1 ? 'out' : 'outs'}`;
+    body = (
+      <InPlayForm gameId={id} state={s} batter={batter} players={players.data} zone={zone} />
+    );
+  }
+
+  return (
+    <ThemedView style={styles.flex}>
+      <SafeAreaView style={styles.flex}>
+        <View style={styles.column}>
+          <View style={styles.header}>
+            <BackButton onPress={goBack} />
+            <View style={styles.flex}>
+              {subtitle ? (
+                <ThemedText type="smallBold" themeColor="textSecondary" numberOfLines={1}>
+                  {subtitle}
+                </ThemedText>
+              ) : null}
+              <ThemedText style={styles.title} numberOfLines={1} accessibilityRole="header">
+                {title}
+              </ThemedText>
+            </View>
+          </View>
+          {body}
+        </View>
+      </SafeAreaView>
+    </ThemedView>
+  );
+}
+
+function InPlayForm({
+  gameId,
+  state,
+  batter,
+  players,
+  zone,
+}: {
+  gameId: string;
+  state: GameState;
+  batter: LineupSpot;
+  players: ReadonlyMap<string, PlayerInfo>;
+  zone: PitchZone | null;
+}) {
+  const router = useRouter();
+  const recordBallInPlay = useRecordBallInPlay(gameId);
+
+  const [result, setResult] = useState<Result | null>(null);
+  const [ballTypeChoice, setBallTypeChoice] = useState<BattedBallType | null>(null);
+  const [landing, setLanding] = useState<FieldPoint | null>(null);
+  const [skipped, setSkipped] = useState(false);
+  const [advances, setAdvances] = useState<Advance[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  // Set synchronously so a second press in the same tick cannot start a second request.
+  const busy = useRef(false);
+
+  const ballType = ballTypeChoice ?? (result ? DEFAULT_BALL_TYPE[result] : null);
+  const pending = recordBallInPlay.isPending;
+
+  // Choosing a different result re-runs the suggestion; edits persist until the next change.
+  const selectResult = (next: Result) => {
+    if (next === result) return;
+    setResult(next);
+    setAdvances(suggestAdvances(next, state.runners, batter.player_id));
+  };
+
+  const setAdvance = (index: number, next: Advance) =>
+    setAdvances((rows) => rows.map((row, i) => (i === index ? next : row)));
+
+  const labelFor = (advance: Advance): string => {
+    const name = shortName(players.get(advance.runner_id)?.name);
+    return advance.from_base === 0 ? `Batter: ${name}` : `On ${ordinal(advance.from_base)}: ${name}`;
+  };
+
+  const problem = result ? advancesProblem(advances, state.outs) : null;
+  const blocker = !result
+    ? 'Choose a result.'
+    : !landing && !skipped
+      ? 'Tap the field to mark where the ball was hit, or skip the location.'
+      : problem;
+
+  const confirm = () => {
+    if (busy.current || pending || blocker !== null || !result || !ballType) return;
+    busy.current = true;
+    setError(null);
+    const built = buildAtBat(result, advances, state.outs);
+    recordBallInPlay.mutate(
+      {
+        result: built.result,
+        battedBallType: ballType,
+        zone,
+        landing,
+        advances: built.advances,
+        rbi: built.rbi,
+      },
+      {
+        // The cache already holds the new state; go back to the overview (two screens up).
+        onSuccess: () => router.dismissTo(`/game/${gameId}` as Href),
+        onError: (e: Error) => setError(`${e.message} ${RETRY_HINT}`),
+        onSettled: () => {
+          busy.current = false;
+        },
+      }
+    );
+  };
+
+  // Room for the batter plus every occupied base, so choosing a result does not shift the layout.
+  const rowCount = 1 + [state.runners.first, state.runners.second, state.runners.third].filter(Boolean).length;
+
+  return (
+    <View style={styles.form}>
+      <View style={styles.sectionHeader}>
+        <ThemedText type="smallBold" themeColor="textSecondary" style={styles.flex}>
+          Where did it go
+        </ThemedText>
+        <TextLink
+          label={skipped ? 'Add location' : 'Skip location'}
+          disabled={pending}
+          onPress={() => {
+            setSkipped(!skipped);
+            setLanding(null);
+          }}
+        />
+      </View>
+
+      <Field
+        value={landing}
+        onChange={(next) => {
+          if (pending) return;
+          setLanding(next);
+          setSkipped(false);
+        }}
+      />
+
+      <ThemedText type="smallBold" themeColor="textSecondary">
+        Result
+      </ThemedText>
+      <View style={styles.grid}>
+        {RESULTS.map((r) => (
+          <ChoiceButton
+            key={r.result}
+            label={r.label}
+            accessibilityLabel={r.spoken}
+            selected={result === r.result}
+            disabled={pending}
+            onPress={() => selectResult(r.result)}
+            style={styles.resultCell}
+          />
+        ))}
+      </View>
+
+      <View style={styles.ballRow}>
+        <ThemedText type="smallBold" themeColor="textSecondary" style={styles.ballLabel}>
+          Ball type
+        </ThemedText>
+        <View style={styles.ballChoices} accessibilityRole="radiogroup" accessibilityLabel="Ball type">
+          {BALL_TYPES.map((b) => (
+            <ChoiceButton
+              key={b.type}
+              label={b.label}
+              accessibilityLabel={`Ball type ${b.label}`}
+              selected={ballType === b.type}
+              disabled={pending}
+              onPress={() => setBallTypeChoice(b.type)}
+              style={styles.ballCell}
+              radio
+            />
+          ))}
+        </View>
+      </View>
+
+      <ThemedText type="smallBold" themeColor="textSecondary">
+        Runners
+      </ThemedText>
+      <View style={[styles.runners, { minHeight: rowCount * MIN_TOUCH + (rowCount - 1) * Spacing.one }]}>
+        {result ? (
+          advances.map((advance, i) => (
+            <RunnerRow
+              key={advance.runner_id}
+              label={labelFor(advance)}
+              advance={advance}
+              onChange={(next) => setAdvance(i, next)}
+            />
+          ))
+        ) : (
+          <ThemedText type="small" themeColor="textSecondary">
+            Choose a result and the runners are filled in for you. Change any that moved differently.
+          </ThemedText>
+        )}
+      </View>
+
+      {error ? <ErrorText>{error}</ErrorText> : null}
+      {blocker ? (
+        <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">
+          {blocker}
+        </ThemedText>
+      ) : null}
+      <PrimaryButton
+        label="Confirm at-bat"
+        onPress={confirm}
+        disabled={blocker !== null}
+        loading={pending}
+      />
+    </View>
+  );
+}
+
+function BackButton({ onPress }: { onPress: () => void }) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Back"
+      hitSlop={8}
+      onPress={onPress}
+      style={({ pressed }) => [styles.back, pressed && styles.dim]}>
+      <ThemedText style={{ color: theme.accent, fontSize: 17, fontWeight: '600' }}>‹ Back</ThemedText>
+    </Pressable>
+  );
+}
+
+function TextLink({
+  label,
+  onPress,
+  disabled,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled }}
+      disabled={disabled}
+      hitSlop={8}
+      onPress={onPress}
+      style={styles.link}>
+      <ThemedText type="smallBold" style={{ color: theme.accent }}>
+        {label}
+      </ThemedText>
+    </Pressable>
+  );
+}
+
+/** A single choice. The selected one is filled, bold and carries a check mark, not just a colour. */
+function ChoiceButton({
+  label,
+  accessibilityLabel,
+  selected,
+  disabled,
+  onPress,
+  style,
+  radio,
+}: {
+  label: string;
+  accessibilityLabel: string;
+  selected: boolean;
+  disabled: boolean;
+  onPress: () => void;
+  style: object;
+  radio?: boolean;
+}) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      accessibilityRole={radio ? 'radio' : 'button'}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ selected, disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.choice,
+        style,
+        {
+          backgroundColor: selected ? theme.accent : theme.backgroundElement,
+          borderColor: selected ? theme.accent : theme.backgroundSelected,
+        },
+        (pressed || disabled) && styles.dim,
+      ]}>
+      <ThemedText
+        numberOfLines={2}
+        style={[
+          styles.choiceText,
+          { color: selected ? '#ffffff' : theme.text, fontWeight: selected ? '800' : '500' },
+          selected && styles.underline,
+        ]}>
+        {selected ? `✓ ${label}` : label}
+      </ThemedText>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  column: {
+    flex: 1,
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+    paddingHorizontal: Spacing.three,
+    gap: Spacing.one,
+  },
+  form: { flex: 1, gap: Spacing.two, paddingBottom: Spacing.two },
+  message: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.three,
+    padding: Spacing.four,
+  },
+  centered: { textAlign: 'center' },
+  header: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: MIN_TOUCH },
+  title: { fontSize: 18, lineHeight: 22, fontWeight: '700' },
+  back: { minHeight: MIN_TOUCH, minWidth: MIN_TOUCH, justifyContent: 'center' },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 28 },
+  link: { minHeight: 28, justifyContent: 'center' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one },
+  resultCell: { flexBasis: '23%', flexGrow: 1 },
+  ballRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  ballLabel: { width: 60 },
+  ballChoices: { flex: 1, flexDirection: 'row', gap: Spacing.one },
+  ballCell: { flex: 1 },
+  choice: {
+    minHeight: MIN_TOUCH,
+    minWidth: MIN_TOUCH,
+    borderRadius: Spacing.two,
+    borderWidth: 1,
+    paddingHorizontal: Spacing.half,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  choiceText: { fontSize: 13, lineHeight: 16, textAlign: 'center' },
+  underline: { textDecorationLine: 'underline' },
+  runners: { gap: Spacing.one },
+  dim: { opacity: 0.5 },
+});

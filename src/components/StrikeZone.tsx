@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
 import Svg, { Circle, Line, Rect } from 'react-native-svg';
 
+import { tapPoint } from '@/components/tap-point';
 import { useTheme } from '@/hooks/use-theme';
 import { zoneFromTap, type Rect as RectBox, type Size, type ZonePoint } from '@/lib/coords';
 
@@ -36,21 +37,6 @@ export function describeZone(value: ZonePoint | null): string {
     .filter(Boolean)
     .join(' ');
   return `Marked outside the strike zone, ${where}`;
-}
-
-/** Tap position inside the pressable, from a native touch or a web click. */
-function tapPoint(event: GestureResponderEvent): { x: number; y: number } | null {
-  const native = event.nativeEvent as unknown as {
-    locationX?: number;
-    locationY?: number;
-    offsetX?: number;
-    offsetY?: number;
-  };
-  const x = native.locationX ?? native.offsetX;
-  const y = native.locationY ?? native.offsetY;
-  return typeof x === 'number' && typeof y === 'number' && Number.isFinite(x) && Number.isFinite(y)
-    ? { x, y }
-    : null;
 }
 
 /**

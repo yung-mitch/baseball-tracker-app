@@ -5,6 +5,8 @@ import {
   type UseQueryResult,
 } from '@tanstack/react-query';
 
+import type { Advance, SentResult } from '@/lib/advances';
+import type { FieldPoint } from '@/lib/coords';
 import { parseGameState, type GameState, type PlayerInfo } from '@/lib/game-state';
 import { gamesKey } from '@/lib/games-api';
 import { newId } from '@/lib/ids';
@@ -309,6 +311,39 @@ export async function recordFreeBase(
   return parseGameState(data);
 }
 
+export type BattedBallType = 'ground' | 'line' | 'fly' | 'popup' | 'bunt';
+
+export type BallInPlayArgs = {
+  /** The result as sent: a groundout that retires two or three is already double_play / triple_play. */
+  result: SentResult;
+  battedBallType: BattedBallType;
+  /** Where the pitch crossed the plate, from the pitch screen; null when it was not marked. */
+  zone: PitchZone | null;
+  /** Where the ball landed, 0..1 over the field drawing; null when the scorer skipped it. */
+  landing: FieldPoint | null;
+  advances: Advance[];
+  rbi: number;
+};
+
+export async function recordBallInPlay(gameId: string, play: BallInPlayArgs): Promise<GameState> {
+  const args = {
+    p_game_id: gameId,
+    p_result: play.result,
+    p_batted_ball_type: play.battedBallType,
+    ...zoneParams(play.zone),
+    p_landing_x: play.landing?.landing_x ?? null,
+    p_landing_y: play.landing?.landing_y ?? null,
+    p_advances: play.advances,
+    p_rbi: play.rbi,
+  };
+  const { data, error } = await supabase.rpc(
+    'record_ball_in_play',
+    args as unknown as Parameters<typeof supabase.rpc<'record_ball_in_play'>>[1]
+  );
+  if (error) throw new Error(`Could not record the at-bat. ${messageOf(error)}`);
+  return parseGameState(data);
+}
+
 export async function undoLast(gameId: string): Promise<GameState> {
   const { data, error } = await supabase.rpc('undo_last', { p_game_id: gameId });
   if (error) throw new Error(`Could not undo. ${messageOf(error)}`);
@@ -339,6 +374,10 @@ export function useRecordFreeBase(gameId: string) {
   return useStateMutation(gameId, (vars: { kind: FreeBaseKind; zone: PitchZone | null }) =>
     recordFreeBase(gameId, vars.kind, vars.zone)
   );
+}
+
+export function useRecordBallInPlay(gameId: string) {
+  return useStateMutation(gameId, (play: BallInPlayArgs) => recordBallInPlay(gameId, play));
 }
 
 export function useUndoLast(gameId: string) {

@@ -9,6 +9,8 @@ export default function GameLayout() {
     <Stack screenOptions={{ headerShown: true }}>
       <Stack.Screen name="index" options={{ title: 'Game', headerBackTitle: 'Games' }} />
       <Stack.Screen name="pitch" options={{ title: 'Pitch', headerBackTitle: 'Game' }} />
+      {/* The in-play screen draws its own header (batter and Back) to leave the room to the field. */}
+      <Stack.Screen name="in-play" options={{ title: 'Ball in play', headerShown: false }} />
     </Stack>
   );
 }

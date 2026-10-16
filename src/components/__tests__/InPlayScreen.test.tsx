@@ -1,0 +1,394 @@
+import { act, fireEvent, render } from '@testing-library/react-native';
+
+import InPlayScreen from '@/app/game/[id]/in-play';
+import { FIELD_LABEL, FIELD_VIEW } from '@/components/Field';
+import { useGameState, usePlayerMap, useRecordBallInPlay } from '@/lib/game-api';
+import type { GameState } from '@/lib/game-state';
+
+const mockBack = jest.fn();
+const mockReplace = jest.fn();
+const mockDismissTo = jest.fn();
+let mockCanGoBack = true;
+let mockParams: Record<string, string> = { id: 'g1', zone_x: '1.2', zone_y: '0.5' };
+
+jest.mock('expo-router', () => ({
+  useLocalSearchParams: () => mockParams,
+  useRouter: () => ({
+    back: mockBack,
+    replace: mockReplace,
+    dismissTo: mockDismissTo,
+    canGoBack: () => mockCanGoBack,
+  }),
+}));
+jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/lib/game-api', () => ({
+  useGameState: jest.fn(),
+  usePlayerMap: jest.fn(),
+  useRecordBallInPlay: jest.fn(),
+}));
+
+const mocked = {
+  state: useGameState as jest.Mock,
+  players: usePlayerMap as jest.Mock,
+  record: useRecordBallInPlay as jest.Mock,
+};
+
+const LIVE: GameState = {
+  status: 'in_progress',
+  inning: 3,
+  half: 'top',
+  outs: 0,
+  balls: 1,
+  strikes: 1,
+  fouls: 0,
+  score: { home: 0, away: 0 },
+  linescore: [],
+  runners: { first: 'r1', second: null, third: null },
+  batting_team_id: 'away',
+  fielding_team_id: 'home',
+  batter: { player_id: 'a-4', batting_order: 4 },
+  on_deck: { player_id: 'a-5', batting_order: 5 },
+  in_hole: null,
+  pa_open: true,
+  pitch_number_in_pa: 2,
+};
+
+type Callbacks = {
+  onSuccess: (s: GameState) => void;
+  onError: (e: Error) => void;
+  onSettled: () => void;
+};
+type SentAdvance = { runner_id: string; to_base: number | null; is_out: boolean };
+const mutate = jest.fn();
+
+function setup(state: Partial<GameState> = {}, pending = false) {
+  mocked.state.mockReturnValue({ isPending: false, isError: false, data: { ...LIVE, ...state } });
+  mocked.players.mockReturnValue({
+    isPending: false,
+    isError: false,
+    data: new Map([
+      ['a-4', { name: 'Ann Ace', jersey: '4' }],
+      ['r1', { name: 'Sam Reed', jersey: '9' }],
+      ['r2', { name: 'Pat Moss', jersey: null }],
+      ['r3', { name: 'Lou Vance', jersey: null }],
+    ]),
+  });
+  mocked.record.mockReturnValue({ mutate, isPending: pending });
+}
+
+const callbacks = () => mutate.mock.calls[0][1] as Callbacks;
+const sentArgs = () => mutate.mock.calls[0][0];
+
+type Utils = Awaited<ReturnType<typeof render>>;
+const tapField = (utils: Utils, x: number, y: number) =>
+  fireEvent.press(utils.getByLabelText(FIELD_LABEL), { nativeEvent: { locationX: x, locationY: y } });
+const isDisabled = (el: { props: { accessibilityState?: { disabled?: boolean } } }) =>
+  !!el.props.accessibilityState?.disabled;
+const isSelected = (el: { props: { accessibilityState?: { selected?: boolean } } }) =>
+  !!el.props.accessibilityState?.selected;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockCanGoBack = true;
+  mockParams = { id: 'g1', zone_x: '1.2', zone_y: '0.5' };
+});
+
+describe('InPlayScreen', () => {
+  it('shows the batter, the situation and a row for the batter and each runner', async () => {
+    setup();
+    const { getByText, getByLabelText, queryByLabelText } = await render(<InPlayScreen />);
+    await fireEvent.press(getByLabelText('Single'));
+
+    expect(getByText('4. Ann Ace')).toBeTruthy();
+    expect(getByText('Top 3rd · 0 outs')).toBeTruthy();
+    expect(getByLabelText('Batter: Ann A. to 1st')).toBeTruthy();
+    expect(getByLabelText('On 1st: Sam R. to 2nd')).toBeTruthy();
+    expect(queryByLabelText(/On 2nd/)).toBeNull();
+  });
+
+  it('records a single with a runner on first: one RPC with the zone, the landing and both advances', async () => {
+    setup();
+    const utils = await render(<InPlayScreen />);
+
+    await tapField(utils, FIELD_VIEW.width * 0.25, FIELD_VIEW.height * 0.5);
+    await fireEvent.press(utils.getByLabelText('Single'));
+    // The suggestion for a single moves him to 2nd; the scorer says he went to 3rd.
+    await fireEvent.press(utils.getByLabelText('On 1st: Sam R. to 3rd'));
+    await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+
+    expect(mutate).toHaveBeenCalledTimes(1);
+    expect(sentArgs()).toEqual({
+      result: 'single',
+      battedBallType: 'ground',
+      zone: { zone_x: 1.2, zone_y: 0.5 },
+      landing: { landing_x: 0.25, landing_y: 0.5 },
+      advances: [
+        { runner_id: 'a-4', from_base: 0, to_base: 1, is_out: false, advance_reason: 'hit' },
+        { runner_id: 'r1', from_base: 1, to_base: 3, is_out: false, advance_reason: 'hit' },
+      ],
+      rbi: 0,
+    });
+  });
+
+  it('uses the suggested advance for the runner when the scorer does not change it', async () => {
+    setup();
+    const utils = await render(<InPlayScreen />);
+
+    await tapField(utils, 100, 100);
+    await fireEvent.press(utils.getByLabelText('Double'));
+    await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+
+    expect(sentArgs().advances.map((a: SentAdvance) => a.to_base)).toEqual([2, 3]);
+  });
+
+  it('goes back two screens to the overview after the at-bat is recorded', async () => {
+    setup();
+    const utils = await render(<InPlayScreen />);
+    await tapField(utils, 100, 100);
+    await fireEvent.press(utils.getByLabelText('Single'));
+    await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+
+    await act(async () => callbacks().onSuccess({ ...LIVE, pa_open: false }));
+
+    expect(mockDismissTo).toHaveBeenCalledWith('/game/g1');
+  });
+
+  it('records exactly one at-bat when Confirm is pressed twice in the same tick', async () => {
+    setup();
+    const utils = await render(<InPlayScreen />);
+    await tapField(utils, 100, 100);
+    await fireEvent.press(utils.getByLabelText('Single'));
+    const confirm = utils.getByLabelText('Confirm at-bat');
+
+    // Both presses run before React re-renders, as with a fast double tap. Pressable's
+    // host click handler is called directly because fireEvent.press is asynchronous.
+    const click = { stopPropagation: () => {}, nativeEvent: {} };
+    await act(async () => {
+      confirm.props.onClick(click);
+      confirm.props.onClick(click);
+    });
+
+    expect(mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it('Back writes nothing and returns to the pitch screen', async () => {
+    setup();
+    const { getByLabelText } = await render(<InPlayScreen />);
+
+    await fireEvent.press(getByLabelText('Back'));
+
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it('Back falls back to replacing the route when there is no history', async () => {
+    mockCanGoBack = false;
+    setup();
+    const { getByLabelText } = await render(<InPlayScreen />);
+
+    await fireEvent.press(getByLabelText('Back'));
+
+    expect(mockReplace).toHaveBeenCalledWith('/game/g1/pitch');
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
+  describe('Confirm at-bat', () => {
+    it('is disabled, with a reason, until a result is chosen', async () => {
+      setup();
+      const { getByLabelText, getByText } = await render(<InPlayScreen />);
+
+      expect(isDisabled(getByLabelText('Confirm at-bat'))).toBe(true);
+      expect(getByText('Choose a result.')).toBeTruthy();
+    });
+
+    it('is disabled until the location is marked or skipped', async () => {
+      setup();
+      const utils = await render(<InPlayScreen />);
+
+      await fireEvent.press(utils.getByLabelText('Single'));
+      expect(isDisabled(utils.getByLabelText('Confirm at-bat'))).toBe(true);
+      expect(utils.getByText(/Tap the field to mark where the ball was hit/)).toBeTruthy();
+
+      await tapField(utils, 100, 100);
+      expect(isDisabled(utils.getByLabelText('Confirm at-bat'))).toBe(false);
+    });
+
+    it('sends null landing coordinates when the location is skipped, and still sends the ball type', async () => {
+      setup();
+      const utils = await render(<InPlayScreen />);
+
+      await fireEvent.press(utils.getByLabelText('Fly out'));
+      await fireEvent.press(utils.getByLabelText('Skip location'));
+      expect(isDisabled(utils.getByLabelText('Confirm at-bat'))).toBe(false);
+      await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+
+      expect(sentArgs()).toEqual(
+        expect.objectContaining({ result: 'flyout', battedBallType: 'fly', landing: null })
+      );
+    });
+
+    it('is disabled while a request is in flight', async () => {
+      setup({}, true);
+      const { getByLabelText } = await render(<InPlayScreen />);
+
+      expect(isDisabled(getByLabelText('Confirm at-bat'))).toBe(true);
+      expect(isDisabled(getByLabelText('Single'))).toBe(true);
+    });
+
+    it('is disabled with a reason when two runners would share a base', async () => {
+      setup();
+      const utils = await render(<InPlayScreen />);
+      await tapField(utils, 100, 100);
+      await fireEvent.press(utils.getByLabelText('Single'));
+      // Sam stays on 1st while the batter is also on 1st.
+      await fireEvent.press(utils.getByLabelText('On 1st: Sam R. stays'));
+
+      expect(isDisabled(utils.getByLabelText('Confirm at-bat'))).toBe(true);
+      expect(utils.getByText('Two runners cannot end on the same base.')).toBeTruthy();
+    });
+  });
+
+  describe('runner rows', () => {
+    it('are reset when the result changes, and keep manual edits until then', async () => {
+      setup();
+      const { getByLabelText } = await render(<InPlayScreen />);
+
+      await fireEvent.press(getByLabelText('Single'));
+      await fireEvent.press(getByLabelText('On 1st: Sam R. is out'));
+      expect(isSelected(getByLabelText('On 1st: Sam R. is out'))).toBe(true);
+
+      // The same result again does not reset the edit.
+      await fireEvent.press(getByLabelText('Single'));
+      expect(isSelected(getByLabelText('On 1st: Sam R. is out'))).toBe(true);
+
+      // A different result resets to that result's suggestion (a double moves him to 3rd).
+      await fireEvent.press(getByLabelText('Double'));
+      expect(isSelected(getByLabelText('On 1st: Sam R. is out'))).toBe(false);
+      expect(isSelected(getByLabelText('On 1st: Sam R. to 3rd'))).toBe(true);
+      expect(isSelected(getByLabelText('Batter: Ann A. to 2nd'))).toBe(true);
+    });
+
+    it('label every occupied base with the player name', async () => {
+      setup({ runners: { first: 'r1', second: 'r2', third: 'r3' } });
+      const { getByLabelText } = await render(<InPlayScreen />);
+      await fireEvent.press(getByLabelText('Ground out'));
+
+      expect(getByLabelText('On 1st: Sam R. stays')).toBeTruthy();
+      expect(getByLabelText('On 2nd: Pat M. stays')).toBeTruthy();
+      expect(getByLabelText('On 3rd: Lou V. stays')).toBeTruthy();
+      expect(getByLabelText('Batter: Ann A. is out')).toBeTruthy();
+    });
+  });
+
+  describe('ball type', () => {
+    it('defaults from the result and can be overridden', async () => {
+      setup();
+      const utils = await render(<InPlayScreen />);
+
+      await fireEvent.press(utils.getByLabelText('Fly out'));
+      expect(isSelected(utils.getByLabelText('Ball type Fly'))).toBe(true);
+
+      await fireEvent.press(utils.getByLabelText('Ball type Pop up'));
+      await tapField(utils, 100, 100);
+      await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+
+      expect(sentArgs().battedBallType).toBe('popup');
+    });
+  });
+
+  describe('double plays and the third out', () => {
+    it('sends double_play when the batter and a runner are both out on a groundout', async () => {
+      setup();
+      const utils = await render(<InPlayScreen />);
+      await tapField(utils, 100, 100);
+      await fireEvent.press(utils.getByLabelText('Ground out'));
+      await fireEvent.press(utils.getByLabelText('On 1st: Sam R. is out'));
+      await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+
+      expect(sentArgs().result).toBe('double_play');
+      expect(sentArgs().rbi).toBe(0);
+      expect(sentArgs().advances.filter((a: SentAdvance) => a.is_out)).toHaveLength(2);
+    });
+
+    it('does not let a run score on a ground out that makes the third out', async () => {
+      setup({ outs: 2, runners: { first: null, second: null, third: 'r3' } });
+      const utils = await render(<InPlayScreen />);
+      await tapField(utils, 100, 100);
+      await fireEvent.press(utils.getByLabelText('Ground out'));
+      await fireEvent.press(utils.getByLabelText('On 3rd: Lou V. scores'));
+      await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+
+      const r3 = sentArgs().advances.find((a: SentAdvance) => a.runner_id === 'r3');
+      expect(r3.to_base).toBe(3);
+      expect(sentArgs().rbi).toBe(0);
+    });
+
+    it('counts the RBI on a home run with runners on', async () => {
+      setup({ runners: { first: 'r1', second: null, third: 'r3' } });
+      const utils = await render(<InPlayScreen />);
+      await tapField(utils, 100, 40);
+      await fireEvent.press(utils.getByLabelText('Home run'));
+      await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+
+      expect(sentArgs().rbi).toBe(3);
+    });
+  });
+
+  it('passes no zone when none came from the pitch screen', async () => {
+    mockParams = { id: 'g1' };
+    setup();
+    const utils = await render(<InPlayScreen />);
+    await tapField(utils, 100, 100);
+    await fireEvent.press(utils.getByLabelText('Single'));
+    await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+
+    expect(sentArgs().zone).toBeNull();
+  });
+
+  it('shows the error and allows another try', async () => {
+    setup();
+    const utils = await render(<InPlayScreen />);
+    await tapField(utils, 100, 100);
+    await fireEvent.press(utils.getByLabelText('Single'));
+    await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+
+    await act(async () => {
+      const cb = callbacks();
+      cb.onError(new Error('Could not record the at-bat. boom'));
+      cb.onSettled();
+    });
+
+    expect(
+      utils.getByText('Could not record the at-bat. boom Tap Confirm at-bat again to retry.')
+    ).toBeTruthy();
+    await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+    expect(mutate).toHaveBeenCalledTimes(2);
+    expect(mockDismissTo).not.toHaveBeenCalled();
+  });
+
+  it('explains a game that is not in progress and offers a way back', async () => {
+    setup({ status: 'final', batter: null, inning: null, half: null });
+    const { getByText, getByLabelText, queryByLabelText } = await render(<InPlayScreen />);
+
+    expect(getByText('Nothing to score')).toBeTruthy();
+    expect(queryByLabelText('Single')).toBeNull();
+    await fireEvent.press(getByLabelText('Back to game'));
+    expect(mockDismissTo).toHaveBeenCalledWith('/game/g1');
+  });
+
+  it('shows the error with a retry when loading fails', async () => {
+    setup();
+    const refetch = jest.fn();
+    mocked.state.mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error('Could not load the game. boom'),
+      refetch,
+    });
+    const { getByText, getByLabelText } = await render(<InPlayScreen />);
+
+    expect(getByText('Could not load the game. boom')).toBeTruthy();
+    await fireEvent.press(getByLabelText('Try again'));
+    expect(refetch).toHaveBeenCalled();
+  });
+});
