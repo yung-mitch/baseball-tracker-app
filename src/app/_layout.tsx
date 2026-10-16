@@ -1,32 +1,48 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
-import { supabase } from '@/lib/supabase';
+import { AuthProvider, useSession } from '@/lib/auth';
+import { AppQueryClientProvider } from '@/lib/query-client';
 
 SplashScreen.preventAutoHideAsync();
 
-export default function TabLayout() {
+export default function RootLayout() {
   const colorScheme = useColorScheme();
 
-  // TEMPORARY smoke check: proves the Supabase client module loads on device
-  // without crashing Metro. Remove before shipping real features.
+  return (
+    <AuthProvider>
+      <AppQueryClientProvider>
+        <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+          <RootNavigator />
+        </ThemeProvider>
+      </AppQueryClientProvider>
+    </AuthProvider>
+  );
+}
+
+function RootNavigator() {
+  const { session, loading } = useSession();
+
   useEffect(() => {
-    supabase.auth.getSession().then(({ error }) => {
-      console.log(
-        '[supabase] client initialized',
-        error ? `(getSession error: ${error.message})` : 'OK'
-      );
-    });
-  }, []);
+    if (!loading) {
+      SplashScreen.hide();
+    }
+  }, [loading]);
+
+  // Keep the splash screen up until the stored session is resolved so signed-in
+  // users never see a flash of the sign-in screen.
+  if (loading) return null;
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Protected guard={!!session}>
+        <Stack.Screen name="(tabs)" />
+      </Stack.Protected>
+      <Stack.Protected guard={!session}>
+        <Stack.Screen name="(auth)/sign-in" />
+      </Stack.Protected>
+    </Stack>
   );
 }

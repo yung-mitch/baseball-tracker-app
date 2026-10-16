@@ -2,6 +2,7 @@ import 'react-native-url-polyfill/auto'
 import 'react-native-get-random-values'
 
 import { createClient } from '@supabase/supabase-js'
+import type { Database } from '@/lib/database.types'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as SecureStore from 'expo-secure-store'
 import * as aesjs from 'aes-js'
@@ -63,7 +64,7 @@ const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY!
 // APIs. Expo Router statically renders the web build on the server (no
 // `window`), and AsyncStorage's web shim isn't SSR-safe — so on web we defer
 // to supabase-js's own SSR-safe default storage instead of our native store.
-export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
   auth: {
     storage: Platform.OS === 'web' ? undefined : new LargeSecureStore(),
     autoRefreshToken: true,
