@@ -263,3 +263,84 @@ export function useEndGame() {
       ]),
   });
 }
+
+// ---------------------------------------------------------------------------
+// Scoring: pitches, free bases, undo
+// ---------------------------------------------------------------------------
+
+export type PitchOutcome = 'ball' | 'called_strike' | 'swinging_strike' | 'foul' | 'foul_tip';
+export type FreeBaseKind = 'intentional_walk' | 'hbp';
+/** Zone-relative pitch location (see src/lib/coords.ts); null when it was not marked. */
+export type PitchZone = { zone_x: number; zone_y: number };
+
+/**
+ * The generated RPC types model the optional zone params as `number | undefined`, but
+ * the functions take SQL nulls, which is what "no location" must send.
+ */
+function zoneParams(zone: PitchZone | null) {
+  return { p_zone_x: zone?.zone_x ?? null, p_zone_y: zone?.zone_y ?? null };
+}
+
+export async function recordPitch(
+  gameId: string,
+  outcome: PitchOutcome,
+  zone: PitchZone | null
+): Promise<GameState> {
+  const args = { p_game_id: gameId, p_outcome: outcome, ...zoneParams(zone) };
+  const { data, error } = await supabase.rpc(
+    'record_pitch',
+    args as unknown as Parameters<typeof supabase.rpc<'record_pitch'>>[1]
+  );
+  if (error) throw new Error(`Could not record the pitch. ${messageOf(error)}`);
+  return parseGameState(data);
+}
+
+export async function recordFreeBase(
+  gameId: string,
+  kind: FreeBaseKind,
+  zone: PitchZone | null
+): Promise<GameState> {
+  const args = { p_game_id: gameId, p_kind: kind, ...zoneParams(zone) };
+  const { data, error } = await supabase.rpc(
+    'record_free_base',
+    args as unknown as Parameters<typeof supabase.rpc<'record_free_base'>>[1]
+  );
+  if (error) throw new Error(`Could not record that. ${messageOf(error)}`);
+  return parseGameState(data);
+}
+
+export async function undoLast(gameId: string): Promise<GameState> {
+  const { data, error } = await supabase.rpc('undo_last', { p_game_id: gameId });
+  if (error) throw new Error(`Could not undo. ${messageOf(error)}`);
+  return parseGameState(data);
+}
+
+/** Puts the new state in the cache straight away, then refetches the game queries. */
+function useStateMutation<TVars>(gameId: string, mutationFn: (vars: TVars) => Promise<GameState>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn,
+    onSuccess: (state) => {
+      queryClient.setQueryData(gameStateKey(gameId), state);
+      // Background refetches: the cache already holds the new state, so do not wait on them.
+      void queryClient.invalidateQueries({ queryKey: gameStateKey(gameId) });
+      void queryClient.invalidateQueries({ queryKey: gamesKey() });
+    },
+  });
+}
+
+export function useRecordPitch(gameId: string) {
+  return useStateMutation(gameId, (vars: { outcome: PitchOutcome; zone: PitchZone | null }) =>
+    recordPitch(gameId, vars.outcome, vars.zone)
+  );
+}
+
+export function useRecordFreeBase(gameId: string) {
+  return useStateMutation(gameId, (vars: { kind: FreeBaseKind; zone: PitchZone | null }) =>
+    recordFreeBase(gameId, vars.kind, vars.zone)
+  );
+}
+
+export function useUndoLast(gameId: string) {
+  return useStateMutation(gameId, () => undoLast(gameId));
+}

@@ -8,6 +8,7 @@ export default function GameLayout() {
   return (
     <Stack screenOptions={{ headerShown: true }}>
       <Stack.Screen name="index" options={{ title: 'Game', headerBackTitle: 'Games' }} />
+      <Stack.Screen name="pitch" options={{ title: 'Pitch', headerBackTitle: 'Game' }} />
     </Stack>
   );
 }

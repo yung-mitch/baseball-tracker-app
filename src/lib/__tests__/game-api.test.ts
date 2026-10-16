@@ -1,4 +1,12 @@
-import { createGameAndStart, endGame, fetchGameState, fetchPlayerMap } from '@/lib/game-api';
+import {
+  createGameAndStart,
+  endGame,
+  fetchGameState,
+  fetchPlayerMap,
+  recordFreeBase,
+  recordPitch,
+  undoLast,
+} from '@/lib/game-api';
 import type { LineupSlot } from '@/lib/lineup';
 import { supabase } from '@/lib/supabase';
 
@@ -306,5 +314,80 @@ describe('fetchPlayerMap', () => {
     );
 
     await expect(fetchPlayerMap('g1')).rejects.toThrow('slots boom');
+  });
+});
+
+describe('scoring RPCs', () => {
+  const STATE_AFTER = { ...FRESH_STATE, balls: 1, pa_open: true, pitch_number_in_pa: 1 };
+
+  it('recordPitch sends null zone params when no location was chosen and returns the parsed state', async () => {
+    client.rpc.mockResolvedValueOnce({ data: STATE_AFTER, error: null });
+
+    await expect(recordPitch('g1', 'ball', null)).resolves.toEqual(STATE_AFTER);
+    expect(client.rpc).toHaveBeenCalledWith('record_pitch', {
+      p_game_id: 'g1',
+      p_outcome: 'ball',
+      p_zone_x: null,
+      p_zone_y: null,
+    });
+  });
+
+  it('recordPitch passes the zone as given, including values outside 0..1', async () => {
+    client.rpc.mockResolvedValue({ data: STATE_AFTER, error: null });
+
+    await recordPitch('g1', 'swinging_strike', { zone_x: 1.2, zone_y: 0.5 });
+    expect(client.rpc).toHaveBeenLastCalledWith('record_pitch', {
+      p_game_id: 'g1',
+      p_outcome: 'swinging_strike',
+      p_zone_x: 1.2,
+      p_zone_y: 0.5,
+    });
+
+    await recordPitch('g1', 'foul_tip', { zone_x: -0.5, zone_y: 1.5 });
+    expect(client.rpc).toHaveBeenLastCalledWith('record_pitch', {
+      p_game_id: 'g1',
+      p_outcome: 'foul_tip',
+      p_zone_x: -0.5,
+      p_zone_y: 1.5,
+    });
+  });
+
+  it('recordPitch surfaces a server error and a malformed payload', async () => {
+    client.rpc.mockResolvedValueOnce({ data: null, error: { message: 'no open game' } });
+    await expect(recordPitch('g1', 'ball', null)).rejects.toThrow(
+      'Could not record the pitch. no open game'
+    );
+
+    client.rpc.mockResolvedValueOnce({ data: { status: 'in_progress' }, error: null });
+    await expect(recordPitch('g1', 'ball', null)).rejects.toThrow('Invalid game state');
+  });
+
+  it('recordFreeBase sends the kind and the zone (null when absent)', async () => {
+    client.rpc.mockResolvedValue({ data: STATE_AFTER, error: null });
+
+    await recordFreeBase('g1', 'intentional_walk', null);
+    expect(client.rpc).toHaveBeenLastCalledWith('record_free_base', {
+      p_game_id: 'g1',
+      p_kind: 'intentional_walk',
+      p_zone_x: null,
+      p_zone_y: null,
+    });
+
+    await recordFreeBase('g1', 'hbp', { zone_x: 0.1, zone_y: 0.9 });
+    expect(client.rpc).toHaveBeenLastCalledWith('record_free_base', {
+      p_game_id: 'g1',
+      p_kind: 'hbp',
+      p_zone_x: 0.1,
+      p_zone_y: 0.9,
+    });
+  });
+
+  it('undoLast calls undo_last and returns the parsed state', async () => {
+    client.rpc.mockResolvedValueOnce({ data: FRESH_STATE, error: null });
+    await expect(undoLast('g1')).resolves.toEqual(FRESH_STATE);
+    expect(client.rpc).toHaveBeenCalledWith('undo_last', { p_game_id: 'g1' });
+
+    client.rpc.mockResolvedValueOnce({ data: null, error: { message: 'nothing to undo' } });
+    await expect(undoLast('g1')).rejects.toThrow('Could not undo. nothing to undo');
   });
 });

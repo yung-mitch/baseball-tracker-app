@@ -1,0 +1,373 @@
+import { act, fireEvent, render } from '@testing-library/react-native';
+
+import PitchScreen, { RESULT_BANNER_MS } from '@/app/game/[id]/pitch';
+import { ZONE_LABEL } from '@/components/StrikeZone';
+import {
+  useGameState,
+  usePlayerMap,
+  useRecordFreeBase,
+  useRecordPitch,
+  useUndoLast,
+} from '@/lib/game-api';
+import type { GameState } from '@/lib/game-state';
+
+const mockPush = jest.fn();
+const mockBack = jest.fn();
+const mockReplace = jest.fn();
+let mockCanGoBack = true;
+
+jest.mock('expo-router', () => ({
+  Stack: { Screen: () => null },
+  useLocalSearchParams: () => ({ id: 'g1' }),
+  useRouter: () => ({
+    push: mockPush,
+    back: mockBack,
+    replace: mockReplace,
+    canGoBack: () => mockCanGoBack,
+  }),
+}));
+jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/lib/game-api', () => ({
+  useGameState: jest.fn(),
+  usePlayerMap: jest.fn(),
+  useRecordPitch: jest.fn(),
+  useRecordFreeBase: jest.fn(),
+  useUndoLast: jest.fn(),
+}));
+
+const mocked = {
+  state: useGameState as jest.Mock,
+  players: usePlayerMap as jest.Mock,
+  pitch: useRecordPitch as jest.Mock,
+  freeBase: useRecordFreeBase as jest.Mock,
+  undo: useUndoLast as jest.Mock,
+};
+
+const LIVE: GameState = {
+  status: 'in_progress',
+  inning: 3,
+  half: 'top',
+  outs: 1,
+  balls: 3,
+  strikes: 2,
+  fouls: 1,
+  score: { home: 0, away: 0 },
+  linescore: [],
+  runners: { first: null, second: null, third: null },
+  batting_team_id: 'away',
+  fielding_team_id: 'home',
+  batter: { player_id: 'a-4', batting_order: 4 },
+  on_deck: { player_id: 'a-5', batting_order: 5 },
+  in_hole: null,
+  pa_open: true,
+  pitch_number_in_pa: 6,
+};
+
+type Callbacks = {
+  onSuccess: (s: GameState) => void;
+  onError: (e: Error) => void;
+  onSettled: () => void;
+};
+
+const pitchMutate = jest.fn();
+const freeBaseMutate = jest.fn();
+const undoMutate = jest.fn();
+
+function setup(
+  state: Partial<GameState> = {},
+  pending: Partial<Record<'pitch' | 'freeBase' | 'undo', boolean>> = {}
+) {
+  mocked.state.mockReturnValue({ isPending: false, isError: false, data: { ...LIVE, ...state } });
+  mocked.players.mockReturnValue({
+    isPending: false,
+    isError: false,
+    data: new Map([['a-4', { name: 'Ann Ace', jersey: '4' }]]),
+  });
+  mocked.pitch.mockReturnValue({ mutate: pitchMutate, isPending: !!pending.pitch });
+  mocked.freeBase.mockReturnValue({ mutate: freeBaseMutate, isPending: !!pending.freeBase });
+  mocked.undo.mockReturnValue({ mutate: undoMutate, isPending: !!pending.undo });
+}
+
+const callbacksOf = (m: jest.Mock) => m.mock.calls[0][1] as Callbacks;
+const tap = (x: number, y: number) => ({ nativeEvent: { locationX: x, locationY: y } });
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockCanGoBack = true;
+});
+
+describe('PitchScreen', () => {
+  it('shows the batter, the count and the outs', async () => {
+    setup();
+    const { getByText, getByLabelText } = await render(<PitchScreen />);
+
+    expect(getByLabelText('At bat: 4, Ann Ace, jersey 4')).toBeTruthy();
+    expect(getByLabelText('Count: 3 balls, 2 strikes, 1 foul')).toBeTruthy();
+    expect(getByText(/1 out$/)).toBeTruthy();
+  });
+
+  it('records exactly one pitch when Ball is pressed twice in the same tick', async () => {
+    setup();
+    const { getByLabelText } = await render(<PitchScreen />);
+    const ball = getByLabelText('Ball');
+
+    // Both presses run before React re-renders, as with a fast double tap. Pressable's
+    // host click handler is called directly because fireEvent.press is asynchronous.
+    const click = { stopPropagation: () => {}, nativeEvent: {} };
+    await act(async () => {
+      ball.props.onClick(click);
+      ball.props.onClick(click);
+    });
+
+    expect(pitchMutate).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends null location when none was marked', async () => {
+    setup();
+    const { getByLabelText } = await render(<PitchScreen />);
+
+    await fireEvent.press(getByLabelText('Foul'));
+
+    expect(pitchMutate).toHaveBeenCalledWith({ outcome: 'foul', zone: null }, expect.any(Object));
+  });
+
+  it('commits the marked location with the outcome, then clears the marker', async () => {
+    setup({ balls: 0, strikes: 0 });
+    const { getByLabelText } = await render(<PitchScreen />);
+
+    // (130, 115) is the centre of the zone; (235, 115) is just outside it on the right.
+    await fireEvent.press(getByLabelText(ZONE_LABEL), tap(235, 115));
+    expect(getByLabelText(ZONE_LABEL).props.accessibilityValue).toEqual({
+      text: 'Marked outside the strike zone, right',
+    });
+    await fireEvent.press(getByLabelText('Called strike'));
+
+    const [vars] = pitchMutate.mock.calls[0] as [
+      { outcome: string; zone: { zone_x: number; zone_y: number } },
+    ];
+    expect(vars.outcome).toBe('called_strike');
+    expect(vars.zone.zone_x).toBeCloseTo(1.2, 10);
+    expect(vars.zone.zone_y).toBeCloseTo(0.5, 10);
+
+    await act(async () => callbacksOf(pitchMutate).onSuccess({ ...LIVE, balls: 0, strikes: 1 }));
+    expect(getByLabelText(ZONE_LABEL).props.accessibilityValue).toEqual({
+      text: 'No location marked',
+    });
+  });
+
+  it('disables every action while a request is in flight', async () => {
+    setup({}, { pitch: true });
+    const { getByLabelText } = await render(<PitchScreen />);
+
+    for (const label of [
+      'Ball',
+      'Called strike',
+      'Swing and miss',
+      'Foul',
+      'In play',
+      'Undo',
+      'Hit by pitch',
+      'Walk',
+    ]) {
+      expect(getByLabelText(label).props.accessibilityState).toEqual(
+        expect.objectContaining({ disabled: true })
+      );
+    }
+    await fireEvent.press(getByLabelText('Ball'));
+    expect(pitchMutate).not.toHaveBeenCalled();
+  });
+
+  describe('when the at-bat ends', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('names a walk on ball four, then returns to the overview', async () => {
+      setup({ strikes: 0 });
+      const { getByLabelText, getByTestId } = await render(<PitchScreen />);
+
+      await fireEvent.press(getByLabelText('Ball'));
+      await act(async () =>
+        callbacksOf(pitchMutate).onSuccess({ ...LIVE, strikes: 0, balls: 0, pa_open: false })
+      );
+
+      expect(getByTestId('result-banner')).toHaveTextContent('Walk');
+      expect(mockBack).not.toHaveBeenCalled();
+      // Nothing can be pressed while the banner is up.
+      expect(getByLabelText('Ball').props.accessibilityState).toEqual(
+        expect.objectContaining({ disabled: true })
+      );
+
+      await act(async () => jest.advanceTimersByTime(RESULT_BANNER_MS));
+      expect(mockBack).toHaveBeenCalledTimes(1);
+    });
+
+    it('names a strikeout with the new out count', async () => {
+      setup({ balls: 0, strikes: 2, outs: 0 });
+      const { getByLabelText, getByText } = await render(<PitchScreen />);
+
+      await fireEvent.press(getByLabelText('Swing and miss'));
+      await act(async () =>
+        callbacksOf(pitchMutate).onSuccess({
+          ...LIVE,
+          balls: 0,
+          strikes: 0,
+          outs: 1,
+          pa_open: false,
+        })
+      );
+
+      expect(getByText('Strikeout. Out 1.')).toBeTruthy();
+    });
+
+    it('does not call a foul with two strikes a strikeout, and stays on the screen', async () => {
+      setup({ balls: 0, strikes: 2 });
+      const { getByLabelText, queryByText } = await render(<PitchScreen />);
+
+      await fireEvent.press(getByLabelText('Foul'));
+      await act(async () => callbacksOf(pitchMutate).onSuccess({ ...LIVE, balls: 0, strikes: 2 }));
+      await act(async () => jest.advanceTimersByTime(RESULT_BANNER_MS * 2));
+
+      expect(queryByText(/Strikeout/)).toBeNull();
+      expect(mockBack).not.toHaveBeenCalled();
+    });
+
+    it('says the side was retired when the half inning changes', async () => {
+      setup({ balls: 0, strikes: 2, outs: 2 });
+      const { getByLabelText, getByText } = await render(<PitchScreen />);
+
+      await fireEvent.press(getByLabelText('Called strike'));
+      await act(async () =>
+        callbacksOf(pitchMutate).onSuccess({
+          ...LIVE,
+          inning: 3,
+          half: 'bottom',
+          outs: 0,
+          balls: 0,
+          strikes: 0,
+          pa_open: false,
+        })
+      );
+
+      expect(getByText('Strikeout. Side retired. Bottom 3rd.')).toBeTruthy();
+    });
+
+    it('falls back to replacing the route when there is nothing to go back to', async () => {
+      mockCanGoBack = false;
+      setup({ strikes: 0 });
+      const { getByLabelText } = await render(<PitchScreen />);
+
+      await fireEvent.press(getByLabelText('Ball'));
+      await act(async () =>
+        callbacksOf(pitchMutate).onSuccess({ ...LIVE, balls: 0, pa_open: false })
+      );
+      await act(async () => jest.advanceTimersByTime(RESULT_BANNER_MS));
+
+      expect(mockBack).not.toHaveBeenCalled();
+      expect(mockReplace).toHaveBeenCalledWith('/game/g1');
+    });
+  });
+
+  it('shows the error and allows another try', async () => {
+    setup();
+    const { getByLabelText, getByText } = await render(<PitchScreen />);
+
+    await fireEvent.press(getByLabelText('Ball'));
+    await act(async () => {
+      const cb = callbacksOf(pitchMutate);
+      cb.onError(new Error('Could not record the pitch. boom'));
+      cb.onSettled();
+    });
+
+    expect(
+      getByText('Could not record the pitch. boom Tap the button again to retry.')
+    ).toBeTruthy();
+    await fireEvent.press(getByLabelText('Ball'));
+    expect(pitchMutate).toHaveBeenCalledTimes(2);
+  });
+
+  it('routes In play with the marked zone as string params and writes nothing', async () => {
+    setup();
+    const { getByLabelText } = await render(<PitchScreen />);
+
+    await fireEvent.press(getByLabelText(ZONE_LABEL), tap(130, 115));
+    await fireEvent.press(getByLabelText('In play'));
+
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/game/[id]/in-play',
+      params: { id: 'g1', zone_x: '0.5', zone_y: '0.5' },
+    });
+    expect(pitchMutate).not.toHaveBeenCalled();
+  });
+
+  it('omits the zone params from In play when no location was chosen', async () => {
+    setup();
+    const { getByLabelText } = await render(<PitchScreen />);
+
+    await fireEvent.press(getByLabelText('In play'));
+
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/game/[id]/in-play',
+      params: { id: 'g1' },
+    });
+  });
+
+  it('Walk is an intentional walk without a zone; Hit by pitch carries the zone', async () => {
+    setup();
+    const { getByLabelText } = await render(<PitchScreen />);
+
+    await fireEvent.press(getByLabelText(ZONE_LABEL), tap(130, 115));
+    await fireEvent.press(getByLabelText('Walk'));
+    expect(freeBaseMutate).toHaveBeenLastCalledWith(
+      { kind: 'intentional_walk', zone: null },
+      expect.any(Object)
+    );
+    await act(async () => {
+      callbacksOf(freeBaseMutate).onSettled();
+    });
+
+    await fireEvent.press(getByLabelText('Hit by pitch'));
+    expect(freeBaseMutate).toHaveBeenLastCalledWith(
+      { kind: 'hbp', zone: { zone_x: 0.5, zone_y: 0.5 } },
+      expect.any(Object)
+    );
+  });
+
+  it('Undo calls undo_last', async () => {
+    setup();
+    const { getByLabelText } = await render(<PitchScreen />);
+
+    await fireEvent.press(getByLabelText('Undo'));
+
+    expect(undoMutate).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains a game that is not in progress and offers a way back', async () => {
+    setup({ status: 'final', batter: null, inning: null, half: null });
+    const { getByText, getByLabelText, queryByLabelText } = await render(<PitchScreen />);
+
+    expect(getByText('Nothing to score')).toBeTruthy();
+    expect(queryByLabelText('Ball')).toBeNull();
+    await fireEvent.press(getByLabelText('Back to game'));
+    expect(mockBack).toHaveBeenCalled();
+  });
+
+  it('shows the error with a retry when loading fails', async () => {
+    setup();
+    const refetch = jest.fn();
+    mocked.state.mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error('Could not load the game. boom'),
+      refetch,
+    });
+    const { getByText, getByLabelText } = await render(<PitchScreen />);
+
+    expect(getByText('Could not load the game. boom')).toBeTruthy();
+    await fireEvent.press(getByLabelText('Try again'));
+    expect(refetch).toHaveBeenCalled();
+  });
+});
