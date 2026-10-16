@@ -163,6 +163,10 @@ begin
     return;
   end if;
 
+  -- No RPC closes a plate appearance as 'inning_ended' (a third out always
+  -- closes the batter's own PA with its real result), so "the last PA's slot"
+  -- never skips a batter. A future abandon-on-the-bases path must not leave a
+  -- PA with that result here without changing this query to ignore it.
   select pa.batting_order into v_last
     from public.plate_appearances pa
     join public.half_innings hi on hi.id = pa.half_inning_id
@@ -238,6 +242,42 @@ returns void language sql set search_path = public, pg_temp as $$
      set result = p_result, result_event_id = p_result_event_id,
          rbi = p_rbi, is_complete = true
    where id = p_pa_id;
+$$;
+
+-- The plate appearance in progress, opening one for the batter at the plate when
+-- none is open. Shared by every RPC that records something a batter does
+-- (pitch, ball in play, hit by pitch, intentional walk) so they cannot disagree
+-- about who is up or which pitcher he faces.
+create function public._ensure_pa(p_game_id uuid)
+returns public.plate_appearances language plpgsql set search_path = public, pg_temp as $$
+declare
+  v_half    public.half_innings;
+  v_pa      public.plate_appearances;
+  v_batter  record;
+  v_pitcher uuid;
+  v_event   uuid;
+begin
+  v_pa := public._open_pa(p_game_id);
+  if v_pa.id is not null then
+    return v_pa;
+  end if;
+
+  v_half := public._current_half(p_game_id);
+  select * into v_batter from public._current_batter(p_game_id);
+  select pitcher_id into v_pitcher from public.pitching_appearances
+   where game_id = p_game_id and team_id = v_half.fielding_team_id and exited_event_id is null;
+  if v_pitcher is null or v_batter.player_id is null then
+    raise exception 'game % has no pitcher or batter available', p_game_id using errcode = '55000';
+  end if;
+
+  v_event := public._new_event(p_game_id, 'pa_start', v_half.id);
+  insert into public.plate_appearances
+    (owner_id, game_id, half_inning_id, start_event_id, batter_id, pitcher_id, batting_order, pa_number_in_game)
+  values (auth.uid(), p_game_id, v_half.id, v_event, v_batter.player_id, v_pitcher, v_batter.batting_order,
+          (select coalesce(max(pa_number_in_game), 0) + 1 from public.plate_appearances where game_id = p_game_id))
+  returning * into v_pa;
+  return v_pa;
+end;
 $$;
 
 -- A batter awarded first base: walk, intentional walk or hit by pitch. Records
@@ -468,8 +508,6 @@ declare
   v_game     public.games;
   v_half     public.half_innings;
   v_pa       public.plate_appearances;
-  v_batter   record;
-  v_pitcher  uuid;
   v_count    record;
   v_pitch_no int;
   v_pa_event uuid;
@@ -489,23 +527,7 @@ begin
   end if;
 
   v_half := public._current_half(p_game_id);
-  v_pa   := public._open_pa(p_game_id);
-
-  if v_pa.id is null then
-    select * into v_batter from public._current_batter(p_game_id);
-    select pitcher_id into v_pitcher from public.pitching_appearances
-     where game_id = p_game_id and team_id = v_half.fielding_team_id and exited_event_id is null;
-    if v_pitcher is null or v_batter.player_id is null then
-      raise exception 'game % has no pitcher or batter available', p_game_id using errcode = '55000';
-    end if;
-
-    v_pa_event := public._new_event(p_game_id, 'pa_start', v_half.id);
-    insert into public.plate_appearances
-      (owner_id, game_id, half_inning_id, start_event_id, batter_id, pitcher_id, batting_order, pa_number_in_game)
-    values (auth.uid(), p_game_id, v_half.id, v_pa_event, v_batter.player_id, v_pitcher, v_batter.batting_order,
-            (select coalesce(max(pa_number_in_game), 0) + 1 from public.plate_appearances where game_id = p_game_id))
-    returning * into v_pa;
-  end if;
+  v_pa   := public._ensure_pa(p_game_id);
 
   select * into v_count from public._pa_count(v_pa.id);
   -- Numbered past undone pitches too: unique (plate_appearance_id, pitch_number).
@@ -541,7 +563,7 @@ revoke execute on function
   public._outs(uuid), public._runners(uuid), public._lineup_slot_after(uuid, uuid, int, int),
   public._current_batter(uuid), public._open_pa(uuid), public._pa_count(uuid),
   public._close_pa(uuid, text, uuid, int), public._record_forced_walk(uuid, uuid, text),
-  public._advance_half_if_three_outs(uuid),
+  public._ensure_pa(uuid), public._advance_half_if_three_outs(uuid),
   public.get_game_state(uuid), public.start_game(uuid),
   public.record_pitch(uuid, text, numeric, numeric)
   from public, anon;
@@ -551,7 +573,7 @@ grant execute on function
   public._outs(uuid), public._runners(uuid), public._lineup_slot_after(uuid, uuid, int, int),
   public._current_batter(uuid), public._open_pa(uuid), public._pa_count(uuid),
   public._close_pa(uuid, text, uuid, int), public._record_forced_walk(uuid, uuid, text),
-  public._advance_half_if_three_outs(uuid),
+  public._ensure_pa(uuid), public._advance_half_if_three_outs(uuid),
   public.get_game_state(uuid), public.start_game(uuid),
   public.record_pitch(uuid, text, numeric, numeric)
   to authenticated;
