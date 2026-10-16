@@ -4,13 +4,16 @@ import {
   useQueryClient,
   type UseQueryResult,
 } from '@tanstack/react-query';
+import { useMemo } from 'react';
 
 import type { Advance, SentResult } from '@/lib/advances';
+import { buildBoxScore, type BattingStatRow, type PitchingStatRow } from '@/lib/box-score';
 import type { FieldPoint } from '@/lib/coords';
 import { parseGameState, type GameState, type PlayerInfo } from '@/lib/game-state';
 import { gamesKey } from '@/lib/games-api';
 import { newId } from '@/lib/ids';
 import { validateLineup, type LineupSlot } from '@/lib/lineup';
+import { substitutionErrorMessage, type SubType } from '@/lib/substitution';
 import { supabase } from '@/lib/supabase';
 
 export type NewGameDraft = {
@@ -128,6 +131,9 @@ export function useStartGame() {
 // ---------------------------------------------------------------------------
 
 export const gameStateKey = (gameId: string) => ['game-state', gameId] as const;
+/** Invalidate after scoring or a substitution so the box score refetches. */
+export const boxScoreKey = (gameId: string) => ['box-score', gameId] as const;
+export const lineupKey = (gameId: string, teamId: string) => ['lineup', gameId, teamId] as const;
 export const gameTeamsKey = (gameId: string) => ['game-teams', gameId] as const;
 /** Invalidate after a substitution so a new player's name resolves. */
 export const gamePlayersKey = (gameId: string) => ['game-players', gameId] as const;
@@ -180,32 +186,65 @@ export function useGameTeams(gameId: string): UseQueryResult<GameTeams> {
 
 export type PlayerMap = ReadonlyMap<string, PlayerInfo>;
 
+/** Who is in a game, which team each plays for, and where they bat and field. */
+export type GameRoster = {
+  players: PlayerMap;
+  /** Player id to the team they play for in this game. */
+  teamOf: ReadonlyMap<string, string>;
+  /** Player id to batting order slot (courtesy runners have none). */
+  orderOf: ReadonlyMap<string, number>;
+  /** Player id to the fielding position they were last given, when known. */
+  positionOf: ReadonlyMap<string, string>;
+};
+
 /**
  * Every player who is in the game, by id: the starting lineups plus anyone brought
  * in by a substitution. Jersey numbers come from the team's roster entries.
  */
-export async function fetchPlayerMap(gameId: string): Promise<PlayerMap> {
+export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
   const [slots, subs] = await Promise.all([
     supabase
       .from('lineup_slots')
-      .select('team_id, player:players!lineup_slots_player_id_fkey(id, first_name, last_name)')
+      .select(
+        'team_id, batting_order, fielding_position, player:players!lineup_slots_player_id_fkey(id, first_name, last_name)'
+      )
       .eq('game_id', gameId),
-    supabase.from('substitutions').select('team_id, player_in_id').eq('game_id', gameId),
+    supabase
+      .from('substitutions')
+      .select('team_id, player_in_id, player_out_id, batting_order, new_position, sub_type, created_at')
+      .eq('game_id', gameId),
   ]);
   if (slots.error) throw new Error(`Could not load the lineups. ${messageOf(slots.error)}`);
   if (subs.error) throw new Error(`Could not load the substitutions. ${messageOf(subs.error)}`);
 
   const names = new Map<string, string>();
   const teamOf = new Map<string, string>();
+  const orderOf = new Map<string, number>();
+  const positionOf = new Map<string, string>();
   for (const slot of slots.data) {
     names.set(slot.player.id, `${slot.player.first_name} ${slot.player.last_name}`);
     teamOf.set(slot.player.id, slot.team_id);
+    orderOf.set(slot.player.id, slot.batting_order);
+    positionOf.set(slot.player.id, slot.fielding_position);
   }
 
   const missingIds = [...new Set(subs.data.map((s) => s.player_in_id))].filter(
     (id) => !names.has(id)
   );
-  for (const sub of subs.data) teamOf.set(sub.player_in_id, sub.team_id);
+  // Oldest first, so a later substitution overrides an earlier one.
+  const chronological = [...subs.data].sort((a, b) =>
+    a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0
+  );
+  for (const sub of chronological) {
+    teamOf.set(sub.player_in_id, sub.team_id);
+    if (sub.sub_type === 'courtesy_runner') continue;
+    if (sub.batting_order !== null && !orderOf.has(sub.player_in_id)) {
+      orderOf.set(sub.player_in_id, sub.batting_order);
+    }
+    const position =
+      sub.new_position ?? (sub.player_out_id ? positionOf.get(sub.player_out_id) : undefined);
+    if (position) positionOf.set(sub.player_in_id, position);
+  }
   if (missingIds.length > 0) {
     const extra = await supabase
       .from('players')
@@ -233,15 +272,31 @@ export async function fetchPlayerMap(gameId: string): Promise<PlayerMap> {
     }
   }
 
-  return new Map(
+  const players: PlayerMap = new Map(
     [...names].map(([id, name]) => [id, { name, jersey: jerseys.get(id) ?? null }] as const)
   );
+  return { players, teamOf, orderOf, positionOf };
 }
+
+export async function fetchPlayerMap(gameId: string): Promise<PlayerMap> {
+  return (await fetchGameRoster(gameId)).players;
+}
+
+/** One cached fetch under `gamePlayersKey` serves both hooks below. */
+export function useGameRoster(gameId: string): UseQueryResult<GameRoster> {
+  return useQuery({
+    queryKey: gamePlayersKey(gameId),
+    queryFn: () => fetchGameRoster(gameId),
+  });
+}
+
+const playersOfRoster = (roster: GameRoster): PlayerMap => roster.players;
 
 export function usePlayerMap(gameId: string): UseQueryResult<PlayerMap> {
   return useQuery({
     queryKey: gamePlayersKey(gameId),
-    queryFn: () => fetchPlayerMap(gameId),
+    queryFn: () => fetchGameRoster(gameId),
+    select: playersOfRoster,
   });
 }
 
@@ -360,6 +415,7 @@ function useStateMutation<TVars>(gameId: string, mutationFn: (vars: TVars) => Pr
       // Background refetches: the cache already holds the new state, so do not wait on them.
       void queryClient.invalidateQueries({ queryKey: gameStateKey(gameId) });
       void queryClient.invalidateQueries({ queryKey: gamesKey() });
+      void queryClient.invalidateQueries({ queryKey: boxScoreKey(gameId) });
     },
   });
 }
@@ -382,4 +438,128 @@ export function useRecordBallInPlay(gameId: string) {
 
 export function useUndoLast(gameId: string) {
   return useStateMutation(gameId, () => undoLast(gameId));
+}
+
+// ---------------------------------------------------------------------------
+// Box score
+// ---------------------------------------------------------------------------
+
+export type BoxScoreStats = { batting: BattingStatRow[]; pitching: PitchingStatRow[] };
+
+export async function fetchBoxScoreStats(gameId: string): Promise<BoxScoreStats> {
+  const [batting, pitching] = await Promise.all([
+    supabase
+      .from('v_batting_stats')
+      .select('player_id, ab, h, rbi, bb, k')
+      .eq('game_id', gameId),
+    supabase
+      .from('v_pitching_stats')
+      .select('player_id, outs_recorded, h, r, er, bb, k, pitches')
+      .eq('game_id', gameId),
+  ]);
+  if (batting.error) throw new Error(`Could not load batting stats. ${messageOf(batting.error)}`);
+  if (pitching.error) throw new Error(`Could not load pitching stats. ${messageOf(pitching.error)}`);
+  return { batting: batting.data, pitching: pitching.data };
+}
+
+type BoxScoreSources = [
+  UseQueryResult<BoxScoreStats>,
+  UseQueryResult<GameRoster>,
+  UseQueryResult<GameTeams>,
+];
+
+/** The box score grouped by team, with the loading and error state of everything behind it. */
+export function useBoxScore(gameId: string) {
+  const stats = useQuery({
+    queryKey: boxScoreKey(gameId),
+    queryFn: () => fetchBoxScoreStats(gameId),
+  });
+  const roster = useGameRoster(gameId);
+  const teams = useGameTeams(gameId);
+
+  const data = useMemo(
+    () =>
+      stats.data && roster.data && teams.data
+        ? buildBoxScore({
+            batting: stats.data.batting,
+            pitching: stats.data.pitching,
+            teams: teams.data,
+            players: roster.data.players,
+            teamOf: roster.data.teamOf,
+            orderOf: roster.data.orderOf,
+          })
+        : undefined,
+    [stats.data, roster.data, teams.data]
+  );
+
+  const sources: BoxScoreSources = [stats, roster, teams];
+  const failed = sources.filter((q) => q.isError);
+  return {
+    data,
+    isPending: sources.some((q) => q.isPending),
+    isError: failed.length > 0,
+    error: failed.find((q) => q.error)?.error ?? null,
+    refetch: () => failed.forEach((q) => void q.refetch()),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Substitutions
+// ---------------------------------------------------------------------------
+
+export type LineupEntry = { batting_order: number; player_id: string };
+
+/** The team's current batting order, with substitutions applied (the `_lineup` RPC). */
+export async function fetchLineup(gameId: string, teamId: string): Promise<LineupEntry[]> {
+  const { data, error } = await supabase.rpc('_lineup', { p_game_id: gameId, p_team_id: teamId });
+  if (error) throw new Error(`Could not load the lineup. ${messageOf(error)}`);
+  return [...data].sort((a, b) => a.batting_order - b.batting_order);
+}
+
+export function useLineup(gameId: string, teamId: string | null): UseQueryResult<LineupEntry[]> {
+  return useQuery({
+    queryKey: lineupKey(gameId, teamId ?? ''),
+    queryFn: () => fetchLineup(gameId, teamId ?? ''),
+    enabled: teamId !== null,
+  });
+}
+
+export type SubstituteArgs = {
+  teamId: string;
+  playerOut: string;
+  playerIn: string;
+  subType: SubType;
+  /** Null when the substitution does not change the position. */
+  newPosition: string | null;
+};
+
+export async function substitute(gameId: string, sub: SubstituteArgs): Promise<GameState> {
+  const args = {
+    p_game_id: gameId,
+    p_team_id: sub.teamId,
+    p_player_out: sub.playerOut,
+    p_player_in: sub.playerIn,
+    p_sub_type: sub.subType,
+    p_new_position: sub.newPosition,
+  };
+  const { data, error } = await supabase.rpc(
+    'substitute',
+    args as unknown as Parameters<typeof supabase.rpc<'substitute'>>[1]
+  );
+  if (error) throw new Error(substitutionErrorMessage(error));
+  return parseGameState(data);
+}
+
+export function useSubstitute(gameId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (sub: SubstituteArgs) => substitute(gameId, sub),
+    onSuccess: (state) => {
+      queryClient.setQueryData(gameStateKey(gameId), state);
+      void queryClient.invalidateQueries({ queryKey: gameStateKey(gameId) });
+      void queryClient.invalidateQueries({ queryKey: gamePlayersKey(gameId) });
+      void queryClient.invalidateQueries({ queryKey: boxScoreKey(gameId) });
+      void queryClient.invalidateQueries({ queryKey: ['lineup', gameId] });
+    },
+  });
 }

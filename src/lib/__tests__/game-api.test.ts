@@ -2,11 +2,15 @@ import {
   type BallInPlayArgs,
   createGameAndStart,
   endGame,
+  fetchBoxScoreStats,
+  fetchGameRoster,
   fetchGameState,
+  fetchLineup,
   fetchPlayerMap,
   recordBallInPlay,
   recordFreeBase,
   recordPitch,
+  substitute,
   undoLast,
 } from '@/lib/game-api';
 import type { LineupSlot } from '@/lib/lineup';
@@ -268,20 +272,40 @@ describe('endGame', () => {
   });
 });
 
+const SUB_BASE = {
+  team_id: 't-away',
+  player_in_id: 'x',
+  player_out_id: null,
+  batting_order: 1,
+  new_position: null,
+  sub_type: 'pinch_hit',
+  created_at: '2026-10-16T10:00:00Z',
+};
+
 describe('fetchPlayerMap', () => {
   it('resolves starters, substitutes, and the jersey of the team they play for', async () => {
     const tables: Record<string, unknown> = {
       lineup_slots: chain({
         data: [
-          { team_id: 't-away', player: { id: 'a-1', first_name: 'Ann', last_name: 'Ace' } },
-          { team_id: 't-home', player: { id: 'h-1', first_name: 'Hal', last_name: 'Home' } },
+          {
+            team_id: 't-away',
+            batting_order: 1,
+            fielding_position: 'SS',
+            player: { id: 'a-1', first_name: 'Ann', last_name: 'Ace' },
+          },
+          {
+            team_id: 't-home',
+            batting_order: 1,
+            fielding_position: 'P',
+            player: { id: 'h-1', first_name: 'Hal', last_name: 'Home' },
+          },
         ],
         error: null,
       }),
       substitutions: chain({
         data: [
-          { team_id: 't-away', player_in_id: 'a-9' },
-          { team_id: 't-away', player_in_id: 'a-1' },
+          { ...SUB_BASE, player_in_id: 'a-9', player_out_id: 'a-1' },
+          { ...SUB_BASE, player_in_id: 'a-1', player_out_id: null },
         ],
         error: null,
       }),
@@ -316,6 +340,205 @@ describe('fetchPlayerMap', () => {
     );
 
     await expect(fetchPlayerMap('g1')).rejects.toThrow('slots boom');
+  });
+});
+
+describe('fetchGameRoster', () => {
+  function mockRoster(subs: unknown[]) {
+    const tables: Record<string, unknown> = {
+      lineup_slots: chain({
+        data: [
+          {
+            team_id: 't-away',
+            batting_order: 2,
+            fielding_position: 'SS',
+            player: { id: 'a-2', first_name: 'Ann', last_name: 'Ace' },
+          },
+          {
+            team_id: 't-home',
+            batting_order: 1,
+            fielding_position: 'P',
+            player: { id: 'h-1', first_name: 'Hal', last_name: 'Home' },
+          },
+        ],
+        error: null,
+      }),
+      substitutions: chain({ data: subs, error: null }),
+      players: chain({
+        data: [
+          { id: 'a-9', first_name: 'Sub', last_name: 'One' },
+          { id: 'a-10', first_name: 'Sub', last_name: 'Two' },
+          { id: 'a-11', first_name: 'Run', last_name: 'Ner' },
+        ],
+        error: null,
+      }),
+      roster_entries: chain({ data: [], error: null }),
+    };
+    client.from.mockImplementation((table: string) => tables[table]);
+  }
+
+  it('maps each player to a team, batting slot, and position, with later substitutions winning', async () => {
+    mockRoster([
+      // Out of order on purpose: created_at decides which is applied first.
+      {
+        ...SUB_BASE,
+        player_in_id: 'a-10',
+        player_out_id: 'a-9',
+        batting_order: 2,
+        new_position: '3B',
+        sub_type: 'defensive',
+        created_at: '2026-10-16T11:00:00Z',
+      },
+      {
+        ...SUB_BASE,
+        player_in_id: 'a-9',
+        player_out_id: 'a-2',
+        batting_order: 2,
+        sub_type: 'pinch_hit',
+        created_at: '2026-10-16T10:00:00Z',
+      },
+      {
+        ...SUB_BASE,
+        player_in_id: 'a-11',
+        player_out_id: 'a-10',
+        batting_order: 2,
+        sub_type: 'courtesy_runner',
+        created_at: '2026-10-16T12:00:00Z',
+      },
+    ]);
+
+    const r = await fetchGameRoster('g1');
+
+    expect(r.teamOf.get('a-2')).toBe('t-away');
+    expect(r.teamOf.get('a-9')).toBe('t-away');
+    expect(r.teamOf.get('a-11')).toBe('t-away');
+    expect(r.teamOf.get('h-1')).toBe('t-home');
+    expect(r.orderOf.get('a-2')).toBe(2);
+    expect(r.orderOf.get('a-9')).toBe(2);
+    // A courtesy runner takes no batting slot and no position.
+    expect(r.orderOf.has('a-11')).toBe(false);
+    expect(r.positionOf.has('a-11')).toBe(false);
+    // The pinch hitter inherits SS; the defensive change then puts the next player at 3B.
+    expect(r.positionOf.get('a-9')).toBe('SS');
+    expect(r.positionOf.get('a-10')).toBe('3B');
+    expect(r.positionOf.get('h-1')).toBe('P');
+    expect(r.players.get('a-10')).toEqual({ name: 'Sub Two', jersey: null });
+  });
+});
+
+describe('fetchBoxScoreStats', () => {
+  it('reads both stat views for the game', async () => {
+    const batting = chain({
+      data: [{ player_id: 'a-1', ab: 3, h: 1, rbi: 0, bb: 0, k: 1 }],
+      error: null,
+    });
+    const pitching = chain({ data: [{ player_id: 'h-1', outs_recorded: 4 }], error: null });
+    client.from.mockImplementation((table: string) =>
+      table === 'v_batting_stats' ? batting : pitching
+    );
+
+    const stats = await fetchBoxScoreStats('g1');
+
+    expect(stats.batting).toHaveLength(1);
+    expect(stats.pitching).toHaveLength(1);
+    expect((batting as { eq: jest.Mock }).eq).toHaveBeenCalledWith('game_id', 'g1');
+    expect((pitching as { eq: jest.Mock }).eq).toHaveBeenCalledWith('game_id', 'g1');
+  });
+
+  it('surfaces a query error', async () => {
+    client.from.mockImplementation((table: string) =>
+      table === 'v_batting_stats'
+        ? chain({ data: null, error: { message: 'stats boom' } })
+        : chain({ data: [], error: null })
+    );
+
+    await expect(fetchBoxScoreStats('g1')).rejects.toThrow(
+      'Could not load batting stats. stats boom'
+    );
+  });
+});
+
+describe('substitutions', () => {
+  it('fetchLineup calls _lineup for the team and sorts by batting order', async () => {
+    client.rpc.mockResolvedValueOnce({
+      data: [
+        { batting_order: 3, player_id: 'c' },
+        { batting_order: 1, player_id: 'a' },
+        { batting_order: 2, player_id: 'b' },
+      ],
+      error: null,
+    });
+
+    const lineup = await fetchLineup('g1', 't1');
+
+    expect(client.rpc).toHaveBeenCalledWith('_lineup', { p_game_id: 'g1', p_team_id: 't1' });
+    expect(lineup.map((e) => e.player_id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('substitute sends every argument, with a null position when unset, and returns the parsed state', async () => {
+    client.rpc.mockResolvedValue({ data: FRESH_STATE, error: null });
+
+    await expect(
+      substitute('g1', {
+        teamId: 't1',
+        playerOut: 'p-out',
+        playerIn: 'p-in',
+        subType: 'pinch_hit',
+        newPosition: null,
+      })
+    ).resolves.toEqual(FRESH_STATE);
+    expect(client.rpc).toHaveBeenLastCalledWith('substitute', {
+      p_game_id: 'g1',
+      p_team_id: 't1',
+      p_player_out: 'p-out',
+      p_player_in: 'p-in',
+      p_sub_type: 'pinch_hit',
+      p_new_position: null,
+    });
+
+    await substitute('g1', {
+      teamId: 't1',
+      playerOut: 'p-out',
+      playerIn: 'p-in',
+      subType: 'defensive',
+      newPosition: 'SS',
+    });
+    expect(client.rpc).toHaveBeenLastCalledWith(
+      'substitute',
+      expect.objectContaining({ p_sub_type: 'defensive', p_new_position: 'SS' })
+    );
+  });
+
+  it('substitute turns known server errors into plain sentences and rejects a malformed payload', async () => {
+    const sub = {
+      teamId: 't1',
+      playerOut: 'p-out',
+      playerIn: 'p-in',
+      subType: 'pitching_change',
+      newPosition: 'P',
+    } as const;
+    client.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: '22023', message: 'player x is already in the lineup' },
+    });
+    await expect(substitute('g1', sub)).rejects.toThrow('That player is already in the lineup.');
+
+    client.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: '55000', message: 'game g1 is final and is not being scored' },
+    });
+    await expect(substitute('g1', sub)).rejects.toThrow('not in progress');
+
+    client.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: 'XX000', message: 'odd failure' },
+    });
+    await expect(substitute('g1', sub)).rejects.toThrow(
+      'Could not make the substitution. odd failure'
+    );
+
+    client.rpc.mockResolvedValueOnce({ data: { status: 'in_progress' }, error: null });
+    await expect(substitute('g1', sub)).rejects.toThrow('Invalid game state');
   });
 });
 

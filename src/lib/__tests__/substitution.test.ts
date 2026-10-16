@@ -1,0 +1,121 @@
+import type { RosterPlayer } from '@/lib/roster-api';
+import {
+  availableSubstitutes,
+  canSubmitSubstitution,
+  defaultPosition,
+  positionRequired,
+  substitutionErrorMessage,
+  SUB_TYPES,
+  type SubstitutionPicks,
+} from '@/lib/substitution';
+
+const FULL: SubstitutionPicks = {
+  teamId: 't',
+  playerOut: 'out',
+  playerIn: 'in',
+  subType: 'defensive',
+  position: 'SS',
+};
+
+describe('SUB_TYPES', () => {
+  it('maps the five labels to the server values', () => {
+    expect(SUB_TYPES.map((t) => [t.label, t.value])).toEqual([
+      ['Pinch hitter', 'pinch_hit'],
+      ['Pinch runner', 'pinch_run'],
+      ['Defensive change', 'defensive'],
+      ['Pitching change', 'pitching_change'],
+      ['Courtesy runner', 'courtesy_runner'],
+    ]);
+  });
+});
+
+describe('positionRequired / defaultPosition', () => {
+  it('requires a position only when the new player takes the field', () => {
+    expect(positionRequired('defensive')).toBe(true);
+    expect(positionRequired('pitching_change')).toBe(true);
+    expect(positionRequired('pinch_hit')).toBe(false);
+    expect(positionRequired('pinch_run')).toBe(false);
+    expect(positionRequired('courtesy_runner')).toBe(false);
+  });
+
+  it('defaults to the mound for a pitching change, none for hitters and runners, else the outgoing position', () => {
+    expect(defaultPosition('pitching_change', 'SS')).toBe('P');
+    expect(defaultPosition('pinch_hit', 'SS')).toBeNull();
+    expect(defaultPosition('courtesy_runner', 'SS')).toBeNull();
+    expect(defaultPosition('defensive', 'SS')).toBe('SS');
+    expect(defaultPosition('defensive', null)).toBeNull();
+    expect(defaultPosition(null, 'SS')).toBe('SS');
+  });
+});
+
+describe('canSubmitSubstitution', () => {
+  it('needs team, both players, and a type', () => {
+    expect(canSubmitSubstitution(FULL)).toBe(true);
+    expect(canSubmitSubstitution({ ...FULL, teamId: null })).toBe(false);
+    expect(canSubmitSubstitution({ ...FULL, playerOut: null })).toBe(false);
+    expect(canSubmitSubstitution({ ...FULL, playerIn: null })).toBe(false);
+    expect(canSubmitSubstitution({ ...FULL, subType: null })).toBe(false);
+  });
+
+  it('needs a position for defensive and pitching changes only', () => {
+    expect(canSubmitSubstitution({ ...FULL, position: null })).toBe(false);
+    expect(canSubmitSubstitution({ ...FULL, subType: 'pitching_change', position: null })).toBe(false);
+    expect(canSubmitSubstitution({ ...FULL, subType: 'pinch_hit', position: null })).toBe(true);
+    expect(canSubmitSubstitution({ ...FULL, subType: 'pinch_run', position: null })).toBe(true);
+  });
+
+  it('refuses the same player on both sides', () => {
+    expect(canSubmitSubstitution({ ...FULL, playerIn: 'out' })).toBe(false);
+  });
+});
+
+describe('availableSubstitutes', () => {
+  const player = (playerId: string): RosterPlayer => ({
+    entryId: `e-${playerId}`,
+    playerId,
+    firstName: playerId,
+    lastName: 'X',
+    jerseyNumber: null,
+    primaryPosition: null,
+    bats: null,
+    throws: null,
+  });
+
+  it('leaves out everyone who is in the lineup', () => {
+    const roster = [player('a'), player('b'), player('c')];
+    expect(availableSubstitutes(roster, new Set(['b'])).map((p) => p.playerId)).toEqual(['a', 'c']);
+    expect(availableSubstitutes([], new Set())).toEqual([]);
+  });
+});
+
+describe('substitutionErrorMessage', () => {
+  it('maps known rule violations to plain sentences', () => {
+    expect(substitutionErrorMessage(new Error('player p is already in the lineup'))).toBe(
+      'That player is already in the lineup.'
+    );
+    expect(
+      substitutionErrorMessage({ code: '22023', message: 'player p is not in the lineup of team t' })
+    ).toBe('The player going out is not in the lineup.');
+    expect(
+      substitutionErrorMessage({ message: 'player p is not the pitcher in the game for team t' })
+    ).toBe('The player going out has to be the current pitcher for a pitching change.');
+    expect(substitutionErrorMessage({ message: 'player p is not on base' })).toBe(
+      'The player going out has to be on base for a runner change.'
+    );
+  });
+
+  it('explains a game that is not in progress, by message or by code', () => {
+    const text = 'This game is not in progress, so substitutions are closed.';
+    expect(
+      substitutionErrorMessage({ code: '55000', message: 'game g is final and is not being scored' })
+    ).toBe(text);
+    expect(substitutionErrorMessage({ code: '55000', message: 'something else' })).toBe(text);
+  });
+
+  it('shows the server message for anything else', () => {
+    expect(substitutionErrorMessage({ code: 'XX000', message: 'boom' })).toBe(
+      'Could not make the substitution. boom'
+    );
+    expect(substitutionErrorMessage(42)).toBe('Could not make the substitution. Unknown error.');
+  });
+});
