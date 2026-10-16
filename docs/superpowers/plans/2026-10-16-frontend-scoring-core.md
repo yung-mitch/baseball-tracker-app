@@ -35,7 +35,7 @@
 4. Undoing an in-play at-bat restores outs, runners, score, and the batter.
 5. Lineup with a missing position, a duplicate player, a duplicate position, or no pitcher is rejected; a 10-player lineup is accepted.
 6. Rapid double-tap on an outcome button records one pitch, not two.
-7. Tap on the zone/field edge or outside clamps to the 0..1 range instead of failing the insert.
+7. Hit-location taps outside the field clamp to 0..1. Pitch-location taps are zone-relative (0..1 = inside the strike zone, outside that = the ball area, matching the schema's "outside 0..1 means off the plate"), are stored unclamped by the RPCs, and the client clamps them to [-0.5, 1.5].
 
 ---
 
@@ -228,11 +228,11 @@ type GameState = {
 
 **Interfaces:**
 - Produces:
-  - `zoneFromTap(x: number, y: number, size: { width: number; height: number }): { zone_x: number; zone_y: number }` -- normalized 0..1 inside the whole drawn area (strike zone is the central region), clamped; origin top-left, y grows downward (documented in the file header; `hit_locations` uses the same convention in Task 9).
+  - `zoneFromTap(x: number, y: number, size: { width: number; height: number }, zoneRect: { x: number; y: number; width: number; height: number }): { zone_x: number; zone_y: number }` -- zone-relative: `zone_x = (x - zoneRect.x) / zoneRect.width`, same for y with height, so 0..1 is inside the strike zone and values outside 0..1 are the ball area; clamped to [-0.5, 1.5]; origin top-left, y grows downward (documented in the file header). `fieldFromTap` in Task 9 normalizes 0..1 over the whole field drawing instead and clamps to 0..1 (it feeds `hit_locations`, which are clamped server-side too).
   - `<StrikeZone value onChange />` where `value: {zone_x, zone_y} | null`.
   - `recordPitch(gameId, outcome, zone)`, `recordFreeBase(gameId, kind, zone)`, `undoLast(gameId)` in `game-api.ts` as `useMutation` hooks that invalidate `useGameState`.
 
-- [ ] **Step 1: Write failing tests** for `zoneFromTap`: centre tap returns `(0.5, 0.5)`; a tap at `(-10, 5000)` clamps to `(0, 1)` (Review Focus 7).
+- [ ] **Step 1: Write failing tests** for `zoneFromTap` with `size = {width: 260, height: 230}` and `zoneRect = {x: 55, y: 40, width: 150, height: 150}`: a tap at the zone centre `(130, 115)` returns `(0.5, 0.5)`; a tap at the zone's top-left corner `(55, 40)` returns `(0, 0)`; a tap just outside the zone on the right `(235, 115)` returns `zone_x = 1.2`, `zone_y = 0.5` (ball area, not clamped to 1); a tap at `(-10, 5000)` clamps to `(-0.5, 1.5)` (Review Focus 7).
 - [ ] **Step 2: Run** `npx jest src/lib/__tests__/coords.test.ts` -- expect FAIL.
 - [ ] **Step 3: Implement** `coords.ts`, `StrikeZone`, and the screen: count badge and batter at top, zone, a 2x2 grid of Ball / Called strike / Swing and miss / Foul, a full-width "In play" that routes to `/game/[id]/in-play` passing the pending zone through router params (nothing written), a row with Undo, Hit by pitch, Walk. Outcome buttons are disabled while a mutation is in flight (Review Focus 6). When the returned state has `pa_open === false`, show a brief toast naming the result and return to the overview.
 - [ ] **Step 4: Run** `npx jest`, `npx tsc --noEmit`, `npm run lint`; manually score: ball, strike, foul with two strikes, a strikeout, a walk, undo.
