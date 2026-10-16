@@ -1,4 +1,4 @@
-import { createGameAndStart } from '@/lib/game-api';
+import { createGameAndStart, endGame, fetchGameState, fetchPlayerMap } from '@/lib/game-api';
 import type { LineupSlot } from '@/lib/lineup';
 import { supabase } from '@/lib/supabase';
 
@@ -199,5 +199,112 @@ describe('createGameAndStart', () => {
 
     await expect(createGameAndStart(DRAFT)).rejects.toThrow('signed in');
     expect(t.calls).toEqual([]);
+  });
+});
+
+/** A query-builder stand-in: every builder method returns itself and awaiting it yields the result. */
+function chain(result: { data: unknown; error: { message: string } | null }) {
+  const builder: Record<string, unknown> = {};
+  for (const method of ['select', 'eq', 'in', 'is']) builder[method] = jest.fn(() => builder);
+  builder.then = (resolve: (value: unknown) => unknown) => Promise.resolve(result).then(resolve);
+  return builder;
+}
+
+const FRESH_STATE = {
+  status: 'in_progress',
+  inning: 1,
+  half: 'top',
+  outs: 0,
+  balls: 0,
+  strikes: 0,
+  fouls: 0,
+  score: { home: 0, away: 0 },
+  linescore: [{ inning: 1, half: 'top', runs: 0 }],
+  runners: { first: null, second: null, third: null },
+  batting_team_id: 'away-team',
+  fielding_team_id: 'home-team',
+  batter: { player_id: 'a-1', batting_order: 1 },
+  on_deck: { player_id: 'a-2', batting_order: 2 },
+  in_hole: { player_id: 'a-3', batting_order: 3 },
+  pa_open: false,
+  pitch_number_in_pa: 0,
+};
+
+describe('fetchGameState', () => {
+  it('calls get_game_state and returns the parsed state', async () => {
+    client.rpc.mockResolvedValue({ data: FRESH_STATE, error: null });
+
+    await expect(fetchGameState('g1')).resolves.toEqual(FRESH_STATE);
+    expect(client.rpc).toHaveBeenCalledWith('get_game_state', { p_game_id: 'g1' });
+  });
+
+  it('reports an RPC error and a malformed payload clearly', async () => {
+    client.rpc.mockResolvedValueOnce({ data: null, error: { message: 'boom' } });
+    await expect(fetchGameState('g1')).rejects.toThrow('Could not load the game. boom');
+
+    client.rpc.mockResolvedValueOnce({ data: { status: 'in_progress' }, error: null });
+    await expect(fetchGameState('g1')).rejects.toThrow('Invalid game state: missing');
+  });
+});
+
+describe('endGame', () => {
+  it('calls end_game and surfaces a server error', async () => {
+    client.rpc.mockResolvedValueOnce({ data: {}, error: null });
+    await expect(endGame('g1')).resolves.toBeUndefined();
+    expect(client.rpc).toHaveBeenCalledWith('end_game', { p_game_id: 'g1' });
+
+    client.rpc.mockResolvedValueOnce({ data: null, error: { message: 'game is final' } });
+    await expect(endGame('g1')).rejects.toThrow('Could not end the game. game is final');
+  });
+});
+
+describe('fetchPlayerMap', () => {
+  it('resolves starters, substitutes, and the jersey of the team they play for', async () => {
+    const tables: Record<string, unknown> = {
+      lineup_slots: chain({
+        data: [
+          { team_id: 't-away', player: { id: 'a-1', first_name: 'Ann', last_name: 'Ace' } },
+          { team_id: 't-home', player: { id: 'h-1', first_name: 'Hal', last_name: 'Home' } },
+        ],
+        error: null,
+      }),
+      substitutions: chain({
+        data: [
+          { team_id: 't-away', player_in_id: 'a-9' },
+          { team_id: 't-away', player_in_id: 'a-1' },
+        ],
+        error: null,
+      }),
+      players: chain({ data: [{ id: 'a-9', first_name: 'Sub', last_name: 'Stitute' }], error: null }),
+      roster_entries: chain({
+        data: [
+          { player_id: 'a-1', team_id: 't-away', jersey_number: '7' },
+          // Ann also appears on another team's roster; that jersey must not win.
+          { player_id: 'a-1', team_id: 't-other', jersey_number: '99' },
+          { player_id: 'a-9', team_id: 't-away', jersey_number: null },
+          { player_id: 'h-1', team_id: 't-home', jersey_number: '12' },
+        ],
+        error: null,
+      }),
+    };
+    client.from.mockImplementation((table: string) => tables[table]);
+
+    const map = await fetchPlayerMap('g1');
+
+    expect(map.get('a-1')).toEqual({ name: 'Ann Ace', jersey: '7' });
+    expect(map.get('h-1')).toEqual({ name: 'Hal Home', jersey: '12' });
+    expect(map.get('a-9')).toEqual({ name: 'Sub Stitute', jersey: null });
+    // Only the substitute who is not already a starter is fetched.
+    expect((tables.players as { in: jest.Mock }).in).toHaveBeenCalledWith('id', ['a-9']);
+  });
+
+  it('surfaces a query error', async () => {
+    client.from.mockImplementation((table: string) =>
+      table === 'lineup_slots'
+        ? chain({ data: null, error: { message: 'slots boom' } })
+        : chain({ data: [], error: null })
+    );
+
+    await expect(fetchPlayerMap('g1')).rejects.toThrow('slots boom');
   });
 });

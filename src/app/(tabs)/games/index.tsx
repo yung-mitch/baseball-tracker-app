@@ -1,5 +1,5 @@
-import { Stack, useRouter } from 'expo-router';
-import { FlatList, StyleSheet, View } from 'react-native';
+import { Stack, useRouter, type Href } from 'expo-router';
+import { FlatList, Pressable, StyleSheet } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -47,10 +47,15 @@ export default function GamesScreen() {
         onRefresh={() => void refetch()}
         refreshing={isRefetching}
         renderItem={({ item }) => (
-          <View
-            accessible
+          <Pressable
+            accessibilityRole="button"
             accessibilityLabel={`${item.awayName} at ${item.homeName}, ${STATUS_LABELS[item.status] ?? item.status}, ${formatDate(item)}`}
-            style={[styles.row, { backgroundColor: theme.backgroundElement }]}>
+            onPress={() => router.push(`/game/${item.id}` as Href)}
+            style={({ pressed }) => [
+              styles.row,
+              { backgroundColor: theme.backgroundElement },
+              pressed && styles.pressed,
+            ]}>
             <ThemedText type="default" style={styles.teams}>
               {item.awayName} at {item.homeName}
             </ThemedText>
@@ -60,7 +65,7 @@ export default function GamesScreen() {
               themeColor={item.status === 'in_progress' ? undefined : 'textSecondary'}>
               {STATUS_LABELS[item.status] ?? item.status} · {formatDate(item)}
             </ThemedText>
-          </View>
+          </Pressable>
         )}
       />
     );
@@ -95,5 +100,6 @@ const styles = StyleSheet.create({
     padding: Spacing.three,
     gap: Spacing.one,
   },
+  pressed: { opacity: 0.6 },
   teams: { fontWeight: '600' },
 });

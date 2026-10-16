@@ -1,0 +1,13 @@
+import { Stack } from 'expo-router';
+
+/**
+ * Screens for one game. The nested stack shows its own header; the first screen
+ * (the overview) gets a back button to wherever the game was opened from.
+ */
+export default function GameLayout() {
+  return (
+    <Stack screenOptions={{ headerShown: true }}>
+      <Stack.Screen name="index" options={{ title: 'Game', headerBackTitle: 'Games' }} />
+    </Stack>
+  );
+}

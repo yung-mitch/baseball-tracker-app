@@ -1,5 +1,11 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 
+import { parseGameState, type GameState, type PlayerInfo } from '@/lib/game-state';
 import { gamesKey } from '@/lib/games-api';
 import { newId } from '@/lib/ids';
 import { validateLineup, type LineupSlot } from '@/lib/lineup';
@@ -112,5 +118,148 @@ export function useStartGame() {
   return useMutation({
     mutationFn: createGameAndStart,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: gamesKey() }),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Reading a game
+// ---------------------------------------------------------------------------
+
+export const gameStateKey = (gameId: string) => ['game-state', gameId] as const;
+export const gameTeamsKey = (gameId: string) => ['game-teams', gameId] as const;
+/** Invalidate after a substitution so a new player's name resolves. */
+export const gamePlayersKey = (gameId: string) => ['game-players', gameId] as const;
+
+export async function fetchGameState(gameId: string): Promise<GameState> {
+  const { data, error } = await supabase.rpc('get_game_state', { p_game_id: gameId });
+  if (error) throw new Error(`Could not load the game. ${messageOf(error)}`);
+  return parseGameState(data);
+}
+
+export function useGameState(gameId: string): UseQueryResult<GameState> {
+  return useQuery({
+    queryKey: gameStateKey(gameId),
+    queryFn: () => fetchGameState(gameId),
+  });
+}
+
+export type GameTeams = {
+  homeTeamId: string;
+  awayTeamId: string;
+  homeName: string;
+  awayName: string;
+};
+
+export async function fetchGameTeams(gameId: string): Promise<GameTeams> {
+  const { data, error } = await supabase
+    .from('games')
+    .select(
+      'home_team_id, away_team_id, home:teams!games_home_team_id_fkey(name), away:teams!games_away_team_id_fkey(name)'
+    )
+    .eq('id', gameId)
+    .is('deleted_at', null)
+    .maybeSingle();
+  if (error) throw new Error(`Could not load the teams. ${messageOf(error)}`);
+  if (!data) throw new Error('This game was not found.');
+  return {
+    homeTeamId: data.home_team_id,
+    awayTeamId: data.away_team_id,
+    homeName: data.home.name,
+    awayName: data.away.name,
+  };
+}
+
+export function useGameTeams(gameId: string): UseQueryResult<GameTeams> {
+  return useQuery({
+    queryKey: gameTeamsKey(gameId),
+    queryFn: () => fetchGameTeams(gameId),
+  });
+}
+
+export type PlayerMap = ReadonlyMap<string, PlayerInfo>;
+
+/**
+ * Every player who is in the game, by id: the starting lineups plus anyone brought
+ * in by a substitution. Jersey numbers come from the team's roster entries.
+ */
+export async function fetchPlayerMap(gameId: string): Promise<PlayerMap> {
+  const [slots, subs] = await Promise.all([
+    supabase
+      .from('lineup_slots')
+      .select('team_id, player:players!lineup_slots_player_id_fkey(id, first_name, last_name)')
+      .eq('game_id', gameId),
+    supabase.from('substitutions').select('team_id, player_in_id').eq('game_id', gameId),
+  ]);
+  if (slots.error) throw new Error(`Could not load the lineups. ${messageOf(slots.error)}`);
+  if (subs.error) throw new Error(`Could not load the substitutions. ${messageOf(subs.error)}`);
+
+  const names = new Map<string, string>();
+  const teamOf = new Map<string, string>();
+  for (const slot of slots.data) {
+    names.set(slot.player.id, `${slot.player.first_name} ${slot.player.last_name}`);
+    teamOf.set(slot.player.id, slot.team_id);
+  }
+
+  const missingIds = [...new Set(subs.data.map((s) => s.player_in_id))].filter(
+    (id) => !names.has(id)
+  );
+  for (const sub of subs.data) teamOf.set(sub.player_in_id, sub.team_id);
+  if (missingIds.length > 0) {
+    const extra = await supabase
+      .from('players')
+      .select('id, first_name, last_name')
+      .in('id', missingIds);
+    if (extra.error) throw new Error(`Could not load the players. ${messageOf(extra.error)}`);
+    for (const p of extra.data) names.set(p.id, `${p.first_name} ${p.last_name}`);
+  }
+
+  const jerseys = new Map<string, string | null>();
+  if (names.size > 0) {
+    const entries = await supabase
+      .from('roster_entries')
+      .select('player_id, team_id, jersey_number')
+      .in('player_id', [...names.keys()])
+      .in('team_id', [...new Set(teamOf.values())])
+      .is('deleted_at', null);
+    if (entries.error) throw new Error(`Could not load jersey numbers. ${messageOf(entries.error)}`);
+    for (const entry of entries.data) {
+      // Only the roster of the team the player is playing for in this game counts.
+      if (teamOf.get(entry.player_id) !== entry.team_id) continue;
+      if (entry.jersey_number && !jerseys.get(entry.player_id)) {
+        jerseys.set(entry.player_id, entry.jersey_number);
+      }
+    }
+  }
+
+  return new Map(
+    [...names].map(([id, name]) => [id, { name, jersey: jerseys.get(id) ?? null }] as const)
+  );
+}
+
+export function usePlayerMap(gameId: string): UseQueryResult<PlayerMap> {
+  return useQuery({
+    queryKey: gamePlayersKey(gameId),
+    queryFn: () => fetchPlayerMap(gameId),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Ending a game
+// ---------------------------------------------------------------------------
+
+export async function endGame(gameId: string): Promise<void> {
+  const { error } = await supabase.rpc('end_game', { p_game_id: gameId });
+  if (error) throw new Error(`Could not end the game. ${messageOf(error)}`);
+}
+
+export function useEndGame() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: endGame,
+    onSuccess: (_data, gameId) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: gameStateKey(gameId) }),
+        queryClient.invalidateQueries({ queryKey: gamesKey() }),
+      ]),
   });
 }

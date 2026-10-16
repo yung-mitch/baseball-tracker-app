@@ -52,6 +52,44 @@ export function PrimaryButton({
   );
 }
 
+/** Lower-emphasis action: outlined, accent text (danger colour when destructive). */
+export function SecondaryButton({
+  label,
+  onPress,
+  disabled,
+  loading,
+  destructive,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  loading?: boolean;
+  destructive?: boolean;
+}) {
+  const theme = useTheme();
+  const inactive = disabled || loading;
+  const color = destructive ? theme.danger : theme.accent;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!inactive, busy: !!loading }}
+      disabled={inactive}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.secondary,
+        { borderColor: color },
+        (pressed || inactive) && styles.dim,
+      ]}>
+      {loading ? (
+        <ActivityIndicator color={color} />
+      ) : (
+        <ThemedText style={{ color, fontWeight: '600' }}>{label}</ThemedText>
+      )}
+    </Pressable>
+  );
+}
+
 /** Text button for navigation headers (Save, Cancel, +). */
 export function HeaderButton({
   label,
@@ -226,6 +264,14 @@ const styles = StyleSheet.create({
   primary: {
     minHeight: MIN_TOUCH,
     borderRadius: Spacing.two,
+    paddingHorizontal: Spacing.four,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondary: {
+    minHeight: MIN_TOUCH,
+    borderRadius: Spacing.two,
+    borderWidth: 2,
     paddingHorizontal: Spacing.four,
     alignItems: 'center',
     justifyContent: 'center',
