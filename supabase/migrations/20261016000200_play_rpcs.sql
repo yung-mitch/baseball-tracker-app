@@ -182,8 +182,7 @@ begin
   insert into public.pitches
     (owner_id, event_id, plate_appearance_id, pitch_number, outcome, zone_x, zone_y, balls_before, strikes_before)
   values (auth.uid(), v_pitch_event, v_pa.id, v_pitch_no, 'in_play',
-          case when p_zone_x is null then null else greatest(0, least(1, p_zone_x)) end,
-          case when p_zone_y is null then null else greatest(0, least(1, p_zone_y)) end,
+          p_zone_x, p_zone_y,  -- as given: outside 0..1 means off the plate, same as record_pitch
           v_count.balls, v_count.strikes);
 
   v_pa_event := public._new_event(p_game_id, 'pa_end', v_half.id);
@@ -193,7 +192,7 @@ begin
   returning id into v_play;
 
   -- A hit location needs all three of where it landed and how it travelled.
-  -- Coordinates off the field are clamped to the edge, never refused: a scorer
+  -- Landing coordinates off the field are clamped to the edge, never refused: a scorer
   -- tapping just outside the drawn diamond should still get the play recorded.
   if p_landing_x is not null and p_landing_y is not null and p_batted_ball_type is not null then
     insert into public.hit_locations (owner_id, play_id, landing_x, landing_y, trajectory)

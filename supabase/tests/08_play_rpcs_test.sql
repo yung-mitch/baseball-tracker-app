@@ -19,7 +19,7 @@
 -- ============================================================
 
 begin;
-select plan(91);
+select plan(93);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 values ('00000000-0000-0000-0000-000000000000','11111111-1111-1111-1111-111111111111',
@@ -387,6 +387,14 @@ select is((select p.strikes_before::int from public.pitches p
               and p.outcome = 'hit_by_pitch'),
           1, 'and it carries the count at release');
 
+-- A hit by pitch stores its zone exactly as given, even off the plate.
+select public.record_free_base('60000000-0000-0000-0000-000000000005', 'hbp', 1.4, -0.2);
+select is((select p.zone_x::text || '/' || p.zone_y::text from public.pitches p
+             join public.plate_appearances pa on pa.id = p.plate_appearance_id
+            where pa.game_id = '60000000-0000-0000-0000-000000000005' and pa.pa_number_in_game = 6
+              and p.outcome = 'hit_by_pitch'),
+          '1.400/-0.200', 'a hit by pitch stores its zone as given, unclamped');
+
 -- ============================================================
 -- g6: intentional walks (no pitches are thrown)
 -- ============================================================
@@ -426,7 +434,8 @@ select is(public.record_free_base('60000000-0000-0000-0000-000000000006', 'inten
           'false', 'an intentional walk issued mid-count closes the plate appearance');
 
 -- ============================================================
--- g7: coordinates are clamped to 0..1, never rejected
+-- g7: hit-location coordinates are clamped to 0..1, never rejected; pitch
+--     zone coordinates are stored exactly as given (outside 0..1 = off the plate)
 -- ============================================================
 select public.start_game('60000000-0000-0000-0000-000000000007');
 
@@ -444,7 +453,7 @@ select is((select h.landing_x::text || '/' || h.landing_y::text
 select is((select p.zone_x::text || '/' || p.zone_y::text from public.pitches p
              join public.plate_appearances pa on pa.id = p.plate_appearance_id
             where pa.game_id = '60000000-0000-0000-0000-000000000007'),
-          '1.000/0.000', 'the in-play zone coordinates are clamped the same way');
+          '1.400/-0.200', 'pitch zone coordinates are stored as given: an in-play pitch at 1.4 is off the plate, not clamped');
 
 select public.record_ball_in_play('60000000-0000-0000-0000-000000000007', 'single', 'fly',
   null, null, 0.5, 0.5,
@@ -461,6 +470,13 @@ select public.record_ball_in_play('60000000-0000-0000-0000-000000000007', 'flyou
 select is((select count(*)::int from public.hit_locations h join public.plays pl on pl.id = h.play_id
             where pl.game_id = '60000000-0000-0000-0000-000000000007'),
           2, 'no hit location is written when no landing spot is given');
+
+-- record_pitch stores zones as given too, so one convention covers every outcome.
+select public.record_pitch('60000000-0000-0000-0000-000000000007', 'ball', 1.4, -0.2);
+select is((select p.zone_x::text || '/' || p.zone_y::text from public.pitches p
+             join public.plate_appearances pa on pa.id = p.plate_appearance_id
+            where pa.game_id = '60000000-0000-0000-0000-000000000007' and p.outcome = 'ball'),
+          '1.400/-0.200', 'record_pitch stores an off-the-plate zone as given');
 
 -- ============================================================
 -- g8: validation guards
