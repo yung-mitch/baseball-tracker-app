@@ -159,10 +159,14 @@ export function suggestAdvances(result: Result, runners: RunnerIds, batterId: st
 /**
  * Normalises the scorer's rows before sending. When the play makes the third out of the
  * half inning and the result is an out-type (groundout, flyout, fielder's choice), no run
- * can score, so any safe runner at `to_base = 4` goes back to his own base. If that base
- * is now taken by another runner on the play he takes the first free base instead (the
- * inning is over, but the server refuses two runners on one base). Hits and errors are
- * left alone. Returns a new array.
+ * can score, so every safe runner at `to_base = 4` goes back to his own base (the batter
+ * to 1st). The server refuses a runner moving backwards or two runners on one base, so
+ * the safe runners are then re-seated from the highest starting base down: each keeps
+ * the base the scorer gave him (or the cancelled run's base) when it is free, otherwise
+ * he falls back toward his own base, and only if nothing at or past his own base is free
+ * does he move up. The inning is over, so any valid arrangement is fine, and the runner
+ * who started furthest ahead always keeps his own base ahead of one who moved onto it.
+ * Hits and errors are left alone. Returns a new array.
  */
 export function applyOutsRule(advances: Advance[], outsBefore: number, result: Result): Advance[] {
   const outs = advances.filter((a) => a.is_out).length;
@@ -170,22 +174,22 @@ export function applyOutsRule(advances: Advance[], outsBefore: number, result: R
     return advances.map((a) => ({ ...a }));
   }
 
-  const nullified = (a: Advance) => !a.is_out && a.to_base === 4;
-  const taken = new Set<number>(
-    advances.filter((a) => !a.is_out && !nullified(a) && a.to_base !== null).map((a) => a.to_base as number)
-  );
+  const taken = new Set<number>();
+  const rows = advances.map((a) => ({ ...a }));
+  const safe = rows.filter((a) => !a.is_out).sort((x, y) => y.from_base - x.from_base);
 
-  return advances.map((a) => {
-    if (!nullified(a)) return { ...a };
-    const preferred = Math.max(1, a.from_base);
-    const candidates = [
-      ...[1, 2, 3].filter((b) => b >= preferred),
-      ...[1, 2, 3].filter((b) => b < preferred),
-    ];
-    const free = candidates.find((b) => !taken.has(b)) ?? preferred;
-    taken.add(free);
-    return { ...a, to_base: free as 1 | 2 | 3 };
-  });
+  for (const a of safe) {
+    const floor = Math.max(1, a.from_base);
+    // The base he was given (or his own, when the run is cancelled), never past 3rd.
+    const wanted = a.to_base === null || a.to_base === 4 ? floor : Math.max(floor, a.to_base);
+    const candidates: number[] = [];
+    for (let b = wanted; b >= floor; b -= 1) candidates.push(b);
+    for (let b = wanted + 1; b <= 3; b += 1) candidates.push(b);
+    const seat = candidates.find((b) => !taken.has(b)) ?? wanted;
+    taken.add(seat);
+    a.to_base = seat as 1 | 2 | 3;
+  }
+  return rows;
 }
 
 /** A groundout that retires exactly two is a double play, three a triple play. */
@@ -211,6 +215,9 @@ export function rbiFor(result: SentResult, advances: Advance[]): number {
 export function advancesProblem(advances: Advance[], outsBefore: number): string | null {
   const outs = advances.filter((a) => a.is_out).length;
   if (outsBefore + outs > 3) return 'That would be more than three outs in the inning.';
+  if (advances.some((a) => !a.is_out && a.to_base !== null && a.to_base < a.from_base)) {
+    return 'A runner cannot move backwards.';
+  }
   const ends = advances
     .filter((a) => !a.is_out && a.to_base !== null && a.to_base < 4)
     .map((a) => a.to_base);

@@ -212,6 +212,19 @@ describe('suggestAdvances', () => {
   });
 });
 
+/** What the server enforces on the rows: no backwards moves, one runner per base, out <=> no base. */
+function expectValidRows(rows: Advance[]) {
+  const ends: number[] = [];
+  for (const r of rows) {
+    expect(r.is_out).toBe(r.to_base === null);
+    if (!r.is_out) {
+      expect(r.to_base as number).toBeGreaterThanOrEqual(r.from_base);
+      if ((r.to_base as number) < 4) ends.push(r.to_base as number);
+    }
+  }
+  expect(new Set(ends).size).toBe(ends.length);
+}
+
 describe('applyOutsRule', () => {
   it('sends a would-be run back to its base when the third out is an out-type result', () => {
     // Two outs; the batter grounds out for the third and the runner from third "scores".
@@ -251,17 +264,94 @@ describe('applyOutsRule', () => {
     expect(applyOutsRule(edited, 1, 'reached_on_error')).toEqual(edited);
   });
 
-  it('puts a nullified runner on a free base when his own is taken', () => {
-    // Two outs, FC: runner from 2nd is out, runner from 3rd "scores", runner from 1st moved to 3rd... no
-    // run counts, and the runner from 3rd must not collide with the one now on 3rd.
-    const edited = [row('b', 0, 1), row('r1', 1, 3), row('r2', 2, null, true), row('r3', 3, 4)];
+  it('keeps the runner from third on third and drops the runner from second back to second', () => {
+    // Runners on 2nd and 3rd, two outs, ground out: batter out, 2nd -> 3rd, 3rd -> home.
+    const edited = [row('b', 0, null, true), row('r2', 2, 3), row('r3', 3, 4)];
+
+    const result = applyOutsRule(edited, 2, 'groundout');
+
+    expect(byId(result, 'r3').to_base).toBe(3);
+    expect(byId(result, 'r2').to_base).toBe(2);
+    expect(byId(result, 'b')).toMatchObject({ is_out: true, to_base: null });
+    expectValidRows(result);
+  });
+
+  it('settles the bases-loaded ground out with two outs without sending anyone backwards', () => {
+    // Batter out, everybody else moves up one, the runner from third scores.
+    const edited = [row('b', 0, null, true), row('r1', 1, 2), row('r2', 2, 3), row('r3', 3, 4)];
+
+    const result = applyOutsRule(edited, 2, 'groundout');
+
+    expect(result.map((a) => a.to_base)).toEqual([null, 1, 2, 3]);
+    expectValidRows(result);
+  });
+
+  it('keeps a lone runner who was sent home on his own base', () => {
+    const edited = [row('b', 0, null, true), row('r3', 3, 4)];
+
+    const result = applyOutsRule(edited, 2, 'groundout');
+
+    expect(byId(result, 'r3')).toMatchObject({ from_base: 3, to_base: 3, is_out: false });
+    expectValidRows(result);
+  });
+
+  it('settles a batter who was given home, with the runners behind falling back', () => {
+    // Fielder's choice, two outs: runner from 1st is out, the batter was given home, and the
+    // runner from 2nd moved to 3rd while the runner from 3rd was sent home.
+    const edited = [row('b', 0, 4), row('r1', 1, null, true), row('r2', 2, 3), row('r3', 3, 4)];
 
     const result = applyOutsRule(edited, 2, 'fielders_choice');
-    const ends = result.filter((a) => !a.is_out).map((a) => a.to_base);
 
-    expect(byId(result, 'r3').to_base).not.toBe(4);
-    expect(new Set(ends).size).toBe(ends.length);
-    expect(byId(result, 'r1').to_base).toBe(3);
+    expect(byId(result, 'r3').to_base).toBe(3);
+    expect(byId(result, 'r2').to_base).toBe(2);
+    expect(byId(result, 'b').to_base).toBe(1);
+    expectValidRows(result);
+  });
+
+  it('always produces rows the server accepts, whatever the scorer edited', () => {
+    const results: Result[] = ['groundout', 'flyout', 'fielders_choice'];
+    const bases = [null, 'x'] as const;
+    let checked = 0;
+    for (const result of results) {
+      for (const first of bases) {
+        for (const second of bases) {
+          for (const third of bases) {
+            const occupied = [
+              { id: 'b', from: 0 as const },
+              ...(first ? [{ id: 'r1', from: 1 as const }] : []),
+              ...(second ? [{ id: 'r2', from: 2 as const }] : []),
+              ...(third ? [{ id: 'r3', from: 3 as const }] : []),
+            ];
+            // Every legal fate for every person: stay / any base at or past his own / home / out.
+            const fates = occupied.map(({ id, from }) => {
+              const options: Advance[] = [row(id, from, null, true), row(id, from, 4)];
+              for (let to = Math.max(1, from); to <= 3; to += 1) {
+                options.push(row(id, from, to as 1 | 2 | 3));
+              }
+              return options;
+            });
+            const combos = fates.reduce<Advance[][]>(
+              (acc, options) => acc.flatMap((rows) => options.map((o) => [...rows, o])),
+              [[]]
+            );
+            for (const outsBefore of [0, 1, 2]) {
+              for (const edited of combos) {
+                if (advancesProblem(edited, outsBefore) !== null) continue;
+                const result_ = applyOutsRule(edited, outsBefore, result);
+                expectValidRows(result_);
+                expect(result_.map((a) => a.is_out)).toEqual(edited.map((a) => a.is_out));
+                const outs = edited.filter((a) => a.is_out).length;
+                if (outsBefore + outs >= 3) {
+                  expect(result_.some((a) => !a.is_out && a.to_base === 4)).toBe(false);
+                }
+                checked += 1;
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(1000);
   });
 
   it('does not change its input', () => {
@@ -334,6 +424,10 @@ describe('advancesProblem', () => {
 
   it('flags more than three outs in the half inning', () => {
     expect(advancesProblem([row('b', 0, null, true), row('r1', 1, null, true)], 2)).toMatch(/three outs/);
+  });
+
+  it('flags a runner moving backwards', () => {
+    expect(advancesProblem([row('b', 0, 1), row('r3', 3, 1)], 0)).toMatch(/backwards/);
   });
 
   it('allows several runners to score', () => {

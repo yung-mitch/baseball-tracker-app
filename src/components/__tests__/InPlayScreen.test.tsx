@@ -323,6 +323,24 @@ describe('InPlayScreen', () => {
       expect(sentArgs().rbi).toBe(0);
     });
 
+    it('sends runners on 2nd and 3rd on valid bases when the third out cancels the run', async () => {
+      setup({ outs: 2, runners: { first: null, second: 'r2', third: 'r3' } });
+      const utils = await render(<InPlayScreen />);
+      await tapField(utils, 100, 100);
+      await fireEvent.press(utils.getByLabelText('Ground out'));
+      await fireEvent.press(utils.getByLabelText('On 2nd: Pat M. to 3rd'));
+      await fireEvent.press(utils.getByLabelText('On 3rd: Lou V. scores'));
+      expect(isDisabled(utils.getByLabelText('Confirm at-bat'))).toBe(false);
+      await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+
+      const byRunner = (id: string) =>
+        sentArgs().advances.find((a: SentAdvance) => a.runner_id === id);
+      expect(byRunner('r3').to_base).toBe(3);
+      expect(byRunner('r2').to_base).toBe(2);
+      expect(byRunner('a-4').is_out).toBe(true);
+      expect(sentArgs().rbi).toBe(0);
+    });
+
     it('counts the RBI on a home run with runners on', async () => {
       setup({ runners: { first: 'r1', second: null, third: 'r3' } });
       const utils = await render(<InPlayScreen />);

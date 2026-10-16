@@ -195,7 +195,12 @@ function InPlayForm({
     return advance.from_base === 0 ? `Batter: ${name}` : `On ${ordinal(advance.from_base)}: ${name}`;
   };
 
-  const problem = result ? advancesProblem(advances, state.outs) : null;
+  // What would be sent. The rows are checked as edited (so the scorer sees the cause) and
+  // again after the third-out rule, so a problem is a message here, never a server error.
+  const built = result ? buildAtBat(result, advances, state.outs) : null;
+  const problem = built
+    ? (advancesProblem(advances, state.outs) ?? advancesProblem(built.advances, state.outs))
+    : null;
   const blocker = !result
     ? 'Choose a result.'
     : !landing && !skipped
@@ -203,10 +208,9 @@ function InPlayForm({
       : problem;
 
   const confirm = () => {
-    if (busy.current || pending || blocker !== null || !result || !ballType) return;
+    if (busy.current || pending || blocker !== null || !result || !ballType || !built) return;
     busy.current = true;
     setError(null);
-    const built = buildAtBat(result, advances, state.outs);
     recordBallInPlay.mutate(
       {
         result: built.result,
