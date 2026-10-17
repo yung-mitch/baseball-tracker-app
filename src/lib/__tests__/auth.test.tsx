@@ -2,6 +2,7 @@ import { act, render, waitFor } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
 import { AuthProvider, useSession } from '@/lib/auth';
+import { queryClient } from '@/lib/query-client';
 import { supabase } from '@/lib/supabase';
 
 jest.mock('@/lib/supabase', () => ({
@@ -89,5 +90,50 @@ describe('AuthProvider', () => {
     });
 
     expect(auth.signOut).toHaveBeenCalled();
+  });
+});
+
+describe('signing out clears cached data', () => {
+  beforeEach(() => {
+    queryClient.setQueryData(['game-state', 'g1'], { status: 'in_progress' });
+  });
+  afterEach(() => queryClient.clear());
+
+  it('signOut empties the query cache', async () => {
+    const { ref, ui } = setup();
+    const { getByText } = await render(ui);
+    await waitFor(() => getByText('ready'));
+
+    await act(async () => {
+      await ref.current?.signOut();
+    });
+
+    expect(queryClient.getQueryData(['game-state', 'g1'])).toBeUndefined();
+  });
+
+  it('keeps the cache when signOut fails', async () => {
+    auth.signOut.mockResolvedValue({ error: new Error('offline') });
+    const { ref, ui } = setup();
+    const { getByText } = await render(ui);
+    await waitFor(() => getByText('ready'));
+
+    await expect(ref.current!.signOut()).rejects.toThrow('offline');
+    expect(queryClient.getQueryData(['game-state', 'g1'])).toEqual({ status: 'in_progress' });
+  });
+
+  it('an auth event that ends the session empties the cache, one that keeps it does not', async () => {
+    const { ui } = setup();
+    const { getByText } = await render(ui);
+    await waitFor(() => getByText('ready'));
+    const listener = auth.onAuthStateChange.mock.calls[0][0] as (
+      event: string,
+      session: unknown
+    ) => void;
+
+    await act(async () => listener('TOKEN_REFRESHED', { user: { id: 'u1' } }));
+    expect(queryClient.getQueryData(['game-state', 'g1'])).toEqual({ status: 'in_progress' });
+
+    await act(async () => listener('SIGNED_OUT', null));
+    expect(queryClient.getQueryData(['game-state', 'g1'])).toBeUndefined();
   });
 });

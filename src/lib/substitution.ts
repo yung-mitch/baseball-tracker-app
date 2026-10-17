@@ -34,12 +34,20 @@ export type SubstitutionPicks = {
   playerIn: string | null;
   subType: SubType | null;
   position: string | null;
+  /** The team's pitcher in the game (open pitching appearance); null while unknown. */
+  currentPitcherId?: string | null;
 };
 
-/** True when every required choice is made. */
+/**
+ * True when every required choice is made. A pitching change must take out the team's
+ * current pitcher, so it cannot be sent until he is known.
+ */
 export function canSubmitSubstitution(picks: SubstitutionPicks): boolean {
   if (!picks.teamId || !picks.playerOut || !picks.playerIn || !picks.subType) return false;
   if (picks.playerOut === picks.playerIn) return false;
+  if (picks.subType === 'pitching_change' && picks.playerOut !== (picks.currentPitcherId ?? null)) {
+    return false;
+  }
   return !positionRequired(picks.subType) || picks.position !== null;
 }
 
@@ -49,6 +57,21 @@ export function availableSubstitutes(
   lineupPlayerIds: ReadonlySet<string>
 ): RosterPlayer[] {
   return roster.filter((p) => !lineupPlayerIds.has(p.playerId));
+}
+
+/**
+ * Who may come in. A pitching change may bring in anyone on the active roster but the
+ * pitcher going out, lineup players included (the shortstop goes to the mound and keeps his
+ * batting slot). Every other type brings in a bench player: one not in the current lineup.
+ */
+export function incomingCandidates(
+  roster: readonly RosterPlayer[],
+  subType: SubType | null,
+  lineupPlayerIds: ReadonlySet<string>,
+  outgoingId: string | null
+): RosterPlayer[] {
+  if (subType === 'pitching_change') return roster.filter((p) => p.playerId !== outgoingId);
+  return availableSubstitutes(roster, lineupPlayerIds);
 }
 
 const NOT_IN_PROGRESS = 'This game is not in progress, so substitutions are closed.';

@@ -15,12 +15,18 @@ import {
 } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { useGameRoster, useGameTeams, useLineup, useSubstitute } from '@/lib/game-api';
-import { POSITIONS, usePlayers } from '@/lib/roster-api';
 import {
-  availableSubstitutes,
+  useCurrentPitcher,
+  useGameRoster,
+  useGameTeams,
+  useLineup,
+  useSubstitute,
+} from '@/lib/game-api';
+import { POSITIONS, usePlayers, type RosterPlayer } from '@/lib/roster-api';
+import {
   canSubmitSubstitution,
   defaultPosition,
+  incomingCandidates,
   positionRequired,
   SUB_TYPES,
   type SubType,
@@ -68,35 +74,36 @@ function jerseyText(jersey: string | null | undefined): string {
   return jersey ? ` #${jersey}` : '';
 }
 
-/** Bench players: the team's active roster, minus anyone already in the lineup. */
+/** The players who may come in, already filtered for the substitution type. */
 function IncomingPicker({
-  teamId,
-  lineupIds,
+  roster,
+  candidates,
+  pitchingChange,
   value,
   onChange,
 }: {
-  teamId: string;
-  lineupIds: ReadonlySet<string>;
+  roster: ReturnType<typeof usePlayers>;
+  candidates: readonly RosterPlayer[];
+  pitchingChange: boolean;
   value: string | null;
   onChange: (playerId: string) => void;
 }) {
-  const roster = usePlayers(teamId);
-
   if (roster.isPending) return <LoadingState />;
   if (roster.isError) {
     return <ListError message="Could not load the roster." onRetry={() => void roster.refetch()} />;
   }
-  const bench = availableSubstitutes(roster.data, lineupIds);
-  if (bench.length === 0) {
+  if (candidates.length === 0) {
     return (
       <ThemedText themeColor="textSecondary">
-        Everyone on this roster is already in the lineup. Add a player in the Rosters tab first.
+        {pitchingChange
+          ? 'Nobody else is on this roster. Add a player in the Rosters tab first.'
+          : 'Everyone on this roster is already in the lineup. Add a player in the Rosters tab first.'}
       </ThemedText>
     );
   }
   return (
     <View style={styles.list} accessibilityRole="radiogroup">
-      {bench.map((player) => {
+      {candidates.map((player) => {
         const name = `${player.firstName} ${player.lastName}`;
         return (
           <ChoiceRow
@@ -135,27 +142,12 @@ export default function SubstitutionsScreen() {
   return <ThemedView style={styles.flex}>{body}</ThemedView>;
 }
 
-function SubstitutionForm({
-  gameId,
-  teams,
-  roster,
-}: {
-  gameId: string;
-  teams: NonNullable<ReturnType<typeof useGameTeams>['data']>;
-  roster: NonNullable<ReturnType<typeof useGameRoster>['data']>;
-}) {
-  const router = useRouter();
+type Teams = NonNullable<ReturnType<typeof useGameTeams>['data']>;
+type Roster = NonNullable<ReturnType<typeof useGameRoster>['data']>;
+
+function SubstitutionForm({ gameId, teams, roster }: { gameId: string; teams: Teams; roster: Roster }) {
   const substitution = useSubstitute(gameId);
-  const submitting = useRef(false);
-
   const [teamId, setTeamId] = useState<string | null>(null);
-  const [playerOut, setPlayerOut] = useState<string | null>(null);
-  const [playerIn, setPlayerIn] = useState<string | null>(null);
-  const [subType, setSubType] = useState<SubType | null>(null);
-  const [position, setPosition] = useState<string | null>(null);
-
-  const lineup = useLineup(gameId, teamId);
-  const lineupIds = new Set((lineup.data ?? []).map((entry) => entry.player_id));
 
   const teamOptions = [`${teams.awayName} (away)`, `${teams.homeName} (home)`] as const;
   const teamByLabel: Record<string, string> = {
@@ -164,20 +156,81 @@ function SubstitutionForm({
   };
   const selectedTeamLabel = teamId === null ? null : teamOptions[teamId === teams.awayTeamId ? 0 : 1];
 
-  const typeLabels = SUB_TYPES.map((t) => t.label);
-  const selectedTypeLabel = SUB_TYPES.find((t) => t.value === subType)?.label ?? null;
-
-  const picks = { teamId, playerOut, playerIn, subType, position };
-  const canSubmit = canSubmitSubstitution(picks);
-
   const chooseTeam = (label: string | null) => {
     if (label === null) return;
     setTeamId(teamByLabel[label]);
-    setPlayerOut(null);
-    setPlayerIn(null);
-    setPosition(null);
     substitution.reset();
   };
+
+  return (
+    <FormScreen>
+      <ChipGroup
+        label="Team"
+        options={teamOptions}
+        value={selectedTeamLabel}
+        allowClear={false}
+        onChange={chooseTeam}
+      />
+      {/* Keyed by team, so changing team starts the picks over. */}
+      {teamId ? (
+        <TeamSubstitution
+          key={teamId}
+          gameId={gameId}
+          teamId={teamId}
+          roster={roster}
+          substitution={substitution}
+        />
+      ) : null}
+    </FormScreen>
+  );
+}
+
+function TeamSubstitution({
+  gameId,
+  teamId,
+  roster,
+  substitution,
+}: {
+  gameId: string;
+  teamId: string;
+  roster: Roster;
+  substitution: ReturnType<typeof useSubstitute>;
+}) {
+  const router = useRouter();
+  const submitting = useRef(false);
+
+  const [playerOut, setPlayerOut] = useState<string | null>(null);
+  const [playerIn, setPlayerIn] = useState<string | null>(null);
+  const [subType, setSubType] = useState<SubType | null>(null);
+  const [position, setPosition] = useState<string | null>(null);
+
+  const pitchingChange = subType === 'pitching_change';
+  const lineup = useLineup(gameId, teamId);
+  const lineupIds = new Set((lineup.data ?? []).map((entry) => entry.player_id));
+  // A pitching change always takes out the team's current pitcher, who need not be in the
+  // batting order (pinch-hit for, or a DH bats for him), so he is read from the open
+  // pitching appearance instead of being picked from the lineup.
+  const pitcher = useCurrentPitcher(gameId, teamId, pitchingChange);
+  const currentPitcherId = pitcher.data ?? null;
+  const outgoing = pitchingChange ? currentPitcherId : playerOut;
+
+  const teamRoster = usePlayers(teamId);
+  const candidates = incomingCandidates(teamRoster.data ?? [], subType, lineupIds, outgoing);
+  // A pick the current type no longer offers (a lineup player chosen to pitch, then the type
+  // changed) does not count.
+  const incoming = candidates.some((p) => p.playerId === playerIn) ? playerIn : null;
+
+  const typeLabels = SUB_TYPES.map((t) => t.label);
+  const selectedTypeLabel = SUB_TYPES.find((t) => t.value === subType)?.label ?? null;
+
+  const canSubmit = canSubmitSubstitution({
+    teamId,
+    playerOut: outgoing,
+    playerIn: incoming,
+    subType,
+    position,
+    currentPitcherId,
+  });
 
   const chooseOut = (playerId: string) => {
     setPlayerOut(playerId);
@@ -196,10 +249,10 @@ function SubstitutionForm({
   };
 
   const onSubmit = () => {
-    if (submitting.current || !canSubmit || !teamId || !playerOut || !playerIn || !subType) return;
+    if (submitting.current || !canSubmit || !outgoing || !incoming || !subType) return;
     submitting.current = true;
     substitution.mutate(
-      { teamId, playerOut, playerIn, subType, newPosition: position },
+      { teamId, playerOut: outgoing, playerIn: incoming, subType, newPosition: position },
       {
         onSuccess: () => {
           if (router.canGoBack()) router.back();
@@ -212,88 +265,104 @@ function SubstitutionForm({
     );
   };
 
+  let outgoingPicker;
+  if (pitchingChange) {
+    if (pitcher.isPending) {
+      outgoingPicker = <LoadingState />;
+    } else if (pitcher.isError) {
+      outgoingPicker = (
+        <ListError message={pitcher.error.message} onRetry={() => void pitcher.refetch()} />
+      );
+    } else if (currentPitcherId === null) {
+      outgoingPicker = (
+        <ThemedText themeColor="textSecondary">Nobody is pitching for this team right now.</ThemedText>
+      );
+    } else {
+      const info = roster.players.get(currentPitcherId);
+      const name = info?.name ?? 'Unknown player';
+      outgoingPicker = (
+        <View style={styles.list} accessibilityRole="radiogroup">
+          <ChoiceRow
+            label={`${name}${jerseyText(info?.jersey)}`}
+            detail="Pitching"
+            selected
+            accessibilityLabel={`Player going out ${name}, the current pitcher`}
+            onPress={() => {}}
+          />
+        </View>
+      );
+    }
+  } else if (lineup.isPending) {
+    outgoingPicker = <LoadingState />;
+  } else if (lineup.isError) {
+    outgoingPicker = <ListError message={lineup.error.message} onRetry={() => void lineup.refetch()} />;
+  } else {
+    outgoingPicker = (
+      <View style={styles.list} accessibilityRole="radiogroup">
+        {lineup.data.map((entry) => {
+          const info = roster.players.get(entry.player_id);
+          const name = info?.name ?? 'Unknown player';
+          return (
+            <ChoiceRow
+              key={entry.player_id}
+              label={`${entry.batting_order}. ${name}${jerseyText(info?.jersey)}`}
+              detail={roster.positionOf.get(entry.player_id)}
+              selected={playerOut === entry.player_id}
+              accessibilityLabel={`Player going out ${name}, batting ${entry.batting_order}`}
+              onPress={() => chooseOut(entry.player_id)}
+            />
+          );
+        })}
+      </View>
+    );
+  }
+
   return (
-    <FormScreen>
+    <>
+      {/* The type comes first: it decides who can go out and who can come in. */}
       <ChipGroup
-        label="Team"
-        options={teamOptions}
-        value={selectedTeamLabel}
+        label="Type"
+        options={typeLabels}
+        value={selectedTypeLabel}
         allowClear={false}
-        onChange={chooseTeam}
+        onChange={chooseType}
       />
 
-      {teamId ? (
-        <>
-          <View style={styles.group}>
-            <ThemedText type="smallBold">Player going out</ThemedText>
-            {lineup.isPending ? (
-              <LoadingState />
-            ) : lineup.isError ? (
-              <ListError message={lineup.error.message} onRetry={() => void lineup.refetch()} />
-            ) : (
-              <View style={styles.list} accessibilityRole="radiogroup">
-                {lineup.data.map((entry) => {
-                  const info = roster.players.get(entry.player_id);
-                  const name = info?.name ?? 'Unknown player';
-                  return (
-                    <ChoiceRow
-                      key={entry.player_id}
-                      label={`${entry.batting_order}. ${name}${jerseyText(info?.jersey)}`}
-                      detail={roster.positionOf.get(entry.player_id)}
-                      selected={playerOut === entry.player_id}
-                      accessibilityLabel={`Player going out ${name}, batting ${entry.batting_order}`}
-                      onPress={() => chooseOut(entry.player_id)}
-                    />
-                  );
-                })}
-              </View>
-            )}
-          </View>
+      <View style={styles.group}>
+        <ThemedText type="smallBold">Player going out</ThemedText>
+        {outgoingPicker}
+      </View>
 
-          <View style={styles.group}>
-            <ThemedText type="smallBold">Player coming in</ThemedText>
-            {lineup.data ? (
-              <IncomingPicker
-                teamId={teamId}
-                lineupIds={lineupIds}
-                value={playerIn}
-                onChange={setPlayerIn}
-              />
-            ) : null}
-          </View>
-
-          <ChipGroup
-            label="Type"
-            options={typeLabels}
-            value={selectedTypeLabel}
-            allowClear={false}
-            onChange={chooseType}
+      <View style={styles.group}>
+        <ThemedText type="smallBold">Player coming in</ThemedText>
+        {pitchingChange || lineup.data ? (
+          <IncomingPicker
+            roster={teamRoster}
+            candidates={candidates}
+            pitchingChange={pitchingChange}
+            value={incoming}
+            onChange={setPlayerIn}
           />
-          {subType === 'pitching_change' ? (
-            <ThemedText type="small" themeColor="textSecondary">
-              For a pitching change, pick the current pitcher as the player going out.
-            </ThemedText>
-          ) : null}
+        ) : null}
+      </View>
 
-          <ChipGroup
-            label={
-              subType !== null && !positionRequired(subType) ? 'New position (optional)' : 'New position'
-            }
-            options={POSITIONS}
-            value={position as (typeof POSITIONS)[number] | null}
-            onChange={setPosition}
-          />
+      <ChipGroup
+        label={
+          subType !== null && !positionRequired(subType) ? 'New position (optional)' : 'New position'
+        }
+        options={POSITIONS}
+        value={position as (typeof POSITIONS)[number] | null}
+        onChange={setPosition}
+      />
 
-          {substitution.isError ? <ErrorText>{substitution.error.message}</ErrorText> : null}
-          <PrimaryButton
-            label="Make substitution"
-            disabled={!canSubmit}
-            loading={substitution.isPending}
-            onPress={onSubmit}
-          />
-        </>
-      ) : null}
-    </FormScreen>
+      {substitution.isError ? <ErrorText>{substitution.error.message}</ErrorText> : null}
+      <PrimaryButton
+        label="Make substitution"
+        disabled={!canSubmit}
+        loading={substitution.isPending}
+        onPress={onSubmit}
+      />
+    </>
   );
 }
 

@@ -1,7 +1,13 @@
 import { fireEvent, render } from '@testing-library/react-native';
 
 import SubstitutionsScreen from '@/app/game/[id]/substitutions';
-import { useGameRoster, useGameTeams, useLineup, useSubstitute } from '@/lib/game-api';
+import {
+  useCurrentPitcher,
+  useGameRoster,
+  useGameTeams,
+  useLineup,
+  useSubstitute,
+} from '@/lib/game-api';
 import { usePlayers, type RosterPlayer } from '@/lib/roster-api';
 
 const mockBack = jest.fn();
@@ -16,6 +22,7 @@ jest.mock('@/lib/game-api', () => ({
   useGameTeams: jest.fn(),
   useGameRoster: jest.fn(),
   useLineup: jest.fn(),
+  useCurrentPitcher: jest.fn(),
   useSubstitute: jest.fn(),
 }));
 jest.mock('@/lib/roster-api', () => ({
@@ -27,6 +34,7 @@ const mocked = {
   teams: useGameTeams as jest.Mock,
   roster: useGameRoster as jest.Mock,
   lineup: useLineup as jest.Mock,
+  pitcher: useCurrentPitcher as jest.Mock,
   sub: useSubstitute as jest.Mock,
   players: usePlayers as jest.Mock,
 };
@@ -60,6 +68,7 @@ function setup(sub: Record<string, unknown> = {}) {
       players: new Map([
         ['a-1', { name: 'Ann Ace', jersey: '7' }],
         ['a-2', { name: 'Bo Bat', jersey: null }],
+        ['p-9', { name: 'Pete Pitch', jersey: '30' }],
       ]),
       teamOf: new Map(),
       orderOf: new Map(),
@@ -81,6 +90,8 @@ function setup(sub: Record<string, unknown> = {}) {
           ],
         }
   );
+  // The pitcher p-9 has no batting slot (he was pinch-hit for, or a DH bats for him).
+  mocked.pitcher.mockReturnValue({ isPending: false, isError: false, data: 'p-9', refetch: jest.fn() });
   // a-1 is in the lineup, so only Cy and Di are on the bench.
   mocked.players.mockReturnValue({
     isPending: false,
@@ -89,6 +100,7 @@ function setup(sub: Record<string, unknown> = {}) {
       rosterPlayer('a-1', 'Ann', '7'),
       rosterPlayer('b-1', 'Cy', '21'),
       rosterPlayer('b-2', 'Di', null),
+      rosterPlayer('p-9', 'Pete', '30'),
     ],
   });
   mocked.sub.mockReturnValue({
@@ -233,6 +245,68 @@ describe('SubstitutionsScreen', () => {
     await fireEvent.press(getByLabelText('Team Tigers (away)'));
 
     expect(getByText(/Everyone on this roster is already in the lineup/)).toBeTruthy();
+  });
+
+  describe('pitching change', () => {
+    it('takes out the current pitcher, even one with no batting slot, and offers lineup players to replace him', async () => {
+      setup();
+      const { getByLabelText, getByText, queryByLabelText } = await render(<SubstitutionsScreen />);
+      await fireEvent.press(getByLabelText('Team Tigers (away)'));
+      await fireEvent.press(getByLabelText('Type Pitching change'));
+
+      expect(mocked.pitcher).toHaveBeenLastCalledWith('g1', 'away', true);
+      expect(getByText('Pete Pitch #30')).toBeTruthy();
+      expect(getByLabelText('Player going out Pete Pitch, the current pitcher')).toBeTruthy();
+      // The batting order is not a pick list for a pitching change.
+      expect(queryByLabelText('Player going out Ann Ace, batting 1')).toBeNull();
+      // Ann is in the lineup and may move to the mound; the pitcher going out may not come in.
+      expect(getByLabelText('Player coming in Ann Player')).toBeTruthy();
+      expect(getByLabelText('Player coming in Cy Player')).toBeTruthy();
+      expect(queryByLabelText('Player coming in Pete Player')).toBeNull();
+
+      await fireEvent.press(getByLabelText('Player coming in Ann Player'));
+      await fireEvent.press(getByLabelText('Make substitution'));
+      expect(mutate).toHaveBeenCalledWith(
+        { teamId: 'away', playerOut: 'p-9', playerIn: 'a-1', subType: 'pitching_change', newPosition: 'P' },
+        expect.anything()
+      );
+    });
+
+    it('cannot be submitted until the current pitcher is known, and offers a retry when the lookup fails', async () => {
+      setup();
+      const refetch = jest.fn();
+      mocked.pitcher.mockReturnValue({
+        isPending: false,
+        isError: true,
+        error: new Error('Could not load the current pitcher. boom'),
+        data: undefined,
+        refetch,
+      });
+      const { getByLabelText, getByText } = await render(<SubstitutionsScreen />);
+      await fireEvent.press(getByLabelText('Team Tigers (away)'));
+      await fireEvent.press(getByLabelText('Type Pitching change'));
+      await fireEvent.press(getByLabelText('Player coming in Cy Player'));
+
+      expect(getByText('Could not load the current pitcher. boom')).toBeTruthy();
+      expect(disabled(getByLabelText('Make substitution'))).toBe(true);
+      await fireEvent.press(getByLabelText('Try again'));
+      expect(refetch).toHaveBeenCalled();
+    });
+
+    it('drops a lineup player picked to pitch when the type changes to one that cannot use him', async () => {
+      setup();
+      const { getByLabelText, queryByLabelText } = await render(<SubstitutionsScreen />);
+      await fireEvent.press(getByLabelText('Team Tigers (away)'));
+      await fireEvent.press(getByLabelText('Type Pitching change'));
+      await fireEvent.press(getByLabelText('Player coming in Ann Player'));
+      expect(disabled(getByLabelText('Make substitution'))).toBe(false);
+
+      await fireEvent.press(getByLabelText('Type Defensive change'));
+      await fireEvent.press(getByLabelText('Player going out Bo Bat, batting 2'));
+
+      expect(queryByLabelText('Player coming in Ann Player')).toBeNull();
+      expect(disabled(getByLabelText('Make substitution'))).toBe(true);
+    });
   });
 
   it('shows the load error with a retry', async () => {

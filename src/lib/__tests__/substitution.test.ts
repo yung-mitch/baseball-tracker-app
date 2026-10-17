@@ -3,6 +3,7 @@ import {
   availableSubstitutes,
   canSubmitSubstitution,
   defaultPosition,
+  incomingCandidates,
   positionRequired,
   substitutionErrorMessage,
   SUB_TYPES,
@@ -67,6 +68,17 @@ describe('canSubmitSubstitution', () => {
   it('refuses the same player on both sides', () => {
     expect(canSubmitSubstitution({ ...FULL, playerIn: 'out' })).toBe(false);
   });
+
+  it('needs the current pitcher going out for a pitching change', () => {
+    const change = { ...FULL, subType: 'pitching_change', position: 'P' } as const;
+    expect(canSubmitSubstitution({ ...change, currentPitcherId: 'out' })).toBe(true);
+    // Not known yet (still loading, or the lookup failed), or somebody else.
+    expect(canSubmitSubstitution({ ...change, currentPitcherId: null })).toBe(false);
+    expect(canSubmitSubstitution(change)).toBe(false);
+    expect(canSubmitSubstitution({ ...change, currentPitcherId: 'someone-else' })).toBe(false);
+    // Other types do not care who is pitching.
+    expect(canSubmitSubstitution({ ...FULL, currentPitcherId: null })).toBe(true);
+  });
 });
 
 describe('availableSubstitutes', () => {
@@ -85,6 +97,44 @@ describe('availableSubstitutes', () => {
     const roster = [player('a'), player('b'), player('c')];
     expect(availableSubstitutes(roster, new Set(['b'])).map((p) => p.playerId)).toEqual(['a', 'c']);
     expect(availableSubstitutes([], new Set())).toEqual([]);
+  });
+});
+
+describe('incomingCandidates', () => {
+  const player = (playerId: string): RosterPlayer => ({
+    entryId: `e-${playerId}`,
+    playerId,
+    firstName: playerId,
+    lastName: 'X',
+    jerseyNumber: null,
+    primaryPosition: null,
+    bats: null,
+    throws: null,
+  });
+  const roster = [player('pitcher'), player('shortstop'), player('bench')];
+  const lineup = new Set(['pitcher', 'shortstop']);
+  const ids = (list: RosterPlayer[]) => list.map((p) => p.playerId);
+
+  it('offers lineup players for a pitching change, but not the pitcher going out', () => {
+    expect(ids(incomingCandidates(roster, 'pitching_change', lineup, 'pitcher'))).toEqual([
+      'shortstop',
+      'bench',
+    ]);
+  });
+
+  it('replaces a pitcher who has no batting slot (DH style) with anyone else on the roster', () => {
+    const battingOrder = new Set(['shortstop']);
+    expect(ids(incomingCandidates(roster, 'pitching_change', battingOrder, 'pitcher'))).toEqual([
+      'shortstop',
+      'bench',
+    ]);
+  });
+
+  it('offers only bench players for every other type', () => {
+    for (const type of ['pinch_hit', 'pinch_run', 'defensive', 'courtesy_runner'] as const) {
+      expect(ids(incomingCandidates(roster, type, lineup, 'pitcher'))).toEqual(['bench']);
+    }
+    expect(ids(incomingCandidates(roster, null, lineup, null))).toEqual(['bench']);
   });
 });
 

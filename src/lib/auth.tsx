@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js';
 import { createContext, use, useCallback, useEffect, useMemo, useState, type PropsWithChildren } from 'react';
 
+import { queryClient } from '@/lib/query-client';
 import { supabase } from '@/lib/supabase';
 
 type AuthContextValue = {
@@ -21,6 +22,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
     const { data } = supabase.auth.onAuthStateChange((_event, next) => {
       if (!active) return;
+      // Signed out (here, on another tab, or the session expired): drop the last user's data.
+      if (!next) queryClient.clear();
       setSession(next);
       setLoading(false);
     });
@@ -53,6 +56,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const signOut = useCallback(async () => {
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
+    // Nothing cached for this user may be shown to the next one.
+    queryClient.clear();
   }, []);
 
   const value = useMemo(
