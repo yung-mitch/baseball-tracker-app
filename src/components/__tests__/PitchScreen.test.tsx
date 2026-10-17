@@ -10,6 +10,7 @@ import {
   useUndoLast,
 } from '@/lib/game-api';
 import type { GameState } from '@/lib/game-state';
+import { ScoringTimeoutError } from '@/lib/scoring-errors';
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
@@ -167,7 +168,7 @@ describe('PitchScreen', () => {
       'In play',
       'Undo',
       'Hit by pitch',
-      'Walk',
+      'Intentional walk',
     ]) {
       expect(getByLabelText(label).props.accessibilityState).toEqual(
         expect.objectContaining({ disabled: true })
@@ -283,10 +284,49 @@ describe('PitchScreen', () => {
     });
 
     expect(
-      getByText('Could not record the pitch. boom Tap the button again to retry.')
+      getByText('Could not record the pitch. boom Check the count before trying again.')
     ).toBeTruthy();
     await fireEvent.press(getByLabelText('Ball'));
     expect(pitchMutate).toHaveBeenCalledTimes(2);
+  });
+
+  it('explains a timed-out write without repeating the hint', async () => {
+    setup();
+    const { getByLabelText, getByText } = await render(<PitchScreen />);
+
+    await fireEvent.press(getByLabelText('Undo'));
+    await act(async () => {
+      const cb = callbacksOf(undoMutate);
+      cb.onError(new ScoringTimeoutError());
+      cb.onSettled();
+    });
+
+    expect(getByText('That took too long. Check the count before trying again.')).toBeTruthy();
+  });
+
+  it('keeps the scoring controls, the marker and the count when a background refetch fails', async () => {
+    setup({ balls: 1, strikes: 0 });
+    const refetch = jest.fn();
+    mocked.state.mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error('Could not load the game. offline'),
+      data: { ...LIVE, balls: 1, strikes: 0 },
+      refetch,
+    });
+    const { getByLabelText, getByText, queryByText } = await render(<PitchScreen />);
+
+    expect(getByText("Couldn't refresh the game. Showing the last known state.")).toBeTruthy();
+    expect(queryByText('Could not load the game. offline')).toBeNull();
+    expect(getByLabelText('Count: 1 ball, 0 strikes, 1 foul')).toBeTruthy();
+    for (const label of ['Ball', 'Called strike', 'In play', 'Undo', 'Intentional walk']) {
+      expect(getByLabelText(label).props.accessibilityState).toEqual(
+        expect.objectContaining({ disabled: false })
+      );
+    }
+
+    await fireEvent.press(getByLabelText('Retry'));
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 
   it('routes In play with the marked zone as string params and writes nothing', async () => {
@@ -315,12 +355,12 @@ describe('PitchScreen', () => {
     });
   });
 
-  it('Walk is an intentional walk without a zone; Hit by pitch carries the zone', async () => {
+  it('Intentional walk is sent without a zone; Hit by pitch carries the zone', async () => {
     setup();
     const { getByLabelText } = await render(<PitchScreen />);
 
     await fireEvent.press(getByLabelText(ZONE_LABEL), tap(130, 115));
-    await fireEvent.press(getByLabelText('Walk'));
+    await fireEvent.press(getByLabelText('Intentional walk'));
     expect(freeBaseMutate).toHaveBeenLastCalledWith(
       { kind: 'intentional_walk', zone: null },
       expect.any(Object)

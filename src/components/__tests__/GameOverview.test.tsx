@@ -156,6 +156,54 @@ describe('GameOverviewScreen', () => {
     expect(queryByLabelText('Score at-bat')).toBeNull();
   });
 
+  it('keeps the overview when a background refetch fails, with a notice and a retry', async () => {
+    setup({});
+    const refetch = jest.fn();
+    mocked.state.mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error('Could not load the game. offline'),
+      data: LIVE,
+      refetch,
+    });
+    const { getByText, getByLabelText, queryByText } = await render(<GameOverviewScreen />);
+
+    expect(getByText("Couldn't refresh the game. Showing the last known state.")).toBeTruthy();
+    expect(queryByText('Could not load the game. offline')).toBeNull();
+    expect(getByText('▼ Bottom 3rd')).toBeTruthy();
+    expect(getByLabelText('Score at-bat')).toBeTruthy();
+
+    await fireEvent.press(getByLabelText('Retry'));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('never lets player names block the overview', async () => {
+    setup({});
+    const refetch = jest.fn();
+    mocked.players.mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error('Could not load the lineups. boom'),
+      data: undefined,
+      refetch,
+    });
+    const { getByText, getByLabelText } = await render(<GameOverviewScreen />);
+
+    expect(getByLabelText('Score at-bat')).toBeTruthy();
+    expect(getByText('4. Unknown player')).toBeTruthy();
+    await fireEvent.press(getByLabelText('Retry'));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not wait for player names to show the overview', async () => {
+    setup({});
+    mocked.players.mockReturnValue({ isPending: true, isError: false, data: undefined });
+    const { getByLabelText, queryByLabelText } = await render(<GameOverviewScreen />);
+
+    expect(getByLabelText('Score at-bat')).toBeTruthy();
+    expect(queryByLabelText('Loading')).toBeNull();
+  });
+
   it('shows the error with a retry when loading fails', async () => {
     setup({});
     const refetch = jest.fn();

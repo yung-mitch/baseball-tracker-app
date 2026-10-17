@@ -294,6 +294,73 @@ describe('InPlayScreen', () => {
 
       expect(sentArgs().battedBallType).toBe('popup');
     });
+
+    it.each([
+      ['Home run', 'Fly'],
+      ['Double', 'Line'],
+      ['Triple', 'Line'],
+      ['Single', 'Ground'],
+      ['Ground out', 'Ground'],
+    ])('preselects a sensible type for %s (%s)', async (result, type) => {
+      setup();
+      const utils = await render(<InPlayScreen />);
+
+      await fireEvent.press(utils.getByLabelText(result));
+
+      expect(isSelected(utils.getByLabelText(`Ball type ${type}`))).toBe(true);
+    });
+
+    it('sends a home run as a fly ball by default', async () => {
+      setup({ runners: { first: null, second: null, third: null } });
+      const utils = await render(<InPlayScreen />);
+      await tapField(utils, 100, 40);
+      await fireEvent.press(utils.getByLabelText('Home run'));
+      await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+
+      expect(sentArgs().battedBallType).toBe('fly');
+    });
+  });
+
+  describe('when a background refetch fails', () => {
+    it('keeps the draft on screen, says so, and still records it', async () => {
+      setup();
+      const utils = await render(<InPlayScreen />);
+      await tapField(utils, FIELD_VIEW.width * 0.25, FIELD_VIEW.height * 0.5);
+      await fireEvent.press(utils.getByLabelText('Single'));
+      await fireEvent.press(utils.getByLabelText('On 1st: Sam R. to 3rd'));
+      await fireEvent.press(utils.getByLabelText('Ball type Line'));
+
+      const refetch = jest.fn();
+      mocked.state.mockReturnValue({
+        isPending: false,
+        isError: true,
+        error: new Error('Could not load the game. offline'),
+        data: LIVE,
+        refetch,
+      });
+      await utils.rerender(<InPlayScreen />);
+
+      expect(
+        utils.getByText("Couldn't refresh the game. Showing the last known state.")
+      ).toBeTruthy();
+      expect(utils.queryByText('Could not load the game. offline')).toBeNull();
+      expect(isSelected(utils.getByLabelText('Single'))).toBe(true);
+      expect(isSelected(utils.getByLabelText('On 1st: Sam R. to 3rd'))).toBe(true);
+      expect(isSelected(utils.getByLabelText('Ball type Line'))).toBe(true);
+
+      await fireEvent.press(utils.getByLabelText('Retry'));
+      expect(refetch).toHaveBeenCalledTimes(1);
+
+      await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+      expect(sentArgs()).toEqual(
+        expect.objectContaining({
+          result: 'single',
+          battedBallType: 'line',
+          landing: { landing_x: 0.25, landing_y: 0.5 },
+        })
+      );
+      expect(sentArgs().advances[1]).toEqual(expect.objectContaining({ runner_id: 'r1', to_base: 3 }));
+    });
   });
 
   describe('double plays and the third out', () => {
@@ -377,7 +444,7 @@ describe('InPlayScreen', () => {
     });
 
     expect(
-      utils.getByText('Could not record the at-bat. boom Tap Confirm at-bat again to retry.')
+      utils.getByText('Could not record the at-bat. boom Check the count before trying again.')
     ).toBeTruthy();
     await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
     expect(mutate).toHaveBeenCalledTimes(2);

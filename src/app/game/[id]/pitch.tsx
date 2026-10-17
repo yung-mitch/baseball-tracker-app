@@ -7,7 +7,14 @@ import { CountBadge } from '@/components/CountBadge';
 import { StrikeZone } from '@/components/StrikeZone';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { ErrorText, ListError, LoadingState, MIN_TOUCH, PrimaryButton } from '@/components/ui';
+import {
+  ErrorText,
+  ListError,
+  LoadingState,
+  MIN_TOUCH,
+  PrimaryButton,
+  StaleDataBanner,
+} from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
@@ -21,11 +28,11 @@ import {
   type PitchZone,
 } from '@/lib/game-api';
 import { formatHalfInning, type GameState, type PlayerInfo } from '@/lib/game-state';
+import { scoringErrorText } from '@/lib/scoring-errors';
 
 /** How long the result banner stays up before returning to the overview. */
 export const RESULT_BANNER_MS = 900;
 const OUTCOME_HEIGHT = 56;
-const RETRY_HINT = 'Tap the button again to retry.';
 
 const STRIKE_TYPES: readonly PitchOutcome[] = ['called_strike', 'swinging_strike', 'foul_tip'];
 
@@ -57,20 +64,31 @@ export default function PitchScreen() {
   const state = useGameState(id);
   const players = usePlayerMap(id);
 
+  // A failed refetch with data still in hand keeps the screen (and the marked zone); only a
+  // query that has nothing to show is an error page.
+  const failed = [state, players].filter((q) => q.isError);
+  const retry = () => failed.forEach((q) => void q.refetch());
+
   let body;
+  let stale = false;
   if (state.isPending || players.isPending) {
     body = <LoadingState />;
-  } else if (state.isError || players.isError) {
-    const failed = [state, players].filter((q) => q.isError);
+  } else if (!state.data || !players.data) {
     const message = failed.find((q) => q.error)?.error?.message ?? 'Could not load the game.';
-    body = <ListError message={message} onRetry={() => failed.forEach((q) => void q.refetch())} />;
+    body = <ListError message={message} onRetry={retry} />;
   } else {
+    stale = failed.length > 0;
     body = <PitchEntry gameId={id} state={state.data} players={players.data} />;
   }
 
   return (
     <ThemedView style={styles.flex}>
       <Stack.Screen options={{ title: 'Pitch' }} />
+      {stale ? (
+        <View style={styles.staleRow}>
+          <StaleDataBanner onRetry={retry} />
+        </View>
+      ) : null}
       {body}
     </ThemedView>
   );
@@ -156,7 +174,7 @@ function PitchEntry({
           leaveTimer.current = setTimeout(goToOverview, RESULT_BANNER_MS);
         }
       },
-      onError: (e) => setError(`${e.message} ${RETRY_HINT}`),
+      onError: (e) => setError(scoringErrorText(e)),
       onSettled: () => {
         busy.current = false;
       },
@@ -241,7 +259,11 @@ function PitchEntry({
         <View style={styles.bottomRow}>
           <SmallButton label="Undo" disabled={locked} onPress={onUndo} />
           <SmallButton label="Hit by pitch" disabled={locked} onPress={() => onFreeBase('hbp')} />
-          <SmallButton label="Walk" disabled={locked} onPress={() => onFreeBase('intentional_walk')} />
+          <SmallButton
+            label="Intentional walk"
+            disabled={locked}
+            onPress={() => onFreeBase('intentional_walk')}
+          />
         </View>
       </View>
     </SafeAreaView>
@@ -337,13 +359,25 @@ function SmallButton({
         { borderColor: theme.accent },
         (pressed || disabled) && styles.dim,
       ]}>
-      <ThemedText style={{ color: theme.accent, fontWeight: '600' }}>{label}</ThemedText>
+      {/* Two lines at most, centred: "Intentional walk" does not fit one line on a phone. */}
+      <ThemedText
+        numberOfLines={2}
+        style={{ color: theme.accent, fontWeight: '600', textAlign: 'center' }}>
+        {label}
+      </ThemedText>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  staleRow: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.two,
+  },
   column: {
     flex: 1,
     width: '100%',

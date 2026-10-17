@@ -7,7 +7,14 @@ import { Field } from '@/components/Field';
 import { RunnerRow } from '@/components/RunnerRow';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { ErrorText, ListError, LoadingState, MIN_TOUCH, PrimaryButton } from '@/components/ui';
+import {
+  ErrorText,
+  ListError,
+  LoadingState,
+  MIN_TOUCH,
+  PrimaryButton,
+  StaleDataBanner,
+} from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
@@ -26,8 +33,7 @@ import {
   type PitchZone,
 } from '@/lib/game-api';
 import { formatHalfInning, ordinal, type GameState, type LineupSpot, type PlayerInfo } from '@/lib/game-state';
-
-const RETRY_HINT = 'Tap Confirm at-bat again to retry.';
+import { scoringErrorText } from '@/lib/scoring-errors';
 
 const RESULTS: readonly { result: Result; label: string; spoken: string }[] = [
   { result: 'single', label: '1B', spoken: 'Single' },
@@ -51,9 +57,9 @@ const BALL_TYPES: readonly { type: BattedBallType; label: string }[] = [
 /** The ball type a result most likely means; the scorer can override it. */
 const DEFAULT_BALL_TYPE: Record<Result, BattedBallType> = {
   single: 'ground',
-  double: 'ground',
-  triple: 'ground',
-  home_run: 'ground',
+  double: 'line',
+  triple: 'line',
+  home_run: 'fly',
   groundout: 'ground',
   flyout: 'fly',
   reached_on_error: 'ground',
@@ -93,15 +99,20 @@ export default function InPlayScreen() {
     else router.replace(`/game/${id}/pitch` as Href);
   };
 
+  // A failed refetch with data still in hand keeps the form, and the scorer's draft in it
+  // (result, location, ball type, runner rows); only a query with nothing to show is fatal.
+  const failed = [state, players].filter((q) => q.isError);
+  const retry = () => failed.forEach((q) => void q.refetch());
+
   let title = 'Ball in play';
   let subtitle: string | null = null;
+  let stale = false;
   let body;
   if (state.isPending || players.isPending) {
     body = <LoadingState />;
-  } else if (state.isError || players.isError) {
-    const failed = [state, players].filter((q) => q.isError);
+  } else if (!state.data || !players.data) {
     const message = failed.find((q) => q.error)?.error?.message ?? 'Could not load the game.';
-    body = <ListError message={message} onRetry={() => failed.forEach((q) => void q.refetch())} />;
+    body = <ListError message={message} onRetry={retry} />;
   } else if (state.data.status !== 'in_progress' || !state.data.batter) {
     body = (
       <View style={styles.message}>
@@ -117,6 +128,7 @@ export default function InPlayScreen() {
       </View>
     );
   } else {
+    stale = failed.length > 0;
     const batter = state.data.batter;
     title = `${batter.batting_order}. ${players.data.get(batter.player_id)?.name ?? 'Unknown player'}`;
     const s = state.data;
@@ -145,6 +157,8 @@ export default function InPlayScreen() {
               </ThemedText>
             </View>
           </View>
+          {/* Always this slot, so showing the notice never remounts the form below. */}
+          {stale ? <StaleDataBanner onRetry={retry} /> : null}
           {body}
         </View>
       </SafeAreaView>
@@ -223,7 +237,7 @@ function InPlayForm({
       {
         // The cache already holds the new state; go back to the overview (two screens up).
         onSuccess: () => router.dismissTo(`/game/${gameId}` as Href),
-        onError: (e: Error) => setError(`${e.message} ${RETRY_HINT}`),
+        onError: (e: Error) => setError(scoringErrorText(e)),
         onSettled: () => {
           busy.current = false;
         },

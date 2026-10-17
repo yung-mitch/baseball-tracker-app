@@ -13,6 +13,7 @@ import { parseGameState, type GameState, type PlayerInfo } from '@/lib/game-stat
 import { gamesKey } from '@/lib/games-api';
 import { newId } from '@/lib/ids';
 import { validateLineup, type LineupSlot } from '@/lib/lineup';
+import { SCORING_TIMEOUT_MS, ScoringTimeoutError } from '@/lib/scoring-errors';
 import { substitutionErrorMessage, type SubType } from '@/lib/substitution';
 import { supabase } from '@/lib/supabase';
 
@@ -133,7 +134,11 @@ export function useStartGame() {
 export const gameStateKey = (gameId: string) => ['game-state', gameId] as const;
 /** Invalidate after scoring or a substitution so the box score refetches. */
 export const boxScoreKey = (gameId: string) => ['box-score', gameId] as const;
+/** Every lineup query of a game, and the current-pitcher queries under it: invalidate after a lineup change. */
+export const lineupsKey = (gameId: string) => ['lineup', gameId] as const;
 export const lineupKey = (gameId: string, teamId: string) => ['lineup', gameId, teamId] as const;
+export const currentPitcherKey = (gameId: string, teamId: string) =>
+  ['lineup', gameId, teamId, 'pitcher'] as const;
 export const gameTeamsKey = (gameId: string) => ['game-teams', gameId] as const;
 /** Invalidate after a substitution so a new player's name resolves. */
 export const gamePlayersKey = (gameId: string) => ['game-players', gameId] as const;
@@ -209,10 +214,14 @@ export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
         'team_id, batting_order, fielding_position, player:players!lineup_slots_player_id_fkey(id, first_name, last_name)'
       )
       .eq('game_id', gameId),
+    // Only live substitutions: an undone one changes nobody's slot, position or team.
     supabase
       .from('substitutions')
-      .select('team_id, player_in_id, player_out_id, batting_order, new_position, sub_type, created_at')
-      .eq('game_id', gameId),
+      .select(
+        'team_id, player_in_id, player_out_id, batting_order, new_position, sub_type, created_at, event:game_events!substitutions_event_id_game_id_fkey!inner(undone_at)'
+      )
+      .eq('game_id', gameId)
+      .is('event.undone_at', null),
   ]);
   if (slots.error) throw new Error(`Could not load the lineups. ${messageOf(slots.error)}`);
   if (subs.error) throw new Error(`Could not load the substitutions. ${messageOf(subs.error)}`);
@@ -338,15 +347,54 @@ function zoneParams(zone: PitchZone | null) {
   return { p_zone_x: zone?.zone_x ?? null, p_zone_y: zone?.zone_y ?? null };
 }
 
+/**
+ * Sends a scoring RPC, giving up after SCORING_TIMEOUT_MS: the request is aborted and a
+ * ScoringTimeoutError is thrown, so a hung request cannot keep the screen locked. The
+ * write may still have reached the server, which is why the caller refetches the state.
+ */
+async function withTimeout<B extends PromiseLike<unknown> & { abortSignal(signal: AbortSignal): B }>(
+  builder: B
+): Promise<Awaited<B>> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new ScoringTimeoutError());
+    }, SCORING_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([builder.abortSignal(controller.signal), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Resolves when `work` settles or after `ms`, whichever comes first; never rejects. */
+function settleWithin(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    work.then(
+      () => undefined,
+      () => undefined
+    ),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 export async function recordPitch(
   gameId: string,
   outcome: PitchOutcome,
   zone: PitchZone | null
 ): Promise<GameState> {
   const args = { p_game_id: gameId, p_outcome: outcome, ...zoneParams(zone) };
-  const { data, error } = await supabase.rpc(
-    'record_pitch',
-    args as unknown as Parameters<typeof supabase.rpc<'record_pitch'>>[1]
+  const { data, error } = await withTimeout(
+    supabase.rpc(
+      'record_pitch',
+      args as unknown as Parameters<typeof supabase.rpc<'record_pitch'>>[1]
+    )
   );
   if (error) throw new Error(`Could not record the pitch. ${messageOf(error)}`);
   return parseGameState(data);
@@ -358,9 +406,11 @@ export async function recordFreeBase(
   zone: PitchZone | null
 ): Promise<GameState> {
   const args = { p_game_id: gameId, p_kind: kind, ...zoneParams(zone) };
-  const { data, error } = await supabase.rpc(
-    'record_free_base',
-    args as unknown as Parameters<typeof supabase.rpc<'record_free_base'>>[1]
+  const { data, error } = await withTimeout(
+    supabase.rpc(
+      'record_free_base',
+      args as unknown as Parameters<typeof supabase.rpc<'record_free_base'>>[1]
+    )
   );
   if (error) throw new Error(`Could not record that. ${messageOf(error)}`);
   return parseGameState(data);
@@ -391,32 +441,50 @@ export async function recordBallInPlay(gameId: string, play: BallInPlayArgs): Pr
     p_advances: play.advances,
     p_rbi: play.rbi,
   };
-  const { data, error } = await supabase.rpc(
-    'record_ball_in_play',
-    args as unknown as Parameters<typeof supabase.rpc<'record_ball_in_play'>>[1]
+  const { data, error } = await withTimeout(
+    supabase.rpc(
+      'record_ball_in_play',
+      args as unknown as Parameters<typeof supabase.rpc<'record_ball_in_play'>>[1]
+    )
   );
   if (error) throw new Error(`Could not record the at-bat. ${messageOf(error)}`);
   return parseGameState(data);
 }
 
 export async function undoLast(gameId: string): Promise<GameState> {
-  const { data, error } = await supabase.rpc('undo_last', { p_game_id: gameId });
+  const { data, error } = await withTimeout(supabase.rpc('undo_last', { p_game_id: gameId }));
   if (error) throw new Error(`Could not undo. ${messageOf(error)}`);
   return parseGameState(data);
 }
 
-/** Puts the new state in the cache straight away, then refetches the game queries. */
-function useStateMutation<TVars>(gameId: string, mutationFn: (vars: TVars) => Promise<GameState>) {
+/**
+ * Puts the new state in the cache straight away, then refetches the game queries.
+ *
+ * On failure the write may still have been recorded (a lost response, a timeout), so the
+ * mutation does not settle until the game state has been refetched: the screen stays locked
+ * until it shows what the server really has, and a retry is made against the true count.
+ * The wait is capped so a dead connection cannot hold the screen forever.
+ */
+function useStateMutation<TVars>(
+  gameId: string,
+  mutationFn: (vars: TVars) => Promise<GameState>,
+  extraKeys: readonly (readonly unknown[])[] = []
+) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn,
     onSuccess: (state) => {
       queryClient.setQueryData(gameStateKey(gameId), state);
       // Background refetches: the cache already holds the new state, so do not wait on them.
-      void queryClient.invalidateQueries({ queryKey: gameStateKey(gameId) });
-      void queryClient.invalidateQueries({ queryKey: gamesKey() });
-      void queryClient.invalidateQueries({ queryKey: boxScoreKey(gameId) });
+      for (const queryKey of [gameStateKey(gameId), gamesKey(), boxScoreKey(gameId), ...extraKeys]) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
     },
+    onError: () =>
+      settleWithin(
+        queryClient.refetchQueries({ queryKey: gameStateKey(gameId) }),
+        SCORING_TIMEOUT_MS
+      ),
   });
 }
 
@@ -436,8 +504,12 @@ export function useRecordBallInPlay(gameId: string) {
   return useStateMutation(gameId, (play: BallInPlayArgs) => recordBallInPlay(gameId, play));
 }
 
+/** Undo can take back a substitution, so the lineups and the game roster refresh too. */
 export function useUndoLast(gameId: string) {
-  return useStateMutation(gameId, () => undoLast(gameId));
+  return useStateMutation(gameId, () => undoLast(gameId), [
+    lineupsKey(gameId),
+    gamePlayersKey(gameId),
+  ]);
 }
 
 // ---------------------------------------------------------------------------
@@ -524,6 +596,35 @@ export function useLineup(gameId: string, teamId: string | null): UseQueryResult
   });
 }
 
+/**
+ * The team's pitcher in the game right now: the player with the open pitching appearance.
+ * He need not be in the batting order (he was pinch-hit for, or the team uses a DH), so a
+ * pitching change reads him from here rather than from the lineup. Null when nobody is.
+ */
+export async function fetchCurrentPitcher(gameId: string, teamId: string): Promise<string | null> {
+  const { data, error } = await supabase
+    .from('pitching_appearances')
+    .select('pitcher_id')
+    .eq('game_id', gameId)
+    .eq('team_id', teamId)
+    .is('exited_event_id', null)
+    .maybeSingle();
+  if (error) throw new Error(`Could not load the current pitcher. ${messageOf(error)}`);
+  return data?.pitcher_id ?? null;
+}
+
+export function useCurrentPitcher(
+  gameId: string,
+  teamId: string | null,
+  enabled = true
+): UseQueryResult<string | null> {
+  return useQuery({
+    queryKey: currentPitcherKey(gameId, teamId ?? ''),
+    queryFn: () => fetchCurrentPitcher(gameId, teamId ?? ''),
+    enabled: enabled && teamId !== null,
+  });
+}
+
 export type SubstituteArgs = {
   teamId: string;
   playerOut: string;
@@ -559,7 +660,7 @@ export function useSubstitute(gameId: string) {
       void queryClient.invalidateQueries({ queryKey: gameStateKey(gameId) });
       void queryClient.invalidateQueries({ queryKey: gamePlayersKey(gameId) });
       void queryClient.invalidateQueries({ queryKey: boxScoreKey(gameId) });
-      void queryClient.invalidateQueries({ queryKey: ['lineup', gameId] });
+      void queryClient.invalidateQueries({ queryKey: lineupsKey(gameId) });
     },
   });
 }

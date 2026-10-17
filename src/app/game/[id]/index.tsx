@@ -13,6 +13,7 @@ import {
   LoadingState,
   PrimaryButton,
   SecondaryButton,
+  StaleDataBanner,
 } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -29,6 +30,7 @@ import { formatHalfInning, isMidAtBat, type GameState } from '@/lib/game-state';
 import { STATUS_LABELS } from '@/lib/games-api';
 
 const END_GAME_BLOCKED = 'Finish or undo the current at-bat first.';
+const NO_PLAYERS: PlayerMap = new Map();
 
 export default function GameOverviewScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -38,20 +40,40 @@ export default function GameOverviewScreen() {
 
   const title = teams.data ? `${teams.data.awayName} at ${teams.data.homeName}` : 'Game';
 
+  // Player names are cosmetic: they never hold up or replace the overview (names fall back to
+  // "Unknown player"). The state and the teams block only while there is nothing to show; a
+  // failed refetch with data in hand keeps the screen and shows a notice instead.
+  const failed = [state, teams, players].filter((q) => q.isError);
+  const retry = () => failed.forEach((q) => void q.refetch());
+
   let body;
-  if (state.isPending || teams.isPending || players.isPending) {
+  let stale = false;
+  if (state.isPending || teams.isPending) {
     body = <LoadingState />;
-  } else if (state.isError || teams.isError || players.isError) {
-    const failed = [state, teams, players].filter((q) => q.isError);
-    const message = failed.find((q) => q.error)?.error?.message ?? 'Could not load the game.';
-    body = <ListError message={message} onRetry={() => failed.forEach((q) => void q.refetch())} />;
+  } else if (!state.data || !teams.data) {
+    const message =
+      [state, teams].find((q) => q.isError)?.error?.message ?? 'Could not load the game.';
+    body = <ListError message={message} onRetry={retry} />;
   } else {
-    body = <Overview gameId={id} state={state.data} teams={teams.data} players={players.data} />;
+    stale = failed.length > 0;
+    body = (
+      <Overview
+        gameId={id}
+        state={state.data}
+        teams={teams.data}
+        players={players.data ?? NO_PLAYERS}
+      />
+    );
   }
 
   return (
     <ThemedView style={styles.flex}>
       <Stack.Screen options={{ title }} />
+      {stale ? (
+        <View style={styles.staleRow}>
+          <StaleDataBanner onRetry={retry} />
+        </View>
+      ) : null}
       {body}
     </ThemedView>
   );
@@ -187,6 +209,13 @@ function Overview({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  staleRow: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.two,
+  },
   content: {
     width: '100%',
     maxWidth: MaxContentWidth,

@@ -172,6 +172,35 @@ export function ListError({ message, onRetry }: { message: string; onRetry: () =
   );
 }
 
+export const STALE_DATA_TEXT = "Couldn't refresh the game. Showing the last known state.";
+
+/**
+ * A small, non-blocking notice for a failed background refetch: the screen keeps showing the
+ * data it already has (and whatever the scorer was entering) instead of an error page.
+ */
+export function StaleDataBanner({ onRetry }: { onRetry: () => void }) {
+  const theme = useTheme();
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      style={[styles.stale, { backgroundColor: theme.backgroundSelected }]}>
+      <ThemedText type="small" style={styles.flex}>
+        {STALE_DATA_TEXT}
+      </ThemedText>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Retry"
+        hitSlop={8}
+        onPress={onRetry}
+        style={({ pressed }) => [styles.staleRetry, pressed && styles.dim]}>
+        <ThemedText type="smallBold" style={{ color: theme.accent }}>
+          Retry
+        </ThemedText>
+      </Pressable>
+    </View>
+  );
+}
+
 export function TextField({
   label,
   error,
@@ -293,6 +322,15 @@ const styles = StyleSheet.create({
     padding: Spacing.four,
   },
   center: { textAlign: 'center' },
+  stale: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    borderRadius: Spacing.two,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.one,
+  },
+  staleRetry: { minHeight: 28, justifyContent: 'center' },
   field: { gap: Spacing.two },
   input: {
     minHeight: MIN_TOUCH,
