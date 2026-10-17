@@ -9,7 +9,7 @@
 --   g4  home run with the bases loaded
 --   g5  hit by pitch with the bases loaded
 --   g6  intentional walks
---   g7  hit and pitch coordinates are clamped to 0..1
+--   g7  hit landing coordinates are clamped to 0..1; pitch zones are stored as given
 --   g8  validation guards
 --   g9  never started
 --   g10 undoing a ball in play

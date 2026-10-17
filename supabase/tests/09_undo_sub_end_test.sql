@@ -25,7 +25,7 @@
 -- ============================================================
 
 begin;
-select plan(144);
+select plan(142);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 values ('00000000-0000-0000-0000-000000000000','11111111-1111-1111-1111-111111111111',
@@ -106,18 +106,17 @@ select is((select count(*)::int from public.game_events
 select is(public.get_game_state('60000000-0000-0000-0000-000000000001')->>'pa_open',
           'true', 'the plate appearance is still open');
 
-select is(public.undo_last('60000000-0000-0000-0000-000000000001')->>'pitch_number_in_pa',
-          '0', 'undoing the only pitch leaves the plate appearance open with no pitches');
-select is(public.get_game_state('60000000-0000-0000-0000-000000000001')->>'pa_open',
-          'true', 'the pa_start is still live, so the batter is still at the plate');
-
 select is(public.undo_last('60000000-0000-0000-0000-000000000001')->>'pa_open',
-          'false', 'undoing the pa_start of an otherwise empty plate appearance closes it out');
+          'false', 'undoing the only pitch of a plate appearance takes its pa_start too (20261016000400)');
+select is(public.get_game_state('60000000-0000-0000-0000-000000000001')->>'pitch_number_in_pa',
+          '0', 'no pitches are left');
+select is(public.get_game_state('60000000-0000-0000-0000-000000000001')->>'balls',
+          '0', 'the count is 0-0');
 select is(public.get_game_state('60000000-0000-0000-0000-000000000001')->'batter'->>'batting_order',
           '1', 'the same batter is due up');
-select is((select count(*)::int from public.game_events
+select is((select string_agg(event_type, ',' order by seq) from public.game_events
             where game_id = '60000000-0000-0000-0000-000000000001' and undone_at is not null),
-          3, 'three events are undone: two pitches and the pa_start');
+          'pa_start,pitch,pitch', 'three events are undone: the pa_start and both pitches');
 
 select throws_ok(
   $$select public.undo_last('60000000-0000-0000-0000-000000000001')$$,
@@ -282,10 +281,8 @@ select is(public.get_game_state('60000000-0000-0000-0000-000000000004')->'batter
 
 -- Undo back through the new half, one unit at a time.
 select public.record_pitch('60000000-0000-0000-0000-000000000004', 'ball');
-select is(public.undo_last('60000000-0000-0000-0000-000000000004')->>'pitch_number_in_pa',
-          '0', 'undoing the first ball of the bottom half leaves its plate appearance open');
 select is(public.undo_last('60000000-0000-0000-0000-000000000004')->>'pa_open',
-          'false', 'undoing the pa_start closes that plate appearance out');
+          'false', 'undoing the first ball of the bottom half takes its empty plate appearance with it');
 select is(public.get_game_state('60000000-0000-0000-0000-000000000004')->>'half',
           'bottom', 'we are still in the bottom: the third out has not been undone yet');
 select is(public.undo_last('60000000-0000-0000-0000-000000000004')->>'half',
@@ -364,10 +361,7 @@ select is((select string_agg(event_type, ',' order by seq) from public.game_even
 -- An intentional walk with no pitch before it: the whole at-bat goes.
 select public.undo_last('60000000-0000-0000-0000-000000000006');
 select is(public.get_game_state('60000000-0000-0000-0000-000000000006')->>'pa_open',
-          'true', 'g6 setup: undoing the ball leaves an empty plate appearance open');
-select public.undo_last('60000000-0000-0000-0000-000000000006');
-select is(public.get_game_state('60000000-0000-0000-0000-000000000006')->>'pa_open',
-          'false', 'g6 setup: and undoing its pa_start leaves none');
+          'false', 'g6 setup: undoing the ball takes its pa_start too, leaving no plate appearance');
 select is(public.record_free_base('60000000-0000-0000-0000-000000000006', 'intentional_walk')->'runners'->>'first',
           'a0000000-0000-0000-0000-000000000001', 'an intentional walk on an empty count');
 select is(public.undo_last('60000000-0000-0000-0000-000000000006')->>'pa_open',
@@ -570,10 +564,11 @@ select is((select count(*)::int from public.substitutions where game_id = '60000
           5, 'refused substitutions wrote nothing: three pinch hits (two undone), a pinch run and a courtesy runner = 5');
 
 -- pitching change (home fields). First leave an empty plate appearance open
--- for the pitching change to hand to the new pitcher.
-select public.record_pitch('60000000-0000-0000-0000-000000000008', 'ball');
-select is(public.undo_last('60000000-0000-0000-0000-000000000008')->>'pitch_number_in_pa',
-          '0', 'g8 setup: #4 is at the plate with no pitches thrown');
+-- for the pitching change to hand to the new pitcher. Undoing a lone pitch no
+-- longer leaves one (20261016000400), so open it directly, as data written
+-- before that migration can still have one.
+select is((public._ensure_pa('60000000-0000-0000-0000-000000000008')).batting_order::int,
+          4, 'g8 setup: #4 is at the plate with no pitches thrown');
 
 select is(
   public.substitute('60000000-0000-0000-0000-000000000008', '22222222-2222-2222-2222-222222222222',
