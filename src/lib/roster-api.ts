@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { newId } from '@/lib/ids';
-import { getCurrentSeason } from '@/lib/season';
+import { useLeague } from '@/lib/league-context';
+import { currentSeasonQuery, NO_LEAGUE_MESSAGE, requireSeasonScope } from '@/lib/season';
 import { supabase } from '@/lib/supabase';
 
 export const POSITIONS = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH', 'EH'] as const;
@@ -9,8 +10,16 @@ export type Position = (typeof POSITIONS)[number];
 export type Bats = 'L' | 'R' | 'S';
 export type Throws = 'L' | 'R';
 
-export const teamsKey = () => ['teams'] as const;
-export const playersKey = (teamId: string) => ['players', teamId] as const;
+/** The active league's teams. */
+export const teamsKey = (leagueId: string) => ['teams', leagueId] as const;
+/** A team's roster in the current season of the league. */
+export const playersKey = (leagueId: string, teamId: string) =>
+  ['players', leagueId, teamId] as const;
+
+/** The active league's id, or null when the user is in no league. */
+function useActiveLeagueId(): string | null {
+  return useLeague().activeLeague?.id ?? null;
+}
 
 export type Team = { id: string; name: string; shortName: string | null };
 
@@ -25,13 +34,17 @@ export type RosterPlayer = {
   throws: string | null;
 };
 
+/** The active league's live teams, by name. Idle while there is no active league. */
 export function useTeams() {
+  const leagueId = useActiveLeagueId();
   return useQuery({
-    queryKey: teamsKey(),
+    queryKey: teamsKey(leagueId ?? ''),
+    enabled: leagueId !== null,
     queryFn: async (): Promise<Team[]> => {
       const { data, error } = await supabase
         .from('teams')
         .select('id, name, short_name')
+        .eq('league_id', leagueId ?? '')
         .is('deleted_at', null)
         .order('name', { ascending: true });
       if (error) throw error;
@@ -54,17 +67,27 @@ export function sortRoster(players: RosterPlayer[]): RosterPlayer[] {
   });
 }
 
-/** Active, non-deleted roster entries for a team, joined to their (non-deleted) players. */
+/**
+ * A team's active, non-deleted roster entries in the current season of the active league,
+ * joined to their (non-deleted) players. Empty when the league has no current season.
+ * Idle while there is no active league.
+ */
 export function usePlayers(teamId: string) {
+  const leagueId = useActiveLeagueId();
+  const queryClient = useQueryClient();
   return useQuery({
-    queryKey: playersKey(teamId),
+    queryKey: playersKey(leagueId ?? '', teamId),
+    enabled: leagueId !== null,
     queryFn: async (): Promise<RosterPlayer[]> => {
+      const season = await queryClient.ensureQueryData(currentSeasonQuery(leagueId ?? ''));
+      if (!season) return [];
       const { data, error } = await supabase
         .from('roster_entries')
         .select(
           'id, jersey_number, primary_position, player:players!roster_entries_player_id_fkey!inner(id, first_name, last_name, bats, throws)'
         )
         .eq('team_id', teamId)
+        .eq('season_id', season.id)
         .eq('active', true)
         .is('deleted_at', null)
         .is('player.deleted_at', null);
@@ -87,12 +110,14 @@ export function usePlayers(teamId: string) {
 
 export type CreateTeamInput = { name: string; shortName?: string };
 
+/** Creates a team in the active league. */
 export function useCreateTeam() {
   const queryClient = useQueryClient();
+  const leagueId = useActiveLeagueId();
 
   return useMutation({
     mutationFn: async ({ name, shortName }: CreateTeamInput) => {
-      const { leagueId } = await getCurrentSeason();
+      if (!leagueId) throw new Error(NO_LEAGUE_MESSAGE);
       const id = newId();
       const { error } = await supabase.from('teams').insert({
         id,
@@ -103,7 +128,7 @@ export function useCreateTeam() {
       if (error) throw error;
       return id;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: teamsKey() }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: teamsKey(leagueId ?? '') }),
   });
 }
 
@@ -117,12 +142,14 @@ export type CreatePlayerInput = {
   throws?: Throws | null;
 };
 
+/** Creates a player in the active league and puts them on a team's current-season roster. */
 export function useCreatePlayer() {
   const queryClient = useQueryClient();
+  const activeLeagueId = useActiveLeagueId();
 
   return useMutation({
     mutationFn: async (input: CreatePlayerInput) => {
-      const { seasonId, leagueId } = await getCurrentSeason();
+      const { seasonId, leagueId } = await requireSeasonScope(queryClient, activeLeagueId);
       const playerId = newId();
       const fullName = `${input.firstName.trim()} ${input.lastName.trim()}`;
 
@@ -158,6 +185,6 @@ export function useCreatePlayer() {
       return playerId;
     },
     onSuccess: (_id, input) =>
-      queryClient.invalidateQueries({ queryKey: playersKey(input.teamId) }),
+      queryClient.invalidateQueries({ queryKey: playersKey(activeLeagueId ?? '', input.teamId) }),
   });
 }

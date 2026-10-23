@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 
 import { AuthProvider, useSession } from '@/lib/auth';
+import { LeagueProvider } from '@/lib/league-context';
 import { AppQueryClientProvider } from '@/lib/query-client';
 
 SplashScreen.preventAutoHideAsync();
@@ -14,9 +15,11 @@ export default function RootLayout() {
   return (
     <AuthProvider>
       <AppQueryClientProvider>
-        <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-          <RootNavigator />
-        </ThemeProvider>
+        <LeagueProvider>
+          <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+            <RootNavigator />
+          </ThemeProvider>
+        </LeagueProvider>
       </AppQueryClientProvider>
     </AuthProvider>
   );

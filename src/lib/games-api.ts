@@ -1,14 +1,22 @@
 import { useQuery } from '@tanstack/react-query';
 
+import { useLeague } from '@/lib/league-context';
 import { supabase } from '@/lib/supabase';
 
-export const gamesKey = () => ['games'] as const;
+/** The active league's games list. */
+export const gamesKey = (leagueId: string) => ['games', leagueId] as const;
+/** Prefix of every league's games list: invalidate it after a game changes. */
+export const allGamesKey = ['games'] as const;
 
 export type GameListItem = {
   id: string;
   status: string;
   scheduledAt: string | null;
   createdAt: string;
+  homeTeamId: string;
+  awayTeamId: string;
+  /** The team whose staff may score the game (see `canScoreGame` in src/lib/permissions.ts). */
+  scorerTeamId: string;
   homeName: string;
   awayName: string;
 };
@@ -34,15 +42,19 @@ export function sortGames(games: GameListItem[]): GameListItem[] {
   });
 }
 
+/** The active league's live games. Idle while there is no active league. */
 export function useGames() {
+  const leagueId = useLeague().activeLeague?.id ?? null;
   return useQuery({
-    queryKey: gamesKey(),
+    queryKey: gamesKey(leagueId ?? ''),
+    enabled: leagueId !== null,
     queryFn: async (): Promise<GameListItem[]> => {
       const { data, error } = await supabase
         .from('games')
         .select(
-          'id, status, scheduled_at, created_at, home:teams!games_home_team_id_fkey(name), away:teams!games_away_team_id_fkey(name)'
+          'id, status, scheduled_at, created_at, home_team_id, away_team_id, scorer_team_id, home:teams!games_home_team_id_fkey(name), away:teams!games_away_team_id_fkey(name)'
         )
+        .eq('league_id', leagueId ?? '')
         .is('deleted_at', null);
       if (error) throw error;
       return sortGames(
@@ -51,6 +63,9 @@ export function useGames() {
           status: g.status,
           scheduledAt: g.scheduled_at,
           createdAt: g.created_at,
+          homeTeamId: g.home_team_id,
+          awayTeamId: g.away_team_id,
+          scorerTeamId: g.scorer_team_id,
           homeName: g.home.name,
           awayName: g.away.name,
         }))

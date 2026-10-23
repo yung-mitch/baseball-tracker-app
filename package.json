@@ -57,6 +57,7 @@
   "private": true,
   "jest": {
     "preset": "jest-expo",
+    "setupFiles": ["<rootDir>/jest.setup.js"],
     "moduleNameMapper": {
       "\\.css$": "<rootDir>/jest.style-stub.js"
     }

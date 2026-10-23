@@ -1,0 +1,97 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderHook, waitFor } from '@testing-library/react-native';
+import type { PropsWithChildren } from 'react';
+
+import { allGamesKey, gamesKey, useGames } from '@/lib/games-api';
+import { useLeague } from '@/lib/league-context';
+import { supabase } from '@/lib/supabase';
+
+jest.mock('@/lib/supabase', () => ({ supabase: { from: jest.fn() } }));
+jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
+
+const from = supabase.from as jest.Mock;
+const league = useLeague as jest.Mock;
+
+let queryClient: QueryClient;
+
+function Wrapper({ children }: PropsWithChildren) {
+  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+}
+
+function fakeGames(rows: unknown[]) {
+  const c: Record<string, unknown> = {
+    select: jest.fn(() => c),
+    eq: jest.fn(() => c),
+    is: jest.fn(() => c),
+    then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
+      Promise.resolve({ data: rows, error: null }).then(resolve, reject),
+  };
+  from.mockReturnValue(c);
+  return c;
+}
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: Infinity },
+      mutations: { retry: false, gcTime: Infinity },
+    },
+  });
+  league.mockReturnValue({ activeLeague: { id: 'league-1' } });
+});
+
+afterEach(() => queryClient.clear());
+
+describe('games query keys', () => {
+  it('are prefixed with the league id, under one prefix for every league', () => {
+    expect(gamesKey('league-1')).toEqual(['games', 'league-1']);
+    expect(allGamesKey).toEqual(['games']);
+  });
+});
+
+describe('useGames', () => {
+  it("lists the active league's games with their teams and scorer", async () => {
+    const c = fakeGames([
+      {
+        id: 'g1',
+        status: 'in_progress',
+        scheduled_at: '2026-10-01T00:00:00Z',
+        created_at: '2026-10-01T00:00:00Z',
+        home_team_id: 'h',
+        away_team_id: 'a',
+        scorer_team_id: 'h',
+        home: { name: 'Home' },
+        away: { name: 'Away' },
+      },
+    ]);
+
+    const { result } = await renderHook(() => useGames(), { wrapper: Wrapper });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual([
+      {
+        id: 'g1',
+        status: 'in_progress',
+        scheduledAt: '2026-10-01T00:00:00Z',
+        createdAt: '2026-10-01T00:00:00Z',
+        homeTeamId: 'h',
+        awayTeamId: 'a',
+        scorerTeamId: 'h',
+        homeName: 'Home',
+        awayName: 'Away',
+      },
+    ]);
+    expect(c.select).toHaveBeenCalledWith(expect.stringContaining('scorer_team_id'));
+    expect(c.eq).toHaveBeenCalledWith('league_id', 'league-1');
+    expect(c.is).toHaveBeenCalledWith('deleted_at', null);
+    expect(queryClient.getQueryData(gamesKey('league-1'))).toEqual(result.current.data);
+  });
+
+  it('does not query without an active league', async () => {
+    league.mockReturnValue({ activeLeague: null });
+    const { result } = await renderHook(() => useGames(), { wrapper: Wrapper });
+    expect(result.current.fetchStatus).toBe('idle');
+    expect(from).not.toHaveBeenCalled();
+  });
+});

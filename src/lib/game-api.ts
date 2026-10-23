@@ -10,10 +10,11 @@ import type { Advance, SentResult } from '@/lib/advances';
 import { buildBoxScore, type BattingStatRow, type PitchingStatRow } from '@/lib/box-score';
 import type { FieldPoint } from '@/lib/coords';
 import { parseGameState, type GameState, type PlayerInfo } from '@/lib/game-state';
-import { gamesKey } from '@/lib/games-api';
+import { allGamesKey } from '@/lib/games-api';
 import { newId } from '@/lib/ids';
+import { useLeague } from '@/lib/league-context';
 import { validateLineup, type LineupSlot } from '@/lib/lineup';
-import { getCurrentSeason } from '@/lib/season';
+import { requireSeasonScope, type SeasonScope } from '@/lib/season';
 import { SCORING_TIMEOUT_MS, ScoringTimeoutError } from '@/lib/scoring-errors';
 import { substitutionErrorMessage, type SubType } from '@/lib/substitution';
 import { supabase } from '@/lib/supabase';
@@ -54,10 +55,13 @@ async function rollbackGame(gameId: string): Promise<void> {
 }
 
 /**
- * Creates a game with both lineups and starts it. Returns the new game id.
- * The id is generated on the client so the inserts are idempotent per attempt.
+ * Creates a game in the given league and season with both lineups and starts it. Returns
+ * the new game id. The id is generated on the client so the inserts are idempotent per attempt.
  */
-export async function createGameAndStart(draft: NewGameDraft): Promise<string> {
+export async function createGameAndStart(
+  draft: NewGameDraft,
+  { leagueId, seasonId }: SeasonScope
+): Promise<string> {
   if (draft.homeTeamId === draft.awayTeamId) {
     throw new Error('Pick two different teams.');
   }
@@ -71,7 +75,6 @@ export async function createGameAndStart(draft: NewGameDraft): Promise<string> {
   }
   if (problems.length > 0) throw new Error(problems.join(' '));
 
-  const { seasonId, leagueId } = await getCurrentSeason();
   const gameId = newId();
 
   const { error: gameError } = await supabase.from('games').insert({
@@ -114,11 +117,14 @@ export async function createGameAndStart(draft: NewGameDraft): Promise<string> {
   return gameId;
 }
 
+/** Creates and starts a game in the current season of the active league. */
 export function useStartGame() {
   const queryClient = useQueryClient();
+  const leagueId = useLeague().activeLeague?.id ?? null;
   return useMutation({
-    mutationFn: createGameAndStart,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: gamesKey() }),
+    mutationFn: async (draft: NewGameDraft) =>
+      createGameAndStart(draft, await requireSeasonScope(queryClient, leagueId)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: allGamesKey }),
   });
 }
 
@@ -154,6 +160,8 @@ export function useGameState(gameId: string): UseQueryResult<GameState> {
 export type GameTeams = {
   homeTeamId: string;
   awayTeamId: string;
+  /** The team whose staff may score the game (see `canScoreGame` in src/lib/permissions.ts). */
+  scorerTeamId: string;
   homeName: string;
   awayName: string;
 };
@@ -162,7 +170,7 @@ export async function fetchGameTeams(gameId: string): Promise<GameTeams> {
   const { data, error } = await supabase
     .from('games')
     .select(
-      'home_team_id, away_team_id, home:teams!games_home_team_id_fkey(name), away:teams!games_away_team_id_fkey(name)'
+      'home_team_id, away_team_id, scorer_team_id, home:teams!games_home_team_id_fkey(name), away:teams!games_away_team_id_fkey(name)'
     )
     .eq('id', gameId)
     .is('deleted_at', null)
@@ -172,6 +180,7 @@ export async function fetchGameTeams(gameId: string): Promise<GameTeams> {
   return {
     homeTeamId: data.home_team_id,
     awayTeamId: data.away_team_id,
+    scorerTeamId: data.scorer_team_id,
     homeName: data.home.name,
     awayName: data.away.name,
   };
@@ -320,7 +329,7 @@ export function useEndGame() {
     onSuccess: (_data, gameId) =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: gameStateKey(gameId) }),
-        queryClient.invalidateQueries({ queryKey: gamesKey() }),
+        queryClient.invalidateQueries({ queryKey: allGamesKey }),
       ]),
   });
 }
@@ -471,7 +480,7 @@ function useStateMutation<TVars>(
     onSuccess: (state) => {
       queryClient.setQueryData(gameStateKey(gameId), state);
       // Background refetches: the cache already holds the new state, so do not wait on them.
-      for (const queryKey of [gameStateKey(gameId), gamesKey(), boxScoreKey(gameId), ...extraKeys]) {
+      for (const queryKey of [gameStateKey(gameId), allGamesKey, boxScoreKey(gameId), ...extraKeys]) {
         void queryClient.invalidateQueries({ queryKey });
       }
     },

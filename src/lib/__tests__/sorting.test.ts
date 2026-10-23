@@ -4,7 +4,17 @@ import { sortRoster, type RosterPlayer } from '@/lib/roster-api';
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 
 function game(id: string, status: string, scheduledAt: string | null, createdAt = '2026-01-01T00:00:00Z'): GameListItem {
-  return { id, status, scheduledAt, createdAt, homeName: 'Home', awayName: 'Away' };
+  return {
+    id,
+    status,
+    scheduledAt,
+    createdAt,
+    homeTeamId: 'h',
+    awayTeamId: 'a',
+    scorerTeamId: 'h',
+    homeName: 'Home',
+    awayName: 'Away',
+  };
 }
 
 function player(id: string, jerseyNumber: string | null, lastName: string): RosterPlayer {
