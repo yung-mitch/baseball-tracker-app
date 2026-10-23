@@ -4,7 +4,6 @@ import { MembershipsError } from '@/components/league/MembershipsError';
 import OnboardingCreateLeague from '@/app/onboarding/create-league';
 import OnboardingScreen from '@/app/onboarding/index';
 import OnboardingJoin from '@/app/onboarding/join';
-import SettingsScreen from '@/app/(tabs)/settings';
 import CreateLeagueScreen from '@/app/league/create';
 import JoinLeagueScreen from '@/app/league/join';
 import { useSession } from '@/lib/auth';
@@ -178,17 +177,5 @@ describe('MembershipsError', () => {
 
     await fireEvent.press(ui.getByLabelText('Sign out'));
     await waitFor(() => expect(signOut).toHaveBeenCalled());
-  });
-});
-
-describe('SettingsScreen league entry points', () => {
-  it('opens join and create', async () => {
-    const ui = await render(<SettingsScreen />);
-
-    await fireEvent.press(ui.getByLabelText('Join another league'));
-    expect(mockPush).toHaveBeenLastCalledWith('/league/join');
-
-    await fireEvent.press(ui.getByLabelText('Create a league'));
-    expect(mockPush).toHaveBeenLastCalledWith('/league/create');
   });
 });

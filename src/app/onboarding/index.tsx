@@ -1,5 +1,4 @@
 import { useRouter, type Href } from 'expo-router';
-import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -7,25 +6,11 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { ErrorText, PrimaryButton, SecondaryButton } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
-import { useSession } from '@/lib/auth';
+import { useSignOut } from '@/hooks/use-sign-out';
 
 export default function OnboardingScreen() {
   const router = useRouter();
-  const { signOut } = useSession();
-  const [signingOut, setSigningOut] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function onSignOut() {
-    if (signingOut) return;
-    setSigningOut(true);
-    setError(null);
-    try {
-      await signOut();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not sign out.');
-      setSigningOut(false);
-    }
-  }
+  const { signOut, signingOut, error } = useSignOut();
 
   return (
     <ThemedView style={styles.root}>
@@ -45,11 +30,7 @@ export default function OnboardingScreen() {
             onPress={() => router.push('/onboarding/join' as Href)}
           />
           {error ? <ErrorText>{error}</ErrorText> : null}
-          <SecondaryButton
-            label="Sign out"
-            onPress={() => void onSignOut()}
-            loading={signingOut}
-          />
+          <SecondaryButton label="Sign out" onPress={signOut} loading={signingOut} />
         </View>
       </SafeAreaView>
     </ThemedView>

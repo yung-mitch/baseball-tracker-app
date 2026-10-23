@@ -59,12 +59,15 @@ export function SecondaryButton({
   disabled,
   loading,
   destructive,
+  accessibilityLabel,
 }: {
   label: string;
   onPress: () => void;
   disabled?: boolean;
   loading?: boolean;
   destructive?: boolean;
+  /** Defaults to the label; set it when several buttons share a short label. */
+  accessibilityLabel?: string;
 }) {
   const theme = useTheme();
   const inactive = disabled || loading;
@@ -72,7 +75,7 @@ export function SecondaryButton({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: !!inactive, busy: !!loading }}
       disabled={inactive}
       onPress={onPress}

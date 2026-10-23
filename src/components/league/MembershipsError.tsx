@@ -6,16 +6,14 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { ErrorText, PrimaryButton, SecondaryButton } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
-import { useSession } from '@/lib/auth';
+import { useSignOut } from '@/hooks/use-sign-out';
 import { useLeague } from '@/lib/league-context';
 
 /** Shown instead of the app when the user's leagues could not be loaded. */
 export function MembershipsError() {
   const { error, refresh } = useLeague();
-  const { signOut } = useSession();
+  const { signOut, signingOut, error: signOutError } = useSignOut();
   const [retrying, setRetrying] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
-  const [signOutError, setSignOutError] = useState<string | null>(null);
 
   async function onRetry() {
     setRetrying(true);
@@ -23,17 +21,6 @@ export function MembershipsError() {
       await refresh();
     } finally {
       setRetrying(false);
-    }
-  }
-
-  async function onSignOut() {
-    setSigningOut(true);
-    setSignOutError(null);
-    try {
-      await signOut();
-    } catch (e) {
-      setSignOutError(e instanceof Error ? e.message : 'Could not sign out.');
-      setSigningOut(false);
     }
   }
 
@@ -47,7 +34,7 @@ export function MembershipsError() {
           <PrimaryButton label="Retry" onPress={() => void onRetry()} loading={retrying} />
           <SecondaryButton
             label="Sign out"
-            onPress={() => void onSignOut()}
+            onPress={signOut}
             loading={signingOut}
             disabled={retrying}
           />
