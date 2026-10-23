@@ -804,6 +804,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"v_invites": {
+                  Row: {
+                    "code": string,"created_at": string,"created_by": string | null,"created_by_name": string | null,"expires_at": string,"id": string,"league_id": string,"max_uses": number,"revoked_at": string | null,"role": string,"team_id": string | null,"team_name": string | null,"use_count": number
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "invites_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "invites_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "invites_team_in_league"
+      columns: ["team_id","league_id"]
+isOneToOne: false
+      referencedRelation: "teams"
+      referencedColumns: ["id","league_id"]
+    }
+                  ]
                 },"v_linescore": {
                   Row: {
                     "batting_team_id": string,"errors": number | null,"game_id": string,"half": string,"hits": number | null,"inning_number": number,"runs": number | null
@@ -1034,6 +1060,11 @@ isOneToOne: false
 "get_game_state":
 { Args: { "p_game_id": string }; Returns: Json
                            },
+"league_members":
+{ Args: { "p_league": string }; Returns: {
+              "display_name": string,"email": string,"league_role": string,"team_roles": Json,"user_id": string
+            }[]
+                           },
 "my_memberships":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
@@ -1072,6 +1103,9 @@ isOneToOne: false
                            },
 "undo_last":
 { Args: { "p_game_id": string }; Returns: Json
+                           },
+"update_my_profile":
+{ Args: { "p_display_name": string }; Returns: undefined
                            }
           }
           Enums: {

@@ -321,8 +321,8 @@ select throws_ok($$update public.roster_entries set active = true
                     where team_id = '13d00000-0000-0000-0000-000000000001'
                       and player_id = '13e00000-0000-0000-0000-000000000005'$$,
   '42501', null, 'I4 m1: cannot re-activate an inactive T1 entry for a player now active on T2');
-select is(pg_temp.n_rows($$update public.players set last_name = 'Poached' where id = '13e00000-0000-0000-0000-000000000004'$$), 0,
-  'I4 m1: and still has no edit rights over that player');
+select is(pg_temp.n_rows($$update public.players set last_name = 'Poached' where id = '13e00000-0000-0000-0000-000000000005'$$), 0,
+  'I4 m1: and still has no edit rights over that player (its T1 entry is inactive)');
 select lives_ok($$insert into public.roster_entries (team_id, season_id, player_id)
                   values ('13d00000-0000-0000-0000-000000000001', '13c00000-0000-0000-0000-000000000001',
                           '13e00000-0000-0000-0000-000000000003')$$,
