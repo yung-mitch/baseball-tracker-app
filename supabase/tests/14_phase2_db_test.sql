@@ -23,7 +23,7 @@
 --   10 nobody   'Ivy Nobody'  no memberships
 --   11 ghost    'Kim Ghost'   viewer of the soft-deleted team T4 (L1) only
 --
--- L1 (14a...01): season S1 (current); teams T1 Tigers, T2 Bears, T4 Old Sox
+-- L1 (14a...01): seasons S1 (current) and S0 (past); teams T1 Tigers, T2 Bears, T4 Old Sox
 --                (soft-deleted).
 -- L2 (14a...02): team T3 Hawks.
 -- Players (14e...NN), all L1:
@@ -31,10 +31,12 @@
 --   03 free agent        04 on T2, plus a soft-deleted INACTIVE T1 entry
 --   05 on T2, plus a staff-made inactive T1 entry
 --   06 on T2             07 free agent
+--   08 on T2 in S1, plus a staff-made active T1 entry in S0
+--   09 on T1 in S0 only (last season's player, now unrostered)
 -- ============================================================
 
 begin;
-select plan(65);
+select plan(82);
 
 -- ------------------------------------------------------------
 -- Users
@@ -62,7 +64,8 @@ insert into public.leagues (id, name) values
   ('14a00000-0000-0000-0000-000000000002', 'Phase Two Two');
 
 insert into public.seasons (id, league_id, name, is_current) values
-  ('14c00000-0000-0000-0000-000000000001', '14a00000-0000-0000-0000-000000000001', 'S1', true);
+  ('14c00000-0000-0000-0000-000000000001', '14a00000-0000-0000-0000-000000000001', 'S1', true),
+  ('14c00000-0000-0000-0000-000000000002', '14a00000-0000-0000-0000-000000000001', 'S0', false);
 
 insert into public.teams (id, league_id, name, deleted_at) values
   ('14d00000-0000-0000-0000-000000000001', '14a00000-0000-0000-0000-000000000001', 'T1 Tigers',  null),
@@ -89,7 +92,7 @@ insert into public.team_memberships (team_id, user_id, role) values
 insert into public.players (id, league_id, first_name, last_name)
 select format('14e00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid,
        '14a00000-0000-0000-0000-000000000001', 'P', 'Number ' || n
-from generate_series(1, 7) as n;
+from generate_series(1, 9) as n;
 
 insert into public.roster_entries (team_id, season_id, player_id, active, deleted_at) values
   ('14d00000-0000-0000-0000-000000000001', '14c00000-0000-0000-0000-000000000001', '14e00000-0000-0000-0000-000000000001', true,  null),
@@ -98,7 +101,10 @@ insert into public.roster_entries (team_id, season_id, player_id, active, delete
   ('14d00000-0000-0000-0000-000000000001', '14c00000-0000-0000-0000-000000000001', '14e00000-0000-0000-0000-000000000004', false, now()),
   ('14d00000-0000-0000-0000-000000000002', '14c00000-0000-0000-0000-000000000001', '14e00000-0000-0000-0000-000000000005', true,  null),
   ('14d00000-0000-0000-0000-000000000001', '14c00000-0000-0000-0000-000000000001', '14e00000-0000-0000-0000-000000000005', false, null),
-  ('14d00000-0000-0000-0000-000000000002', '14c00000-0000-0000-0000-000000000001', '14e00000-0000-0000-0000-000000000006', true,  null);
+  ('14d00000-0000-0000-0000-000000000002', '14c00000-0000-0000-0000-000000000001', '14e00000-0000-0000-0000-000000000006', true,  null),
+  ('14d00000-0000-0000-0000-000000000002', '14c00000-0000-0000-0000-000000000001', '14e00000-0000-0000-0000-000000000008', true,  null),
+  ('14d00000-0000-0000-0000-000000000001', '14c00000-0000-0000-0000-000000000002', '14e00000-0000-0000-0000-000000000008', true,  null),
+  ('14d00000-0000-0000-0000-000000000001', '14c00000-0000-0000-0000-000000000002', '14e00000-0000-0000-0000-000000000009', true,  null);
 
 -- created_at is set explicitly: now() is fixed for the whole transaction, and
 -- the view lists newest first.
@@ -157,6 +163,11 @@ select is(
         'expires_at','max_uses','use_count','revoked_at','created_at'],
   'INV: v_invites columns');
 
+select ok(
+  coalesce(not has_function_privilege('authenticated', to_regprocedure('public.profiles_display_name_guard()'), 'execute')
+           and not has_function_privilege('anon', to_regprocedure('public.profiles_display_name_guard()'), 'execute'), false),
+  'PRF: the display-name guard trigger function exists and no client role can call it');
+
 set local role authenticated;
 
 -- ============================================================
@@ -209,6 +220,38 @@ select lives_ok($$insert into public.roster_entries (team_id, season_id, player_
                           '14e00000-0000-0000-0000-000000000007')$$,
   'I4r m1: rosters a free agent as active');
 
+-- Cross-season path: managers are kept to the current season, and only
+-- current-season entries give edit rights.
+select throws_ok($$insert into public.roster_entries (team_id, season_id, player_id)
+                   values ('14d00000-0000-0000-0000-000000000001', '14c00000-0000-0000-0000-000000000002',
+                           '14e00000-0000-0000-0000-000000000002')$$,
+  '42501', null, 'I4r m1: cannot insert an ACTIVE T1 entry into another (past) season for T2''s current player');
+select is(pg_temp.n_rows($$update public.players set last_name = 'Poached' where id = '14e00000-0000-0000-0000-000000000002'$$), 0,
+  'I4r m1: insert into another season, then edit: no edit rights');
+select throws_ok($$insert into public.roster_entries (team_id, season_id, player_id)
+                   values ('14d00000-0000-0000-0000-000000000001', '14c00000-0000-0000-0000-000000000002',
+                           '14e00000-0000-0000-0000-000000000007')$$,
+  '42501', null, 'I4r m1: cannot roster even a free agent outside the current season');
+select is(pg_temp.n_rows($$update public.players set last_name = 'Poached' where id = '14e00000-0000-0000-0000-000000000008'$$), 0,
+  'I4r m1: a staff-made active T1 entry in a past season gives no edit rights over T2''s current player');
+select is(pg_temp.n_rows($$update public.players set last_name = 'Alumni' where id = '14e00000-0000-0000-0000-000000000009'$$), 0,
+  'I4r m1: last season''s T1 player is no longer editable by the T1 manager');
+select throws_ok($$update public.roster_entries set jersey_number = '9'
+                    where team_id = '14d00000-0000-0000-0000-000000000001'
+                      and season_id = '14c00000-0000-0000-0000-000000000002'
+                      and player_id = '14e00000-0000-0000-0000-000000000009'$$,
+  '42501', null, 'I4r m1: cannot edit a past season''s roster entry');
+select throws_ok($$update public.roster_entries set deleted_at = now()
+                    where team_id = '14d00000-0000-0000-0000-000000000001'
+                      and season_id = '14c00000-0000-0000-0000-000000000002'
+                      and player_id = '14e00000-0000-0000-0000-000000000009'$$,
+  '42501', null, 'I4r m1: cannot soft-delete a past season''s roster entry');
+select throws_ok($$update public.roster_entries set season_id = '14c00000-0000-0000-0000-000000000002'
+                    where team_id = '14d00000-0000-0000-0000-000000000001'
+                      and season_id = '14c00000-0000-0000-0000-000000000001'
+                      and player_id = '14e00000-0000-0000-0000-000000000007'$$,
+  '42501', null, 'I4r m1: cannot move a current-season entry into a past season');
+
 set local request.jwt.claims = '{"sub":"14000000-0000-0000-0000-000000000002","role":"authenticated"}';
 select lives_ok($$insert into public.roster_entries (team_id, season_id, player_id, active)
                   values ('14d00000-0000-0000-0000-000000000001', '14c00000-0000-0000-0000-000000000001',
@@ -216,6 +259,17 @@ select lives_ok($$insert into public.roster_entries (team_id, season_id, player_
   'I4r comm: league staff may still add an inactive entry for a player active on another team');
 select is(pg_temp.n_rows($$update public.players set last_name = 'Staff' where id = '14e00000-0000-0000-0000-000000000006'$$), 1,
   'I4r comm: league staff edit any player in the league');
+select lives_ok($$insert into public.roster_entries (team_id, season_id, player_id)
+                  values ('14d00000-0000-0000-0000-000000000001', '14c00000-0000-0000-0000-000000000002',
+                          '14e00000-0000-0000-0000-000000000002')$$,
+  'I4r comm: league staff may roster into a past season');
+
+set local request.jwt.claims = '{"sub":"14000000-0000-0000-0000-000000000003","role":"authenticated"}';
+select is(pg_temp.n_rows($$update public.roster_entries set jersey_number = '10'
+                            where team_id = '14d00000-0000-0000-0000-000000000001'
+                              and season_id = '14c00000-0000-0000-0000-000000000002'
+                              and player_id = '14e00000-0000-0000-0000-000000000009'$$), 1,
+  'I4r ladmin: league staff may edit a past season''s roster entry');
 
 -- ============================================================
 -- LM. league_members
@@ -305,7 +359,7 @@ select is((select team_roles from public.league_members('14a00000-0000-0000-0000
 -- INV. v_invites
 -- ============================================================
 set local request.jwt.claims = '{"sub":"14000000-0000-0000-0000-000000000002","role":"authenticated"}';
-select is((select array_agg(code) from public.v_invites where league_id = '14a00000-0000-0000-0000-000000000001'),
+select is((select array_agg(code order by created_at desc) from public.v_invites where league_id = '14a00000-0000-0000-0000-000000000001'),
   array['T2VW1401','TADM1401','MGRT1401','LADM1401','CMSN1401'],
   'INV comm: every L1 invite, newest first');
 select is((select count(*)::int from public.v_invites where league_id = '14a00000-0000-0000-0000-000000000002'), 0,
@@ -318,25 +372,25 @@ select is((select array[team_name, created_by_name] from public.v_invites where 
 set local request.jwt.claims = '{"sub":"14000000-0000-0000-0000-000000000003","role":"authenticated"}';
 select is((select count(*)::int from public.v_invites where role = 'commissioner'), 0,
   'INV ladmin: a league_admin sees no commissioner invite through the view');
-select is((select array_agg(code) from public.v_invites),
+select is((select array_agg(code order by created_at desc) from public.v_invites),
   array['T2VW1401','TADM1401','MGRT1401','LADM1401'],
   'INV ladmin: sees every invite a league_admin could issue, newest first');
 
 set local request.jwt.claims = '{"sub":"14000000-0000-0000-0000-000000000005","role":"authenticated"}';
-select is((select array_agg(code) from public.v_invites), array['TADM1401'],
+select is((select array_agg(code order by created_at desc) from public.v_invites), array['TADM1401'],
   'INV m1: a manager sees only their team''s non-manager invites');
 select is((select created_by_name from public.v_invites where code = 'TADM1401'), 'Alice Comm',
   'INV m1: sees who created it');
 
 set local request.jwt.claims = '{"sub":"14000000-0000-0000-0000-000000000008","role":"authenticated"}';
-select is((select array_agg(code) from public.v_invites), array['T2VW1401'],
+select is((select array_agg(code order by created_at desc) from public.v_invites), array['T2VW1401'],
   'INV m2: sees the invite they created for their team');
 
 set local request.jwt.claims = '{"sub":"14000000-0000-0000-0000-000000000004","role":"authenticated"}';
 select is((select count(*)::int from public.v_invites), 0, 'INV lview: a league viewer sees no invites');
 
 set local request.jwt.claims = '{"sub":"14000000-0000-0000-0000-000000000009","role":"authenticated"}';
-select is((select array_agg(code) from public.v_invites), array['L2VW1401'],
+select is((select array_agg(code order by created_at desc) from public.v_invites), array['L2VW1401'],
   'INV other: sees only their own league''s invites');
 
 set local request.jwt.claims = '{"sub":"14000000-0000-0000-0000-000000000010","role":"authenticated"}';
@@ -360,6 +414,19 @@ select is((select display_name from public.profiles where id = '14000000-0000-00
 select lives_ok($$select public.update_my_profile('Élodie Ñúñez')$$, 'PRF: non-ASCII names are fine');
 select is((select display_name from public.profiles where id = '14000000-0000-0000-0000-000000000004'), 'Élodie Ñúñez',
   'PRF: non-ASCII name stored as given');
+
+select is(pg_temp.n_rows($$update public.profiles set display_name = '  Cee  '
+                            where id = '14000000-0000-0000-0000-000000000004'$$), 1,
+  'PRF guard: a direct UPDATE of display_name is allowed');
+select is((select display_name from public.profiles where id = '14000000-0000-0000-0000-000000000004'), 'Cee',
+  'PRF guard: and stored trimmed');
+select throws_ok($$update public.profiles set display_name = '   ' where id = '14000000-0000-0000-0000-000000000004'$$,
+  '22023', null, 'PRF guard: a direct UPDATE to a blank name -> 22023');
+select throws_ok($$update public.profiles set display_name = repeat('z', 61) where id = '14000000-0000-0000-0000-000000000004'$$,
+  '22023', null, 'PRF guard: a direct UPDATE to 61 characters -> 22023');
+select throws_ok($$update public.profiles set display_name = null where id = '14000000-0000-0000-0000-000000000004'$$,
+  '22023', null, 'PRF guard: a direct UPDATE to null -> 22023');
+select lives_ok($$select public.update_my_profile('Élodie Ñúñez')$$, 'PRF lview: renames back through the RPC');
 
 set local request.jwt.claims = '{"role":"authenticated"}';
 select throws_ok($$select public.update_my_profile('Anon')$$, '42501', null, 'PRF: not signed in -> 42501');

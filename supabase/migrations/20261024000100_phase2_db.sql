@@ -5,10 +5,14 @@
 --   I4r  Residual of Phase 1 finding I4 (.superpowers/sdd/
 --        2026-10-23-phase1-league-tenancy/final-rereview.md): a manager could
 --        insert an INACTIVE roster entry for another team's active player
---        (roster_entries_no_poach skipped inactive rows) and then edit that
---        player, because private.can_edit_player counted inactive entries.
---        Both sides are closed: can_edit_player needs an ACTIVE entry, and
---        the no-poach trigger checks inactive inserts and updates too.
+--        (roster_entries_no_poach skipped inactive rows), or an active one in
+--        another season (the trigger checked only that season), and then
+--        edit that player through private.can_edit_player. Both sides are
+--        closed: can_edit_player needs an ACTIVE entry in the CURRENT season,
+--        and the no-poach trigger checks inactive rows and keeps non-staff
+--        managers to the current season.
+--   PRF  profiles_display_name_guard: display names are trimmed and limited
+--        to 1-60 characters on every client UPDATE, not only through the RPC.
 --   1.   public.league_members(p_league): the league's member directory.
 --   2.   public.v_invites: the invite list for the invites screen.
 --   3.   public.update_my_profile(p_display_name): validated rename.
@@ -21,7 +25,16 @@
 
 -- ============================================================
 -- I4r (a). can_edit_player: a non-staff manager edits a player only through
--- an ACTIVE, not soft-deleted roster entry on their team.
+-- an ACTIVE, not soft-deleted roster entry on their team in the league's
+-- CURRENT season (seasons.is_current).
+--
+-- The season scope closes the cross-season path: without it, a manager could
+-- roster another team's current player in an old season (where nothing
+-- conflicts) and edit him through that entry, and a manager kept edit rights
+-- over last season's players after they moved on. The no-poach trigger
+-- (below) keeps managers to the current season too, and blocks current-season
+-- conflicts, so the only entries this branch counts are ones the trigger
+-- checked.
 --
 -- League staff are unchanged (any player in their league). A manager who
 -- deactivates a player on their own roster loses edit rights over him until
@@ -35,6 +48,7 @@ set search_path = public, pg_temp as $$
            (select private.is_league_staff(p.league_id) from public.players p where p.id = p_player),
            false)
       or exists (select 1 from public.roster_entries r
+                   join public.seasons s on s.id = r.season_id and s.is_current
                   where r.player_id = p_player
                     and r.deleted_at is null
                     and r.active
@@ -42,9 +56,16 @@ set search_path = public, pg_temp as $$
 $$;
 
 -- ============================================================
--- I4r (b). roster_entries_no_poach covers inactive entries.
+-- I4r (b). roster_entries_no_poach: current season only, inactive entries
+-- included.
 --
 -- Same function as 20261023000400_phase1_hardening.sql (I4a), except:
+--   * a non-staff manager may insert or update roster entries only in the
+--     league's current season: the new row's season, and on UPDATE also the
+--     old row's season, must be is_current, otherwise 42501. This covers
+--     soft-deleting and editing too, so past seasons' rosters are league
+--     staff only. (A league with no current season cannot be rostered by
+--     managers until staff mark one current.)
 --   * a row inserted or updated with active = false is no longer skipped, so
 --     a manager cannot create, un-delete or re-point an entry of ANY activity
 --     for a player who is active on a different team this season;
@@ -64,9 +85,19 @@ begin
   -- not league staff is refused by the roster_entries RLS policies anyway, and
   -- must not learn from this error where another league's player is rostered.
   if auth.uid() is null
-     or new.deleted_at is not null
      or not private.is_team_manager(new.team_id)
      or private.is_league_staff(private.league_of_team(new.team_id)) then
+    return new;
+  end if;
+
+  if not exists (select 1 from public.seasons s where s.id = new.season_id and s.is_current)
+     or (tg_op = 'UPDATE'
+         and not exists (select 1 from public.seasons s where s.id = old.season_id and s.is_current)) then
+    raise exception 'only league staff may change rosters outside the current season'
+      using errcode = '42501';
+  end if;
+
+  if new.deleted_at is not null then
     return new;
   end if;
 
@@ -212,12 +243,39 @@ grant select on public.v_invites to authenticated;
 --     or blank sign-up name into an opaque "Database error saving new user"
 --     instead of a clear validation error;
 --   * existing rows would have to be cleaned before the constraint applied.
--- Direct UPDATE of profiles.display_name stays granted (own row only, via
--- profiles_update_self); the app uses this function for edits.
+-- Instead, the same rule is enforced on every client UPDATE by the trigger
+-- profiles_display_name_guard (below), so a direct PostgREST UPDATE of
+-- profiles.display_name (still granted, own row only) is trimmed and
+-- validated too. INSERTs (on_auth_user_created) and postgres/service_role
+-- (auth.uid() null) are not affected.
 --
 -- security invoker: the caller may already update their own display_name,
 -- so the function needs no extra privilege and stays subject to RLS.
 -- ============================================================
+create function public.profiles_display_name_guard()
+returns trigger language plpgsql
+set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is null then
+    return new;
+  end if;
+  new.display_name := btrim(new.display_name, E' \t\r\n');
+  if new.display_name is null or char_length(new.display_name) not between 1 and 60 then
+    raise exception 'display name must be 1 to 60 characters' using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger profiles_display_name_guard
+  before update of display_name on public.profiles
+  for each row
+  when (new.display_name is distinct from old.display_name)
+  execute function public.profiles_display_name_guard();
+
+-- Trigger functions are never called directly.
+revoke all on function public.profiles_display_name_guard() from public, anon, authenticated;
+
 create function public.update_my_profile(p_display_name text)
 returns void
 language plpgsql
