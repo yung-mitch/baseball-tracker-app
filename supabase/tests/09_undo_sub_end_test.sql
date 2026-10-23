@@ -21,7 +21,7 @@
 --          call says, a player already in the lineup, a team not in the game
 --
 -- Everything below the fixtures runs as `authenticated`: the RPCs are SECURITY
--- INVOKER, so RLS (owner_id = auth.uid()) must hold for every write.
+-- INVOKER, so RLS (league membership: the user is the league commissioner) must hold for every write.
 -- ============================================================
 
 begin;
@@ -31,38 +31,47 @@ insert into auth.users (instance_id, id, aud, role, email, encrypted_password, e
 values ('00000000-0000-0000-0000-000000000000','11111111-1111-1111-1111-111111111111',
         'authenticated','authenticated','scorer@example.com','x', now(), now(), now());
 
+-- Tenancy fixture: one league with a current season; the impersonated user is its
+-- commissioner, so RLS lets them write everything the old owner_id policy did.
+insert into public.leagues (id, name)
+values ('ee000000-0000-0000-0000-00000000000a', 'Test League');
+insert into public.seasons (id, league_id, name, is_current)
+values ('ee000000-0000-0000-0000-00000000005a', 'ee000000-0000-0000-0000-00000000000a', 'Test Season', true);
+insert into public.league_memberships (league_id, user_id, role)
+values ('ee000000-0000-0000-0000-00000000000a', '11111111-1111-1111-1111-111111111111', 'commissioner');
+
 -- Rockets are HOME (fielding in the top half); Comets are AWAY (batting first).
-insert into public.teams (id, owner_id, name) values
-  ('22222222-2222-2222-2222-222222222222','11111111-1111-1111-1111-111111111111','Rockets'),
-  ('33333333-3333-3333-3333-333333333333','11111111-1111-1111-1111-111111111111','Comets');
+insert into public.teams (id, league_id, name) values
+  ('22222222-2222-2222-2222-222222222222','ee000000-0000-0000-0000-00000000000a','Rockets'),
+  ('33333333-3333-3333-3333-333333333333','ee000000-0000-0000-0000-00000000000a','Comets');
 
 -- Nine starters a team. Away = a0..01..09, home = b0..01..09.
-insert into public.players (id, owner_id, first_name, last_name)
-select (p.prefix || n)::uuid, '11111111-1111-1111-1111-111111111111', p.name, 'Player' || n
+insert into public.players (id, league_id, first_name, last_name)
+select (p.prefix || n)::uuid, 'ee000000-0000-0000-0000-00000000000a', p.name, 'Player' || n
 from (values ('a0000000-0000-0000-0000-00000000000', 'Away'),
              ('b0000000-0000-0000-0000-00000000000', 'Home')) as p(prefix, name),
      generate_series(1, 9) as n;
 
 -- Benches: away c1..c4, home d1..d2.
-insert into public.players (id, owner_id, first_name, last_name) values
-  ('a0000000-0000-0000-0000-0000000000c1','11111111-1111-1111-1111-111111111111','AwayBench','C1'),
-  ('a0000000-0000-0000-0000-0000000000c2','11111111-1111-1111-1111-111111111111','AwayBench','C2'),
-  ('a0000000-0000-0000-0000-0000000000c3','11111111-1111-1111-1111-111111111111','AwayBench','C3'),
-  ('a0000000-0000-0000-0000-0000000000c4','11111111-1111-1111-1111-111111111111','AwayBench','C4'),
-  ('b0000000-0000-0000-0000-0000000000d1','11111111-1111-1111-1111-111111111111','HomeBench','D1'),
-  ('b0000000-0000-0000-0000-0000000000d2','11111111-1111-1111-1111-111111111111','HomeBench','D2');
+insert into public.players (id, league_id, first_name, last_name) values
+  ('a0000000-0000-0000-0000-0000000000c1','ee000000-0000-0000-0000-00000000000a','AwayBench','C1'),
+  ('a0000000-0000-0000-0000-0000000000c2','ee000000-0000-0000-0000-00000000000a','AwayBench','C2'),
+  ('a0000000-0000-0000-0000-0000000000c3','ee000000-0000-0000-0000-00000000000a','AwayBench','C3'),
+  ('a0000000-0000-0000-0000-0000000000c4','ee000000-0000-0000-0000-00000000000a','AwayBench','C4'),
+  ('b0000000-0000-0000-0000-0000000000d1','ee000000-0000-0000-0000-00000000000a','HomeBench','D1'),
+  ('b0000000-0000-0000-0000-0000000000d2','ee000000-0000-0000-0000-00000000000a','HomeBench','D2');
 
 -- Games 60000000-0000-0000-0000-0000000000NN, NN = 01..10.
-insert into public.games (id, owner_id, home_team_id, away_team_id, status, ruleset_snapshot)
+insert into public.games (id, league_id, season_id, home_team_id, away_team_id, status, ruleset_snapshot)
 select ('60000000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid,
-       '11111111-1111-1111-1111-111111111111',
+       'ee000000-0000-0000-0000-00000000000a', 'ee000000-0000-0000-0000-00000000005a',
        '22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333',
        'scheduled', '{}'::jsonb
 from generate_series(1, 10) as n;
 
 -- Batting order 1 is the pitcher (slot 'P') for both teams in every game.
-insert into public.lineup_slots (owner_id, game_id, team_id, batting_order, player_id, fielding_position)
-select '11111111-1111-1111-1111-111111111111', g.id, t.team_id, n,
+insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+select g.id, t.team_id, n,
        (t.prefix || n)::uuid,
        (array['P','C','1B','2B','3B','SS','LF','CF','RF'])[n]
 from public.games g,
@@ -635,11 +644,11 @@ select is((select outs_recorded::int from public.v_pitching_stats
 
 select is((select count(*)::int from public.substitutions
             where game_id = '60000000-0000-0000-0000-000000000008'
-              and owner_id <> '11111111-1111-1111-1111-111111111111')
+              and not private.can_score_game(game_id))
         + (select count(*)::int from public.pitching_appearances
             where game_id = '60000000-0000-0000-0000-000000000008'
-              and owner_id <> '11111111-1111-1111-1111-111111111111'),
-          0, 'every inserted row is owned by the caller');
+              and not private.can_score_game(game_id)),
+          0, 'every inserted row belongs to a game the caller may score');
 
 -- ============================================================
 -- g9: end_game

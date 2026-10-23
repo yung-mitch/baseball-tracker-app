@@ -1,5 +1,5 @@
 begin;
-select plan(15);
+select plan(20);
 
 -- Tables exist
 select has_table('public', 'profiles',       'profiles table exists');
@@ -16,6 +16,28 @@ select ok(
   'RLS is enabled on teams'
 );
 
+-- RLS is on for every tenancy table too (deny-all unless a policy admits the caller)
+select ok(
+  (select relrowsecurity from pg_class where oid = 'public.league_accounts'::regclass),
+  'RLS is enabled on league_accounts'
+);
+select ok(
+  (select relrowsecurity from pg_class where oid = 'public.team_staff'::regclass),
+  'RLS is enabled on team_staff'
+);
+select ok(
+  (select relrowsecurity from pg_class where oid = 'public.league_memberships'::regclass),
+  'RLS is enabled on league_memberships'
+);
+select ok(
+  (select relrowsecurity from pg_class where oid = 'public.team_memberships'::regclass),
+  'RLS is enabled on team_memberships'
+);
+select ok(
+  (select relrowsecurity from pg_class where oid = 'public.invites'::regclass),
+  'RLS is enabled on invites'
+);
+
 -- Signing up creates a profile automatically
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 values ('00000000-0000-0000-0000-000000000000',
@@ -28,18 +50,23 @@ select is(
   'signing up auto-creates a profile row'
 );
 
--- Jersey number is text, so "00" and "0" are distinct
-insert into public.teams (id, owner_id, name)
-values ('22222222-2222-2222-2222-222222222222', '11111111-1111-1111-1111-111111111111', 'Rockets');
-insert into public.seasons (id, owner_id, name)
-values ('33333333-3333-3333-3333-333333333333', '11111111-1111-1111-1111-111111111111', '2026');
-insert into public.players (id, owner_id, first_name, last_name)
-values ('44444444-4444-4444-4444-444444444444', '11111111-1111-1111-1111-111111111111', 'Ken', 'Griffey'),
-       ('55555555-5555-5555-5555-555555555555', '11111111-1111-1111-1111-111111111111', 'Dee', 'Gordon');
+-- Tenancy fixture: the impersonated user is the commissioner of one league.
+insert into public.leagues (id, name)
+values ('ee000000-0000-0000-0000-00000000000a', 'Test League');
+insert into public.league_memberships (league_id, user_id, role)
+values ('ee000000-0000-0000-0000-00000000000a', '11111111-1111-1111-1111-111111111111', 'commissioner');
+insert into public.teams (id, league_id, name)
+values ('22222222-2222-2222-2222-222222222222', 'ee000000-0000-0000-0000-00000000000a', 'Rockets');
+insert into public.seasons (id, league_id, name)
+values ('33333333-3333-3333-3333-333333333333', 'ee000000-0000-0000-0000-00000000000a', '2026');
+insert into public.players (id, league_id, first_name, last_name)
+values ('44444444-4444-4444-4444-444444444444', 'ee000000-0000-0000-0000-00000000000a', 'Ken', 'Griffey'),
+       ('55555555-5555-5555-5555-555555555555', 'ee000000-0000-0000-0000-00000000000a', 'Dee', 'Gordon');
 
-insert into public.roster_entries (owner_id, team_id, season_id, player_id, jersey_number)
-values ('11111111-1111-1111-1111-111111111111','22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333','44444444-4444-4444-4444-444444444444','00'),
-       ('11111111-1111-1111-1111-111111111111','22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333','55555555-5555-5555-5555-555555555555','0');
+-- Jersey number is text, so "00" and "0" are distinct
+insert into public.roster_entries (team_id, season_id, player_id, jersey_number)
+values ('22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333','44444444-4444-4444-4444-444444444444','00'),
+       ('22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333','55555555-5555-5555-5555-555555555555','0');
 
 select is(
   (select count(distinct jersey_number)::int from public.roster_entries),
@@ -49,8 +76,8 @@ select is(
 
 -- A player cannot be rostered twice on the same team in the same season
 select throws_ok(
-  $$insert into public.roster_entries (owner_id, team_id, season_id, player_id, jersey_number)
-    values ('11111111-1111-1111-1111-111111111111','22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333','44444444-4444-4444-4444-444444444444','7')$$,
+  $$insert into public.roster_entries (team_id, season_id, player_id, jersey_number)
+    values ('22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333','44444444-4444-4444-4444-444444444444','7')$$,
   '23505',
   null,
   'duplicate roster entry for the same player/team/season is rejected'
@@ -58,8 +85,8 @@ select throws_ok(
 
 -- Invalid position code is rejected
 select throws_ok(
-  $$insert into public.roster_entries (owner_id, team_id, season_id, player_id, jersey_number, primary_position)
-    values ('11111111-1111-1111-1111-111111111111','22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333','55555555-5555-5555-5555-555555555555','9','QB')$$,
+  $$insert into public.roster_entries (team_id, season_id, player_id, jersey_number, primary_position)
+    values ('22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333','55555555-5555-5555-5555-555555555555','9','QB')$$,
   '23514',
   null,
   'invalid position code is rejected by CHECK constraint'
@@ -74,8 +101,8 @@ where team_id = '22222222-2222-2222-2222-222222222222'
   and player_id = '44444444-4444-4444-4444-444444444444';
 
 select lives_ok(
-  $$insert into public.roster_entries (owner_id, team_id, season_id, player_id, jersey_number)
-    values ('11111111-1111-1111-1111-111111111111','22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333','44444444-4444-4444-4444-444444444444','7')$$,
+  $$insert into public.roster_entries (team_id, season_id, player_id, jersey_number)
+    values ('22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333','44444444-4444-4444-4444-444444444444','7')$$,
   're-adding a soft-deleted roster entry for the same player/team/season succeeds'
 );
 

@@ -13,7 +13,7 @@
 --   g9 undoing a strikeout reopens the plate appearance
 --
 -- Everything below the fixtures runs as `authenticated`, because the RPCs are
--- SECURITY INVOKER and RLS (owner_id = auth.uid()) must hold for every write.
+-- SECURITY INVOKER and RLS (league membership: the user is the league commissioner) must hold for every write.
 -- ============================================================
 
 begin;
@@ -23,21 +23,30 @@ insert into auth.users (instance_id, id, aud, role, email, encrypted_password, e
 values ('00000000-0000-0000-0000-000000000000','11111111-1111-1111-1111-111111111111',
         'authenticated','authenticated','scorer@example.com','x', now(), now(), now());
 
+-- Tenancy fixture: one league with a current season; the impersonated user is its
+-- commissioner, so RLS lets them write everything the old owner_id policy did.
+insert into public.leagues (id, name)
+values ('ee000000-0000-0000-0000-00000000000a', 'Test League');
+insert into public.seasons (id, league_id, name, is_current)
+values ('ee000000-0000-0000-0000-00000000005a', 'ee000000-0000-0000-0000-00000000000a', 'Test Season', true);
+insert into public.league_memberships (league_id, user_id, role)
+values ('ee000000-0000-0000-0000-00000000000a', '11111111-1111-1111-1111-111111111111', 'commissioner');
+
 -- Rockets are HOME (fielding in the top half); Comets are AWAY (batting first).
-insert into public.teams (id, owner_id, name) values
-  ('22222222-2222-2222-2222-222222222222','11111111-1111-1111-1111-111111111111','Rockets'),
-  ('33333333-3333-3333-3333-333333333333','11111111-1111-1111-1111-111111111111','Comets');
+insert into public.teams (id, league_id, name) values
+  ('22222222-2222-2222-2222-222222222222','ee000000-0000-0000-0000-00000000000a','Rockets'),
+  ('33333333-3333-3333-3333-333333333333','ee000000-0000-0000-0000-00000000000a','Comets');
 
 -- Nine players a team. Away = a0..01..09, home = b0..01..09.
-insert into public.players (id, owner_id, first_name, last_name)
-select (p.prefix || n)::uuid, '11111111-1111-1111-1111-111111111111', p.name, 'Player' || n
+insert into public.players (id, league_id, first_name, last_name)
+select (p.prefix || n)::uuid, 'ee000000-0000-0000-0000-00000000000a', p.name, 'Player' || n
 from (values ('a0000000-0000-0000-0000-00000000000', 'Away'),
              ('b0000000-0000-0000-0000-00000000000', 'Home')) as p(prefix, name),
      generate_series(1, 9) as n;
 
-insert into public.games (id, owner_id, home_team_id, away_team_id, status, ruleset_snapshot)
+insert into public.games (id, league_id, season_id, home_team_id, away_team_id, status, ruleset_snapshot)
 select ('60000000-0000-0000-0000-00000000000' || n)::uuid,
-       '11111111-1111-1111-1111-111111111111',
+       'ee000000-0000-0000-0000-00000000000a', 'ee000000-0000-0000-0000-00000000005a',
        '22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333',
        'scheduled', '{}'::jsonb
 from generate_series(1, 9) as n;
@@ -45,8 +54,8 @@ from generate_series(1, 9) as n;
 -- Full 9-man lineups for both teams in every game. Batting order 1 pitches
 -- (slot 'P'), which keeps the fixture small; nothing here depends on it.
 -- The one exception is g2, whose HOME lineup has a DH where the pitcher goes.
-insert into public.lineup_slots (owner_id, game_id, team_id, batting_order, player_id, fielding_position)
-select '11111111-1111-1111-1111-111111111111', g.id, t.team_id, n,
+insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+select g.id, t.team_id, n,
        (t.prefix || n)::uuid,
        case when g.id = '60000000-0000-0000-0000-000000000002'
                  and t.team_id = '22222222-2222-2222-2222-222222222222' and n = 1
@@ -351,16 +360,16 @@ declare
   v_event uuid;
   v_play  uuid;
 begin
-  insert into public.game_events (owner_id, game_id, seq, event_type, half_inning_id)
-  select auth.uid(), '60000000-0000-0000-0000-000000000005', max(seq) + 1, 'baserunning',
+  insert into public.game_events (game_id, seq, event_type, half_inning_id)
+  select '60000000-0000-0000-0000-000000000005', max(seq) + 1, 'baserunning',
          (select id from public.half_innings where game_id = '60000000-0000-0000-0000-000000000005')
     from public.game_events where game_id = '60000000-0000-0000-0000-000000000005'
   returning id into v_event;
-  insert into public.plays (owner_id, game_id, event_id, play_type)
-  values (auth.uid(), '60000000-0000-0000-0000-000000000005', v_event, 'stolen_base')
+  insert into public.plays (game_id, event_id, play_type)
+  values ('60000000-0000-0000-0000-000000000005', v_event, 'stolen_base')
   returning id into v_play;
-  insert into public.runner_advances (owner_id, play_id, runner_id, from_base, to_base, advance_reason)
-  values (auth.uid(), v_play, 'a0000000-0000-0000-0000-000000000001', 1, 2, 'steal');
+  insert into public.runner_advances (play_id, runner_id, from_base, to_base, advance_reason)
+  values (v_play, 'a0000000-0000-0000-0000-000000000001', 1, 2, 'steal');
 end $$;
 
 select is(public.get_game_state('60000000-0000-0000-0000-000000000005')->'runners',
