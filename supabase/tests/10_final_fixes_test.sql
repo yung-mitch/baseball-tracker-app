@@ -16,7 +16,7 @@
 --   g8  10-man lineup bats 1..10 and back to 1
 --
 -- Everything below the fixtures runs as `authenticated`: the RPCs are SECURITY
--- INVOKER, so RLS (league membership: the user is the league commissioner) must hold for every write.
+-- INVOKER, so RLS (league commissioner membership) must hold for every write.
 -- ============================================================
 
 begin;

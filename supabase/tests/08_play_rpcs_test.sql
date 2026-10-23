@@ -15,7 +15,7 @@
 --   g10 undoing a ball in play
 --
 -- Everything below the fixtures runs as `authenticated`: the RPCs are SECURITY
--- INVOKER, so RLS (league membership: the user is the league commissioner) must hold for every write.
+-- INVOKER, so RLS (league commissioner membership) must hold for every write.
 -- ============================================================
 
 begin;
@@ -166,11 +166,15 @@ select is((select pa.rbi::int from public.plate_appearances pa
             where pa.game_id = '60000000-0000-0000-0000-000000000001' and pa.pa_number_in_game = 2),
           0, 'rbi defaults to 0');
 
-select is((select count(*)::int from public.runner_advances ra
+-- Rows the RPCs wrote must sit in the fixture game, and every game they hang off
+-- must be in the fixture league (the non-empty guard keeps this from passing
+-- on zero rows; RLS hides any other league's rows from the caller anyway).
+select ok((select count(*) filter (where pl.game_id = '60000000-0000-0000-0000-000000000001') > 0
+              and count(*) filter (where g.league_id is distinct from 'ee000000-0000-0000-0000-00000000000a') = 0
+             from public.runner_advances ra
              join public.plays pl on pl.id = ra.play_id
-            where pl.game_id = '60000000-0000-0000-0000-000000000001'
-              and not private.can_score_game(pl.game_id)),
-          0, 'every inserted row belongs to a game the caller may score');
+             left join public.games g on g.id = pl.game_id),
+          'every inserted row sits in a game of the fixture league');
 
 -- ============================================================
 -- g2: ground-ball double play

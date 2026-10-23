@@ -21,7 +21,7 @@
 --          call says, a player already in the lineup, a team not in the game
 --
 -- Everything below the fixtures runs as `authenticated`: the RPCs are SECURITY
--- INVOKER, so RLS (league membership: the user is the league commissioner) must hold for every write.
+-- INVOKER, so RLS (league commissioner membership) must hold for every write.
 -- ============================================================
 
 begin;
@@ -642,13 +642,20 @@ select is((select outs_recorded::int from public.v_pitching_stats
               and player_id = 'b0000000-0000-0000-0000-0000000000d1'),
           1, 'the strikeout after the change is credited to the new pitcher');
 
-select is((select count(*)::int from public.substitutions
-            where game_id = '60000000-0000-0000-0000-000000000008'
-              and not private.can_score_game(game_id))
-        + (select count(*)::int from public.pitching_appearances
-            where game_id = '60000000-0000-0000-0000-000000000008'
-              and not private.can_score_game(game_id)),
-          0, 'every inserted row belongs to a game the caller may score');
+-- Rows the RPCs wrote must sit in the fixture game, in a team that plays in it,
+-- and in the fixture league (the non-empty guards keep this from passing on
+-- zero rows; RLS hides any other league's rows from the caller anyway).
+select ok((select count(*) filter (where s.game_id = '60000000-0000-0000-0000-000000000008') > 0
+              and count(*) filter (where g.league_id is distinct from 'ee000000-0000-0000-0000-00000000000a'
+                                      or s.team_id not in (g.home_team_id, g.away_team_id)) = 0
+             from public.substitutions s
+             left join public.games g on g.id = s.game_id)
+          and (select count(*) filter (where pa.game_id = '60000000-0000-0000-0000-000000000008') > 0
+              and count(*) filter (where g.league_id is distinct from 'ee000000-0000-0000-0000-00000000000a'
+                                      or pa.team_id not in (g.home_team_id, g.away_team_id)) = 0
+             from public.pitching_appearances pa
+             left join public.games g on g.id = pa.game_id),
+          'every inserted row sits in a game of the fixture league, on a team playing in it');
 
 -- ============================================================
 -- g9: end_game

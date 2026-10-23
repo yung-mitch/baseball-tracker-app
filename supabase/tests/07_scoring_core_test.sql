@@ -13,7 +13,7 @@
 --   g9 undoing a strikeout reopens the plate appearance
 --
 -- Everything below the fixtures runs as `authenticated`, because the RPCs are
--- SECURITY INVOKER and RLS (league membership: the user is the league commissioner) must hold for every write.
+-- SECURITY INVOKER and RLS (league commissioner membership) must hold for every write.
 -- ============================================================
 
 begin;
