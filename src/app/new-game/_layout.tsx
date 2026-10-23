@@ -1,8 +1,22 @@
 import { Stack } from 'expo-router';
 
+import { NoAccess } from '@/components/role-ui';
 import { NewGameProvider } from '@/lib/new-game-store';
+import { usePermissions } from '@/lib/permissions';
 
 export default function NewGameLayout() {
+  // Only league staff can insert games (RLS `games_insert`), so the whole flow is for them. A
+  // team's own staff may edit lineups of a game that exists, but cannot start one from here.
+  const { canManageLeague } = usePermissions();
+  if (!canManageLeague) {
+    return (
+      <NoAccess
+        title="You can't start games"
+        body="Only league staff can set up a new game."
+        fallbackHref="/games"
+      />
+    );
+  }
   return (
     <NewGameProvider>
       <Stack screenOptions={{ headerShown: true }}>

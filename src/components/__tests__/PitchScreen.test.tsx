@@ -498,6 +498,48 @@ describe('PitchScreen role gate', () => {
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the controls when a background refetch of the game fails', async () => {
+    setup({}, {}, 'commissioner');
+    mocked.teams.mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error('Could not load the teams. offline'),
+      refetch: jest.fn(),
+      data: {
+        homeTeamId: 'home',
+        awayTeamId: 'away',
+        scorerTeamId: 'home',
+        homeName: 'Bears',
+        awayName: 'Tigers',
+      },
+    });
+    const { getByLabelText, queryByText } = await render(<PitchScreen />);
+
+    expect(getByLabelText('Ball')).toBeTruthy();
+    expect(queryByText('Could not load the teams. offline')).toBeNull();
+  });
+
+  it('still hides the controls from a viewer when a background refetch fails', async () => {
+    setup({}, {}, 'viewer');
+    mocked.teams.mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error('offline'),
+      refetch: jest.fn(),
+      data: {
+        homeTeamId: 'home',
+        awayTeamId: 'away',
+        scorerTeamId: 'home',
+        homeName: 'Bears',
+        awayName: 'Tigers',
+      },
+    });
+    const { getByText, queryByLabelText } = await render(<PitchScreen />);
+
+    expect(getByText("You can't score this game")).toBeTruthy();
+    expect(queryByLabelText('Ball')).toBeNull();
+  });
+
   it('hides the controls while there is no active league yet', async () => {
     setup({}, {}, 'commissioner');
     (useLeague as jest.Mock).mockReturnValue({

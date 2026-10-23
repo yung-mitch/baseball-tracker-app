@@ -244,6 +244,10 @@ describe('Team screen', () => {
 
     await fireEvent.press(getByText('Add player'));
     expect(mockPush).toHaveBeenCalledTimes(1);
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/rosters/new-player',
+      params: { teamId: 'home' },
+    });
   });
 });
 

@@ -31,53 +31,26 @@ export function ViewOnlyBadge() {
   );
 }
 
-/** Replaces the scoring controls for someone opening them without scoring rights (a deep link). */
-export function NoScoringAccess({ gameId }: { gameId: string }) {
+/**
+ * Replaces a screen the user may not use (a form, a lineup, the scoring controls) with a short
+ * reason and a way out. Without history to go back to it replaces the route with `fallbackHref`.
+ */
+export function NoAccess({
+  title,
+  body,
+  backLabel = 'Go back',
+  fallbackHref = '/',
+}: {
+  title: string;
+  body: string;
+  backLabel?: string;
+  fallbackHref?: Href;
+}) {
   const router = useRouter();
   const back = () => {
     if (router.canGoBack()) router.back();
-    else router.replace(`/game/${gameId}` as Href);
+    else router.replace(fallbackHref);
   };
-  return (
-    <View style={styles.message}>
-      <ViewOnlyBadge />
-      <ThemedText type="subtitle" style={styles.centered}>
-        You can&apos;t score this game
-      </ThemedText>
-      <ThemedText themeColor="textSecondary" style={styles.centered}>
-        Only league staff and the staff of the scoring team can enter pitches, plays and
-        substitutions. You can still follow the game and see the box score.
-      </ThemedText>
-      <PrimaryButton label="Back to game" onPress={back} />
-    </View>
-  );
-}
-
-/**
- * Renders `children` (a scoring screen) only for someone who may score the game. While the
- * game or the user's permissions are unknown nothing is shown but a spinner, so the controls
- * never flash up for a viewer.
- */
-export function ScoringGuard({ gameId, children }: PropsWithChildren<{ gameId: string }>) {
-  const teams = useGameTeams(gameId);
-  const { canScoreGame } = usePermissions();
-
-  if (teams.isPending) return <LoadingState />;
-  if (teams.isError || !teams.data) {
-    return (
-      <ListError
-        message={teams.error?.message ?? 'Could not load the game.'}
-        onRetry={() => void teams.refetch()}
-      />
-    );
-  }
-  if (!canScoreGame(teams.data)) return <NoScoringAccess gameId={gameId} />;
-  return <>{children}</>;
-}
-
-/** Replaces a form the user may not use (new team, new player, a lineup) with a short reason. */
-export function NoAccess({ title, body }: { title: string; body: string }) {
-  const router = useRouter();
   return (
     <View style={styles.message}>
       <ViewOnlyBadge />
@@ -87,15 +60,45 @@ export function NoAccess({ title, body }: { title: string; body: string }) {
       <ThemedText themeColor="textSecondary" style={styles.centered}>
         {body}
       </ThemedText>
-      <PrimaryButton
-        label="Go back"
-        onPress={() => {
-          if (router.canGoBack()) router.back();
-          else router.replace('/' as Href);
-        }}
-      />
+      <PrimaryButton label={backLabel} onPress={back} />
     </View>
   );
+}
+
+/** Replaces the scoring controls for someone opening them without scoring rights (a deep link). */
+export function NoScoringAccess({ gameId }: { gameId: string }) {
+  return (
+    <NoAccess
+      title="You can't score this game"
+      body="Only league staff and the staff of the scoring team can enter pitches, plays and substitutions. You can still follow the game and see the box score."
+      backLabel="Back to game"
+      fallbackHref={`/game/${gameId}` as Href}
+    />
+  );
+}
+
+/**
+ * Renders `children` (a scoring screen) only for someone who may score the game. While the game
+ * is loading nothing shows but a spinner, so the controls never flash up for a viewer. Without
+ * scoring rights (including no active league yet) the read-only notice shows instead. A failed
+ * background refetch with the game's teams still in hand keeps the screen, so a network blip
+ * never unmounts a form in progress; only a query with nothing to show is an error page.
+ */
+export function ScoringGuard({ gameId, children }: PropsWithChildren<{ gameId: string }>) {
+  const teams = useGameTeams(gameId);
+  const { canScoreGame } = usePermissions();
+
+  if (teams.isPending) return <LoadingState />;
+  if (!teams.data) {
+    return (
+      <ListError
+        message={teams.error?.message ?? 'Could not load the game.'}
+        onRetry={() => void teams.refetch()}
+      />
+    );
+  }
+  if (!canScoreGame(teams.data)) return <NoScoringAccess gameId={gameId} />;
+  return <>{children}</>;
 }
 
 const styles = StyleSheet.create({
