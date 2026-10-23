@@ -1,19 +1,19 @@
 -- ============================================================
 -- League tenancy schema + private.* authorization helpers.
 --
--- Fixtures are inserted as postgres. owner_id columns still exist (and are
--- NOT NULL) until Task 2 removes them, so every fixture row supplies one.
+-- Fixtures are inserted as postgres (owner_id was removed in
+-- 20261023000200_role_based_access.sql).
 --
 -- Personas (all in league L1 unless noted):
 --   super    profiles.is_super_admin = true, no memberships
 --   comm     L1 commissioner
---   ladmin   L1 league_admin           (also L1's owner_id, see guard tests)
+--   ladmin   L1 league_admin
 --   lviewer  L1 viewer
 --   manager  T1 manager
 --   tadmin   T1 team_admin
 --   tviewer  T1 viewer
 --   outsider no memberships anywhere
---   other    L2 commissioner           (also L2's owner_id)
+--   other    L2 commissioner
 --
 -- Teams: T1, T2 in L1; T3 in L2.
 -- Games: G1 = T1 vs T2 in L1, scorer defaulted (-> T1, the home team).
@@ -90,9 +90,9 @@ select ok(has_function_privilege('authenticated', 'private.is_league_member(uuid
 -- ------------------------------------------------------------
 -- Fixtures (as postgres)
 -- ------------------------------------------------------------
-insert into public.leagues (id, owner_id, name) values
-  ('b0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000003', 'League One'),
-  ('b0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000009', 'League Two');
+insert into public.leagues (id, name) values
+  ('b0000000-0000-0000-0000-000000000001', 'League One'),
+  ('b0000000-0000-0000-0000-000000000002', 'League Two');
 
 insert into public.league_memberships (league_id, user_id, role) values
   ('b0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000002', 'commissioner'),
@@ -100,48 +100,48 @@ insert into public.league_memberships (league_id, user_id, role) values
   ('b0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000004', 'viewer'),
   ('b0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000009', 'commissioner');
 
-insert into public.seasons (id, owner_id, league_id, name, is_current) values
-  ('c0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000002', 'b0000000-0000-0000-0000-000000000001', 'L1 2026', true),
-  ('c0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000002', 'b0000000-0000-0000-0000-000000000002', 'L2 2026', true);
+insert into public.seasons (id, league_id, name, is_current) values
+  ('c0000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000001', 'L1 2026', true),
+  ('c0000000-0000-0000-0000-000000000002', 'b0000000-0000-0000-0000-000000000002', 'L2 2026', true);
 
-insert into public.teams (id, owner_id, league_id, name, abbreviation, primary_color) values
-  ('d0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000002', 'b0000000-0000-0000-0000-000000000001', 'T1', 'T1', '#AA00ff'),
-  ('d0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000002', 'b0000000-0000-0000-0000-000000000001', 'T2', 'T2', null),
-  ('d0000000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-000000000002', 'b0000000-0000-0000-0000-000000000002', 'T3', 'T3', null);
+insert into public.teams (id, league_id, name, abbreviation, primary_color) values
+  ('d0000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000001', 'T1', 'T1', '#AA00ff'),
+  ('d0000000-0000-0000-0000-000000000002', 'b0000000-0000-0000-0000-000000000001', 'T2', 'T2', null),
+  ('d0000000-0000-0000-0000-000000000003', 'b0000000-0000-0000-0000-000000000002', 'T3', 'T3', null);
 
 insert into public.team_memberships (team_id, user_id, role) values
   ('d0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000005', 'manager'),
   ('d0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000006', 'team_admin'),
   ('d0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000007', 'viewer');
 
-insert into public.players (id, owner_id, league_id, first_name, last_name) values
-  ('e0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000002', 'b0000000-0000-0000-0000-000000000001', 'One', 'Player'),
-  ('e0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000002', 'b0000000-0000-0000-0000-000000000002', 'Two', 'Player');
+insert into public.players (id, league_id, first_name, last_name) values
+  ('e0000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000001', 'One', 'Player'),
+  ('e0000000-0000-0000-0000-000000000002', 'b0000000-0000-0000-0000-000000000002', 'Two', 'Player');
 
 -- G1: scorer_team_id omitted -> the BEFORE INSERT trigger defaults it to home.
-insert into public.games (id, owner_id, league_id, season_id, home_team_id, away_team_id, ruleset_snapshot) values
-  ('f0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000002',
+insert into public.games (id, league_id, season_id, home_team_id, away_team_id, ruleset_snapshot) values
+  ('f0000000-0000-0000-0000-000000000001',
    'b0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000001',
    'd0000000-0000-0000-0000-000000000001', 'd0000000-0000-0000-0000-000000000002', '{}'::jsonb);
-insert into public.games (id, owner_id, league_id, season_id, home_team_id, away_team_id, scorer_team_id, ruleset_snapshot) values
-  ('f0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000002',
+insert into public.games (id, league_id, season_id, home_team_id, away_team_id, scorer_team_id, ruleset_snapshot) values
+  ('f0000000-0000-0000-0000-000000000002',
    'b0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000001',
    'd0000000-0000-0000-0000-000000000001', 'd0000000-0000-0000-0000-000000000002',
    'd0000000-0000-0000-0000-000000000002', '{}'::jsonb);
 
-insert into public.half_innings (id, owner_id, game_id, inning_number, half, batting_team_id, fielding_team_id) values
-  ('f1000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000002',
+insert into public.half_innings (id, game_id, inning_number, half, batting_team_id, fielding_team_id) values
+  ('f1000000-0000-0000-0000-000000000001',
    'f0000000-0000-0000-0000-000000000001', 1, 'top',
    'd0000000-0000-0000-0000-000000000002', 'd0000000-0000-0000-0000-000000000001');
 
-insert into public.game_events (id, owner_id, game_id, seq, event_type, half_inning_id) values
-  ('f2000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000002',
+insert into public.game_events (id, game_id, seq, event_type, half_inning_id) values
+  ('f2000000-0000-0000-0000-000000000001',
    'f0000000-0000-0000-0000-000000000001', 1, 'game_start', null),
-  ('f2000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000002',
+  ('f2000000-0000-0000-0000-000000000002',
    'f0000000-0000-0000-0000-000000000001', 2, 'ball_in_play', 'f1000000-0000-0000-0000-000000000001');
 
-insert into public.plays (id, owner_id, game_id, event_id, play_type) values
-  ('f3000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000002',
+insert into public.plays (id, game_id, event_id, play_type) values
+  ('f3000000-0000-0000-0000-000000000001',
    'f0000000-0000-0000-0000-000000000001', 'f2000000-0000-0000-0000-000000000002', 'hit');
 
 -- ------------------------------------------------------------
@@ -160,8 +160,8 @@ select is(
 );
 
 select throws_ok(
-  $$insert into public.games (owner_id, league_id, season_id, home_team_id, away_team_id, ruleset_snapshot)
-    values ('a0000000-0000-0000-0000-000000000002','b0000000-0000-0000-0000-000000000001',
+  $$insert into public.games (league_id, season_id, home_team_id, away_team_id, ruleset_snapshot)
+    values ('b0000000-0000-0000-0000-000000000001',
             'c0000000-0000-0000-0000-000000000001','d0000000-0000-0000-0000-000000000001',
             'd0000000-0000-0000-0000-000000000003','{}'::jsonb)$$,
   '23503', null,
@@ -169,8 +169,8 @@ select throws_ok(
 );
 
 select throws_ok(
-  $$insert into public.games (owner_id, league_id, season_id, home_team_id, away_team_id, ruleset_snapshot)
-    values ('a0000000-0000-0000-0000-000000000002','b0000000-0000-0000-0000-000000000001',
+  $$insert into public.games (league_id, season_id, home_team_id, away_team_id, ruleset_snapshot)
+    values ('b0000000-0000-0000-0000-000000000001',
             'c0000000-0000-0000-0000-000000000002','d0000000-0000-0000-0000-000000000001',
             'd0000000-0000-0000-0000-000000000002','{}'::jsonb)$$,
   '23503', null,
@@ -178,8 +178,8 @@ select throws_ok(
 );
 
 select throws_ok(
-  $$insert into public.games (owner_id, league_id, season_id, home_team_id, away_team_id, scorer_team_id, ruleset_snapshot)
-    values ('a0000000-0000-0000-0000-000000000002','b0000000-0000-0000-0000-000000000001',
+  $$insert into public.games (league_id, season_id, home_team_id, away_team_id, scorer_team_id, ruleset_snapshot)
+    values ('b0000000-0000-0000-0000-000000000001',
             'c0000000-0000-0000-0000-000000000001','d0000000-0000-0000-0000-000000000001',
             'd0000000-0000-0000-0000-000000000002','d0000000-0000-0000-0000-000000000003','{}'::jsonb)$$,
   '23514', null,
@@ -187,22 +187,22 @@ select throws_ok(
 );
 
 select throws_ok(
-  $$insert into public.teams (owner_id, league_id, name, primary_color)
-    values ('a0000000-0000-0000-0000-000000000002','b0000000-0000-0000-0000-000000000001','Bad','red')$$,
+  $$insert into public.teams (league_id, name, primary_color)
+    values ('b0000000-0000-0000-0000-000000000001','Bad','red')$$,
   '23514', null,
   'a team color must be #RRGGBB'
 );
 
 select throws_ok(
-  $$insert into public.teams (owner_id, league_id, name, abbreviation)
-    values ('a0000000-0000-0000-0000-000000000002','b0000000-0000-0000-0000-000000000001','Bad','TOOLONG')$$,
+  $$insert into public.teams (league_id, name, abbreviation)
+    values ('b0000000-0000-0000-0000-000000000001','Bad','TOOLONG')$$,
   '23514', null,
   'a team abbreviation is at most 4 characters'
 );
 
 select throws_ok(
-  $$insert into public.seasons (owner_id, league_id, name, is_current)
-    values ('a0000000-0000-0000-0000-000000000002','b0000000-0000-0000-0000-000000000001','Second current', true)$$,
+  $$insert into public.seasons (league_id, name, is_current)
+    values ('b0000000-0000-0000-0000-000000000001','Second current', true)$$,
   '23505', null,
   'a league has at most one current season'
 );
@@ -243,46 +243,46 @@ select throws_ok(
 
 -- Same-league triggers
 select throws_ok(
-  $$insert into public.roster_entries (owner_id, team_id, season_id, player_id)
-    values ('a0000000-0000-0000-0000-000000000002','d0000000-0000-0000-0000-000000000001',
+  $$insert into public.roster_entries (team_id, season_id, player_id)
+    values ('d0000000-0000-0000-0000-000000000001',
             'c0000000-0000-0000-0000-000000000001','e0000000-0000-0000-0000-000000000002')$$,
   '23514', 'roster entry team, season and player must belong to the same league',
   'roster_entries rejects a player from another league'
 );
 
 select throws_ok(
-  $$insert into public.roster_entries (owner_id, team_id, season_id, player_id)
-    values ('a0000000-0000-0000-0000-000000000002','d0000000-0000-0000-0000-000000000001',
+  $$insert into public.roster_entries (team_id, season_id, player_id)
+    values ('d0000000-0000-0000-0000-000000000001',
             'c0000000-0000-0000-0000-000000000002','e0000000-0000-0000-0000-000000000001')$$,
   '23514', 'roster entry team, season and player must belong to the same league',
   'roster_entries rejects a season from another league'
 );
 
 select lives_ok(
-  $$insert into public.roster_entries (owner_id, team_id, season_id, player_id)
-    values ('a0000000-0000-0000-0000-000000000002','d0000000-0000-0000-0000-000000000001',
+  $$insert into public.roster_entries (team_id, season_id, player_id)
+    values ('d0000000-0000-0000-0000-000000000001',
             'c0000000-0000-0000-0000-000000000001','e0000000-0000-0000-0000-000000000001')$$,
   'roster_entries accepts team, season and player from one league'
 );
 
 select throws_ok(
-  $$insert into public.lineup_slots (owner_id, game_id, team_id, batting_order, player_id, fielding_position)
-    values ('a0000000-0000-0000-0000-000000000002','f0000000-0000-0000-0000-000000000001',
+  $$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+    values ('f0000000-0000-0000-0000-000000000001',
             'd0000000-0000-0000-0000-000000000003',1,'e0000000-0000-0000-0000-000000000001','P')$$,
   '23514', 'lineup team must be the home or away team of the game',
   'lineup_slots rejects a team that is not in the game'
 );
 
 select lives_ok(
-  $$insert into public.lineup_slots (owner_id, game_id, team_id, batting_order, player_id, fielding_position)
-    values ('a0000000-0000-0000-0000-000000000002','f0000000-0000-0000-0000-000000000001',
+  $$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+    values ('f0000000-0000-0000-0000-000000000001',
             'd0000000-0000-0000-0000-000000000001',1,'e0000000-0000-0000-0000-000000000001','P')$$,
   'lineup_slots accepts the game''s home team'
 );
 
 select throws_ok(
-  $$insert into public.half_innings (owner_id, game_id, inning_number, half, batting_team_id, fielding_team_id)
-    values ('a0000000-0000-0000-0000-000000000002','f0000000-0000-0000-0000-000000000001',1,'bottom',
+  $$insert into public.half_innings (game_id, inning_number, half, batting_team_id, fielding_team_id)
+    values ('f0000000-0000-0000-0000-000000000001',1,'bottom',
             'd0000000-0000-0000-0000-000000000001','d0000000-0000-0000-0000-000000000003')$$,
   '23514', 'half inning batting/fielding teams must be the game''s home and away teams',
   'half_innings rejects a fielding team that is not in the game'
@@ -451,8 +451,8 @@ select is(
 
 -- ------------------------------------------------------------
 -- leagues soft-delete guard
--- ladmin owns L1 (so the old owner_id RLS lets the UPDATE reach the row) but
--- is not its commissioner; other owns L2 and is its commissioner.
+-- ladmin is L1 league staff (so the leagues UPDATE policy lets the UPDATE
+-- reach the row) but not its commissioner; other is L2's commissioner.
 -- ------------------------------------------------------------
 set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000003","role":"authenticated"}';
 select throws_ok(
