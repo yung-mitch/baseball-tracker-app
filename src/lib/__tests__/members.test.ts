@@ -1,0 +1,217 @@
+import type { LeagueMember, LeagueMembership } from '@/lib/memberships';
+import {
+  groupMembers,
+  leagueRowActions,
+  memberName,
+  teamRowActions,
+  visibleMemberGroups,
+  type Caller,
+} from '@/lib/members';
+
+const member = (
+  id: string,
+  league_role: LeagueMember['league_role'],
+  team_roles: LeagueMember['team_roles'] = [],
+  display_name: string | null = id
+): LeagueMember => ({ user_id: id, display_name, email: null, league_role, team_roles });
+
+const tigers = (role: 'manager' | 'team_admin' | 'viewer') => ({
+  team_id: 't1',
+  team_name: 'Tigers',
+  role,
+});
+const bears = (role: 'manager' | 'team_admin' | 'viewer') => ({
+  team_id: 't2',
+  team_name: 'Bears',
+  role,
+});
+
+const league = (role: LeagueMembership['role'], teams: LeagueMembership['teams'] = []) => ({
+  id: 'L',
+  name: 'League',
+  role,
+  teams,
+});
+
+const caller = (
+  role: LeagueMembership['role'],
+  teams: LeagueMembership['teams'] = [],
+  isSuperAdmin = false
+): Caller => ({ userId: 'me', isSuperAdmin, league: league(role, teams) });
+
+const commissioner = caller('commissioner');
+const leagueAdmin = caller('league_admin');
+const superAdmin = caller(null, [], true);
+const tigersManager = caller(null, [{ id: 't1', name: 'Tigers', role: 'manager' }]);
+const tigersAdmin = caller(null, [{ id: 't1', name: 'Tigers', role: 'team_admin' }]);
+const viewer = caller('viewer');
+
+describe('memberName', () => {
+  it('falls back from display name to email to a placeholder', () => {
+    expect(memberName(member('a', null, [], 'Ann'))).toBe('Ann');
+    expect(memberName({ ...member('a', null, [], null), email: 'a@x.io' })).toBe('a@x.io');
+    expect(memberName(member('a', null, [], null))).toBe('Unnamed member');
+  });
+});
+
+describe('groupMembers', () => {
+  it('splits league staff, team rosters by team name, and league viewers', () => {
+    const rows = [
+      member('comm', 'commissioner', [tigers('manager')]),
+      member('admin', 'league_admin'),
+      member('v', 'viewer', [bears('viewer')]),
+      member('m', null, [tigers('team_admin'), bears('manager')]),
+    ];
+
+    const groups = groupMembers(rows);
+
+    expect(groups.staff.map((m) => m.user_id)).toEqual(['comm', 'admin']);
+    expect(groups.viewers.map((m) => m.user_id)).toEqual(['v']);
+    expect(groups.teams.map((t) => t.teamName)).toEqual(['Bears', 'Tigers']);
+    expect(groups.teams[0].members.map((r) => [r.member.user_id, r.role])).toEqual([
+      ['v', 'viewer'],
+      ['m', 'manager'],
+    ]);
+    expect(groups.teams[1].members.map((r) => [r.member.user_id, r.role])).toEqual([
+      ['comm', 'manager'],
+      ['m', 'team_admin'],
+    ]);
+  });
+
+  it('is empty for no members', () => {
+    expect(groupMembers([])).toEqual({ staff: [], teams: [], viewers: [] });
+  });
+});
+
+describe('visibleMemberGroups', () => {
+  const groups = groupMembers([
+    member('comm', 'commissioner'),
+    member('v', 'viewer'),
+    member('m', null, [tigers('manager')]),
+    member('b', null, [bears('team_admin')]),
+  ]);
+
+  it('shows everything to league staff and super admins', () => {
+    expect(visibleMemberGroups(groups, commissioner)).toEqual(groups);
+    expect(visibleMemberGroups(groups, leagueAdmin)).toEqual(groups);
+    expect(visibleMemberGroups(groups, superAdmin)).toEqual(groups);
+  });
+
+  it("shows a manager only their own team's rows", () => {
+    const visible = visibleMemberGroups(groups, tigersManager);
+    expect(visible.staff).toEqual([]);
+    expect(visible.viewers).toEqual([]);
+    expect(visible.teams.map((t) => t.teamId)).toEqual(['t1']);
+  });
+
+  it('shows nothing to team admins and viewers', () => {
+    expect(visibleMemberGroups(groups, tigersAdmin)).toEqual({ staff: [], teams: [], viewers: [] });
+    expect(visibleMemberGroups(groups, viewer)).toEqual({ staff: [], teams: [], viewers: [] });
+  });
+});
+
+describe('leagueRowActions', () => {
+  it('lets a commissioner set any other league role and remove anyone', () => {
+    expect(leagueRowActions(commissioner, member('x', 'commissioner'))).toEqual({
+      roles: ['league_admin', 'viewer'],
+      canRemove: true,
+    });
+    expect(leagueRowActions(commissioner, member('x', 'viewer'))).toEqual({
+      roles: ['commissioner', 'league_admin'],
+      canRemove: true,
+    });
+  });
+
+  it('gives a super admin commissioner rights', () => {
+    expect(leagueRowActions(superAdmin, member('x', 'commissioner'))).toEqual({
+      roles: ['league_admin', 'viewer'],
+      canRemove: true,
+    });
+  });
+
+  it('keeps a league admin off commissioner rows and away from the commissioner role', () => {
+    expect(leagueRowActions(leagueAdmin, member('x', 'commissioner'))).toEqual({
+      roles: [],
+      canRemove: false,
+    });
+    expect(leagueRowActions(leagueAdmin, member('x', 'viewer'))).toEqual({
+      roles: ['league_admin'],
+      canRemove: true,
+    });
+    expect(leagueRowActions(leagueAdmin, member('x', 'league_admin'))).toEqual({
+      roles: ['viewer'],
+      canRemove: true,
+    });
+  });
+
+  it('gives non-staff nothing but removing themselves', () => {
+    expect(leagueRowActions(tigersManager, member('x', 'viewer'))).toEqual({
+      roles: [],
+      canRemove: false,
+    });
+    expect(leagueRowActions(viewer, member('me', 'viewer'))).toEqual({
+      roles: [],
+      canRemove: true,
+    });
+  });
+
+  it('lets a league admin change or remove themselves', () => {
+    expect(leagueRowActions(leagueAdmin, member('me', 'league_admin'))).toEqual({
+      roles: ['viewer'],
+      canRemove: true,
+    });
+  });
+});
+
+describe('teamRowActions', () => {
+  it('lets league staff set any team role and remove anyone', () => {
+    expect(teamRowActions(leagueAdmin, member('x', null), 't1', 'manager')).toEqual({
+      roles: ['team_admin', 'viewer'],
+      canRemove: true,
+    });
+    expect(teamRowActions(commissioner, member('x', null), 't2', 'viewer')).toEqual({
+      roles: ['manager', 'team_admin'],
+      canRemove: true,
+    });
+  });
+
+  it('lets a manager grant only team_admin or viewer on their own team', () => {
+    expect(teamRowActions(tigersManager, member('x', null), 't1', 'viewer')).toEqual({
+      roles: ['team_admin'],
+      canRemove: true,
+    });
+    expect(teamRowActions(tigersManager, member('x', null), 't1', 'team_admin')).toEqual({
+      roles: ['viewer'],
+      canRemove: true,
+    });
+  });
+
+  it('keeps a manager off another manager, but not off themselves', () => {
+    expect(teamRowActions(tigersManager, member('x', null), 't1', 'manager')).toEqual({
+      roles: [],
+      canRemove: false,
+    });
+    expect(teamRowActions(tigersManager, member('me', null), 't1', 'manager')).toEqual({
+      roles: ['team_admin', 'viewer'],
+      canRemove: true,
+    });
+  });
+
+  it("gives a manager nothing on another team, and team admins nothing", () => {
+    expect(teamRowActions(tigersManager, member('x', null), 't2', 'viewer')).toEqual({
+      roles: [],
+      canRemove: false,
+    });
+    expect(teamRowActions(tigersAdmin, member('x', null), 't1', 'viewer')).toEqual({
+      roles: [],
+      canRemove: false,
+    });
+  });
+
+  it('lets anyone remove themselves from a team', () => {
+    expect(teamRowActions(tigersAdmin, member('me', null), 't1', 'team_admin')).toEqual({
+      roles: [],
+      canRemove: true,
+    });
+  });
+});

@@ -1,0 +1,136 @@
+import {
+  adminErrorMessage,
+  LAST_COMMISSIONER_MESSAGE,
+  membershipRoleSummary,
+  normalizeAccountForm,
+  NOT_ALLOWED_MESSAGE,
+  NOT_FOUND_MESSAGE,
+  roleLabel,
+  settingsSections,
+  validateDisplayName,
+} from '@/lib/league-settings';
+import type { LeagueMembership } from '@/lib/memberships';
+import { computePermissions } from '@/lib/permissions';
+
+// permissions.ts imports the league context, and through it the Supabase client.
+jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+
+const membership = (
+  role: LeagueMembership['role'],
+  teams: LeagueMembership['teams'] = []
+): LeagueMembership => ({ id: 'L', name: 'League', role, teams });
+
+describe('roleLabel', () => {
+  it('reads like English', () => {
+    expect(roleLabel('commissioner')).toBe('Commissioner');
+    expect(roleLabel('league_admin')).toBe('League admin');
+    expect(roleLabel('manager')).toBe('Manager');
+    expect(roleLabel('team_admin')).toBe('Team admin');
+    expect(roleLabel('viewer')).toBe('Viewer');
+  });
+
+  it('shows an unknown role as it is', () => {
+    expect(roleLabel('owner')).toBe('owner');
+  });
+});
+
+describe('membershipRoleSummary', () => {
+  it('shows the league role, then team roles', () => {
+    expect(membershipRoleSummary(membership('commissioner'), false)).toBe('Commissioner');
+    expect(
+      membershipRoleSummary(
+        membership('viewer', [{ id: 't1', name: 'Tigers', role: 'manager' }]),
+        false
+      )
+    ).toBe('Viewer · Manager, Tigers');
+    expect(
+      membershipRoleSummary(
+        membership(null, [
+          { id: 't1', name: 'Tigers', role: 'manager' },
+          { id: 't2', name: 'Bears', role: 'viewer' },
+        ]),
+        false
+      )
+    ).toBe('Manager, Tigers · Viewer, Bears');
+  });
+
+  it('says Super admin when there is no role', () => {
+    expect(membershipRoleSummary(membership(null), true)).toBe('Super admin');
+    expect(membershipRoleSummary(membership(null), false)).toBe('Member');
+  });
+});
+
+describe('settingsSections', () => {
+  const sections = (league: LeagueMembership, superAdmin = false) =>
+    settingsSections(computePermissions(league, superAdmin), league);
+
+  it('gives a commissioner and a super admin everything', () => {
+    expect(sections(membership('commissioner'))).toEqual({ members: true, invites: true, account: true });
+    expect(sections(membership(null), true)).toEqual({ members: true, invites: true, account: true });
+  });
+
+  it('gives a league admin members and invites but not the account', () => {
+    expect(sections(membership('league_admin'))).toEqual({ members: true, invites: true, account: false });
+  });
+
+  it('gives a team manager members and invites (their team)', () => {
+    expect(sections(membership(null, [{ id: 't1', name: 'T', role: 'manager' }]))).toEqual({
+      members: true,
+      invites: true,
+      account: false,
+    });
+  });
+
+  it('gives team admins and viewers nothing', () => {
+    const none = { members: false, invites: false, account: false };
+    expect(sections(membership(null, [{ id: 't1', name: 'T', role: 'team_admin' }]))).toEqual(none);
+    expect(sections(membership('viewer'))).toEqual(none);
+  });
+});
+
+describe('adminErrorMessage', () => {
+  it('maps the RPC error codes', () => {
+    expect(adminErrorMessage({ code: '55000', message: 'x' }, 'fb')).toBe(LAST_COMMISSIONER_MESSAGE);
+    expect(LAST_COMMISSIONER_MESSAGE).toBe('A league needs at least one commissioner');
+    expect(adminErrorMessage({ code: '42501', message: 'x' }, 'fb')).toBe(NOT_ALLOWED_MESSAGE);
+    expect(adminErrorMessage({ code: 'P0002', message: 'x' }, 'fb')).toBe(NOT_FOUND_MESSAGE);
+  });
+
+  it('passes other messages through, else the fallback', () => {
+    expect(adminErrorMessage(new Error('offline'), 'fb')).toBe('offline');
+    expect(adminErrorMessage({ code: '22023', message: 'bad' }, 'fb')).toBe('bad');
+    expect(adminErrorMessage(null, 'fb')).toBe('fb');
+    expect(adminErrorMessage({ message: '' }, 'fb')).toBe('fb');
+  });
+});
+
+describe('validateDisplayName', () => {
+  it('needs 1 to 60 characters after trimming', () => {
+    expect(validateDisplayName('  Ann ')).toBeNull();
+    expect(validateDisplayName('x'.repeat(60))).toBeNull();
+    expect(validateDisplayName('   ')).toBe('Enter a display name.');
+    expect(validateDisplayName('x'.repeat(61))).toBe('Display names can be at most 60 characters.');
+  });
+});
+
+describe('normalizeAccountForm', () => {
+  it('trims and turns blanks into null', () => {
+    expect(normalizeAccountForm({ contactName: ' Pat ', email: ' ', notes: '' })).toEqual({
+      values: { billing_contact_name: 'Pat', billing_email: null, notes: null },
+    });
+  });
+
+  it('keeps a valid email', () => {
+    expect(
+      normalizeAccountForm({ contactName: '', email: ' pat@club.org ', notes: ' paid in cash ' })
+    ).toEqual({
+      values: { billing_contact_name: null, billing_email: 'pat@club.org', notes: 'paid in cash' },
+    });
+  });
+
+  it('rejects a malformed email', () => {
+    expect(normalizeAccountForm({ contactName: '', email: 'pat@', notes: '' })).toEqual({
+      error: 'Enter a valid billing email, or leave it blank.',
+    });
+  });
+});

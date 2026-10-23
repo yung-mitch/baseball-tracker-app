@@ -1,0 +1,267 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
+import type { PropsWithChildren } from 'react';
+
+import { useSession } from '@/lib/auth';
+import {
+  accountKey,
+  invitesKey,
+  membersKey,
+  profileKey,
+  useChangeMember,
+  useCreateInvite,
+  useInvites,
+  useLeagueAccount,
+  useLeagueMembers,
+  useMyProfile,
+  useRevokeInvite,
+  useUpdateLeagueAccount,
+  useUpdateMyProfile,
+} from '@/lib/league-api';
+import { useLeague } from '@/lib/league-context';
+import { supabase } from '@/lib/supabase';
+
+jest.mock('@/lib/supabase', () => ({ supabase: { from: jest.fn(), rpc: jest.fn() } }));
+jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
+jest.mock('@/lib/auth', () => ({ useSession: jest.fn() }));
+
+const from = supabase.from as jest.Mock;
+const rpc = supabase.rpc as jest.Mock;
+const refresh = jest.fn();
+
+type Result = { data: unknown; error: { message: string; code?: string } | null };
+type Chain = Record<'select' | 'eq' | 'order' | 'update', jest.Mock> & {
+  maybeSingle: jest.Mock;
+} & PromiseLike<Result>;
+
+function chain(result: Result): Chain {
+  const then: PromiseLike<Result>['then'] = (onFulfilled, onRejected) =>
+    Promise.resolve(result).then(onFulfilled, onRejected);
+  const c = { then } as unknown as Chain;
+  for (const m of ['select', 'eq', 'order', 'update'] as const) c[m] = jest.fn(() => c);
+  c.maybeSingle = jest.fn(async () => result);
+  return c;
+}
+
+let queryClient: QueryClient;
+function Wrapper({ children }: PropsWithChildren) {
+  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+}
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } },
+  });
+  refresh.mockResolvedValue(undefined);
+  (useLeague as jest.Mock).mockReturnValue({ activeLeague: { id: 'L1' }, refresh });
+  (useSession as jest.Mock).mockReturnValue({ session: { user: { id: 'me' } } });
+});
+
+afterEach(() => queryClient.clear());
+
+/** Lets React Query's batched (setTimeout 0) observer notifications land inside act. */
+async function flush() {
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+}
+
+/** Runs a mutation inside act and returns its result. */
+async function run<T>(fn: () => Promise<T>): Promise<T> {
+  let out!: T;
+  await act(async () => {
+    out = await fn();
+  });
+  await flush();
+  return out;
+}
+
+/** Runs a mutation inside act and returns what it threw. */
+async function runError(fn: () => Promise<unknown>): Promise<unknown> {
+  let caught: unknown;
+  await act(async () => {
+    try {
+      await fn();
+    } catch (e) {
+      caught = e;
+    }
+  });
+  await flush();
+  return caught;
+}
+
+it('uses league-prefixed keys', () => {
+  expect(membersKey('L1')).toEqual(['members', 'L1']);
+  expect(invitesKey('L1')).toEqual(['invites', 'L1']);
+  expect(accountKey('L1')).toEqual(['account', 'L1']);
+  expect(profileKey('u')).toEqual(['profile', 'u']);
+});
+
+describe('profile', () => {
+  it('reads the display name of the signed-in user', async () => {
+    const c = chain({ data: { display_name: 'Ann' }, error: null });
+    from.mockReturnValue(c);
+
+    const { result } = await renderHook(() => useMyProfile(), { wrapper: Wrapper });
+
+    await waitFor(() => expect(result.current.data).toEqual({ displayName: 'Ann' }));
+    expect(from).toHaveBeenCalledWith('profiles');
+    expect(c.eq).toHaveBeenCalledWith('id', 'me');
+  });
+
+  it('renames through update_my_profile and refetches profile and members', async () => {
+    rpc.mockResolvedValue({ data: null, error: null });
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+
+    const { result } = await renderHook(() => useUpdateMyProfile(), { wrapper: Wrapper });
+    await run(() => result.current.mutateAsync('  Ann B '));
+
+    expect(rpc).toHaveBeenCalledWith('update_my_profile', { p_display_name: 'Ann B' });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['profile', 'me'] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['members'] });
+  });
+});
+
+describe('members', () => {
+  it('calls league_members for the active league', async () => {
+    const rows = [{ user_id: 'u', display_name: null, email: null, league_role: 'viewer', team_roles: [] }];
+    rpc.mockResolvedValue({ data: rows, error: null });
+
+    const { result } = await renderHook(() => useLeagueMembers(), { wrapper: Wrapper });
+
+    await waitFor(() => expect(result.current.data).toEqual(rows));
+    expect(rpc).toHaveBeenCalledWith('league_members', { p_league: 'L1' });
+  });
+
+  it.each([
+    [{ kind: 'league-role', userId: 'u', role: 'viewer' }, 'set_league_role', { p_league: 'L1', p_user: 'u', p_role: 'viewer' }],
+    [{ kind: 'remove-league', userId: 'u' }, 'remove_league_member', { p_league: 'L1', p_user: 'u' }],
+    [{ kind: 'team-role', teamId: 't', userId: 'u', role: 'team_admin' }, 'set_team_role', { p_team: 't', p_user: 'u', p_role: 'team_admin' }],
+    [{ kind: 'remove-team', teamId: 't', userId: 'u' }, 'remove_team_member', { p_team: 't', p_user: 'u' }],
+  ] as const)('applies %o with the right RPC', async (change, fn, args) => {
+    rpc.mockResolvedValue({ data: null, error: null });
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+
+    const { result } = await renderHook(() => useChangeMember(), { wrapper: Wrapper });
+    await run(() => result.current.mutateAsync(change));
+
+    expect(rpc).toHaveBeenCalledWith(fn, args);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['members', 'L1'] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['invites', 'L1'] });
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('refreshes memberships when the change is to the caller', async () => {
+    rpc.mockResolvedValue({ data: null, error: null });
+    const { result } = await renderHook(() => useChangeMember(), { wrapper: Wrapper });
+
+    await run(() => result.current.mutateAsync({ kind: 'remove-league', userId: 'me' }));
+
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it('rethrows the RPC error with its code', async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: '55000', message: 'last' } });
+    const { result } = await renderHook(() => useChangeMember(), { wrapper: Wrapper });
+
+    expect(
+      await runError(() => result.current.mutateAsync({ kind: 'league-role', userId: 'u', role: 'viewer' }))
+    ).toMatchObject({ code: '55000' });
+  });
+});
+
+describe('invites', () => {
+  it('lists the league invites newest first', async () => {
+    const c = chain({ data: [], error: null });
+    from.mockReturnValue(c);
+
+    const { result } = await renderHook(() => useInvites(), { wrapper: Wrapper });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(from).toHaveBeenCalledWith('v_invites');
+    expect(c.eq).toHaveBeenCalledWith('league_id', 'L1');
+    expect(c.order).toHaveBeenCalledWith('created_at', { ascending: false });
+  });
+
+  it('creates a league invite without p_team, and a team invite with it', async () => {
+    rpc.mockResolvedValue({ data: [{ id: 'i1', code: 'ABCD2345' }], error: null });
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+    const { result } = await renderHook(() => useCreateInvite(), { wrapper: Wrapper });
+
+    expect(
+      await run(() =>
+        result.current.mutateAsync({ teamId: null, role: 'viewer', maxUses: 3, expiresIn: '7 days' })
+      )
+    ).toEqual({ id: 'i1', code: 'ABCD2345' });
+    expect(rpc).toHaveBeenLastCalledWith('create_invite', {
+      p_league: 'L1',
+      p_role: 'viewer',
+      p_max_uses: 3,
+      p_expires_in: '7 days',
+    });
+
+    await run(() =>
+      result.current.mutateAsync({ teamId: 't1', role: 'manager', maxUses: 1, expiresIn: '1 days' })
+    );
+    expect(rpc).toHaveBeenLastCalledWith('create_invite', {
+      p_league: 'L1',
+      p_role: 'manager',
+      p_team: 't1',
+      p_max_uses: 1,
+      p_expires_in: '1 days',
+    });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['invites', 'L1'] });
+  });
+
+  it('revokes and refetches', async () => {
+    rpc.mockResolvedValue({ data: null, error: null });
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+    const { result } = await renderHook(() => useRevokeInvite(), { wrapper: Wrapper });
+
+    await run(() => result.current.mutateAsync('i1'));
+
+    expect(rpc).toHaveBeenCalledWith('revoke_invite', { p_invite: 'i1' });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['invites', 'L1'] });
+  });
+});
+
+describe('account', () => {
+  it('stays idle unless enabled', async () => {
+    await renderHook(() => useLeagueAccount({ enabled: false }), { wrapper: Wrapper });
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it('reads the account row', async () => {
+    const row = { plan: 'free', status: 'active', billing_contact_name: null, billing_email: null, notes: null };
+    const c = chain({ data: row, error: null });
+    from.mockReturnValue(c);
+
+    const { result } = await renderHook(() => useLeagueAccount({ enabled: true }), { wrapper: Wrapper });
+
+    await waitFor(() => expect(result.current.data).toEqual(row));
+    expect(from).toHaveBeenCalledWith('league_accounts');
+    expect(c.eq).toHaveBeenCalledWith('league_id', 'L1');
+  });
+
+  it('updates only the billing fields', async () => {
+    const c = chain({ data: [{ league_id: 'L1' }], error: null });
+    from.mockReturnValue(c);
+    const values = { billing_contact_name: 'Pat', billing_email: null, notes: null };
+    const { result } = await renderHook(() => useUpdateLeagueAccount(), { wrapper: Wrapper });
+
+    await run(() => result.current.mutateAsync(values));
+
+    expect(c.update).toHaveBeenCalledWith(values);
+    expect(c.eq).toHaveBeenCalledWith('league_id', 'L1');
+  });
+
+  it('reports a hidden row as not allowed', async () => {
+    from.mockReturnValue(chain({ data: [], error: null }));
+    const { result } = await renderHook(() => useUpdateLeagueAccount(), { wrapper: Wrapper });
+
+    expect(
+      await runError(() =>
+        result.current.mutateAsync({ billing_contact_name: null, billing_email: null, notes: null })
+      )
+    ).toMatchObject({ code: '42501' });
+  });
+});

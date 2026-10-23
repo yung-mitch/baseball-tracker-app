@@ -1,0 +1,96 @@
+/** Pure helpers for the Settings stack: labels, which sections to show, errors, validation. */
+import type { LeagueMembership, LeagueRole, TeamRole } from '@/lib/memberships';
+import type { Permissions } from '@/lib/permissions';
+
+const ROLE_LABELS: Record<LeagueRole | TeamRole, string> = {
+  commissioner: 'Commissioner',
+  league_admin: 'League admin',
+  manager: 'Manager',
+  team_admin: 'Team admin',
+  viewer: 'Viewer',
+};
+
+/** A role's display name; an unknown role string is shown as it is. */
+export function roleLabel(role: LeagueRole | TeamRole | (string & {})): string {
+  return (ROLE_LABELS as Record<string, string>)[role] ?? role;
+}
+
+/** "Commissioner", "Viewer · Manager, Tigers", "Super admin": the caller's roles in a league. */
+export function membershipRoleSummary(league: LeagueMembership, isSuperAdmin: boolean): string {
+  const parts = [
+    ...(league.role ? [roleLabel(league.role)] : []),
+    ...league.teams.map((t) => `${roleLabel(t.role)}, ${t.name}`),
+  ];
+  if (parts.length > 0) return parts.join(' · ');
+  return isSuperAdmin ? 'Super admin' : 'Member';
+}
+
+export type SettingsSections = { members: boolean; invites: boolean; account: boolean };
+
+/**
+ * Members and Invites are for whoever can invite someone: league staff, or the manager of one of
+ * the caller's teams (who sees and invites for that team only). Account is commissioner or super
+ * admin only.
+ */
+export function settingsSections(perms: Permissions, league: LeagueMembership): SettingsSections {
+  const invitesForATeam = league.teams.some((t) =>
+    perms.canInviteTo({ kind: 'team', teamId: t.id, role: 'team_admin' })
+  );
+  const staffOrManager = perms.canManageLeague || invitesForATeam;
+  return { members: staffOrManager, invites: staffOrManager, account: perms.canManageAccount };
+}
+
+export const LAST_COMMISSIONER_MESSAGE = 'A league needs at least one commissioner';
+export const NOT_ALLOWED_MESSAGE = "You don't have permission to do that.";
+export const NOT_FOUND_MESSAGE = 'That no longer exists. Refresh and try again.';
+
+type ErrorLike = { code?: unknown; message?: unknown } | null | undefined;
+
+/** Friendly text for an RPC / PostgREST error from the Settings screens. */
+export function adminErrorMessage(error: unknown, fallback: string): string {
+  const e = error as ErrorLike;
+  const code = e && typeof e.code === 'string' ? e.code : null;
+  if (code === '55000') return LAST_COMMISSIONER_MESSAGE;
+  if (code === '42501') return NOT_ALLOWED_MESSAGE;
+  if (code === 'P0002') return NOT_FOUND_MESSAGE;
+  return e && typeof e.message === 'string' && e.message ? e.message : fallback;
+}
+
+export const MAX_DISPLAY_NAME_LENGTH = 60;
+
+/** update_my_profile trims and needs 1 to 60 characters. */
+export function validateDisplayName(name: string): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) return 'Enter a display name.';
+  if (trimmed.length > MAX_DISPLAY_NAME_LENGTH) {
+    return `Display names can be at most ${MAX_DISPLAY_NAME_LENGTH} characters.`;
+  }
+  return null;
+}
+
+export type AccountForm = { contactName: string; email: string; notes: string };
+export type AccountValues = {
+  billing_contact_name: string | null;
+  billing_email: string | null;
+  notes: string | null;
+};
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** The league_accounts billing fields to save: trimmed, blanks as null. */
+export function normalizeAccountForm(
+  form: AccountForm
+): { values: AccountValues } | { error: string } {
+  const blankToNull = (s: string) => s.trim() || null;
+  const email = blankToNull(form.email);
+  if (email !== null && !EMAIL_PATTERN.test(email)) {
+    return { error: 'Enter a valid billing email, or leave it blank.' };
+  }
+  return {
+    values: {
+      billing_contact_name: blankToNull(form.contactName),
+      billing_email: email,
+      notes: blankToNull(form.notes),
+    },
+  };
+}
