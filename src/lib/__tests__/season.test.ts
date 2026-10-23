@@ -1,4 +1,4 @@
-import { getOrCreateDefaultSeason } from '@/lib/season';
+import { getCurrentSeason, NO_LEAGUE_MESSAGE } from '@/lib/season';
 import { supabase } from '@/lib/supabase';
 
 jest.mock('@/lib/supabase', () => ({
@@ -13,44 +13,41 @@ const client = supabase as unknown as {
   from: jest.Mock;
 };
 
-type SeasonRow = { id: string };
+type SeasonRow = { id: string; league_id: string; league: { name: string } };
 
 type SelectChain = {
   eq: jest.Mock;
   is: jest.Mock;
-  order: jest.Mock;
-  limit: jest.Mock;
+  then: PromiseLike<unknown>['then'];
 };
 
-/** A select chain whose filter/order calls return itself and whose `limit` resolves. */
-function selectChain(limit: () => Promise<unknown>): SelectChain {
+/** A select chain whose filter calls return itself and which resolves when awaited. */
+function selectChain(result: () => Promise<unknown>): SelectChain {
   const chain: SelectChain = {
     eq: jest.fn(() => chain),
     is: jest.fn(() => chain),
-    order: jest.fn(() => chain),
-    limit: jest.fn(limit),
+    then: (onFulfilled, onRejected) => result().then(onFulfilled, onRejected),
   };
   return chain;
 }
 
-/**
- * Minimal in-memory stand-in for the `seasons` table. `select` chains resolve at
- * `.limit()`; `insert` resolves with `{ error }`.
- */
-function fakeSeasonsTable(initial: SeasonRow[] = []) {
-  const rows = [...initial];
-  const insert = jest.fn(
-    async (row: SeasonRow & { name: string; owner_id: string }): Promise<{ error: unknown }> => {
-      rows.push({ id: row.id });
-      return { error: null };
-    }
-  );
-  const select = jest.fn(() =>
-    selectChain(async () => ({ data: rows.slice(0, 1), error: null }))
-  );
-  client.from.mockReturnValue({ select, insert });
-  return { rows, insert, select };
+/** Minimal stand-in for the `seasons` table: `select` resolves with the given rows. */
+function fakeSeasonsTable(rows: SeasonRow[]) {
+  const chains: SelectChain[] = [];
+  const select = jest.fn(() => {
+    const chain = selectChain(async () => ({ data: rows, error: null }));
+    chains.push(chain);
+    return chain;
+  });
+  client.from.mockReturnValue({ select });
+  return { select, chains };
 }
+
+const row = (id: string, leagueId: string, leagueName: string): SeasonRow => ({
+  id,
+  league_id: leagueId,
+  league: { name: leagueName },
+});
 
 let userCounter = 0;
 function signInAsNewUser() {
@@ -68,69 +65,89 @@ beforeEach(() => {
   jest.resetAllMocks();
 });
 
-describe('getOrCreateDefaultSeason', () => {
-  it('creates the Default season when none exists', async () => {
-    const userId = signInAsNewUser();
-    const table = fakeSeasonsTable();
+describe('getCurrentSeason', () => {
+  it('returns the current season and league of the user', async () => {
+    signInAsNewUser();
+    const table = fakeSeasonsTable([row('season-1', 'league-1', 'MLLB Demo League')]);
 
-    const id = await getOrCreateDefaultSeason();
+    await expect(getCurrentSeason()).resolves.toEqual({
+      seasonId: 'season-1',
+      leagueId: 'league-1',
+    });
 
-    expect(table.insert).toHaveBeenCalledTimes(1);
-    expect(table.insert).toHaveBeenCalledWith(
-      expect.objectContaining({ id, name: 'Default season', owner_id: userId })
-    );
-    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(client.from).toHaveBeenCalledWith('seasons');
+    const chain = table.chains[0];
+    expect(chain.eq).toHaveBeenCalledWith('is_current', true);
+    expect(chain.is).toHaveBeenCalledWith('deleted_at', null);
+    expect(chain.is).toHaveBeenCalledWith('league.deleted_at', null);
   });
 
-  it('reuses the season on the second call', async () => {
+  it('picks the first league by name when the user is in several', async () => {
     signInAsNewUser();
-    const table = fakeSeasonsTable();
+    fakeSeasonsTable([
+      row('season-z', 'league-z', 'Zebra League'),
+      row('season-a', 'league-a', 'Alpha League'),
+    ]);
 
-    const first = await getOrCreateDefaultSeason();
-    const second = await getOrCreateDefaultSeason();
-
-    expect(second).toBe(first);
-    expect(table.insert).toHaveBeenCalledTimes(1);
+    await expect(getCurrentSeason()).resolves.toEqual({
+      seasonId: 'season-a',
+      leagueId: 'league-a',
+    });
   });
 
-  it('returns an existing season without inserting', async () => {
+  it('reuses the result on the second call', async () => {
     signInAsNewUser();
-    const table = fakeSeasonsTable([{ id: 'existing-season' }]);
+    const table = fakeSeasonsTable([row('season-1', 'league-1', 'A')]);
 
-    await expect(getOrCreateDefaultSeason()).resolves.toBe('existing-season');
-    expect(table.insert).not.toHaveBeenCalled();
+    const first = await getCurrentSeason();
+    const second = await getCurrentSeason();
+
+    expect(second).toEqual(first);
+    expect(table.select).toHaveBeenCalledTimes(1);
   });
 
-  it('makes exactly one insert for two concurrent calls', async () => {
+  it('makes one query for two concurrent calls', async () => {
     signInAsNewUser();
-    const table = fakeSeasonsTable();
+    const table = fakeSeasonsTable([row('season-1', 'league-1', 'A')]);
 
-    const [a, b] = await Promise.all([getOrCreateDefaultSeason(), getOrCreateDefaultSeason()]);
+    const [a, b] = await Promise.all([getCurrentSeason(), getCurrentSeason()]);
 
-    expect(a).toBe(b);
-    expect(table.insert).toHaveBeenCalledTimes(1);
+    expect(a).toEqual(b);
+    expect(table.select).toHaveBeenCalledTimes(1);
   });
 
-  it('re-selects after an insert conflict instead of failing', async () => {
+  it('throws a friendly error when the user is in no league', async () => {
     signInAsNewUser();
-    const table = fakeSeasonsTable();
-    let selects = 0;
-    // Empty on the first read, then another device's season shows up.
+    fakeSeasonsTable([]);
+
+    await expect(getCurrentSeason()).rejects.toThrow(NO_LEAGUE_MESSAGE);
+    expect(NO_LEAGUE_MESSAGE).toContain('not in a league');
+  });
+
+  it('does not cache a miss, so joining a league later works', async () => {
+    signInAsNewUser();
+    const table = fakeSeasonsTable([]);
+    await expect(getCurrentSeason()).rejects.toThrow(NO_LEAGUE_MESSAGE);
+
     table.select.mockImplementation(() =>
-      selectChain(async () => ({
-        data: selects++ === 0 ? [] : [{ id: 'raced-season' }],
-        error: null,
-      }))
+      selectChain(async () => ({ data: [row('season-1', 'league-1', 'A')], error: null }))
     );
-    table.insert.mockResolvedValue({ error: { code: '23505', message: 'duplicate key' } });
+    await expect(getCurrentSeason()).resolves.toEqual({ seasonId: 'season-1', leagueId: 'league-1' });
+  });
 
-    await expect(getOrCreateDefaultSeason()).resolves.toBe('raced-season');
+  it('throws the query error', async () => {
+    signInAsNewUser();
+    client.from.mockReturnValue({
+      select: () => selectChain(async () => ({ data: null, error: new Error('db down') })),
+    });
+
+    await expect(getCurrentSeason()).rejects.toThrow('db down');
   });
 
   it('throws when the user is signed out', async () => {
     client.auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
-    fakeSeasonsTable();
+    fakeSeasonsTable([]);
 
-    await expect(getOrCreateDefaultSeason()).rejects.toThrow('signed in');
+    await expect(getCurrentSeason()).rejects.toThrow('signed in');
   });
 });

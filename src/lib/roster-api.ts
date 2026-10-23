@@ -1,8 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { useUserId } from '@/lib/auth';
 import { newId } from '@/lib/ids';
-import { getOrCreateDefaultSeason } from '@/lib/season';
+import { getCurrentSeason } from '@/lib/season';
 import { supabase } from '@/lib/supabase';
 
 export const POSITIONS = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH', 'EH'] as const;
@@ -86,24 +85,18 @@ export function usePlayers(teamId: string) {
   });
 }
 
-function requireUser(userId: string | null): string {
-  if (!userId) throw new Error('You must be signed in.');
-  return userId;
-}
-
 export type CreateTeamInput = { name: string; shortName?: string };
 
 export function useCreateTeam() {
   const queryClient = useQueryClient();
-  const userId = useUserId();
 
   return useMutation({
     mutationFn: async ({ name, shortName }: CreateTeamInput) => {
-      const ownerId = requireUser(userId);
+      const { leagueId } = await getCurrentSeason();
       const id = newId();
       const { error } = await supabase.from('teams').insert({
         id,
-        owner_id: ownerId,
+        league_id: leagueId,
         name: name.trim(),
         short_name: shortName?.trim() || null,
       });
@@ -126,18 +119,16 @@ export type CreatePlayerInput = {
 
 export function useCreatePlayer() {
   const queryClient = useQueryClient();
-  const userId = useUserId();
 
   return useMutation({
     mutationFn: async (input: CreatePlayerInput) => {
-      const ownerId = requireUser(userId);
-      const seasonId = await getOrCreateDefaultSeason();
+      const { seasonId, leagueId } = await getCurrentSeason();
       const playerId = newId();
       const fullName = `${input.firstName.trim()} ${input.lastName.trim()}`;
 
       const { error: playerError } = await supabase.from('players').insert({
         id: playerId,
-        owner_id: ownerId,
+        league_id: leagueId,
         first_name: input.firstName.trim(),
         last_name: input.lastName.trim(),
         bats: input.bats ?? null,
@@ -147,7 +138,6 @@ export function useCreatePlayer() {
 
       const { error: entryError } = await supabase.from('roster_entries').insert({
         id: newId(),
-        owner_id: ownerId,
         team_id: input.teamId,
         season_id: seasonId,
         player_id: playerId,

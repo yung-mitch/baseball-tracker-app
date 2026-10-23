@@ -13,6 +13,7 @@ import { parseGameState, type GameState, type PlayerInfo } from '@/lib/game-stat
 import { gamesKey } from '@/lib/games-api';
 import { newId } from '@/lib/ids';
 import { validateLineup, type LineupSlot } from '@/lib/lineup';
+import { getCurrentSeason } from '@/lib/season';
 import { SCORING_TIMEOUT_MS, ScoringTimeoutError } from '@/lib/scoring-errors';
 import { substitutionErrorMessage, type SubType } from '@/lib/substitution';
 import { supabase } from '@/lib/supabase';
@@ -23,14 +24,6 @@ export type NewGameDraft = {
   homeLineup: LineupSlot[];
   awayLineup: LineupSlot[];
 };
-
-async function currentUserId(): Promise<string> {
-  const { data, error } = await supabase.auth.getSession();
-  if (error) throw error;
-  const userId = data.session?.user.id;
-  if (!userId) throw new Error('You must be signed in to start a game.');
-  return userId;
-}
 
 function messageOf(e: unknown): string {
   if (e instanceof Error) return e.message;
@@ -78,14 +71,17 @@ export async function createGameAndStart(draft: NewGameDraft): Promise<string> {
   }
   if (problems.length > 0) throw new Error(problems.join(' '));
 
-  const ownerId = await currentUserId();
+  const { seasonId, leagueId } = await getCurrentSeason();
   const gameId = newId();
 
   const { error: gameError } = await supabase.from('games').insert({
     id: gameId,
-    owner_id: ownerId,
+    league_id: leagueId,
+    season_id: seasonId,
     home_team_id: draft.homeTeamId,
     away_team_id: draft.awayTeamId,
+    // The home team scores by default (the same value the database would fill in).
+    scorer_team_id: draft.homeTeamId,
     scheduled_at: new Date().toISOString(),
     ruleset_snapshot: {},
   });
@@ -96,7 +92,6 @@ export async function createGameAndStart(draft: NewGameDraft): Promise<string> {
     ...draft.homeLineup.map((slot) => ({ ...slot, team_id: draft.homeTeamId })),
   ].map((slot) => ({
     id: newId(),
-    owner_id: ownerId,
     game_id: gameId,
     team_id: slot.team_id,
     batting_order: slot.batting_order,

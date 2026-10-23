@@ -75,8 +75,3 @@ export function useSession(): AuthContextValue {
   }
   return value;
 }
-
-/** The signed-in user's id, or null while signed out. Every insert needs it as `owner_id`. */
-export function useUserId(): string | null {
-  return useSession().session?.user.id ?? null;
-}

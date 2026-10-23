@@ -1,10 +1,12 @@
-import { newId } from '@/lib/ids';
 import { supabase } from '@/lib/supabase';
 
-export const DEFAULT_SEASON_NAME = 'Default season';
+export const NO_LEAGUE_MESSAGE =
+  "You're not in a league yet. Ask your commissioner for an invite.";
 
-const resolved = new Map<string, string>();
-const inflight = new Map<string, Promise<string>>();
+export type CurrentSeason = { seasonId: string; leagueId: string };
+
+const resolved = new Map<string, CurrentSeason>();
+const inflight = new Map<string, Promise<CurrentSeason>>();
 
 async function currentUserId(): Promise<string> {
   const { data, error } = await supabase.auth.getSession();
@@ -14,43 +16,33 @@ async function currentUserId(): Promise<string> {
   return userId;
 }
 
-async function findDefaultSeason(userId: string): Promise<string | null> {
+/**
+ * The current season of the first league (by name) the signed-in user can see.
+ * Row-level security limits the query to the user's own leagues, so no user id
+ * filter is needed. Phase 2 replaces this with a real league switcher.
+ */
+async function findCurrentSeason(): Promise<CurrentSeason> {
   const { data, error } = await supabase
     .from('seasons')
-    .select('id')
-    .eq('owner_id', userId)
-    .eq('name', DEFAULT_SEASON_NAME)
+    .select('id, league_id, league:leagues!inner(name)')
+    .eq('is_current', true)
     .is('deleted_at', null)
-    .order('created_at', { ascending: true })
-    .order('id', { ascending: true })
-    .limit(1);
+    .is('league.deleted_at', null);
   if (error) throw error;
-  return data?.[0]?.id ?? null;
-}
 
-async function resolveDefaultSeason(userId: string): Promise<string> {
-  const existing = await findDefaultSeason(userId);
-  if (existing) return existing;
-
-  const id = newId();
-  const { error } = await supabase
-    .from('seasons')
-    .insert({ id, owner_id: userId, name: DEFAULT_SEASON_NAME });
-  if (!error) return id;
-
-  // Another device or tab may have created the season between our read and
-  // insert; if it is there now, use it instead of failing.
-  const raced = await findDefaultSeason(userId);
-  if (raced) return raced;
-  throw error;
+  const first = [...(data ?? [])].sort(
+    (a, b) => a.league.name.localeCompare(b.league.name) || a.id.localeCompare(b.id)
+  )[0];
+  if (!first) throw new Error(NO_LEAGUE_MESSAGE);
+  return { seasonId: first.id, leagueId: first.league_id };
 }
 
 /**
- * Returns the id of the signed-in user's "Default season", creating it when
- * absent. Concurrent calls share one in-flight request, so they make at most
- * one insert; the result is cached per user afterwards.
+ * Returns the season id and league id the signed-in user is working in. Concurrent
+ * calls share one in-flight request, and a found season is cached per user; a
+ * miss is not cached, so joining a league later works without a restart.
  */
-export async function getOrCreateDefaultSeason(): Promise<string> {
+export async function getCurrentSeason(): Promise<CurrentSeason> {
   const userId = await currentUserId();
 
   const cached = resolved.get(userId);
@@ -58,10 +50,10 @@ export async function getOrCreateDefaultSeason(): Promise<string> {
 
   let pending = inflight.get(userId);
   if (!pending) {
-    pending = resolveDefaultSeason(userId)
-      .then((id) => {
-        resolved.set(userId, id);
-        return id;
+    pending = findCurrentSeason()
+      .then((season) => {
+        resolved.set(userId, season);
+        return season;
       })
       .finally(() => {
         inflight.delete(userId);

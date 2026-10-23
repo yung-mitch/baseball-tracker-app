@@ -27,6 +27,7 @@ import {
 } from '@/lib/game-api';
 import type { LineupSlot } from '@/lib/lineup';
 import { SCORING_TIMEOUT_MS, ScoringTimeoutError } from '@/lib/scoring-errors';
+import { getCurrentSeason, NO_LEAGUE_MESSAGE } from '@/lib/season';
 import { supabase } from '@/lib/supabase';
 
 jest.mock('@/lib/supabase', () => ({
@@ -36,6 +37,13 @@ jest.mock('@/lib/supabase', () => ({
     rpc: jest.fn(),
   },
 }));
+
+jest.mock('@/lib/season', () => ({
+  getCurrentSeason: jest.fn(),
+  NO_LEAGUE_MESSAGE: "You're not in a league yet. Ask your commissioner for an invite.",
+}));
+
+const currentSeason = getCurrentSeason as jest.Mock;
 
 const client = supabase as unknown as {
   auth: { getSession: jest.Mock };
@@ -111,6 +119,7 @@ beforeEach(() => {
     data: { session: { user: { id: 'user-1' } } },
     error: null,
   });
+  currentSeason.mockResolvedValue({ seasonId: 'season-1', leagueId: 'league-1' });
 });
 
 describe('createGameAndStart', () => {
@@ -125,9 +134,11 @@ describe('createGameAndStart', () => {
     expect(t.gamesInsert).toHaveBeenCalledWith(
       expect.objectContaining({
         id,
-        owner_id: 'user-1',
+        league_id: 'league-1',
+        season_id: 'season-1',
         home_team_id: 'home-team',
         away_team_id: 'away-team',
+        scorer_team_id: 'home-team',
         ruleset_snapshot: {},
         scheduled_at: expect.any(String),
       })
@@ -135,7 +146,7 @@ describe('createGameAndStart', () => {
     expect(client.rpc).toHaveBeenCalledWith('start_game', { p_game_id: id });
   });
 
-  it('inserts every slot for both teams in one call with owner and game ids', async () => {
+  it('inserts every slot for both teams in one call with the game id', async () => {
     const t = setup();
 
     const id = await createGameAndStart(DRAFT);
@@ -143,12 +154,20 @@ describe('createGameAndStart', () => {
     expect(t.slotsInsert).toHaveBeenCalledTimes(1);
     const rows = (t.slotsInsert.mock.calls as unknown[][])[0][0] as Record<string, unknown>[];
     expect(rows).toHaveLength(18);
-    expect(rows.every((r) => r.owner_id === 'user-1' && r.game_id === id)).toBe(true);
+    expect(rows.every((r) => r.game_id === id && !('owner_id' in r))).toBe(true);
     expect(rows.filter((r) => r.team_id === 'home-team')).toHaveLength(9);
     expect(rows.filter((r) => r.team_id === 'away-team')).toHaveLength(9);
     expect(rows[0]).toEqual(
       expect.objectContaining({ batting_order: 1, player_id: 'a-1', fielding_position: 'P' })
     );
+  });
+
+  it('fails with the no-league message when the user is in no league', async () => {
+    const t = setup();
+    currentSeason.mockRejectedValue(new Error(NO_LEAGUE_MESSAGE));
+
+    await expect(createGameAndStart(DRAFT)).rejects.toThrow('not in a league');
+    expect(t.calls).toEqual([]);
   });
 
   it('rejects an invalid lineup before touching the database', async () => {
@@ -222,7 +241,7 @@ describe('createGameAndStart', () => {
 
   it('throws when the user is signed out', async () => {
     const t = setup();
-    client.auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+    currentSeason.mockRejectedValue(new Error('You must be signed in to manage rosters.'));
 
     await expect(createGameAndStart(DRAFT)).rejects.toThrow('signed in');
     expect(t.calls).toEqual([]);

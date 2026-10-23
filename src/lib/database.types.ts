@@ -25,23 +25,17 @@ export type Database = {
           Tables: {
             "fielding_credits": {
                   Row: {
-                    "created_at": string,"credit_type": string,"error_type": string | null,"id": string,"owner_id": string,"play_id": string,"player_id": string,"position": string,"sequence": number
+                    "created_at": string,"credit_type": string,"error_type": string | null,"id": string,"play_id": string,"player_id": string,"position": string,"sequence": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"credit_type": string,"error_type"?: string | null,"id"?: string,"owner_id": string,"play_id": string,"player_id": string,"position": string,"sequence": number
+                    "created_at"?: string,"credit_type": string,"error_type"?: string | null,"id"?: string,"play_id": string,"player_id": string,"position": string,"sequence": number
                   }
                   Update: {
-                    "created_at"?: string,"credit_type"?: string,"error_type"?: string | null,"id"?: string,"owner_id"?: string,"play_id"?: string,"player_id"?: string,"position"?: string,"sequence"?: number
+                    "created_at"?: string,"credit_type"?: string,"error_type"?: string | null,"id"?: string,"play_id"?: string,"player_id"?: string,"position"?: string,"sequence"?: number
                   }
                   Relationships: [
                     {
-      foreignKeyName: "fielding_credits_owner_id_fkey"
-      columns: ["owner_id"]
-isOneToOne: false
-      referencedRelation: "profiles"
-      referencedColumns: ["id"]
-    },{
       foreignKeyName: "fielding_credits_play_id_fkey"
       columns: ["play_id"]
 isOneToOne: false
@@ -63,14 +57,14 @@ isOneToOne: false
                   ]
                 },"game_events": {
                   Row: {
-                    "corrects_event_id": string | null,"created_by": string | null,"event_type": string,"game_id": string,"half_inning_id": string | null,"id": string,"owner_id": string,"recorded_at": string,"seq": number,"undone_at": string | null
+                    "corrects_event_id": string | null,"created_by": string | null,"event_type": string,"game_id": string,"half_inning_id": string | null,"id": string,"recorded_at": string,"seq": number,"undone_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "corrects_event_id"?: string | null,"created_by"?: string | null,"event_type": string,"game_id": string,"half_inning_id"?: string | null,"id"?: string,"owner_id": string,"recorded_at"?: string,"seq": number,"undone_at"?: string | null
+                    "corrects_event_id"?: string | null,"created_by"?: string | null,"event_type": string,"game_id": string,"half_inning_id"?: string | null,"id"?: string,"recorded_at"?: string,"seq": number,"undone_at"?: string | null
                   }
                   Update: {
-                    "corrects_event_id"?: string | null,"created_by"?: string | null,"event_type"?: string,"game_id"?: string,"half_inning_id"?: string | null,"id"?: string,"owner_id"?: string,"recorded_at"?: string,"seq"?: number,"undone_at"?: string | null
+                    "corrects_event_id"?: string | null,"created_by"?: string | null,"event_type"?: string,"game_id"?: string,"half_inning_id"?: string | null,"id"?: string,"recorded_at"?: string,"seq"?: number,"undone_at"?: string | null
                   }
                   Relationships: [
                     {
@@ -97,24 +91,18 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "half_innings"
       referencedColumns: ["id","game_id"]
-    },{
-      foreignKeyName: "game_events_owner_id_fkey"
-      columns: ["owner_id"]
-isOneToOne: false
-      referencedRelation: "profiles"
-      referencedColumns: ["id"]
     }
                   ]
                 },"games": {
                   Row: {
-                    "away_team_id": string,"created_at": string,"deleted_at": string | null,"home_team_id": string,"id": string,"owner_id": string,"ruleset_snapshot": NonNullable<Json>,"scheduled_at": string | null,"season_id": string | null,"status": string,"updated_at": string,"venue": string | null
+                    "away_team_id": string,"created_at": string,"created_by": string | null,"deleted_at": string | null,"home_team_id": string,"id": string,"league_id": string,"ruleset_snapshot": NonNullable<Json>,"scheduled_at": string | null,"scorer_team_id": string,"season_id": string,"status": string,"updated_at": string,"venue": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "away_team_id": string,"created_at"?: string,"deleted_at"?: string | null,"home_team_id": string,"id"?: string,"owner_id": string,"ruleset_snapshot": NonNullable<Json>,"scheduled_at"?: string | null,"season_id"?: string | null,"status"?: string,"updated_at"?: string,"venue"?: string | null
+                    "away_team_id": string,"created_at"?: string,"created_by"?: string | null,"deleted_at"?: string | null,"home_team_id": string,"id"?: string,"league_id": string,"ruleset_snapshot": NonNullable<Json>,"scheduled_at"?: string | null,"scorer_team_id": string,"season_id": string,"status"?: string,"updated_at"?: string,"venue"?: string | null
                   }
                   Update: {
-                    "away_team_id"?: string,"created_at"?: string,"deleted_at"?: string | null,"home_team_id"?: string,"id"?: string,"owner_id"?: string,"ruleset_snapshot"?: NonNullable<Json>,"scheduled_at"?: string | null,"season_id"?: string | null,"status"?: string,"updated_at"?: string,"venue"?: string | null
+                    "away_team_id"?: string,"created_at"?: string,"created_by"?: string | null,"deleted_at"?: string | null,"home_team_id"?: string,"id"?: string,"league_id"?: string,"ruleset_snapshot"?: NonNullable<Json>,"scheduled_at"?: string | null,"scorer_team_id"?: string,"season_id"?: string,"status"?: string,"updated_at"?: string,"venue"?: string | null
                   }
                   Relationships: [
                     {
@@ -124,16 +112,34 @@ isOneToOne: false
       referencedRelation: "teams"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "games_away_team_in_league"
+      columns: ["away_team_id","league_id"]
+isOneToOne: false
+      referencedRelation: "teams"
+      referencedColumns: ["id","league_id"]
+    },{
+      foreignKeyName: "games_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "games_home_team_id_fkey"
       columns: ["home_team_id"]
 isOneToOne: false
       referencedRelation: "teams"
       referencedColumns: ["id"]
     },{
-      foreignKeyName: "games_owner_id_fkey"
-      columns: ["owner_id"]
+      foreignKeyName: "games_home_team_in_league"
+      columns: ["home_team_id","league_id"]
 isOneToOne: false
-      referencedRelation: "profiles"
+      referencedRelation: "teams"
+      referencedColumns: ["id","league_id"]
+    },{
+      foreignKeyName: "games_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "games_season_id_fkey"
@@ -141,18 +147,24 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "seasons"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_in_league"
+      columns: ["season_id","league_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id","league_id"]
     }
                   ]
                 },"half_innings": {
                   Row: {
-                    "batting_team_id": string,"created_at": string,"fielding_team_id": string,"game_id": string,"half": string,"id": string,"inning_number": number,"owner_id": string
+                    "batting_team_id": string,"created_at": string,"fielding_team_id": string,"game_id": string,"half": string,"id": string,"inning_number": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "batting_team_id": string,"created_at"?: string,"fielding_team_id": string,"game_id": string,"half": string,"id"?: string,"inning_number": number,"owner_id": string
+                    "batting_team_id": string,"created_at"?: string,"fielding_team_id": string,"game_id": string,"half": string,"id"?: string,"inning_number": number
                   }
                   Update: {
-                    "batting_team_id"?: string,"created_at"?: string,"fielding_team_id"?: string,"game_id"?: string,"half"?: string,"id"?: string,"inning_number"?: number,"owner_id"?: string
+                    "batting_team_id"?: string,"created_at"?: string,"fielding_team_id"?: string,"game_id"?: string,"half"?: string,"id"?: string,"inning_number"?: number
                   }
                   Relationships: [
                     {
@@ -173,33 +185,21 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "games"
       referencedColumns: ["id"]
-    },{
-      foreignKeyName: "half_innings_owner_id_fkey"
-      columns: ["owner_id"]
-isOneToOne: false
-      referencedRelation: "profiles"
-      referencedColumns: ["id"]
     }
                   ]
                 },"hit_locations": {
                   Row: {
-                    "created_at": string,"distance_ft": number | null,"id": string,"landing_x": number,"landing_y": number,"owner_id": string,"play_id": string,"stroke_path": Json | null,"trajectory": string
+                    "created_at": string,"distance_ft": number | null,"id": string,"landing_x": number,"landing_y": number,"play_id": string,"stroke_path": Json | null,"trajectory": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"distance_ft"?: number | null,"id"?: string,"landing_x": number,"landing_y": number,"owner_id": string,"play_id": string,"stroke_path"?: Json | null,"trajectory": string
+                    "created_at"?: string,"distance_ft"?: number | null,"id"?: string,"landing_x": number,"landing_y": number,"play_id": string,"stroke_path"?: Json | null,"trajectory": string
                   }
                   Update: {
-                    "created_at"?: string,"distance_ft"?: number | null,"id"?: string,"landing_x"?: number,"landing_y"?: number,"owner_id"?: string,"play_id"?: string,"stroke_path"?: Json | null,"trajectory"?: string
+                    "created_at"?: string,"distance_ft"?: number | null,"id"?: string,"landing_x"?: number,"landing_y"?: number,"play_id"?: string,"stroke_path"?: Json | null,"trajectory"?: string
                   }
                   Relationships: [
                     {
-      foreignKeyName: "hit_locations_owner_id_fkey"
-      columns: ["owner_id"]
-isOneToOne: false
-      referencedRelation: "profiles"
-      referencedColumns: ["id"]
-    },{
       foreignKeyName: "hit_locations_play_id_fkey"
       columns: ["play_id"]
 isOneToOne: true
@@ -213,21 +213,99 @@ isOneToOne: true
       referencedColumns: ["play_id"]
     }
                   ]
-                },"leagues": {
+                },"invites": {
                   Row: {
-                    "created_at": string,"deleted_at": string | null,"id": string,"name": string,"owner_id": string,"ruleset_id": string | null,"updated_at": string
+                    "code": string,"created_at": string,"created_by": string | null,"expires_at": string,"id": string,"league_id": string,"max_uses": number,"revoked_at": string | null,"role": string,"team_id": string | null,"use_count": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"deleted_at"?: string | null,"id"?: string,"name": string,"owner_id": string,"ruleset_id"?: string | null,"updated_at"?: string
+                    "code": string,"created_at"?: string,"created_by"?: string | null,"expires_at"?: string,"id"?: string,"league_id": string,"max_uses"?: number,"revoked_at"?: string | null,"role": string,"team_id"?: string | null,"use_count"?: number
                   }
                   Update: {
-                    "created_at"?: string,"deleted_at"?: string | null,"id"?: string,"name"?: string,"owner_id"?: string,"ruleset_id"?: string | null,"updated_at"?: string
+                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"expires_at"?: string,"id"?: string,"league_id"?: string,"max_uses"?: number,"revoked_at"?: string | null,"role"?: string,"team_id"?: string | null,"use_count"?: number
                   }
                   Relationships: [
                     {
-      foreignKeyName: "leagues_owner_id_fkey"
-      columns: ["owner_id"]
+      foreignKeyName: "invites_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "invites_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "invites_team_in_league"
+      columns: ["team_id","league_id"]
+isOneToOne: false
+      referencedRelation: "teams"
+      referencedColumns: ["id","league_id"]
+    }
+                  ]
+                },"league_accounts": {
+                  Row: {
+                    "billing_contact_name": string | null,"billing_email": string | null,"created_at": string,"league_id": string,"notes": string | null,"plan": string,"status": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "billing_contact_name"?: string | null,"billing_email"?: string | null,"created_at"?: string,"league_id": string,"notes"?: string | null,"plan"?: string,"status"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "billing_contact_name"?: string | null,"billing_email"?: string | null,"created_at"?: string,"league_id"?: string,"notes"?: string | null,"plan"?: string,"status"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "league_accounts_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: true
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"league_memberships": {
+                  Row: {
+                    "created_at": string,"league_id": string,"role": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"league_id": string,"role": string,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"league_id"?: string,"role"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "league_memberships_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "league_memberships_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"leagues": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"deleted_at": string | null,"id": string,"name": string,"ruleset_id": string | null,"slug": string | null,"timezone": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"deleted_at"?: string | null,"id"?: string,"name": string,"ruleset_id"?: string | null,"slug"?: string | null,"timezone"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"deleted_at"?: string | null,"id"?: string,"name"?: string,"ruleset_id"?: string | null,"slug"?: string | null,"timezone"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "leagues_created_by_fkey"
+      columns: ["created_by"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
@@ -241,14 +319,14 @@ isOneToOne: false
                   ]
                 },"lineup_slots": {
                   Row: {
-                    "batting_order": number,"created_at": string,"fielding_position": string,"game_id": string,"id": string,"owner_id": string,"player_id": string,"team_id": string,"updated_at": string
+                    "batting_order": number,"created_at": string,"fielding_position": string,"game_id": string,"id": string,"player_id": string,"team_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "batting_order": number,"created_at"?: string,"fielding_position": string,"game_id": string,"id"?: string,"owner_id": string,"player_id": string,"team_id": string,"updated_at"?: string
+                    "batting_order": number,"created_at"?: string,"fielding_position": string,"game_id": string,"id"?: string,"player_id": string,"team_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "batting_order"?: number,"created_at"?: string,"fielding_position"?: string,"game_id"?: string,"id"?: string,"owner_id"?: string,"player_id"?: string,"team_id"?: string,"updated_at"?: string
+                    "batting_order"?: number,"created_at"?: string,"fielding_position"?: string,"game_id"?: string,"id"?: string,"player_id"?: string,"team_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -256,12 +334,6 @@ isOneToOne: false
       columns: ["game_id"]
 isOneToOne: false
       referencedRelation: "games"
-      referencedColumns: ["id"]
-    },{
-      foreignKeyName: "lineup_slots_owner_id_fkey"
-      columns: ["owner_id"]
-isOneToOne: false
-      referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "lineup_slots_player_id_fkey"
@@ -279,14 +351,14 @@ isOneToOne: false
                   ]
                 },"pitches": {
                   Row: {
-                    "balls_before": number,"created_at": string,"event_id": string,"id": string,"outcome": string,"owner_id": string,"pitch_number": number,"plate_appearance_id": string,"strikes_before": number,"zone_x": number | null,"zone_y": number | null
+                    "balls_before": number,"created_at": string,"event_id": string,"id": string,"outcome": string,"pitch_number": number,"plate_appearance_id": string,"strikes_before": number,"zone_x": number | null,"zone_y": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "balls_before": number,"created_at"?: string,"event_id": string,"id"?: string,"outcome": string,"owner_id": string,"pitch_number": number,"plate_appearance_id": string,"strikes_before": number,"zone_x"?: number | null,"zone_y"?: number | null
+                    "balls_before": number,"created_at"?: string,"event_id": string,"id"?: string,"outcome": string,"pitch_number": number,"plate_appearance_id": string,"strikes_before": number,"zone_x"?: number | null,"zone_y"?: number | null
                   }
                   Update: {
-                    "balls_before"?: number,"created_at"?: string,"event_id"?: string,"id"?: string,"outcome"?: string,"owner_id"?: string,"pitch_number"?: number,"plate_appearance_id"?: string,"strikes_before"?: number,"zone_x"?: number | null,"zone_y"?: number | null
+                    "balls_before"?: number,"created_at"?: string,"event_id"?: string,"id"?: string,"outcome"?: string,"pitch_number"?: number,"plate_appearance_id"?: string,"strikes_before"?: number,"zone_x"?: number | null,"zone_y"?: number | null
                   }
                   Relationships: [
                     {
@@ -294,12 +366,6 @@ isOneToOne: false
       columns: ["event_id"]
 isOneToOne: true
       referencedRelation: "game_events"
-      referencedColumns: ["id"]
-    },{
-      foreignKeyName: "pitches_owner_id_fkey"
-      columns: ["owner_id"]
-isOneToOne: false
-      referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "pitches_plate_appearance_id_fkey"
@@ -317,14 +383,14 @@ isOneToOne: false
                   ]
                 },"pitching_appearances": {
                   Row: {
-                    "created_at": string,"entered_event_id": string,"entered_in_inning": number,"exited_event_id": string | null,"game_id": string,"id": string,"owner_id": string,"pitcher_id": string,"team_id": string
+                    "created_at": string,"entered_event_id": string,"entered_in_inning": number,"exited_event_id": string | null,"game_id": string,"id": string,"pitcher_id": string,"team_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"entered_event_id": string,"entered_in_inning": number,"exited_event_id"?: string | null,"game_id": string,"id"?: string,"owner_id": string,"pitcher_id": string,"team_id": string
+                    "created_at"?: string,"entered_event_id": string,"entered_in_inning": number,"exited_event_id"?: string | null,"game_id": string,"id"?: string,"pitcher_id": string,"team_id": string
                   }
                   Update: {
-                    "created_at"?: string,"entered_event_id"?: string,"entered_in_inning"?: number,"exited_event_id"?: string | null,"game_id"?: string,"id"?: string,"owner_id"?: string,"pitcher_id"?: string,"team_id"?: string
+                    "created_at"?: string,"entered_event_id"?: string,"entered_in_inning"?: number,"exited_event_id"?: string | null,"game_id"?: string,"id"?: string,"pitcher_id"?: string,"team_id"?: string
                   }
                   Relationships: [
                     {
@@ -346,12 +412,6 @@ isOneToOne: false
       referencedRelation: "games"
       referencedColumns: ["id"]
     },{
-      foreignKeyName: "pitching_appearances_owner_id_fkey"
-      columns: ["owner_id"]
-isOneToOne: false
-      referencedRelation: "profiles"
-      referencedColumns: ["id"]
-    },{
       foreignKeyName: "pitching_appearances_pitcher_id_fkey"
       columns: ["pitcher_id"]
 isOneToOne: false
@@ -367,14 +427,14 @@ isOneToOne: false
                   ]
                 },"plate_appearances": {
                   Row: {
-                    "batter_id": string,"batting_order": number,"created_at": string,"game_id": string,"half_inning_id": string,"id": string,"is_complete": boolean,"owner_id": string,"pa_number_in_game": number,"pitcher_id": string,"rbi": number,"result": string | null,"result_event_id": string | null,"start_event_id": string
+                    "batter_id": string,"batting_order": number,"created_at": string,"game_id": string,"half_inning_id": string,"id": string,"is_complete": boolean,"pa_number_in_game": number,"pitcher_id": string,"rbi": number,"result": string | null,"result_event_id": string | null,"start_event_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "batter_id": string,"batting_order": number,"created_at"?: string,"game_id": string,"half_inning_id": string,"id"?: string,"is_complete"?: boolean,"owner_id": string,"pa_number_in_game": number,"pitcher_id": string,"rbi"?: number,"result"?: string | null,"result_event_id"?: string | null,"start_event_id": string
+                    "batter_id": string,"batting_order": number,"created_at"?: string,"game_id": string,"half_inning_id": string,"id"?: string,"is_complete"?: boolean,"pa_number_in_game": number,"pitcher_id": string,"rbi"?: number,"result"?: string | null,"result_event_id"?: string | null,"start_event_id": string
                   }
                   Update: {
-                    "batter_id"?: string,"batting_order"?: number,"created_at"?: string,"game_id"?: string,"half_inning_id"?: string,"id"?: string,"is_complete"?: boolean,"owner_id"?: string,"pa_number_in_game"?: number,"pitcher_id"?: string,"rbi"?: number,"result"?: string | null,"result_event_id"?: string | null,"start_event_id"?: string
+                    "batter_id"?: string,"batting_order"?: number,"created_at"?: string,"game_id"?: string,"half_inning_id"?: string,"id"?: string,"is_complete"?: boolean,"pa_number_in_game"?: number,"pitcher_id"?: string,"rbi"?: number,"result"?: string | null,"result_event_id"?: string | null,"start_event_id"?: string
                   }
                   Relationships: [
                     {
@@ -395,12 +455,6 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "half_innings"
       referencedColumns: ["id","game_id"]
-    },{
-      foreignKeyName: "plate_appearances_owner_id_fkey"
-      columns: ["owner_id"]
-isOneToOne: false
-      referencedRelation: "profiles"
-      referencedColumns: ["id"]
     },{
       foreignKeyName: "plate_appearances_pitcher_id_fkey"
       columns: ["pitcher_id"]
@@ -423,34 +477,34 @@ isOneToOne: false
                   ]
                 },"players": {
                   Row: {
-                    "bats": string | null,"birthdate": string | null,"created_at": string,"deleted_at": string | null,"first_name": string,"id": string,"last_name": string,"owner_id": string,"throws": string | null,"updated_at": string
+                    "bats": string | null,"birthdate": string | null,"created_at": string,"deleted_at": string | null,"first_name": string,"id": string,"last_name": string,"league_id": string,"throws": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "bats"?: string | null,"birthdate"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"first_name": string,"id"?: string,"last_name": string,"owner_id": string,"throws"?: string | null,"updated_at"?: string
+                    "bats"?: string | null,"birthdate"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"first_name": string,"id"?: string,"last_name": string,"league_id": string,"throws"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "bats"?: string | null,"birthdate"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"first_name"?: string,"id"?: string,"last_name"?: string,"owner_id"?: string,"throws"?: string | null,"updated_at"?: string
+                    "bats"?: string | null,"birthdate"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"first_name"?: string,"id"?: string,"last_name"?: string,"league_id"?: string,"throws"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
-      foreignKeyName: "players_owner_id_fkey"
-      columns: ["owner_id"]
+      foreignKeyName: "players_league_id_fkey"
+      columns: ["league_id"]
 isOneToOne: false
-      referencedRelation: "profiles"
+      referencedRelation: "leagues"
       referencedColumns: ["id"]
     }
                   ]
                 },"plays": {
                   Row: {
-                    "batted_ball_type": string | null,"created_at": string,"event_id": string,"game_id": string,"id": string,"outs_recorded": number,"owner_id": string,"plate_appearance_id": string | null,"play_type": string,"runs_scored": number
+                    "batted_ball_type": string | null,"created_at": string,"event_id": string,"game_id": string,"id": string,"outs_recorded": number,"plate_appearance_id": string | null,"play_type": string,"runs_scored": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "batted_ball_type"?: string | null,"created_at"?: string,"event_id": string,"game_id": string,"id"?: string,"outs_recorded"?: number,"owner_id": string,"plate_appearance_id"?: string | null,"play_type": string,"runs_scored"?: number
+                    "batted_ball_type"?: string | null,"created_at"?: string,"event_id": string,"game_id": string,"id"?: string,"outs_recorded"?: number,"plate_appearance_id"?: string | null,"play_type": string,"runs_scored"?: number
                   }
                   Update: {
-                    "batted_ball_type"?: string | null,"created_at"?: string,"event_id"?: string,"game_id"?: string,"id"?: string,"outs_recorded"?: number,"owner_id"?: string,"plate_appearance_id"?: string | null,"play_type"?: string,"runs_scored"?: number
+                    "batted_ball_type"?: string | null,"created_at"?: string,"event_id"?: string,"game_id"?: string,"id"?: string,"outs_recorded"?: number,"plate_appearance_id"?: string | null,"play_type"?: string,"runs_scored"?: number
                   }
                   Relationships: [
                     {
@@ -464,12 +518,6 @@ isOneToOne: false
       columns: ["game_id"]
 isOneToOne: false
       referencedRelation: "games"
-      referencedColumns: ["id"]
-    },{
-      foreignKeyName: "plays_owner_id_fkey"
-      columns: ["owner_id"]
-isOneToOne: false
-      referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "plays_plate_appearance_id_fkey"
@@ -487,37 +535,31 @@ isOneToOne: false
                   ]
                 },"profiles": {
                   Row: {
-                    "created_at": string,"display_name": string | null,"id": string,"updated_at": string
+                    "created_at": string,"display_name": string | null,"id": string,"is_super_admin": boolean,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"display_name"?: string | null,"id": string,"updated_at"?: string
+                    "created_at"?: string,"display_name"?: string | null,"id": string,"is_super_admin"?: boolean,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"display_name"?: string | null,"id"?: string,"updated_at"?: string
+                    "created_at"?: string,"display_name"?: string | null,"id"?: string,"is_super_admin"?: boolean,"updated_at"?: string
                   }
                   Relationships: [
                     
                   ]
                 },"roster_entries": {
                   Row: {
-                    "active": boolean,"created_at": string,"deleted_at": string | null,"id": string,"jersey_number": string | null,"owner_id": string,"player_id": string,"primary_position": string | null,"season_id": string,"team_id": string,"updated_at": string
+                    "active": boolean,"created_at": string,"deleted_at": string | null,"id": string,"jersey_number": string | null,"player_id": string,"primary_position": string | null,"season_id": string,"team_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"jersey_number"?: string | null,"owner_id": string,"player_id": string,"primary_position"?: string | null,"season_id": string,"team_id": string,"updated_at"?: string
+                    "active"?: boolean,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"jersey_number"?: string | null,"player_id": string,"primary_position"?: string | null,"season_id": string,"team_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "active"?: boolean,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"jersey_number"?: string | null,"owner_id"?: string,"player_id"?: string,"primary_position"?: string | null,"season_id"?: string,"team_id"?: string,"updated_at"?: string
+                    "active"?: boolean,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"jersey_number"?: string | null,"player_id"?: string,"primary_position"?: string | null,"season_id"?: string,"team_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
-      foreignKeyName: "roster_entries_owner_id_fkey"
-      columns: ["owner_id"]
-isOneToOne: false
-      referencedRelation: "profiles"
-      referencedColumns: ["id"]
-    },{
       foreignKeyName: "roster_entries_player_id_fkey"
       columns: ["player_id"]
 isOneToOne: false
@@ -539,43 +581,37 @@ isOneToOne: false
                   ]
                 },"rulesets": {
                   Row: {
-                    "continuous_batting_order": boolean,"courtesy_runner_allowed": boolean,"created_at": string,"deleted_at": string | null,"dh_allowed": boolean,"id": string,"max_pitches_per_outing": number | null,"mercy_after_inning": number | null,"mercy_rule_enabled": boolean,"mercy_run_differential": number | null,"name": string,"owner_id": string,"pitch_count_rest_rules": NonNullable<Json>,"regulation_innings": number,"updated_at": string
+                    "continuous_batting_order": boolean,"courtesy_runner_allowed": boolean,"created_at": string,"deleted_at": string | null,"dh_allowed": boolean,"id": string,"league_id": string,"max_pitches_per_outing": number | null,"mercy_after_inning": number | null,"mercy_rule_enabled": boolean,"mercy_run_differential": number | null,"name": string,"pitch_count_rest_rules": NonNullable<Json>,"regulation_innings": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "continuous_batting_order"?: boolean,"courtesy_runner_allowed"?: boolean,"created_at"?: string,"deleted_at"?: string | null,"dh_allowed"?: boolean,"id"?: string,"max_pitches_per_outing"?: number | null,"mercy_after_inning"?: number | null,"mercy_rule_enabled"?: boolean,"mercy_run_differential"?: number | null,"name": string,"owner_id": string,"pitch_count_rest_rules"?: NonNullable<Json>,"regulation_innings"?: number,"updated_at"?: string
+                    "continuous_batting_order"?: boolean,"courtesy_runner_allowed"?: boolean,"created_at"?: string,"deleted_at"?: string | null,"dh_allowed"?: boolean,"id"?: string,"league_id": string,"max_pitches_per_outing"?: number | null,"mercy_after_inning"?: number | null,"mercy_rule_enabled"?: boolean,"mercy_run_differential"?: number | null,"name": string,"pitch_count_rest_rules"?: NonNullable<Json>,"regulation_innings"?: number,"updated_at"?: string
                   }
                   Update: {
-                    "continuous_batting_order"?: boolean,"courtesy_runner_allowed"?: boolean,"created_at"?: string,"deleted_at"?: string | null,"dh_allowed"?: boolean,"id"?: string,"max_pitches_per_outing"?: number | null,"mercy_after_inning"?: number | null,"mercy_rule_enabled"?: boolean,"mercy_run_differential"?: number | null,"name"?: string,"owner_id"?: string,"pitch_count_rest_rules"?: NonNullable<Json>,"regulation_innings"?: number,"updated_at"?: string
+                    "continuous_batting_order"?: boolean,"courtesy_runner_allowed"?: boolean,"created_at"?: string,"deleted_at"?: string | null,"dh_allowed"?: boolean,"id"?: string,"league_id"?: string,"max_pitches_per_outing"?: number | null,"mercy_after_inning"?: number | null,"mercy_rule_enabled"?: boolean,"mercy_run_differential"?: number | null,"name"?: string,"pitch_count_rest_rules"?: NonNullable<Json>,"regulation_innings"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     {
-      foreignKeyName: "rulesets_owner_id_fkey"
-      columns: ["owner_id"]
+      foreignKeyName: "rulesets_league_id_fkey"
+      columns: ["league_id"]
 isOneToOne: false
-      referencedRelation: "profiles"
+      referencedRelation: "leagues"
       referencedColumns: ["id"]
     }
                   ]
                 },"runner_advances": {
                   Row: {
-                    "advance_reason": string,"created_at": string,"from_base": number,"id": string,"is_out": boolean,"out_number": number | null,"owner_id": string,"play_id": string,"runner_id": string,"to_base": number | null
+                    "advance_reason": string,"created_at": string,"from_base": number,"id": string,"is_out": boolean,"out_number": number | null,"play_id": string,"runner_id": string,"to_base": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "advance_reason": string,"created_at"?: string,"from_base": number,"id"?: string,"is_out"?: boolean,"out_number"?: number | null,"owner_id": string,"play_id": string,"runner_id": string,"to_base"?: number | null
+                    "advance_reason": string,"created_at"?: string,"from_base": number,"id"?: string,"is_out"?: boolean,"out_number"?: number | null,"play_id": string,"runner_id": string,"to_base"?: number | null
                   }
                   Update: {
-                    "advance_reason"?: string,"created_at"?: string,"from_base"?: number,"id"?: string,"is_out"?: boolean,"out_number"?: number | null,"owner_id"?: string,"play_id"?: string,"runner_id"?: string,"to_base"?: number | null
+                    "advance_reason"?: string,"created_at"?: string,"from_base"?: number,"id"?: string,"is_out"?: boolean,"out_number"?: number | null,"play_id"?: string,"runner_id"?: string,"to_base"?: number | null
                   }
                   Relationships: [
                     {
-      foreignKeyName: "runner_advances_owner_id_fkey"
-      columns: ["owner_id"]
-isOneToOne: false
-      referencedRelation: "profiles"
-      referencedColumns: ["id"]
-    },{
       foreignKeyName: "runner_advances_play_id_fkey"
       columns: ["play_id"]
 isOneToOne: false
@@ -597,14 +633,14 @@ isOneToOne: false
                   ]
                 },"seasons": {
                   Row: {
-                    "created_at": string,"deleted_at": string | null,"ends_on": string | null,"id": string,"league_id": string | null,"name": string,"owner_id": string,"starts_on": string | null,"updated_at": string
+                    "created_at": string,"deleted_at": string | null,"ends_on": string | null,"id": string,"is_current": boolean,"league_id": string,"name": string,"starts_on": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"deleted_at"?: string | null,"ends_on"?: string | null,"id"?: string,"league_id"?: string | null,"name": string,"owner_id": string,"starts_on"?: string | null,"updated_at"?: string
+                    "created_at"?: string,"deleted_at"?: string | null,"ends_on"?: string | null,"id"?: string,"is_current"?: boolean,"league_id": string,"name": string,"starts_on"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"deleted_at"?: string | null,"ends_on"?: string | null,"id"?: string,"league_id"?: string | null,"name"?: string,"owner_id"?: string,"starts_on"?: string | null,"updated_at"?: string
+                    "created_at"?: string,"deleted_at"?: string | null,"ends_on"?: string | null,"id"?: string,"is_current"?: boolean,"league_id"?: string,"name"?: string,"starts_on"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -613,24 +649,18 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "leagues"
       referencedColumns: ["id"]
-    },{
-      foreignKeyName: "seasons_owner_id_fkey"
-      columns: ["owner_id"]
-isOneToOne: false
-      referencedRelation: "profiles"
-      referencedColumns: ["id"]
     }
                   ]
                 },"substitutions": {
                   Row: {
-                    "batting_order": number | null,"created_at": string,"event_id": string,"game_id": string,"id": string,"new_position": string | null,"owner_id": string,"player_in_id": string,"player_out_id": string | null,"sub_type": string,"team_id": string
+                    "batting_order": number | null,"created_at": string,"event_id": string,"game_id": string,"id": string,"new_position": string | null,"player_in_id": string,"player_out_id": string | null,"sub_type": string,"team_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "batting_order"?: number | null,"created_at"?: string,"event_id": string,"game_id": string,"id"?: string,"new_position"?: string | null,"owner_id": string,"player_in_id": string,"player_out_id"?: string | null,"sub_type": string,"team_id": string
+                    "batting_order"?: number | null,"created_at"?: string,"event_id": string,"game_id": string,"id"?: string,"new_position"?: string | null,"player_in_id": string,"player_out_id"?: string | null,"sub_type": string,"team_id": string
                   }
                   Update: {
-                    "batting_order"?: number | null,"created_at"?: string,"event_id"?: string,"game_id"?: string,"id"?: string,"new_position"?: string | null,"owner_id"?: string,"player_in_id"?: string,"player_out_id"?: string | null,"sub_type"?: string,"team_id"?: string
+                    "batting_order"?: number | null,"created_at"?: string,"event_id"?: string,"game_id"?: string,"id"?: string,"new_position"?: string | null,"player_in_id"?: string,"player_out_id"?: string | null,"sub_type"?: string,"team_id"?: string
                   }
                   Relationships: [
                     {
@@ -644,12 +674,6 @@ isOneToOne: false
       columns: ["game_id"]
 isOneToOne: false
       referencedRelation: "games"
-      referencedColumns: ["id"]
-    },{
-      foreignKeyName: "substitutions_owner_id_fkey"
-      columns: ["owner_id"]
-isOneToOne: false
-      referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "substitutions_player_in_id_fkey"
@@ -671,23 +695,69 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"teams": {
+                },"team_memberships": {
                   Row: {
-                    "created_at": string,"deleted_at": string | null,"id": string,"name": string,"owner_id": string,"short_name": string | null,"updated_at": string
+                    "created_at": string,"role": string,"team_id": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"deleted_at"?: string | null,"id"?: string,"name": string,"owner_id": string,"short_name"?: string | null,"updated_at"?: string
+                    "created_at"?: string,"role": string,"team_id": string,"user_id": string
                   }
                   Update: {
-                    "created_at"?: string,"deleted_at"?: string | null,"id"?: string,"name"?: string,"owner_id"?: string,"short_name"?: string | null,"updated_at"?: string
+                    "created_at"?: string,"role"?: string,"team_id"?: string,"user_id"?: string
                   }
                   Relationships: [
                     {
-      foreignKeyName: "teams_owner_id_fkey"
-      columns: ["owner_id"]
+      foreignKeyName: "team_memberships_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "teams"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "team_memberships_user_id_fkey"
+      columns: ["user_id"]
 isOneToOne: false
       referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"team_staff": {
+                  Row: {
+                    "created_at": string,"deleted_at": string | null,"email": string | null,"id": string,"name": string,"phone": string | null,"team_id": string,"title": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"deleted_at"?: string | null,"email"?: string | null,"id"?: string,"name": string,"phone"?: string | null,"team_id": string,"title"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"deleted_at"?: string | null,"email"?: string | null,"id"?: string,"name"?: string,"phone"?: string | null,"team_id"?: string,"title"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "team_staff_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "teams"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"teams": {
+                  Row: {
+                    "abbreviation": string | null,"created_at": string,"deleted_at": string | null,"id": string,"league_id": string,"name": string,"primary_color": string | null,"secondary_color": string | null,"short_name": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "abbreviation"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"league_id": string,"name": string,"primary_color"?: string | null,"secondary_color"?: string | null,"short_name"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "abbreviation"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"league_id"?: string,"name"?: string,"primary_color"?: string | null,"secondary_color"?: string | null,"short_name"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "teams_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
       referencedColumns: ["id"]
     }
                   ]
@@ -696,7 +766,7 @@ isOneToOne: false
           Views: {
             "v_batting_stats": {
                   Row: {
-                    "ab": number | null,"avg": number | null,"bb": number | null,"doubles": number | null,"game_id": string | null,"h": number | null,"hbp": number | null,"hr": number | null,"k": number | null,"obp": number | null,"ops": number | null,"owner_id": string | null,"pa": number | null,"player_id": string | null,"rbi": number | null,"sf": number | null,"singles": number | null,"slg": number | null,"triples": number | null
+                    "ab": number | null,"avg": number | null,"bb": number | null,"doubles": number | null,"game_id": string,"h": number | null,"hbp": number | null,"hr": number | null,"k": number | null,"obp": number | null,"ops": number | null,"pa": number | null,"player_id": string,"rbi": number | null,"sf": number | null,"singles": number | null,"slg": number | null,"triples": number | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -712,27 +782,15 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "games"
       referencedColumns: ["id"]
-    },{
-      foreignKeyName: "plate_appearances_owner_id_fkey"
-      columns: ["owner_id"]
-isOneToOne: false
-      referencedRelation: "profiles"
-      referencedColumns: ["id"]
     }
                   ]
                 },"v_fielding_stats": {
                   Row: {
-                    "a": number | null,"e": number | null,"fielding_pct": number | null,"game_id": string | null,"owner_id": string | null,"player_id": string | null,"po": number | null,"position": string | null
+                    "a": number | null,"e": number | null,"fielding_pct": number | null,"game_id": string,"player_id": string,"po": number | null,"position": string
                   }
                   ComputedFields: never
                   Relationships: [
                     {
-      foreignKeyName: "fielding_credits_owner_id_fkey"
-      columns: ["owner_id"]
-isOneToOne: false
-      referencedRelation: "profiles"
-      referencedColumns: ["id"]
-    },{
       foreignKeyName: "fielding_credits_player_id_fkey"
       columns: ["player_id"]
 isOneToOne: false
@@ -748,7 +806,7 @@ isOneToOne: false
                   ]
                 },"v_linescore": {
                   Row: {
-                    "batting_team_id": string | null,"errors": number | null,"game_id": string | null,"half": string | null,"hits": number | null,"inning_number": number | null,"owner_id": string | null,"runs": number | null
+                    "batting_team_id": string,"errors": number | null,"game_id": string,"half": string,"hits": number | null,"inning_number": number,"runs": number | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -764,17 +822,11 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "games"
       referencedColumns: ["id"]
-    },{
-      foreignKeyName: "half_innings_owner_id_fkey"
-      columns: ["owner_id"]
-isOneToOne: false
-      referencedRelation: "profiles"
-      referencedColumns: ["id"]
     }
                   ]
                 },"v_pitcher_workload": {
                   Row: {
-                    "eligible_to_pitch_on": string | null,"game_date": string | null,"game_id": string | null,"owner_id": string | null,"pitcher_id": string | null,"pitches_thrown": number | null,"rest_days_required": number | null
+                    "eligible_to_pitch_on": string | null,"game_date": string | null,"game_id": string,"pitcher_id": string,"pitches_thrown": number | null,"rest_days_required": number | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -783,12 +835,6 @@ isOneToOne: false
       columns: ["game_id"]
 isOneToOne: false
       referencedRelation: "games"
-      referencedColumns: ["id"]
-    },{
-      foreignKeyName: "pitching_appearances_owner_id_fkey"
-      columns: ["owner_id"]
-isOneToOne: false
-      referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "pitching_appearances_pitcher_id_fkey"
@@ -800,7 +846,7 @@ isOneToOne: false
                   ]
                 },"v_pitching_stats": {
                   Row: {
-                    "bb": number | null,"bf": number | null,"er": number | null,"era": number | null,"game_id": string | null,"h": number | null,"ip": number | null,"k": number | null,"outs_recorded": number | null,"owner_id": string | null,"pitches": number | null,"player_id": string | null,"r": number | null,"whip": number | null
+                    "bb": number | null,"bf": number | null,"er": number | null,"era": number | null,"game_id": string | null,"h": number | null,"ip": number | null,"k": number | null,"outs_recorded": number | null,"pitches": number | null,"player_id": string | null,"r": number | null,"whip": number | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -808,7 +854,7 @@ isOneToOne: false
                   ]
                 },"v_play_pitcher": {
                   Row: {
-                    "game_id": string | null,"half_inning_id": string | null,"owner_id": string | null,"pitcher_id": string | null,"play_id": string | null
+                    "game_id": string,"half_inning_id": string,"pitcher_id": string,"play_id": string
                   }
                   ComputedFields: never
                   Relationships: [
@@ -824,17 +870,11 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "games"
       referencedColumns: ["id"]
-    },{
-      foreignKeyName: "plays_owner_id_fkey"
-      columns: ["owner_id"]
-isOneToOne: false
-      referencedRelation: "profiles"
-      referencedColumns: ["id"]
     }
                   ]
                 },"v_scored_plate_appearances": {
                   Row: {
-                    "batter_id": string | null,"batting_order": number | null,"created_at": string | null,"game_id": string | null,"half_inning_id": string | null,"id": string | null,"is_complete": boolean | null,"owner_id": string | null,"pa_number_in_game": number | null,"pitcher_id": string | null,"rbi": number | null,"result": string | null,"result_event_id": string | null,"start_event_id": string | null
+                    "batter_id": string,"batting_order": number,"created_at": string,"game_id": string,"half_inning_id": string,"id": string,"is_complete": boolean,"pa_number_in_game": number,"pitcher_id": string,"rbi": number,"result": string | null,"result_event_id": string | null,"start_event_id": string
                   }
                   ComputedFields: never
                   Relationships: [
@@ -856,12 +896,6 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "half_innings"
       referencedColumns: ["id","game_id"]
-    },{
-      foreignKeyName: "plate_appearances_owner_id_fkey"
-      columns: ["owner_id"]
-isOneToOne: false
-      referencedRelation: "profiles"
-      referencedColumns: ["id"]
     },{
       foreignKeyName: "plate_appearances_pitcher_id_fkey"
       columns: ["pitcher_id"]
@@ -904,8 +938,7 @@ isOneToOne: false
 "game_id": string,
 "half": string,
 "id": string,
-"inning_number": number,
-"owner_id": string
+"inning_number": number
             }
                           SetofOptions: {
         from: "*"
@@ -922,7 +955,6 @@ isOneToOne: false
 "half_inning_id": string,
 "id": string,
 "is_complete": boolean,
-"owner_id": string,
 "pa_number_in_game": number,
 "pitcher_id": string,
 "rbi": number,
@@ -961,7 +993,6 @@ isOneToOne: false
 "half_inning_id": string,
 "id": string,
 "is_complete": boolean,
-"owner_id": string,
 "pa_number_in_game": number,
 "pitcher_id": string,
 "rbi": number,
@@ -989,11 +1020,22 @@ isOneToOne: false
 "_runners":
 { Args: { "p_game_id": string }; Returns: (string)[]
                            },
+"create_invite":
+{ Args: { "p_expires_in"?: string,"p_league": string,"p_max_uses"?: number,"p_role": string,"p_team"?: string }; Returns: {
+              "code": string,"id": string
+            }[]
+                           },
+"create_league":
+{ Args: { "p_name": string,"p_timezone"?: string }; Returns: string
+                           },
 "end_game":
 { Args: { "p_game_id": string }; Returns: Json
                            },
 "get_game_state":
 { Args: { "p_game_id": string }; Returns: Json
+                           },
+"my_memberships":
+{ Args: Record<PropertyKey, never>; Returns: Json
                            },
 "record_ball_in_play":
 { Args: { "p_advances": Json,"p_batted_ball_type": string,"p_game_id": string,"p_landing_x": number,"p_landing_y": number,"p_rbi"?: number,"p_result": string,"p_zone_x": number,"p_zone_y": number }; Returns: Json
@@ -1003,6 +1045,24 @@ isOneToOne: false
                            },
 "record_pitch":
 { Args: { "p_game_id": string,"p_outcome": string,"p_zone_x"?: number,"p_zone_y"?: number }; Returns: Json
+                           },
+"redeem_invite":
+{ Args: { "p_code": string }; Returns: Json
+                           },
+"remove_league_member":
+{ Args: { "p_league": string,"p_user": string }; Returns: undefined
+                           },
+"remove_team_member":
+{ Args: { "p_team": string,"p_user": string }; Returns: undefined
+                           },
+"revoke_invite":
+{ Args: { "p_invite": string }; Returns: undefined
+                           },
+"set_league_role":
+{ Args: { "p_league": string,"p_role": string,"p_user": string }; Returns: undefined
+                           },
+"set_team_role":
+{ Args: { "p_role": string,"p_team": string,"p_user": string }; Returns: undefined
                            },
 "start_game":
 { Args: { "p_game_id": string }; Returns: Json
