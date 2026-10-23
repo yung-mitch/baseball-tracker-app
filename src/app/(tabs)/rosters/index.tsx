@@ -6,12 +6,15 @@ import { ThemedView } from '@/components/themed-view';
 import { EmptyState, HeaderButton, ListError, LoadingState, MIN_TOUCH } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { usePermissions } from '@/lib/permissions';
 import { useTeams } from '@/lib/roster-api';
 
 export default function RostersScreen() {
   const router = useRouter();
   const theme = useTheme();
   const { data, isPending, isError, error, refetch, isRefetching } = useTeams();
+  // Only league staff may create teams.
+  const { canManageLeague } = usePermissions();
 
   const newTeam = () => router.push('/rosters/new-team');
 
@@ -21,12 +24,17 @@ export default function RostersScreen() {
   } else if (isError) {
     body = <ListError message={error.message} onRetry={() => void refetch()} />;
   } else if (data.length === 0) {
-    body = (
+    body = canManageLeague ? (
       <EmptyState
         title="Add your first team"
         body="Teams hold the players you pick from when you set up a game."
         actionLabel="Add team"
         onAction={newTeam}
+      />
+    ) : (
+      <EmptyState
+        title="No teams yet"
+        body="Teams show up here once league staff add them."
       />
     );
   } else {
@@ -64,7 +72,9 @@ export default function RostersScreen() {
     <ThemedView style={styles.flex}>
       <Stack.Screen
         options={{
-          headerRight: () => <HeaderButton label="+" accessibilityLabel="New team" onPress={newTeam} />,
+          headerRight: canManageLeague
+            ? () => <HeaderButton label="+" accessibilityLabel="New team" onPress={newTeam} />
+            : () => null,
         }}
       />
       {body}

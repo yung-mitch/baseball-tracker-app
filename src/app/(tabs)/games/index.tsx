@@ -7,6 +7,7 @@ import { EmptyState, HeaderButton, ListError, LoadingState, MIN_TOUCH } from '@/
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { STATUS_LABELS, useGames, type GameListItem } from '@/lib/games-api';
+import { usePermissions } from '@/lib/permissions';
 
 function formatDate(game: GameListItem): string {
   return new Date(game.scheduledAt ?? game.createdAt).toLocaleDateString(undefined, {
@@ -20,6 +21,8 @@ export default function GamesScreen() {
   const router = useRouter();
   const theme = useTheme();
   const { data, isPending, isError, error, refetch, isRefetching } = useGames();
+  // Only league staff may create games; everyone else just sees the list.
+  const { canManageLeague } = usePermissions();
 
   const startGame = () => router.push('/new-game/teams');
 
@@ -29,12 +32,17 @@ export default function GamesScreen() {
   } else if (isError) {
     body = <ListError message={error.message} onRetry={() => void refetch()} />;
   } else if (data.length === 0) {
-    body = (
+    body = canManageLeague ? (
       <EmptyState
         title="Start your first game"
         body="Pick two teams and score every pitch."
         actionLabel="New game"
         onAction={startGame}
+      />
+    ) : (
+      <EmptyState
+        title="No games yet"
+        body="Games show up here once league staff set them up."
       />
     );
   } else {
@@ -75,9 +83,9 @@ export default function GamesScreen() {
     <ThemedView style={styles.flex}>
       <Stack.Screen
         options={{
-          headerRight: () => (
-            <HeaderButton label="+" accessibilityLabel="New game" onPress={startGame} />
-          ),
+          headerRight: canManageLeague
+            ? () => <HeaderButton label="+" accessibilityLabel="New game" onPress={startGame} />
+            : () => null,
         }}
       />
       {body}

@@ -133,8 +133,9 @@ export function EmptyState({
 }: {
   title: string;
   body: string;
-  actionLabel: string;
-  onAction: () => void;
+  /** Omit both for a read-only empty state (a user who cannot add anything). */
+  actionLabel?: string;
+  onAction?: () => void;
 }) {
   return (
     <View style={styles.empty}>
@@ -144,7 +145,7 @@ export function EmptyState({
       <ThemedText themeColor="textSecondary" style={styles.center}>
         {body}
       </ThemedText>
-      <PrimaryButton label={actionLabel} onPress={onAction} />
+      {actionLabel && onAction ? <PrimaryButton label={actionLabel} onPress={onAction} /> : null}
     </View>
   );
 }

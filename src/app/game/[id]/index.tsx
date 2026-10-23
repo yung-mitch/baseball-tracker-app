@@ -5,6 +5,7 @@ import { BattingOrderList } from '@/components/BattingOrderList';
 import { CountBadge } from '@/components/CountBadge';
 import { Diamond } from '@/components/Diamond';
 import { Scoreboard } from '@/components/Scoreboard';
+import { ViewOnlyBadge } from '@/components/role-ui';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import {
@@ -28,6 +29,7 @@ import {
 } from '@/lib/game-api';
 import { formatHalfInning, isMidAtBat, type GameState } from '@/lib/game-state';
 import { STATUS_LABELS } from '@/lib/games-api';
+import { usePermissions } from '@/lib/permissions';
 
 const END_GAME_BLOCKED = 'Finish or undo the current at-bat first.';
 const NO_PLAYERS: PlayerMap = new Map();
@@ -93,6 +95,8 @@ function Overview({
   const router = useRouter();
   const theme = useTheme();
   const endGame = useEndGame();
+  // Scoring controls are for league staff and the scoring team's staff; the DB enforces it too.
+  const canScore = usePermissions().canScoreGame(teams);
 
   if (state.status === 'scheduled') {
     return (
@@ -129,6 +133,8 @@ function Overview({
     <ScrollView
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.content}>
+      {!canScore ? <ViewOnlyBadge /> : null}
+
       {!live ? (
         <View
           accessibilityRole="header"
@@ -175,18 +181,18 @@ function Overview({
             />
           </View>
 
-          <PrimaryButton label="Score at-bat" onPress={() => open('pitch')} />
+          {canScore ? <PrimaryButton label="Score at-bat" onPress={() => open('pitch')} /> : null}
         </>
       ) : null}
 
       <View style={styles.actions}>
         <SecondaryButton label="Box score" onPress={() => open('box-score')} />
-        {live ? (
+        {live && canScore ? (
           <SecondaryButton label="Substitutions" onPress={() => open('substitutions')} />
         ) : null}
       </View>
 
-      {live ? (
+      {live && canScore ? (
         <View style={styles.endGame}>
           <SecondaryButton
             label="End game"

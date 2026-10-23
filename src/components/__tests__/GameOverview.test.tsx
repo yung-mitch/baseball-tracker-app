@@ -4,6 +4,8 @@ import GameOverviewScreen from '@/app/game/[id]';
 import { confirmDestructive } from '@/lib/confirm';
 import { useEndGame, useGameState, useGameTeams, usePlayerMap } from '@/lib/game-api';
 import type { GameState } from '@/lib/game-state';
+import { useLeague } from '@/lib/league-context';
+import { leagueContext, type PersonaName } from '@/test/personas';
 
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
@@ -14,6 +16,7 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, replace: mockReplace }),
 }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
 jest.mock('@/lib/confirm', () => ({ confirmDestructive: jest.fn() }));
 jest.mock('@/lib/game-api', () => ({
   useGameState: jest.fn(),
@@ -59,12 +62,19 @@ const LIVE: GameState = {
 
 const mutate = jest.fn();
 
-function setup(state: Partial<GameState>) {
+function setup(state: Partial<GameState>, persona: PersonaName = 'commissioner') {
+  (useLeague as jest.Mock).mockReturnValue(leagueContext(persona));
   mocked.state.mockReturnValue({ isPending: false, isError: false, data: { ...LIVE, ...state } });
   mocked.teams.mockReturnValue({
     isPending: false,
     isError: false,
-    data: { homeTeamId: 'home', awayTeamId: 'away', homeName: 'Bears', awayName: 'Tigers' },
+    data: {
+      homeTeamId: 'home',
+      awayTeamId: 'away',
+      scorerTeamId: 'home',
+      homeName: 'Bears',
+      awayName: 'Tigers',
+    },
   });
   mocked.players.mockReturnValue({
     isPending: false,
@@ -218,5 +228,63 @@ describe('GameOverviewScreen', () => {
     expect(getByText('Could not load the game. boom')).toBeTruthy();
     await fireEvent.press(getByLabelText('Try again'));
     expect(refetch).toHaveBeenCalled();
+  });
+});
+
+describe('GameOverviewScreen role gate', () => {
+  it.each(['viewer', 'awayTeamAdmin', 'awayManager'] as const)(
+    'is read-only for a %s: a View only badge, the box score, and no scoring controls',
+    async (persona) => {
+      setup({}, persona);
+      const { getByText, getByLabelText, queryByLabelText } = await render(<GameOverviewScreen />);
+
+      expect(getByLabelText('View only')).toBeTruthy();
+      // The situation is still visible to everyone.
+      expect(getByText('▼ Bottom 3rd')).toBeTruthy();
+      expect(getByLabelText('Box score')).toBeTruthy();
+      expect(queryByLabelText('Score at-bat')).toBeNull();
+      expect(queryByLabelText('Substitutions')).toBeNull();
+      expect(queryByLabelText('End game')).toBeNull();
+
+      await fireEvent.press(getByLabelText('Box score'));
+      expect(mockPush).toHaveBeenCalledWith('/game/g1/box-score');
+    }
+  );
+
+  it.each(['commissioner', 'leagueAdmin', 'homeTeamAdmin'] as const)(
+    'gives a %s the scoring controls and no badge',
+    async (persona) => {
+      setup({}, persona);
+      const { getByLabelText, queryByLabelText } = await render(<GameOverviewScreen />);
+
+      expect(queryByLabelText('View only')).toBeNull();
+      expect(getByLabelText('Score at-bat')).toBeTruthy();
+      expect(getByLabelText('Substitutions')).toBeTruthy();
+      expect(getByLabelText('End game')).toBeTruthy();
+      expect(getByLabelText('Box score')).toBeTruthy();
+    }
+  );
+
+  it('marks a finished game as view only for a viewer, with the box score', async () => {
+    setup({ status: 'final' }, 'viewer');
+    const { getByText, getByLabelText } = await render(<GameOverviewScreen />);
+
+    expect(getByText('Final')).toBeTruthy();
+    expect(getByLabelText('View only')).toBeTruthy();
+    expect(getByLabelText('Box score')).toBeTruthy();
+  });
+
+  it('shows no controls while there is no active league yet', async () => {
+    setup({});
+    (useLeague as jest.Mock).mockReturnValue({
+      ...leagueContext('commissioner'),
+      activeLeague: null,
+      memberships: [],
+    });
+    const { getByLabelText, queryByLabelText } = await render(<GameOverviewScreen />);
+
+    expect(getByLabelText('View only')).toBeTruthy();
+    expect(queryByLabelText('Score at-bat')).toBeNull();
+    expect(queryByLabelText('End game')).toBeNull();
   });
 });

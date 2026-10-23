@@ -1,0 +1,352 @@
+import { fireEvent, render } from '@testing-library/react-native';
+import type { ReactElement } from 'react';
+
+import GamesScreen from '@/app/(tabs)/games/index';
+import RostersScreen from '@/app/(tabs)/rosters/index';
+import NewPlayerScreen from '@/app/(tabs)/rosters/new-player';
+import NewTeamScreen from '@/app/(tabs)/rosters/new-team';
+import TeamScreen from '@/app/(tabs)/rosters/team/[id]';
+import { LineupEditor } from '@/components/lineup-editor';
+import { useGames } from '@/lib/games-api';
+import { useLeague } from '@/lib/league-context';
+import { emptyDraft } from '@/lib/lineup';
+import { useNewGame } from '@/lib/new-game-store';
+import { useCreatePlayer, useCreateTeam, usePlayers, useTeams } from '@/lib/roster-api';
+import { leagueContext, type PersonaName } from '@/test/personas';
+
+const mockPush = jest.fn();
+const mockBack = jest.fn();
+const mockReplace = jest.fn();
+let mockParams: Record<string, string> = { id: 'home', teamId: 'home' };
+
+jest.mock('expo-router', () => ({
+  // Renders the header button so the "+" gate can be asserted.
+  Stack: {
+    Screen: ({ options }: { options?: { headerRight?: () => unknown } }) =>
+      (options?.headerRight ? options.headerRight() : null) as never,
+  },
+  useLocalSearchParams: () => mockParams,
+  useRouter: () => ({
+    push: mockPush,
+    back: mockBack,
+    replace: mockReplace,
+    canGoBack: () => true,
+  }),
+}));
+jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
+jest.mock('@/lib/games-api', () => ({
+  ...jest.requireActual('@/lib/games-api'),
+  useGames: jest.fn(),
+}));
+jest.mock('@/lib/roster-api', () => ({
+  ...jest.requireActual('@/lib/roster-api'),
+  useTeams: jest.fn(),
+  usePlayers: jest.fn(),
+  useCreateTeam: jest.fn(),
+  useCreatePlayer: jest.fn(),
+}));
+jest.mock('@/lib/new-game-store', () => ({ useNewGame: jest.fn() }));
+
+const as = (persona: PersonaName) =>
+  (useLeague as jest.Mock).mockReturnValue(leagueContext(persona));
+
+const TEAMS = [
+  { id: 'home', name: 'Bears', shortName: 'BRS' },
+  { id: 'away', name: 'Tigers', shortName: null },
+];
+
+const GAME = {
+  id: 'g1',
+  status: 'in_progress',
+  scheduledAt: null,
+  createdAt: '2026-10-01T12:00:00Z',
+  homeTeamId: 'home',
+  awayTeamId: 'away',
+  scorerTeamId: 'home',
+  homeName: 'Bears',
+  awayName: 'Tigers',
+};
+
+const ok = (data: unknown) => ({
+  isPending: false,
+  isError: false,
+  data,
+  refetch: jest.fn(),
+  isRefetching: false,
+});
+
+/** A viewer, and the team_admin of the team that does not score. */
+const NON_STAFF = ['viewer', 'awayTeamAdmin'] as const;
+/** League staff. */
+const STAFF = ['commissioner', 'leagueAdmin'] as const;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockParams = { id: 'home', teamId: 'home' };
+  (useGames as jest.Mock).mockReturnValue(ok([GAME]));
+  (useTeams as jest.Mock).mockReturnValue(ok(TEAMS));
+  (usePlayers as jest.Mock).mockReturnValue(
+    ok([
+      {
+        entryId: 'e1',
+        playerId: 'p1',
+        firstName: 'Ann',
+        lastName: 'Ace',
+        jerseyNumber: '7',
+        primaryPosition: 'SS',
+        bats: null,
+        throws: null,
+      },
+    ])
+  );
+  (useCreateTeam as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
+  (useCreatePlayer as jest.Mock).mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
+});
+
+const show = (ui: ReactElement) => render(ui);
+
+describe('Games tab', () => {
+  it.each(NON_STAFF)('hides the New game button from a %s but lists the games', async (persona) => {
+    as(persona);
+    const { getByLabelText, queryByLabelText } = await show(<GamesScreen />);
+
+    expect(queryByLabelText('New game')).toBeNull();
+    expect(getByLabelText(/Tigers at Bears/)).toBeTruthy();
+  });
+
+  it.each(STAFF)('shows the New game button to a %s', async (persona) => {
+    as(persona);
+    const { getByLabelText } = await show(<GamesScreen />);
+
+    await fireEvent.press(getByLabelText('New game'));
+    expect(mockPush).toHaveBeenCalledWith('/new-game/teams');
+  });
+
+  it('opens a game for a viewer', async () => {
+    as('viewer');
+    const { getByLabelText } = await show(<GamesScreen />);
+
+    await fireEvent.press(getByLabelText(/Tigers at Bears/));
+    expect(mockPush).toHaveBeenCalledWith('/game/g1');
+  });
+
+  it.each(NON_STAFF)('shows an empty list to a %s without a way to add a game', async (persona) => {
+    as(persona);
+    (useGames as jest.Mock).mockReturnValue(ok([]));
+    const { getByText, queryByLabelText, queryByText } = await show(<GamesScreen />);
+
+    expect(getByText('No games yet')).toBeTruthy();
+    expect(queryByText('Start your first game')).toBeNull();
+    expect(queryByLabelText('New game')).toBeNull();
+  });
+
+  it('invites a commissioner to start the first game', async () => {
+    as('commissioner');
+    (useGames as jest.Mock).mockReturnValue(ok([]));
+    const { getByText } = await show(<GamesScreen />);
+
+    await fireEvent.press(getByText('New game'));
+    expect(mockPush).toHaveBeenCalledWith('/new-game/teams');
+  });
+});
+
+describe('Rosters tab', () => {
+  it.each(NON_STAFF)('hides New team from a %s but lists the teams', async (persona) => {
+    as(persona);
+    const { getByLabelText, queryByLabelText } = await show(<RostersScreen />);
+
+    expect(queryByLabelText('New team')).toBeNull();
+    expect(getByLabelText('Bears')).toBeTruthy();
+  });
+
+  it.each(STAFF)('shows New team to a %s', async (persona) => {
+    as(persona);
+    const { getByLabelText } = await show(<RostersScreen />);
+
+    await fireEvent.press(getByLabelText('New team'));
+    expect(mockPush).toHaveBeenCalledWith('/rosters/new-team');
+  });
+
+  it.each(NON_STAFF)('shows a %s an empty league without an add button', async (persona) => {
+    as(persona);
+    (useTeams as jest.Mock).mockReturnValue(ok([]));
+    const { getByText, queryByText, queryByLabelText } = await show(<RostersScreen />);
+
+    expect(getByText('No teams yet')).toBeTruthy();
+    expect(queryByText('Add team')).toBeNull();
+    expect(queryByLabelText('New team')).toBeNull();
+  });
+
+  it('invites a commissioner to add the first team', async () => {
+    as('commissioner');
+    (useTeams as jest.Mock).mockReturnValue(ok([]));
+    const { getByText } = await show(<RostersScreen />);
+
+    await fireEvent.press(getByText('Add team'));
+    expect(mockPush).toHaveBeenCalledWith('/rosters/new-team');
+  });
+});
+
+describe('Team screen', () => {
+  it.each(NON_STAFF)('hides Add player from a %s but shows the roster', async (persona) => {
+    as(persona);
+    const { getByText, queryByLabelText } = await show(<TeamScreen />);
+
+    expect(getByText('#7 Ann Ace · SS')).toBeTruthy();
+    expect(queryByLabelText('Add player')).toBeNull();
+  });
+
+  it('hides Add player from the manager of a different team', async () => {
+    as('awayManager');
+    mockParams = { id: 'home' };
+    const { queryByLabelText } = await show(<TeamScreen />);
+
+    expect(queryByLabelText('Add player')).toBeNull();
+  });
+
+  it('shows Add player to the manager of that team', async () => {
+    as('awayManager');
+    mockParams = { id: 'away' };
+    const { getByLabelText } = await show(<TeamScreen />);
+
+    await fireEvent.press(getByLabelText('Add player'));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/rosters/new-player',
+      params: { teamId: 'away' },
+    });
+  });
+
+  it.each(STAFF)('shows Add player to a %s', async (persona) => {
+    as(persona);
+    const { getByLabelText } = await show(<TeamScreen />);
+
+    await fireEvent.press(getByLabelText('Add player'));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/rosters/new-player',
+      params: { teamId: 'home' },
+    });
+  });
+
+  it.each(NON_STAFF)('shows a %s an empty roster without an add button', async (persona) => {
+    as(persona);
+    (usePlayers as jest.Mock).mockReturnValue(ok([]));
+    const { getByText, queryByText } = await show(<TeamScreen />);
+
+    expect(getByText('No players yet')).toBeTruthy();
+    expect(queryByText('Add player')).toBeNull();
+  });
+
+  it('invites a commissioner to add the first player', async () => {
+    as('commissioner');
+    (usePlayers as jest.Mock).mockReturnValue(ok([]));
+    const { getByText } = await show(<TeamScreen />);
+
+    await fireEvent.press(getByText('Add player'));
+    expect(mockPush).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('New team and new player forms (deep links)', () => {
+  it.each(NON_STAFF)('block a %s from the new team form', async (persona) => {
+    as(persona);
+    const { getByText, queryByLabelText } = await show(<NewTeamScreen />);
+
+    expect(getByText("You can't add teams")).toBeTruthy();
+    expect(queryByLabelText('Team name')).toBeNull();
+    await fireEvent.press(getByText('Go back'));
+    expect(mockBack).toHaveBeenCalled();
+  });
+
+  it.each(STAFF)('show the new team form to a %s', async (persona) => {
+    as(persona);
+    const { getByLabelText } = await show(<NewTeamScreen />);
+
+    expect(getByLabelText('Team name')).toBeTruthy();
+  });
+
+  it.each(NON_STAFF)('block a %s from the new player form', async (persona) => {
+    as(persona);
+    const { getByText, queryByLabelText } = await show(<NewPlayerScreen />);
+
+    expect(getByText("You can't add players")).toBeTruthy();
+    expect(queryByLabelText('First name')).toBeNull();
+  });
+
+  it.each(STAFF)('show the new player form to a %s', async (persona) => {
+    as(persona);
+    const { getByLabelText } = await show(<NewPlayerScreen />);
+
+    expect(getByLabelText('First name')).toBeTruthy();
+  });
+
+  it('shows the new player form to the manager of that team only', async () => {
+    as('awayManager');
+    mockParams = { teamId: 'away' };
+    const mine = await show(<NewPlayerScreen />);
+    expect(mine.getByLabelText('First name')).toBeTruthy();
+    await mine.unmount();
+
+    mockParams = { teamId: 'home' };
+    const other = await show(<NewPlayerScreen />);
+    expect(other.getByText("You can't add players")).toBeTruthy();
+  });
+});
+
+describe('New-game lineup step', () => {
+  const draftStore = (homeTeamId: string | null, awayTeamId: string | null) => ({
+    homeTeamId,
+    awayTeamId,
+    homeLineup: emptyDraft(),
+    awayLineup: emptyDraft(),
+    setLineup: jest.fn(),
+  });
+
+  beforeEach(() => {
+    (useNewGame as jest.Mock).mockReturnValue(draftStore('home', 'away'));
+  });
+
+  it.each(['home', 'away'] as const)('blocks a viewer from the %s lineup', async (side) => {
+    as('viewer');
+    const { getByText, queryByLabelText } = await show(
+      <LineupEditor side={side} nextHref="/new-game/confirm" />
+    );
+
+    expect(getByText("You can't edit this lineup")).toBeTruthy();
+    expect(queryByLabelText('Batting slot 1')).toBeNull();
+    expect(queryByLabelText('Add player')).toBeNull();
+  });
+
+  it('lets the team_admin of the away team edit only the away lineup, without adding players', async () => {
+    as('awayTeamAdmin');
+    const away = await show(<LineupEditor side="away" nextHref="/new-game/lineup-home" />);
+    expect(away.getByLabelText('Batting slot 1')).toBeTruthy();
+    expect(away.queryByLabelText('Add player')).toBeNull();
+    await away.unmount();
+
+    const home = await show(<LineupEditor side="home" nextHref="/new-game/confirm" />);
+    expect(home.getByText("You can't edit this lineup")).toBeTruthy();
+  });
+
+  it.each(STAFF)('lets a %s edit both lineups and add players', async (persona) => {
+    as(persona);
+    for (const side of ['home', 'away'] as const) {
+      const utils = await show(<LineupEditor side={side} nextHref="/new-game/confirm" />);
+      expect(utils.getByLabelText('Batting slot 1')).toBeTruthy();
+      await fireEvent.press(utils.getByLabelText('Add player'));
+      expect(mockPush).toHaveBeenLastCalledWith({
+        pathname: '/new-game/new-player',
+        params: { teamId: side },
+      });
+      await utils.unmount();
+    }
+  });
+
+  it('still sends a user without picked teams back to step one', async () => {
+    as('viewer');
+    (useNewGame as jest.Mock).mockReturnValue(draftStore(null, null));
+    const { getByText } = await show(<LineupEditor side="home" nextHref="/new-game/confirm" />);
+
+    expect(getByText('Pick your teams first')).toBeTruthy();
+  });
+});

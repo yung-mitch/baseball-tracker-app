@@ -1,10 +1,12 @@
 import { Stack, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 
+import { NoAccess } from '@/components/role-ui';
 import { ErrorText, FormScreen, HeaderButton, TextField } from '@/components/ui';
+import { usePermissions } from '@/lib/permissions';
 import { useCreateTeam } from '@/lib/roster-api';
 
-export default function NewTeamScreen() {
+function NewTeamForm() {
   const router = useRouter();
   const createTeam = useCreateTeam();
   const [name, setName] = useState('');
@@ -67,4 +69,15 @@ export default function NewTeamScreen() {
       {saveError ? <ErrorText>{saveError}</ErrorText> : null}
     </FormScreen>
   );
+}
+
+/** Creating a team is for league staff; anyone else who lands here (a deep link) gets a notice. */
+export default function NewTeamScreen() {
+  const { canManageLeague } = usePermissions();
+  if (!canManageLeague) {
+    return (
+      <NoAccess title="You can't add teams" body="Only league staff can add teams to the league." />
+    );
+  }
+  return <NewTeamForm />;
 }

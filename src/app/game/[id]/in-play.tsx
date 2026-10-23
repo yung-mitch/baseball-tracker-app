@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Field } from '@/components/Field';
+import { ScoringGuard } from '@/components/role-ui';
 import { RunnerRow } from '@/components/RunnerRow';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -81,7 +82,7 @@ function numberParam(value: string | string[] | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-export default function InPlayScreen() {
+function InPlayContent() {
   const params = useLocalSearchParams<{ id: string; zone_x?: string; zone_y?: string }>();
   const id = params.id;
   const router = useRouter();
@@ -163,6 +164,16 @@ export default function InPlayScreen() {
         </View>
       </SafeAreaView>
     </ThemedView>
+  );
+}
+
+/** Opened without scoring rights (a deep link), this shows a read-only notice, not the controls. */
+export default function InPlayScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return (
+    <ScoringGuard gameId={id}>
+      <InPlayContent />
+    </ScoringGuard>
   );
 }
 

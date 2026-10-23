@@ -2,8 +2,10 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 
 import InPlayScreen from '@/app/game/[id]/in-play';
 import { FIELD_LABEL, FIELD_VIEW } from '@/components/Field';
-import { useGameState, usePlayerMap, useRecordBallInPlay } from '@/lib/game-api';
+import { useGameState, useGameTeams, usePlayerMap, useRecordBallInPlay } from '@/lib/game-api';
 import type { GameState } from '@/lib/game-state';
+import { useLeague } from '@/lib/league-context';
+import { leagueContext, type PersonaName } from '@/test/personas';
 
 const mockBack = jest.fn();
 const mockReplace = jest.fn();
@@ -21,14 +23,17 @@ jest.mock('expo-router', () => ({
   }),
 }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
 jest.mock('@/lib/game-api', () => ({
   useGameState: jest.fn(),
+  useGameTeams: jest.fn(),
   usePlayerMap: jest.fn(),
   useRecordBallInPlay: jest.fn(),
 }));
 
 const mocked = {
   state: useGameState as jest.Mock,
+  teams: useGameTeams as jest.Mock,
   players: usePlayerMap as jest.Mock,
   record: useRecordBallInPlay as jest.Mock,
 };
@@ -61,7 +66,23 @@ type Callbacks = {
 type SentAdvance = { runner_id: string; to_base: number | null; is_out: boolean };
 const mutate = jest.fn();
 
-function setup(state: Partial<GameState> = {}, pending = false) {
+function setup(
+  state: Partial<GameState> = {},
+  pending = false,
+  persona: PersonaName = 'commissioner'
+) {
+  (useLeague as jest.Mock).mockReturnValue(leagueContext(persona));
+  mocked.teams.mockReturnValue({
+    isPending: false,
+    isError: false,
+    data: {
+      homeTeamId: 'home',
+      awayTeamId: 'away',
+      scorerTeamId: 'home',
+      homeName: 'Bears',
+      awayName: 'Tigers',
+    },
+  });
   mocked.state.mockReturnValue({ isPending: false, isError: false, data: { ...LIVE, ...state } });
   mocked.players.mockReturnValue({
     isPending: false,
@@ -476,4 +497,43 @@ describe('InPlayScreen', () => {
     await fireEvent.press(getByLabelText('Try again'));
     expect(refetch).toHaveBeenCalled();
   });
+});
+
+describe('InPlayScreen role gate', () => {
+  it.each(['viewer', 'awayTeamAdmin', 'awayManager'] as const)(
+    'shows a read-only message and a back button, not the form, to a %s',
+    async (persona) => {
+      setup({}, false, persona);
+      const { getByText, getByLabelText, queryByLabelText } = await render(<InPlayScreen />);
+
+      expect(getByText("You can't score this game")).toBeTruthy();
+      expect(getByLabelText('View only')).toBeTruthy();
+      expect(queryByLabelText('Single')).toBeNull();
+      expect(mocked.state).not.toHaveBeenCalled();
+
+      await fireEvent.press(getByLabelText('Back to game'));
+      expect(mockBack).toHaveBeenCalledTimes(1);
+      expect(mutate).not.toHaveBeenCalled();
+    }
+  );
+
+  it('replaces the route with the overview when there is no history', async () => {
+    mockCanGoBack = false;
+    setup({}, false, 'viewer');
+    const { getByLabelText } = await render(<InPlayScreen />);
+
+    await fireEvent.press(getByLabelText('Back to game'));
+    expect(mockReplace).toHaveBeenCalledWith('/game/g1');
+  });
+
+  it.each(['commissioner', 'leagueAdmin', 'homeTeamAdmin'] as const)(
+    'shows the form to a %s',
+    async (persona) => {
+      setup({}, false, persona);
+      const { getByLabelText, queryByText } = await render(<InPlayScreen />);
+
+      expect(getByLabelText('Single')).toBeTruthy();
+      expect(queryByText("You can't score this game")).toBeNull();
+    }
+  );
 });

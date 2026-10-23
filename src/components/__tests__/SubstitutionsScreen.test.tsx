@@ -8,7 +8,9 @@ import {
   useLineup,
   useSubstitute,
 } from '@/lib/game-api';
+import { useLeague } from '@/lib/league-context';
 import { usePlayers, type RosterPlayer } from '@/lib/roster-api';
+import { leagueContext, type PersonaName } from '@/test/personas';
 
 const mockBack = jest.fn();
 const mockReplace = jest.fn();
@@ -18,6 +20,7 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ back: mockBack, replace: mockReplace, canGoBack: () => true }),
 }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
 jest.mock('@/lib/game-api', () => ({
   useGameTeams: jest.fn(),
   useGameRoster: jest.fn(),
@@ -55,11 +58,18 @@ function rosterPlayer(playerId: string, firstName: string, jerseyNumber: string 
   };
 }
 
-function setup(sub: Record<string, unknown> = {}) {
+function setup(sub: Record<string, unknown> = {}, persona: PersonaName = 'commissioner') {
+  (useLeague as jest.Mock).mockReturnValue(leagueContext(persona));
   mocked.teams.mockReturnValue({
     isPending: false,
     isError: false,
-    data: { homeTeamId: 'home', awayTeamId: 'away', homeName: 'Bears', awayName: 'Tigers' },
+    data: {
+      homeTeamId: 'home',
+      awayTeamId: 'away',
+      scorerTeamId: 'home',
+      homeName: 'Bears',
+      awayName: 'Tigers',
+    },
   });
   mocked.roster.mockReturnValue({
     isPending: false,
@@ -324,4 +334,33 @@ describe('SubstitutionsScreen', () => {
     await fireEvent.press(getByLabelText('Try again'));
     expect(refetch).toHaveBeenCalled();
   });
+});
+
+describe('SubstitutionsScreen role gate', () => {
+  it.each(['viewer', 'awayTeamAdmin', 'awayManager'] as const)(
+    'shows a read-only message and a back button, not the form, to a %s',
+    async (persona) => {
+      setup({}, persona);
+      const { getByText, getByLabelText, queryByLabelText } = await render(<SubstitutionsScreen />);
+
+      expect(getByText("You can't score this game")).toBeTruthy();
+      expect(getByLabelText('View only')).toBeTruthy();
+      expect(queryByLabelText('Team Tigers (away)')).toBeNull();
+
+      await fireEvent.press(getByLabelText('Back to game'));
+      expect(mockBack).toHaveBeenCalledTimes(1);
+      expect(mutate).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['commissioner', 'leagueAdmin', 'homeTeamAdmin'] as const)(
+    'shows the form to a %s',
+    async (persona) => {
+      setup({}, persona);
+      const { getByLabelText, queryByText } = await render(<SubstitutionsScreen />);
+
+      expect(getByLabelText('Team Tigers (away)')).toBeTruthy();
+      expect(queryByText("You can't score this game")).toBeNull();
+    }
+  );
 });

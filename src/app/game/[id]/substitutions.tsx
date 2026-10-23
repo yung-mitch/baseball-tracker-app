@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { ScoringGuard } from '@/components/role-ui';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import {
@@ -120,7 +121,7 @@ function IncomingPicker({
   );
 }
 
-export default function SubstitutionsScreen() {
+function SubstitutionsContent() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const teams = useGameTeams(id);
   const roster = useGameRoster(id);
@@ -140,6 +141,16 @@ export default function SubstitutionsScreen() {
     body = <SubstitutionForm gameId={id} teams={teams.data} roster={roster.data} />;
   }
   return <ThemedView style={styles.flex}>{body}</ThemedView>;
+}
+
+/** Opened without scoring rights (a deep link), this shows a read-only notice, not the controls. */
+export default function SubstitutionsScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return (
+    <ScoringGuard gameId={id}>
+      <SubstitutionsContent />
+    </ScoringGuard>
+  );
 }
 
 type Teams = NonNullable<ReturnType<typeof useGameTeams>['data']>;

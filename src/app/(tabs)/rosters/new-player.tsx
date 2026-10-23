@@ -1,7 +1,9 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 
+import { NoAccess } from '@/components/role-ui';
 import { ChipGroup, ErrorText, FormScreen, HeaderButton, TextField } from '@/components/ui';
+import { usePermissions } from '@/lib/permissions';
 import {
   POSITIONS,
   useCreatePlayer,
@@ -13,8 +15,7 @@ import {
 const BATS: readonly Bats[] = ['L', 'R', 'S'];
 const THROWS: readonly Throws[] = ['L', 'R'];
 
-export default function NewPlayerScreen() {
-  const { teamId } = useLocalSearchParams<{ teamId: string }>();
+function NewPlayerForm({ teamId }: { teamId: string }) {
   const router = useRouter();
   const createPlayer = useCreatePlayer();
   const [firstName, setFirstName] = useState('');
@@ -100,4 +101,19 @@ export default function NewPlayerScreen() {
       {saveError ? <ErrorText>{saveError}</ErrorText> : null}
     </FormScreen>
   );
+}
+
+/** Adding a player is for league staff and the team's manager; anyone else gets a notice. */
+export default function NewPlayerScreen() {
+  const { teamId } = useLocalSearchParams<{ teamId: string }>();
+  const { canManageRoster } = usePermissions();
+  if (!canManageRoster(teamId)) {
+    return (
+      <NoAccess
+        title="You can't add players"
+        body="Only league staff and the team's manager can add players to this roster."
+      />
+    );
+  }
+  return <NewPlayerForm teamId={teamId} />;
 }

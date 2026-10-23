@@ -4,13 +4,16 @@ import PitchScreen, { RESULT_BANNER_MS } from '@/app/game/[id]/pitch';
 import { ZONE_LABEL } from '@/components/StrikeZone';
 import {
   useGameState,
+  useGameTeams,
   usePlayerMap,
   useRecordFreeBase,
   useRecordPitch,
   useUndoLast,
 } from '@/lib/game-api';
 import type { GameState } from '@/lib/game-state';
+import { useLeague } from '@/lib/league-context';
 import { ScoringTimeoutError } from '@/lib/scoring-errors';
+import { leagueContext, type PersonaName } from '@/test/personas';
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
@@ -28,8 +31,10 @@ jest.mock('expo-router', () => ({
   }),
 }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
 jest.mock('@/lib/game-api', () => ({
   useGameState: jest.fn(),
+  useGameTeams: jest.fn(),
   usePlayerMap: jest.fn(),
   useRecordPitch: jest.fn(),
   useRecordFreeBase: jest.fn(),
@@ -38,6 +43,7 @@ jest.mock('@/lib/game-api', () => ({
 
 const mocked = {
   state: useGameState as jest.Mock,
+  teams: useGameTeams as jest.Mock,
   players: usePlayerMap as jest.Mock,
   pitch: useRecordPitch as jest.Mock,
   freeBase: useRecordFreeBase as jest.Mock,
@@ -76,8 +82,21 @@ const undoMutate = jest.fn();
 
 function setup(
   state: Partial<GameState> = {},
-  pending: Partial<Record<'pitch' | 'freeBase' | 'undo', boolean>> = {}
+  pending: Partial<Record<'pitch' | 'freeBase' | 'undo', boolean>> = {},
+  persona: PersonaName = 'commissioner'
 ) {
+  (useLeague as jest.Mock).mockReturnValue(leagueContext(persona));
+  mocked.teams.mockReturnValue({
+    isPending: false,
+    isError: false,
+    data: {
+      homeTeamId: 'home',
+      awayTeamId: 'away',
+      scorerTeamId: 'home',
+      homeName: 'Bears',
+      awayName: 'Tigers',
+    },
+  });
   mocked.state.mockReturnValue({ isPending: false, isError: false, data: { ...LIVE, ...state } });
   mocked.players.mockReturnValue({
     isPending: false,
@@ -409,5 +428,86 @@ describe('PitchScreen', () => {
     expect(getByText('Could not load the game. boom')).toBeTruthy();
     await fireEvent.press(getByLabelText('Try again'));
     expect(refetch).toHaveBeenCalled();
+  });
+});
+
+describe('PitchScreen role gate', () => {
+  it.each(['viewer', 'awayTeamAdmin', 'awayManager'] as const)(
+    'shows a read-only message and a back button, not the controls, to a %s',
+    async (persona) => {
+      setup({}, {}, persona);
+      const { getByText, getByLabelText, queryByLabelText } = await render(<PitchScreen />);
+
+      expect(getByText("You can't score this game")).toBeTruthy();
+      expect(getByLabelText('View only')).toBeTruthy();
+      expect(queryByLabelText('Ball')).toBeNull();
+      expect(queryByLabelText('In play')).toBeNull();
+      expect(queryByLabelText('Undo')).toBeNull();
+      // Without scoring rights the scoring state is never even requested.
+      expect(mocked.state).not.toHaveBeenCalled();
+      await fireEvent.press(getByLabelText('Back to game'));
+      expect(mockBack).toHaveBeenCalledTimes(1);
+      expect(pitchMutate).not.toHaveBeenCalled();
+    }
+  );
+
+  it('goes to the game overview when there is no history to go back to', async () => {
+    mockCanGoBack = false;
+    setup({}, {}, 'viewer');
+    const { getByLabelText } = await render(<PitchScreen />);
+
+    await fireEvent.press(getByLabelText('Back to game'));
+    expect(mockReplace).toHaveBeenCalledWith('/game/g1');
+  });
+
+  it.each(['commissioner', 'leagueAdmin', 'homeTeamAdmin'] as const)(
+    'shows the controls to a %s',
+    async (persona) => {
+      setup({}, {}, persona);
+      const { getByLabelText, queryByText } = await render(<PitchScreen />);
+
+      expect(getByLabelText('Ball')).toBeTruthy();
+      expect(getByLabelText('In play')).toBeTruthy();
+      expect(queryByText("You can't score this game")).toBeNull();
+    }
+  );
+
+  it('shows only a spinner while the game is still loading', async () => {
+    setup({}, {}, 'viewer');
+    mocked.teams.mockReturnValue({ isPending: true, isError: false, data: undefined });
+    const { getByLabelText, queryByLabelText } = await render(<PitchScreen />);
+
+    expect(getByLabelText('Loading')).toBeTruthy();
+    expect(queryByLabelText('Ball')).toBeNull();
+  });
+
+  it('offers a retry when the game cannot be loaded', async () => {
+    setup({}, {}, 'commissioner');
+    const refetch = jest.fn();
+    mocked.teams.mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error('Could not load the teams. offline'),
+      data: undefined,
+      refetch,
+    });
+    const { getByText, getByLabelText } = await render(<PitchScreen />);
+
+    expect(getByText('Could not load the teams. offline')).toBeTruthy();
+    await fireEvent.press(getByLabelText('Try again'));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the controls while there is no active league yet', async () => {
+    setup({}, {}, 'commissioner');
+    (useLeague as jest.Mock).mockReturnValue({
+      ...leagueContext('commissioner'),
+      activeLeague: null,
+      memberships: [],
+    });
+    const { getByText, queryByLabelText } = await render(<PitchScreen />);
+
+    expect(getByText("You can't score this game")).toBeTruthy();
+    expect(queryByLabelText('Ball')).toBeNull();
   });
 });

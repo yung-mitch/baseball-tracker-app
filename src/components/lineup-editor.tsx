@@ -2,6 +2,7 @@ import { useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { NoAccess } from '@/components/role-ui';
 import { ThemedText } from '@/components/themed-text';
 import {
   ChipGroup,
@@ -17,6 +18,7 @@ import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { MIN_LINEUP_SLOTS, validateDraft, type DraftSlot } from '@/lib/lineup';
 import { useNewGame, type Side } from '@/lib/new-game-store';
+import { usePermissions } from '@/lib/permissions';
 import { POSITIONS, usePlayers, useTeams, type RosterPlayer } from '@/lib/roster-api';
 
 export function playerLabel(p: RosterPlayer): string {
@@ -33,6 +35,7 @@ export function LineupEditor({ side, nextHref }: { side: Side; nextHref: Href })
   const router = useRouter();
   const { homeTeamId, awayTeamId } = useNewGame();
   const teamId = side === 'home' ? homeTeamId : awayTeamId;
+  const { canEditLineup, canManageRoster } = usePermissions();
 
   // Reached without picking teams (a deep link or a reload): send them back to step one.
   if (!teamId) {
@@ -45,10 +48,42 @@ export function LineupEditor({ side, nextHref }: { side: Side; nextHref: Href })
       />
     );
   }
-  return <LineupBuilder side={side} teamId={teamId} nextHref={nextHref} />;
+  // There is no game row yet, so describe the draft game: home is the default scorer. League
+  // staff create games, so this normally holds; the database checks it again when the game starts.
+  const draft = {
+    scorerTeamId: homeTeamId ?? teamId,
+    homeTeamId: homeTeamId ?? teamId,
+    awayTeamId: awayTeamId ?? teamId,
+  };
+  if (!canEditLineup(draft, teamId)) {
+    return (
+      <NoAccess
+        title="You can't edit this lineup"
+        body="Only league staff and the team's own staff can set a lineup."
+      />
+    );
+  }
+  return (
+    <LineupBuilder
+      side={side}
+      teamId={teamId}
+      nextHref={nextHref}
+      canAddPlayer={canManageRoster(teamId)}
+    />
+  );
 }
 
-function LineupBuilder({ side, teamId, nextHref }: { side: Side; teamId: string; nextHref: Href }) {
+function LineupBuilder({
+  side,
+  teamId,
+  nextHref,
+  canAddPlayer,
+}: {
+  side: Side;
+  teamId: string;
+  nextHref: Href;
+  canAddPlayer: boolean;
+}) {
   const router = useRouter();
   const theme = useTheme();
   const store = useNewGame();
@@ -112,7 +147,9 @@ function LineupBuilder({ side, teamId, nextHref }: { side: Side; teamId: string;
 
       {roster.length === 0 ? (
         <ThemedText themeColor="textSecondary">
-          This team has no players yet. Add one to start the lineup.
+          {canAddPlayer
+            ? 'This team has no players yet. Add one to start the lineup.'
+            : 'This team has no players yet. Ask a league admin or the team manager to add some.'}
         </ThemedText>
       ) : null}
 
@@ -193,7 +230,7 @@ function LineupBuilder({ side, teamId, nextHref }: { side: Side; teamId: string;
           disabled={lineup.length <= MIN_LINEUP_SLOTS}
           onPress={removeLastSlot}
         />
-        <PrimaryButton label="Add player" onPress={addPlayer} />
+        {canAddPlayer ? <PrimaryButton label="Add player" onPress={addPlayer} /> : null}
       </View>
 
       {errors.length > 0 ? (

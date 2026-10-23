@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CountBadge } from '@/components/CountBadge';
+import { ScoringGuard } from '@/components/role-ui';
 import { StrikeZone } from '@/components/StrikeZone';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -59,7 +60,7 @@ function resultBanner(before: GameState, after: GameState, action: Action): stri
   return text;
 }
 
-export default function PitchScreen() {
+function PitchContent() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const state = useGameState(id);
   const players = usePlayerMap(id);
@@ -91,6 +92,16 @@ export default function PitchScreen() {
       ) : null}
       {body}
     </ThemedView>
+  );
+}
+
+/** Opened without scoring rights (a deep link), this shows a read-only notice, not the controls. */
+export default function PitchScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return (
+    <ScoringGuard gameId={id}>
+      <PitchContent />
+    </ScoringGuard>
   );
 }
 
