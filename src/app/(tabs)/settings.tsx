@@ -1,15 +1,17 @@
+import { useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { ErrorText, PrimaryButton } from '@/components/ui';
+import { ErrorText, PrimaryButton, SecondaryButton } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useSession } from '@/lib/auth';
 
 export default function SettingsScreen() {
   const { signOut } = useSession();
+  const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -29,6 +31,14 @@ export default function SettingsScreen() {
     <ThemedView style={styles.root}>
       <SafeAreaView edges={['top']} style={styles.content}>
         <ThemedText type="subtitle">Settings</ThemedText>
+        <SecondaryButton
+          label="Join another league"
+          onPress={() => router.push('/league/join' as Href)}
+        />
+        <SecondaryButton
+          label="Create a league"
+          onPress={() => router.push('/league/create' as Href)}
+        />
         {error ? <ErrorText>{error}</ErrorText> : null}
         <PrimaryButton label="Sign out" loading={signingOut} onPress={() => void onSignOut()} />
       </SafeAreaView>

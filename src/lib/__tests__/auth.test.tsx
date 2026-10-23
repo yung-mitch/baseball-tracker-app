@@ -204,3 +204,40 @@ describe('signing out clears cached data', () => {
     expect(queryClient.getQueryData(['game-state', 'g1'])).toBeUndefined();
   });
 });
+
+describe('switching users clears cached data', () => {
+  afterEach(() => queryClient.clear());
+
+  it('clears the cache when the session user changes directly (A to B)', async () => {
+    const { ui } = setup();
+    const { getByText } = await render(ui);
+    await waitFor(() => getByText('ready'));
+    const listener = auth.onAuthStateChange.mock.calls[0][0] as (
+      event: string,
+      session: unknown
+    ) => void;
+
+    await act(async () => listener('SIGNED_IN', { user: { id: 'userA' } }));
+    queryClient.setQueryData(['memberships'], { isSuperAdmin: false, leagues: ['A league'] });
+
+    await act(async () => listener('TOKEN_REFRESHED', { user: { id: 'userA' } }));
+    expect(queryClient.getQueryData(['memberships'])).toBeDefined();
+
+    await act(async () => listener('SIGNED_IN', { user: { id: 'userB' } }));
+    expect(queryClient.getQueryData(['memberships'])).toBeUndefined();
+  });
+
+  it('does not clear the cache on the first sign-in', async () => {
+    const { ui } = setup();
+    const { getByText } = await render(ui);
+    await waitFor(() => getByText('ready'));
+    const listener = auth.onAuthStateChange.mock.calls[0][0] as (
+      event: string,
+      session: unknown
+    ) => void;
+
+    queryClient.setQueryData(['memberships'], { leagues: [] });
+    await act(async () => listener('SIGNED_IN', { user: { id: 'userA' } }));
+    expect(queryClient.getQueryData(['memberships'])).toBeDefined();
+  });
+});

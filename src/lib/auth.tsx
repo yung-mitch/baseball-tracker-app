@@ -29,11 +29,16 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     let active = true;
+    // The user the cache currently belongs to, to spot a direct switch from user A to user B.
+    let cacheUserId: string | null = null;
 
     const { data } = supabase.auth.onAuthStateChange((_event, next) => {
       if (!active) return;
-      // Signed out (here, on another tab, or the session expired): drop the last user's data.
-      if (!next) queryClient.clear();
+      const nextUserId = next?.user.id ?? null;
+      // Signed out (here, on another tab, or the session expired), or a different user signed
+      // in without a sign-out in between: drop the last user's data.
+      if (!next || (cacheUserId !== null && nextUserId !== cacheUserId)) queryClient.clear();
+      cacheUserId = nextUserId;
       setSession(next);
       setLoading(false);
     });
@@ -43,6 +48,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       .then(({ data: { session: initial } }) => {
         if (!active) return;
         // An auth event may already have delivered a newer session; keep it.
+        cacheUserId ??= initial?.user.id ?? null;
         setSession((current) => current ?? initial);
       })
       .catch(() => {
