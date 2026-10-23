@@ -23,6 +23,14 @@
 --   15 m1b       T1 manager (a second one)
 --   16 nobody    no memberships, ever
 --   17 late      no memberships; redeems the last use of a multi-use invite
+--   18 exadmin   L1 league_admin; mints invites, then is removed (section 3b)
+--   19 excomm    L1 commissioner; mints a commissioner invite, then is demoted
+--                to league_admin (section 3b)
+--   20 heir      no memberships; redeems an L2 commissioner invite
+--   21 exmgr     T2 manager; mints a team invite, then is demoted to viewer
+--   22 selfmgr   T1 manager; demotes, then removes, themselves
+--   23 quitmgr   T1 manager; removes themselves
+--   24 both      L1 viewer + T1 viewer + T2 team_admin (my_memberships)
 --
 -- Leagues (12a00000-...-00000000000N): L1, L2, L3 (soft-deleted).
 -- Teams   (12d00000-...-00000000000N): T1 Tigers, T2 Bears (L1); T3 Hawks (L2);
@@ -33,7 +41,7 @@
 -- ============================================================
 
 begin;
-select plan(150);
+select plan(175);
 
 -- ------------------------------------------------------------
 -- Users
@@ -42,7 +50,7 @@ insert into auth.users (instance_id, id, aud, role, email, encrypted_password, e
 select '00000000-0000-0000-0000-000000000000',
        format('12000000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid,
        'authenticated', 'authenticated', format('rpc-user-%s@example.com', n), 'x', now(), now(), now()
-from generate_series(1, 17) as n;
+from generate_series(1, 24) as n;
 
 update public.profiles set is_super_admin = true
  where id = '12000000-0000-0000-0000-000000000001';
@@ -65,6 +73,9 @@ insert into public.league_memberships (league_id, user_id, role) values
   ('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000002', 'commissioner'),
   ('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000003', 'league_admin'),
   ('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000004', 'viewer'),
+  ('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000018', 'league_admin'),
+  ('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000019', 'commissioner'),
+  ('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000024', 'viewer'),
   ('12a00000-0000-0000-0000-000000000002', '12000000-0000-0000-0000-000000000010', 'commissioner'),
   ('12a00000-0000-0000-0000-000000000003', '12000000-0000-0000-0000-000000000002', 'commissioner');
 
@@ -74,6 +85,11 @@ insert into public.team_memberships (team_id, user_id, role) values
   ('12d00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000007', 'viewer'),
   ('12d00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000015', 'manager'),
   ('12d00000-0000-0000-0000-000000000002', '12000000-0000-0000-0000-000000000011', 'manager'),
+  ('12d00000-0000-0000-0000-000000000002', '12000000-0000-0000-0000-000000000021', 'manager'),
+  ('12d00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000022', 'manager'),
+  ('12d00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000023', 'manager'),
+  ('12d00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000024', 'viewer'),
+  ('12d00000-0000-0000-0000-000000000002', '12000000-0000-0000-0000-000000000024', 'team_admin'),
   ('12d00000-0000-0000-0000-000000000004', '12000000-0000-0000-0000-000000000005', 'viewer');
 
 -- Invites with known codes. created_by defaults to auth.uid(), null here.
@@ -117,6 +133,10 @@ select is((select count(*)::int from rpcs where has_function_privilege('anon', f
   'anon cannot execute any of the RPCs');
 select is((select count(*)::int from rpcs where has_function_privilege('authenticated', f, 'execute')), 9,
   'authenticated can execute every RPC');
+select ok(
+  not has_function_privilege('authenticated', 'private.can_issue_invite(uuid,uuid,uuid,text)', 'execute')
+  and not has_function_privilege('anon', 'private.can_issue_invite(uuid,uuid,uuid,text)', 'execute'),
+  'private.can_issue_invite is callable only from the definer RPCs (no probing other users'' roles)');
 
 set local role authenticated;
 
@@ -256,6 +276,18 @@ select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-0
   '22023', null, 'create_invite: a null role is rejected');
 select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer', null, 0)$$,
   '22023', null, 'create_invite: max_uses must be at least 1');
+select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer', null, 501)$$,
+  '22023', null, 'create_invite: max_uses is capped at 500');
+select lives_ok(
+  $$insert into inv select 'comm_cap_uses', i.id, i.code
+      from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer', null, 500) i$$,
+  'create_invite: max_uses of exactly 500 is allowed');
+select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer', null, 1, interval '91 days')$$,
+  '22023', null, 'create_invite: the expiry is capped at 90 days');
+select lives_ok(
+  $$insert into inv select 'comm_cap_expiry', i.id, i.code
+      from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer', null, 1, interval '90 days') i$$,
+  'create_invite: an expiry of exactly 90 days is allowed');
 select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer', null, 1, interval '0')$$,
   '22023', null, 'create_invite: a zero expiry is rejected');
 select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer', null, 1, interval '-1 day')$$,
@@ -396,9 +428,9 @@ select throws_ok($$select public.redeem_invite('DEADTEAM')$$, '22023', null,
 -- late: takes the last use of MULTI001 (max_uses 2, use_count 1)
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000017","role":"authenticated"}';
 select is(
-  public.redeem_invite('multi001')->>'role',
+  public.redeem_invite(E'\t multi001\r\n')->>'role',
   'viewer',
-  'redeem_invite: a multi-use invite can be redeemed while uses remain');
+  'redeem_invite: a multi-use invite can be redeemed while uses remain (tabs/newlines trimmed too)');
 
 -- founder: MULTI001 is now used up
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000008","role":"authenticated"}';
@@ -453,6 +485,88 @@ select is(
     where v.label in ('ladmin_ladmin', 'ladmin_lview', 'm1_tadmin', 'm1_tview')),
   array[1, 1, 1, 1],
   'redeem_invite: each successful redemption counted once');
+
+-- ============================================================
+-- 3b. An invite dies when its creator can no longer issue it.
+-- ============================================================
+
+-- exadmin (L1 league_admin) mints a league_admin and a viewer invite
+set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000018","role":"authenticated"}';
+select lives_ok(
+  $$insert into inv select 'exadmin_ladmin', i.id, i.code
+      from public.create_invite('12a00000-0000-0000-0000-000000000001', 'league_admin', null, 5) i$$,
+  'stale creator: a league_admin mints a league_admin invite');
+select lives_ok(
+  $$insert into inv select 'exadmin_lview', i.id, i.code
+      from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer', null, 5) i$$,
+  'stale creator: a league_admin mints a viewer invite');
+
+-- excomm (second L1 commissioner) mints a commissioner invite
+set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000019","role":"authenticated"}';
+select lives_ok(
+  $$insert into inv select 'excomm_commish', i.id, i.code
+      from public.create_invite('12a00000-0000-0000-0000-000000000001', 'commissioner', null, 5) i$$,
+  'stale creator: a commissioner mints a commissioner invite');
+
+-- exmgr (T2 manager) mints a team viewer invite
+set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000021","role":"authenticated"}';
+select lives_ok(
+  $$insert into inv select 'exmgr_tview', i.id, i.code
+      from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer',
+                                '12d00000-0000-0000-0000-000000000002', 5) i$$,
+  'stale creator: a manager mints a team viewer invite');
+
+-- comm removes exadmin and demotes excomm; ladmin demotes exmgr
+set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000002","role":"authenticated"}';
+select lives_ok($$select public.remove_league_member('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000018')$$,
+  'stale creator: the commissioner removes the league_admin');
+select lives_ok($$select public.set_league_role('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000019', 'league_admin')$$,
+  'stale creator: the commissioner demotes the other commissioner to league_admin');
+set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000003","role":"authenticated"}';
+select lives_ok($$select public.set_team_role('12d00000-0000-0000-0000-000000000002', '12000000-0000-0000-0000-000000000021', 'viewer')$$,
+  'stale creator: league staff demote the manager to viewer');
+
+-- The removed league_admin cannot use their own invite to come back
+set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000018","role":"authenticated"}';
+select throws_ok(format('select public.redeem_invite(%L)', (select code from inv where label = 'exadmin_ladmin')),
+  '22023', null, 'redeem_invite: a removed league_admin''s league_admin invite is dead (even for themselves)');
+
+-- The demoted commissioner cannot use their commissioner invite to restore themselves
+set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000019","role":"authenticated"}';
+select throws_ok(format('select public.redeem_invite(%L)', (select code from inv where label = 'excomm_commish')),
+  '22023', null, 'redeem_invite: a demoted commissioner''s commissioner invite is dead');
+
+-- Nor can anyone else use the stale creators' invites
+set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000016","role":"authenticated"}';
+select throws_ok(format('select public.redeem_invite(%L)', (select code from inv where label = 'exadmin_lview')),
+  '22023', null, 'redeem_invite: a removed league_admin''s viewer invite is dead for others too');
+select throws_ok(format('select public.redeem_invite(%L)', (select code from inv where label = 'exmgr_tview')),
+  '22023', null, 'redeem_invite: a demoted manager''s team invite is dead');
+
+set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000002","role":"authenticated"}';
+select is(
+  (select array_agg(i.use_count order by v.label) from inv v join public.invites i on i.id = v.id
+    where v.label in ('excomm_commish', 'exadmin_ladmin', 'exadmin_lview', 'exmgr_tview')),
+  array[0, 0, 0, 0],
+  'redeem_invite: rejected stale invites count no use');
+select is(
+  (select array_agg(right(user_id::text, 2) || ':' || role order by user_id) from public.league_memberships
+    where league_id = '12a00000-0000-0000-0000-000000000001'
+      and user_id in ('12000000-0000-0000-0000-000000000018', '12000000-0000-0000-0000-000000000019')),
+  array['19:league_admin'],
+  'stale creators did not regain anything');
+
+-- Positive control: a commissioner invite from a current commissioner works end to end
+set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000010","role":"authenticated"}';
+select lives_ok(
+  $$insert into inv select 'commB_commish', i.id, i.code
+      from public.create_invite('12a00000-0000-0000-0000-000000000002', 'commissioner') i$$,
+  'create_invite: L2''s commissioner mints a commissioner invite');
+set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000020","role":"authenticated"}';
+select is(
+  public.redeem_invite((select code from inv where label = 'commB_commish')),
+  jsonb_build_object('league_id', '12a00000-0000-0000-0000-000000000002'::uuid, 'team_id', null, 'role', 'commissioner'),
+  'redeem_invite: a commissioner invite from a current commissioner grants commissioner');
 
 -- ============================================================
 -- 4. revoke_invite
@@ -542,6 +656,8 @@ select is(
   'league_admin', 'set_league_role: the membership was updated');
 select throws_ok($$select public.set_league_role('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000013', 'commissioner')$$,
   '42501', null, 'set_league_role: a league_admin may not grant commissioner');
+select throws_ok($$select public.set_league_role('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000003', 'commissioner')$$,
+  '42501', null, 'set_league_role: a league_admin may not promote themselves to commissioner');
 select throws_ok($$select public.set_league_role('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000002', 'viewer')$$,
   '42501', null, 'set_league_role: a league_admin may not change a commissioner');
 select throws_ok($$select public.set_league_role('12a00000-0000-0000-0000-000000000001', gen_random_uuid(), 'viewer')$$,
@@ -598,7 +714,7 @@ select throws_ok($$select public.remove_league_member(gen_random_uuid(), '120000
 select is(
   (select array_agg(right(user_id::text, 2) || ':' || role order by user_id) from public.league_memberships
     where league_id = '12a00000-0000-0000-0000-000000000001'),
-  array['02:commissioner', '03:league_admin', '17:viewer'],
+  array['02:commissioner', '03:league_admin', '17:viewer', '19:league_admin', '24:viewer'],
   'L1 league memberships after the role changes and removals');
 
 -- ============================================================
@@ -646,6 +762,16 @@ set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000007","r
 select throws_ok($$select public.remove_team_member('12d00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000015')$$,
   '42501', null, 'remove_team_member: a team viewer may not remove members');
 
+-- Self-service at team scope
+set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000022","role":"authenticated"}';
+select lives_ok($$select public.set_team_role('12d00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000022', 'team_admin')$$,
+  'set_team_role: a manager may demote themselves');
+select lives_ok($$select public.remove_team_member('12d00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000022')$$,
+  'remove_team_member: a non-manager member may remove themselves');
+set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000023","role":"authenticated"}';
+select lives_ok($$select public.remove_team_member('12d00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000023')$$,
+  'remove_team_member: a manager may remove themselves');
+
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000005","role":"authenticated"}';
 select throws_ok($$select public.remove_team_member('12d00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000014')$$,
   '42501', null, 'remove_team_member: a manager may not remove another manager');
@@ -664,7 +790,7 @@ select lives_ok($$select public.remove_team_member('12d00000-0000-0000-0000-0000
 select is(
   (select array_agg(right(user_id::text, 2) || ':' || role order by user_id) from public.team_memberships
     where team_id = '12d00000-0000-0000-0000-000000000001'),
-  array['05:manager', '07:viewer', '12:team_admin', '15:viewer'],
+  array['05:manager', '07:viewer', '12:team_admin', '15:viewer', '24:viewer'],
   'T1 team memberships after the role changes and removals');
 
 -- ============================================================
@@ -701,6 +827,19 @@ select is(
      from jsonb_array_elements(public.my_memberships()->'leagues') with ordinality as x(e, n)),
   array['Default TZ League:commissioner', 'Founders League:commissioner'],
   'my_memberships: leagues are ordered by name');
+
+-- both: a league role and team roles in the same league; teams ordered by name
+set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000024","role":"authenticated"}';
+select is(
+  public.my_memberships(),
+  jsonb_build_object(
+    'is_super_admin', false,
+    'leagues', jsonb_build_array(jsonb_build_object(
+      'id', '12a00000-0000-0000-0000-000000000001'::uuid, 'name', 'League One', 'role', 'viewer',
+      'teams', jsonb_build_array(
+        jsonb_build_object('id', '12d00000-0000-0000-0000-000000000002'::uuid, 'name', 'Bears',  'role', 'team_admin'),
+        jsonb_build_object('id', '12d00000-0000-0000-0000-000000000001'::uuid, 'name', 'Tigers', 'role', 'viewer'))))),
+  'my_memberships: a league role and team roles in one league, teams ordered by name');
 
 -- nobody
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000016","role":"authenticated"}';

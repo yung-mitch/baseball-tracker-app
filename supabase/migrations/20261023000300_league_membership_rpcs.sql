@@ -25,6 +25,59 @@
 -- ============================================================
 
 -- ============================================================
+-- 0. private.can_issue_invite: may p_user issue an invite for p_role at this
+--    scope (p_team null = league scope)?
+--
+-- The single statement of create_invite's permission table, parameterized by
+-- user so that redeem_invite can re-check the invite's CREATOR at redeem time
+-- (the other private.* helpers read auth.uid(), i.e. the caller). Without that
+-- re-check, a league_admin or commissioner who was later removed or demoted
+-- could restore their own access with an invite they minted beforehand.
+--
+--   commissioner                commissioner of the league
+--   league_admin, league viewer league staff (commissioner or league_admin)
+--   team manager                league staff
+--   team_admin, team viewer     league staff, or manager of p_team
+--   (a super admin may issue anything in an existing league)
+--
+-- Same contract as the other helpers: non-null boolean, false for unknown ids.
+-- Only the security-definer RPCs below call it, so no role gets EXECUTE (it
+-- would otherwise let anyone probe another user's roles).
+-- ============================================================
+create function private.can_issue_invite(p_user uuid, p_league uuid, p_team uuid, p_role text)
+returns boolean language sql stable security definer
+set search_path = public, pg_temp as $$
+  with ctx as (
+    select
+      exists (select 1 from public.leagues l where l.id = p_league) as league_exists,
+      coalesce((select p.is_super_admin from public.profiles p where p.id = p_user), false) as is_super,
+      (select m.role from public.league_memberships m
+        where m.league_id = p_league and m.user_id = p_user) as league_role,
+      (select m.role from public.team_memberships m
+         join public.teams t on t.id = m.team_id and t.league_id = p_league
+        where m.team_id = p_team and m.user_id = p_user) as team_role
+  )
+  select coalesce(
+           ctx.league_exists
+           and (ctx.is_super
+                or case
+                     when p_team is null and p_role = 'commissioner'
+                       then ctx.league_role = 'commissioner'
+                     when (p_team is null and p_role in ('league_admin','viewer'))
+                       or (p_team is not null and p_role = 'manager')
+                       then ctx.league_role in ('commissioner','league_admin')
+                     when p_team is not null and p_role in ('team_admin','viewer')
+                       then ctx.league_role in ('commissioner','league_admin')
+                            or ctx.team_role = 'manager'
+                     else false
+                   end),
+           false)
+    from ctx;
+$$;
+
+revoke all on function private.can_issue_invite(uuid, uuid, uuid, text) from public, anon, authenticated;
+
+-- ============================================================
 -- 1. create_league
 --
 -- Anyone signed in may create a league; they become its commissioner. The
@@ -79,11 +132,10 @@ $$;
 -- league_admin or viewer), non-null a team invite (manager, team_admin or
 -- viewer) for a live team in p_league.
 --
--- Who may create it:
---   commissioner               the league's commissioner (or a super admin)
---   league_admin, league viewer league staff
---   team manager               league staff
---   team_admin, team viewer    private.is_team_manager(p_team)
+-- Who may create it: private.can_issue_invite (section 0) for the caller.
+--
+-- Bounded: max_uses 1..500 and a lifetime of more than 0 and at most 90 days,
+-- so a stockpiled invite cannot outlive its purpose indefinitely.
 --
 -- The code is 8 characters from an alphabet without 0/O/1/I, drawn from
 -- gen_random_bytes (a bearer token, so not random()). 256 is a multiple of 32,
@@ -120,11 +172,11 @@ begin
   if p_team is not null and p_role not in ('manager','team_admin','viewer') then
     raise exception '% is not a team role', p_role using errcode = '22023';
   end if;
-  if p_max_uses is null or p_max_uses < 1 then
-    raise exception 'max_uses must be at least 1' using errcode = '22023';
+  if p_max_uses is null or p_max_uses not between 1 and 500 then
+    raise exception 'max_uses must be between 1 and 500' using errcode = '22023';
   end if;
-  if p_expires_in is null or p_expires_in <= interval '0' then
-    raise exception 'expiry must be in the future' using errcode = '22023';
+  if p_expires_in is null or p_expires_in <= interval '0' or p_expires_in > interval '90 days' then
+    raise exception 'expiry must be more than 0 and at most 90 days' using errcode = '22023';
   end if;
   if not exists (select 1 from public.leagues l where l.id = p_league and l.deleted_at is null) then
     raise exception 'league % not found', p_league using errcode = 'P0002';
@@ -135,11 +187,7 @@ begin
     raise exception 'team % is not a team in league %', p_team, p_league using errcode = '22023';
   end if;
 
-  if not (case
-            when p_role = 'commissioner'            then private.is_commissioner(p_league)
-            when p_team is null or p_role = 'manager' then private.is_league_staff(p_league)
-            else private.is_team_manager(p_team)
-          end) then
+  if not private.can_issue_invite(v_uid, p_league, p_team, p_role) then
     raise exception 'not allowed to create a % invite here', p_role using errcode = '42501';
   end if;
 
@@ -169,9 +217,15 @@ $$;
 -- ============================================================
 -- 3. redeem_invite
 --
--- The code is matched case-insensitively with surrounding whitespace trimmed.
--- The invite row is locked (`for update`) so concurrent redemptions are
--- serialised and use_count can never pass max_uses.
+-- The code is matched case-insensitively with surrounding whitespace (spaces,
+-- tabs, newlines) trimmed. The invite row is locked (`for update`) so
+-- concurrent redemptions are serialised and use_count can never pass max_uses.
+--
+-- The invite's creator must STILL be allowed to issue it
+-- (private.can_issue_invite, against the creator's current memberships and
+-- is_super_admin). If not, the invite is dead, exactly like a revoked one:
+-- 22023 and no use counted. An invite with no creator (made by service role
+-- or a seed, or whose creator's profile was deleted) is not re-checked.
 --
 -- The membership is upserted at the invite's scope and never demoted: when the
 -- caller already holds an equal or higher role there, nothing changes, the
@@ -194,7 +248,7 @@ begin
   end if;
 
   select * into v_inv from public.invites i
-   where i.code = upper(btrim(p_code))
+   where i.code = upper(regexp_replace(p_code, '^\s+|\s+$', '', 'g'))
    for update;
   if not found then
     raise exception 'invite code not recognised' using errcode = '22023';
@@ -212,6 +266,11 @@ begin
      or (v_inv.team_id is not null
          and not exists (select 1 from public.teams t where t.id = v_inv.team_id and t.deleted_at is null)) then
     raise exception 'this invite is for a league or team that no longer exists' using errcode = '22023';
+  end if;
+  if v_inv.created_by is not null
+     and not private.can_issue_invite(v_inv.created_by, v_inv.league_id, v_inv.team_id, v_inv.role) then
+    raise exception 'this invite is no longer valid: its creator can no longer grant that role'
+      using errcode = '22023';
   end if;
 
   if v_inv.team_id is null then
@@ -387,9 +446,10 @@ $$;
 -- 6. Team roles.
 --
 -- private.is_team_manager(p_team) required (the team's manager, or league
--- staff). A manager who is not league staff may only grant team_admin or
--- viewer, and may not change or remove another manager (they may change
--- themselves). League staff may do anything at team scope.
+-- staff), except that any member may remove themselves from a team, as at
+-- league scope. A manager who is not league staff may only grant team_admin or
+-- viewer, and may not change or remove another manager (they may change or
+-- remove themselves). League staff may do anything at team scope.
 -- ============================================================
 create function public.set_team_role(p_team uuid, p_user uuid, p_role text)
 returns void
@@ -441,6 +501,7 @@ language plpgsql security definer
 set search_path = public, pg_temp as $$
 declare
   v_uid     uuid := auth.uid();
+  v_self    boolean := p_user is not distinct from auth.uid();
   v_league  uuid;
   v_current text;
 begin
@@ -452,7 +513,7 @@ begin
   if not found then
     raise exception 'team % not found', p_team using errcode = 'P0002';
   end if;
-  if not private.is_team_manager(p_team) then
+  if not v_self and not private.is_team_manager(p_team) then
     raise exception 'only the team''s manager or league staff may remove team members' using errcode = '42501';
   end if;
 
@@ -463,7 +524,7 @@ begin
     raise exception 'user % is not a member of team %', p_user, p_team using errcode = 'P0002';
   end if;
 
-  if v_current = 'manager' and p_user is distinct from v_uid and not private.is_league_staff(v_league) then
+  if v_current = 'manager' and not v_self and not private.is_league_staff(v_league) then
     raise exception 'a manager may not remove another manager' using errcode = '42501';
   end if;
 
