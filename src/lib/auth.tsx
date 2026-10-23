@@ -8,6 +8,16 @@ type AuthContextValue = {
   session: Session | null;
   loading: boolean;
   signIn(email: string, password: string): Promise<void>;
+  /**
+   * Creates an account. With email confirmations off a session comes back and the auth listener
+   * signs the user in; otherwise `needsEmailConfirmation` is true and they must confirm first.
+   */
+  signUp(
+    email: string,
+    password: string,
+    displayName: string
+  ): Promise<{ needsEmailConfirmation: boolean }>;
+  requestPasswordReset(email: string): Promise<void>;
   signOut(): Promise<void>;
 };
 
@@ -53,6 +63,22 @@ export function AuthProvider({ children }: PropsWithChildren) {
     if (error) throw error;
   }, []);
 
+  const signUp = useCallback(async (email: string, password: string, displayName: string) => {
+    // The on_auth_user_created trigger copies display_name from the user metadata into the profile.
+    const { data, error } = await supabase.auth.signUp({
+      email: email.trim(),
+      password,
+      options: { data: { display_name: displayName.trim() } },
+    });
+    if (error) throw error;
+    return { needsEmailConfirmation: !data.session };
+  }, []);
+
+  const requestPasswordReset = useCallback(async (email: string) => {
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
+    if (error) throw error;
+  }, []);
+
   const signOut = useCallback(async () => {
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
@@ -61,8 +87,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, []);
 
   const value = useMemo(
-    () => ({ session, loading, signIn, signOut }),
-    [session, loading, signIn, signOut]
+    () => ({ session, loading, signIn, signUp, requestPasswordReset, signOut }),
+    [session, loading, signIn, signUp, requestPasswordReset, signOut]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

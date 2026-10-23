@@ -1,0 +1,151 @@
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
+
+import ForgotPasswordScreen from '@/app/(auth)/forgot-password';
+import SignInScreen from '@/app/(auth)/sign-in';
+import SignUpScreen from '@/app/(auth)/sign-up';
+import { useSession } from '@/lib/auth';
+
+const mockPush = jest.fn();
+const mockBack = jest.fn();
+const mockReplace = jest.fn();
+let mockCanGoBack = true;
+
+jest.mock('expo-router', () => ({
+  useRouter: () => ({
+    push: mockPush,
+    back: mockBack,
+    replace: mockReplace,
+    canGoBack: () => mockCanGoBack,
+  }),
+}));
+jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/lib/auth', () => ({ useSession: jest.fn() }));
+
+const signIn = jest.fn();
+const signUp = jest.fn();
+const requestPasswordReset = jest.fn();
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockCanGoBack = true;
+  (useSession as jest.Mock).mockReturnValue({ signIn, signUp, requestPasswordReset });
+  signUp.mockReset();
+  requestPasswordReset.mockReset();
+  signUp.mockResolvedValue({ needsEmailConfirmation: false });
+  requestPasswordReset.mockResolvedValue(undefined);
+});
+
+describe('SignInScreen links', () => {
+  it('opens sign-up and forgot-password', async () => {
+    const { getByLabelText } = await render(<SignInScreen />);
+
+    await fireEvent.press(getByLabelText('Create account'));
+    expect(mockPush).toHaveBeenLastCalledWith('/sign-up');
+
+    await fireEvent.press(getByLabelText('Forgot password?'));
+    expect(mockPush).toHaveBeenLastCalledWith('/forgot-password');
+  });
+});
+
+describe('SignUpScreen', () => {
+  async function fill(
+    ui: Awaited<ReturnType<typeof render>>,
+    values: { name?: string; email?: string; password?: string; confirm?: string }
+  ) {
+    const { getByLabelText } = ui;
+    await fireEvent.changeText(getByLabelText('Name'), values.name ?? 'Pat Coach');
+    await fireEvent.changeText(getByLabelText('Email'), values.email ?? 'pat@example.test');
+    await fireEvent.changeText(getByLabelText('Password'), values.password ?? 'secret1');
+    await fireEvent.changeText(getByLabelText('Confirm password'), values.confirm ?? 'secret1');
+  }
+
+  it('submits the form values to signUp', async () => {
+    const ui = await render(<SignUpScreen />);
+    await fill(ui, {});
+    await fireEvent.press(ui.getByLabelText('Create account', { exact: true }));
+
+    await waitFor(() =>
+      expect(signUp).toHaveBeenCalledWith('pat@example.test', 'secret1', 'Pat Coach')
+    );
+    expect(ui.queryByText('Check your email')).toBeNull();
+  });
+
+  it('shows a validation error and does not call signUp when passwords differ', async () => {
+    const ui = await render(<SignUpScreen />);
+    await fill(ui, { confirm: 'different' });
+    await fireEvent.press(ui.getByLabelText('Create account', { exact: true }));
+
+    expect(ui.getByText('Passwords do not match.')).toBeTruthy();
+    expect(signUp).not.toHaveBeenCalled();
+  });
+
+  it('rejects a too-short password and a blank name', async () => {
+    const ui = await render(<SignUpScreen />);
+    await fill(ui, { password: '12345', confirm: '12345' });
+    await fireEvent.press(ui.getByLabelText('Create account', { exact: true }));
+    expect(ui.getByText('Password must be at least 6 characters.')).toBeTruthy();
+
+    await fill(ui, { name: '   ' });
+    await fireEvent.press(ui.getByLabelText('Create account', { exact: true }));
+    expect(ui.getByText('Enter your name.')).toBeTruthy();
+    expect(signUp).not.toHaveBeenCalled();
+  });
+
+  it('shows the error from signUp', async () => {
+    signUp.mockRejectedValue(new Error('User already registered'));
+    const ui = await render(<SignUpScreen />);
+    await fill(ui, {});
+    await fireEvent.press(ui.getByLabelText('Create account', { exact: true }));
+
+    expect(await ui.findByText('User already registered')).toBeTruthy();
+  });
+
+  it('shows "check your email" when no session comes back', async () => {
+    signUp.mockResolvedValue({ needsEmailConfirmation: true });
+    const ui = await render(<SignUpScreen />);
+    await fill(ui, {});
+    await fireEvent.press(ui.getByLabelText('Create account', { exact: true }));
+
+    expect(await ui.findByText('Check your email')).toBeTruthy();
+    await fireEvent.press(ui.getByLabelText('Back to sign in'));
+    expect(mockBack).toHaveBeenCalled();
+  });
+
+  it('goes back to sign-in, or replaces it when there is nothing to go back to', async () => {
+    const ui = await render(<SignUpScreen />);
+    await fireEvent.press(ui.getByLabelText('I already have an account'));
+    expect(mockBack).toHaveBeenCalledTimes(1);
+
+    mockCanGoBack = false;
+    await fireEvent.press(ui.getByLabelText('I already have an account'));
+    expect(mockReplace).toHaveBeenCalledWith('/sign-in');
+  });
+});
+
+describe('ForgotPasswordScreen', () => {
+  it('requests a reset and shows a confirmation', async () => {
+    const ui = await render(<ForgotPasswordScreen />);
+    await fireEvent.changeText(ui.getByLabelText('Email'), 'pat@example.test');
+    await fireEvent.press(ui.getByLabelText('Send reset link'));
+
+    await waitFor(() => expect(requestPasswordReset).toHaveBeenCalledWith('pat@example.test'));
+    expect(await ui.findByText(/we sent a link to reset the password/)).toBeTruthy();
+  });
+
+  it('requires an email', async () => {
+    const ui = await render(<ForgotPasswordScreen />);
+    await fireEvent.press(ui.getByLabelText('Send reset link'));
+
+    expect(ui.getByText('Enter your email.')).toBeTruthy();
+    expect(requestPasswordReset).not.toHaveBeenCalled();
+  });
+
+  it('shows the error from the reset request', async () => {
+    requestPasswordReset.mockRejectedValue(new Error('rate limited'));
+    const ui = await render(<ForgotPasswordScreen />);
+    await fireEvent.changeText(ui.getByLabelText('Email'), 'pat@example.test');
+    await fireEvent.press(ui.getByLabelText('Send reset link'));
+
+    expect(await ui.findByText('rate limited')).toBeTruthy();
+  });
+});

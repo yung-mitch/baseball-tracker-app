@@ -1,15 +1,21 @@
+import { useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { MIN_TOUCH, SecondaryButton } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/lib/auth';
 
+const SIGN_UP = '/sign-up' as Href;
+const FORGOT_PASSWORD = '/forgot-password' as Href;
+
 export default function SignInScreen() {
   const { signIn } = useSession();
+  const router = useRouter();
   const theme = useTheme();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -81,6 +87,19 @@ export default function SignInScreen() {
             <ThemedText style={styles.buttonText}>Sign in</ThemedText>
           )}
         </Pressable>
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel="Forgot password?"
+          disabled={submitting}
+          onPress={() => router.push(FORGOT_PASSWORD)}
+          style={styles.link}>
+          <ThemedText style={{ color: theme.accent, fontWeight: '600' }}>Forgot password?</ThemedText>
+        </Pressable>
+        <SecondaryButton
+          label="Create account"
+          disabled={submitting}
+          onPress={() => router.push(SIGN_UP)}
+        />
       </SafeAreaView>
     </ThemedView>
   );
@@ -108,5 +127,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   buttonDim: { opacity: 0.6 },
+  link: { minHeight: MIN_TOUCH, alignItems: 'center', justifyContent: 'center' },
   buttonText: { color: '#ffffff', fontWeight: '600' },
 });

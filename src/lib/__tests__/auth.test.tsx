@@ -11,6 +11,8 @@ jest.mock('@/lib/supabase', () => ({
       getSession: jest.fn(),
       onAuthStateChange: jest.fn(),
       signInWithPassword: jest.fn(),
+      signUp: jest.fn(),
+      resetPasswordForEmail: jest.fn(),
       signOut: jest.fn(),
     },
   },
@@ -20,6 +22,8 @@ const auth = supabase.auth as unknown as {
   getSession: jest.Mock;
   onAuthStateChange: jest.Mock;
   signInWithPassword: jest.Mock;
+  signUp: jest.Mock;
+  resetPasswordForEmail: jest.Mock;
   signOut: jest.Mock;
 };
 
@@ -45,6 +49,8 @@ beforeEach(() => {
     data: { subscription: { unsubscribe: jest.fn() } },
   });
   auth.signInWithPassword.mockResolvedValue({ data: {}, error: null });
+  auth.signUp.mockResolvedValue({ data: { session: { user: { id: 'u1' } } }, error: null });
+  auth.resetPasswordForEmail.mockResolvedValue({ data: {}, error: null });
   auth.signOut.mockResolvedValue({ error: null });
 });
 
@@ -78,6 +84,67 @@ describe('AuthProvider', () => {
     await waitFor(() => getByText('ready'));
 
     await expect(ref.current!.signIn('a@b.co', 'bad')).rejects.toThrow('Invalid login');
+  });
+
+  it('signUp passes the trimmed display name as user metadata and reports a session', async () => {
+    const { ref, ui } = setup();
+    const { getByText } = await render(ui);
+    await waitFor(() => getByText('ready'));
+
+    let result: unknown;
+    await act(async () => {
+      result = await ref.current?.signUp(' a@b.co ', 'secret1', '  Pat Coach ');
+    });
+
+    expect(auth.signUp).toHaveBeenCalledWith({
+      email: 'a@b.co',
+      password: 'secret1',
+      options: { data: { display_name: 'Pat Coach' } },
+    });
+    expect(result).toEqual({ needsEmailConfirmation: false });
+  });
+
+  it('signUp asks for email confirmation when no session comes back', async () => {
+    auth.signUp.mockResolvedValue({ data: { user: { id: 'u1' }, session: null }, error: null });
+    const { ref, ui } = setup();
+    const { getByText } = await render(ui);
+    await waitFor(() => getByText('ready'));
+
+    await expect(ref.current!.signUp('a@b.co', 'secret1', 'Pat')).resolves.toEqual({
+      needsEmailConfirmation: true,
+    });
+  });
+
+  it('signUp throws when supabase returns an error', async () => {
+    auth.signUp.mockResolvedValue({ data: {}, error: new Error('User already registered') });
+    const { ref, ui } = setup();
+    const { getByText } = await render(ui);
+    await waitFor(() => getByText('ready'));
+
+    await expect(ref.current!.signUp('a@b.co', 'secret1', 'Pat')).rejects.toThrow(
+      'User already registered'
+    );
+  });
+
+  it('requestPasswordReset calls supabase.auth.resetPasswordForEmail with the trimmed email', async () => {
+    const { ref, ui } = setup();
+    const { getByText } = await render(ui);
+    await waitFor(() => getByText('ready'));
+
+    await act(async () => {
+      await ref.current?.requestPasswordReset(' a@b.co ');
+    });
+
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledWith('a@b.co');
+  });
+
+  it('requestPasswordReset throws when supabase returns an error', async () => {
+    auth.resetPasswordForEmail.mockResolvedValue({ data: null, error: new Error('rate limited') });
+    const { ref, ui } = setup();
+    const { getByText } = await render(ui);
+    await waitFor(() => getByText('ready'));
+
+    await expect(ref.current!.requestPasswordReset('a@b.co')).rejects.toThrow('rate limited');
   });
 
   it('signOut calls supabase.auth.signOut', async () => {
