@@ -161,8 +161,10 @@ grant execute on function private.league_of_game(uuid), private.league_of_team(u
 -- (teams, players, games), the lookup sees the row as it was before the
 -- UPDATE, so teams and players also pin league_id to its current value:
 -- otherwise a team manager could move the team, or a player, into another
--- league. games needs no pin: its composite FKs already tie league_id to the
--- season and both teams.
+-- league. games needs the same pin (its composite FKs only make the season and
+-- teams agree with whatever league_id the row ends up with, so the whole tuple
+-- could still move); 20261023000250_games_update_guard.sql adds it, together
+-- with a column guard on games.
 -- ============================================================
 
 -- leagues: no INSERT policy (create_league RPC, Task 3). Soft delete is

@@ -37,7 +37,7 @@
 -- ============================================================
 
 begin;
-select plan(159);
+select plan(171);
 
 -- ------------------------------------------------------------
 -- Users (as postgres)
@@ -83,13 +83,17 @@ insert into public.seasons (id, league_id, name, is_current) values
 insert into public.teams (id, league_id, name) values
   ('06d00000-0000-0000-0000-000000000001', '06a00000-0000-0000-0000-00000000000a', 'T1'),
   ('06d00000-0000-0000-0000-000000000002', '06a00000-0000-0000-0000-00000000000a', 'T2'),
-  ('06d00000-0000-0000-0000-000000000003', '06a00000-0000-0000-0000-00000000000b', 'T3');
+  ('06d00000-0000-0000-0000-000000000003', '06a00000-0000-0000-0000-00000000000b', 'T3'),
+  ('06d00000-0000-0000-0000-000000000004', '06a00000-0000-0000-0000-00000000000b', 'T4');
 
 insert into public.league_memberships (league_id, user_id, role) values
   ('06a00000-0000-0000-0000-00000000000a', '06000000-0000-0000-0000-000000000002', 'commissioner'),
   ('06a00000-0000-0000-0000-00000000000a', '06000000-0000-0000-0000-000000000003', 'league_admin'),
   ('06a00000-0000-0000-0000-00000000000a', '06000000-0000-0000-0000-000000000004', 'viewer'),
-  ('06a00000-0000-0000-0000-00000000000b', '06000000-0000-0000-0000-000000000010', 'commissioner');
+  ('06a00000-0000-0000-0000-00000000000b', '06000000-0000-0000-0000-000000000010', 'commissioner'),
+  -- ladmin is also a League B viewer: League A staff who can reach League B,
+  -- for the "cannot move a game into another league" check.
+  ('06a00000-0000-0000-0000-00000000000b', '06000000-0000-0000-0000-000000000003', 'viewer');
 
 insert into public.team_memberships (team_id, user_id, role) values
   ('06d00000-0000-0000-0000-000000000001', '06000000-0000-0000-0000-000000000005', 'manager'),
@@ -129,6 +133,18 @@ insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fie
   ('06f00000-0000-0000-0000-000000000001', '06d00000-0000-0000-0000-000000000001', 2, '06e00000-0000-0000-0000-000000000012', 'C'),
   ('06f00000-0000-0000-0000-000000000001', '06d00000-0000-0000-0000-000000000002', 1, '06e00000-0000-0000-0000-000000000021', 'P'),
   ('06f00000-0000-0000-0000-000000000001', '06d00000-0000-0000-0000-000000000002', 2, '06e00000-0000-0000-0000-000000000022', 'C');
+
+-- G2: a second T1 (home, scorer) vs T2 game that ta1 starts and ends, so the
+-- status changes the games column guard must still allow are exercised by a
+-- team_admin scorer without ending G.
+insert into public.games (id, league_id, season_id, home_team_id, away_team_id, ruleset_snapshot) values
+  ('06f00000-0000-0000-0000-000000000002', '06a00000-0000-0000-0000-00000000000a',
+   '06c00000-0000-0000-0000-00000000000a', '06d00000-0000-0000-0000-000000000001',
+   '06d00000-0000-0000-0000-000000000002', '{}'::jsonb);
+
+insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position) values
+  ('06f00000-0000-0000-0000-000000000002', '06d00000-0000-0000-0000-000000000001', 1, '06e00000-0000-0000-0000-000000000011', 'P'),
+  ('06f00000-0000-0000-0000-000000000002', '06d00000-0000-0000-0000-000000000002', 1, '06e00000-0000-0000-0000-000000000021', 'P');
 
 insert into public.invites (code, league_id, team_id, role) values
   ('LEAGUEINV', '06a00000-0000-0000-0000-00000000000a', null, 'league_admin'),
@@ -281,6 +297,11 @@ select throws_ok($$insert into public.league_memberships (league_id, user_id, ro
   'comm: cannot insert league_memberships directly (privilege revoked; RPCs only)');
 select is((select count(*)::int from public.invites), 2,
   'comm: sees both league A invites (league and team level)');
+select throws_ok($$update public.leagues set ruleset_id = '06b00000-0000-0000-0000-00000000000b' where id = '06a00000-0000-0000-0000-00000000000a'$$,
+  '42501', 'new row violates row-level security policy for table "leagues"',
+  'comm: cannot point League A at League B''s ruleset');
+select is(pg_temp.n_rows($$update public.leagues set ruleset_id = '06b00000-0000-0000-0000-00000000000a' where id = '06a00000-0000-0000-0000-00000000000a'$$), 1,
+  'comm: points League A at its own ruleset');
 
 -- ============================================================
 -- league_admin (League A)
@@ -325,6 +346,21 @@ select lives_ok($$insert into public.games (league_id, season_id, home_team_id, 
                   values ('06a00000-0000-0000-0000-00000000000a', '06c00000-0000-0000-0000-00000000000a',
                           '06d00000-0000-0000-0000-000000000002', '06d00000-0000-0000-0000-000000000001', '{}'::jsonb)$$,
   'ladmin: schedules a game');
+select is(pg_temp.n_rows($$update public.games set scheduled_at = now() + interval '1 day', venue = 'ladmin field'
+                             where id = '06f00000-0000-0000-0000-000000000001'$$), 1,
+  'ladmin: league staff may change a game''s schedule and venue');
+-- ladmin is League A staff (so the column guard lets the change through) and a
+-- League B viewer, with League B's season and teams to hand. Only the
+-- games_update league_id pin stops the move.
+select throws_ok($$update public.games
+                      set league_id = '06a00000-0000-0000-0000-00000000000b',
+                          season_id = '06c00000-0000-0000-0000-00000000000b',
+                          home_team_id = '06d00000-0000-0000-0000-000000000003',
+                          away_team_id = '06d00000-0000-0000-0000-000000000004',
+                          scorer_team_id = '06d00000-0000-0000-0000-000000000003'
+                    where id = '06f00000-0000-0000-0000-000000000001'$$,
+  '42501', 'new row violates row-level security policy for table "games"',
+  'ladmin: cannot move a League A game into League B (games_update pins league_id)');
 
 -- ============================================================
 -- league viewer (League A): reads everything, writes nothing
@@ -417,6 +453,10 @@ select throws_ok($$insert into public.seasons (league_id, name) values ('06a0000
   '42501', null, 'm1: cannot insert a season');
 select throws_ok($$update public.teams set league_id = '06a00000-0000-0000-0000-00000000000b' where id = '06d00000-0000-0000-0000-000000000001'$$,
   '42501', null, 'm1: cannot move T1 into another league (teams_update pins league_id)');
+select throws_ok($$update public.roster_entries set team_id = '06d00000-0000-0000-0000-000000000002'
+                    where team_id = '06d00000-0000-0000-0000-000000000001' and player_id = '06e00000-0000-0000-0000-000000000011'$$,
+  '42501', 'new row violates row-level security policy for table "roster_entries"',
+  'm1: cannot move a T1 roster entry onto T2 (roster_entries_update WITH CHECK)');
 select throws_ok($$update public.game_events set seq = 999 where game_id = '06f00000-0000-0000-0000-000000000001' and seq = 1$$,
   '23514', 'game_events is append-only; only undone_at may be modified',
   'm1: the game_events append-only guard still fires (no owner_id reference left in it)');
@@ -455,8 +495,23 @@ select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_ord
 select lives_ok($$select public.record_pitch('06f00000-0000-0000-0000-000000000001', 'foul')$$,
   'ta1: record_pitch');
 -- extras
-select is(pg_temp.n_rows($$update public.games set venue = 'ta1 field' where id = '06f00000-0000-0000-0000-000000000001'$$), 1,
-  'ta1: updates the game it scores');
+-- games column guard: a scorer who is not league staff may change status only.
+select lives_ok($$select public.start_game('06f00000-0000-0000-0000-000000000002')$$,
+  'ta1: start_game still works for a team_admin scorer (status change allowed)');
+select lives_ok($$select public.end_game('06f00000-0000-0000-0000-000000000002')$$,
+  'ta1: end_game still works for a team_admin scorer (status change allowed)');
+select is((select status from public.games where id = '06f00000-0000-0000-0000-000000000002'), 'final',
+  'ta1: G2 is final after start_game and end_game');
+select throws_ok($$update public.games set scheduled_at = now() where id = '06f00000-0000-0000-0000-000000000001'$$,
+  '42501', null, 'ta1: cannot change scheduled_at on the game it scores');
+select throws_ok($$update public.games set venue = 'ta1 field' where id = '06f00000-0000-0000-0000-000000000001'$$,
+  '42501', null, 'ta1: cannot change venue on the game it scores');
+select throws_ok($$update public.games set home_team_id = '06d00000-0000-0000-0000-000000000002',
+                                           away_team_id = '06d00000-0000-0000-0000-000000000001'
+                    where id = '06f00000-0000-0000-0000-000000000001'$$,
+  '42501', null, 'ta1: cannot swap home and away teams on the game it scores');
+select throws_ok($$update public.games set deleted_at = now() where id = '06f00000-0000-0000-0000-000000000001'$$,
+  '42501', null, 'ta1: cannot soft-delete the game it scores');
 select throws_ok($$insert into public.players (league_id, first_name, last_name) values ('06a00000-0000-0000-0000-00000000000a', 'New', 'ByTa1')$$,
   '42501', null, 'ta1: cannot insert a player');
 select is((select count(*)::int from public.invites), 0,
@@ -505,6 +560,11 @@ select is(pg_temp.n_rows($$update public.games set venue = 'm2 field' where id =
 select is(pg_temp.n_rows($$delete from public.lineup_slots where game_id = '06f00000-0000-0000-0000-000000000001'
                              and team_id = '06d00000-0000-0000-0000-000000000002' and batting_order = 17$$), 1,
   'm2: deletes an own-team lineup slot');
+select throws_ok($$update public.lineup_slots set team_id = '06d00000-0000-0000-0000-000000000001'
+                    where game_id = '06f00000-0000-0000-0000-000000000001'
+                      and team_id = '06d00000-0000-0000-0000-000000000002' and batting_order = 2$$,
+  '42501', 'new row violates row-level security policy for table "lineup_slots"',
+  'm2: cannot move an own-team lineup slot onto T1 (lineup_slots_update WITH CHECK)');
 
 -- ============================================================
 -- T2 team_admin (not scorer team staff)
