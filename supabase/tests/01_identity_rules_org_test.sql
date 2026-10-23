@@ -1,4 +1,7 @@
 begin;
+
+-- These tests assume an empty database; clear the dev seed (rolled back with the transaction).
+truncate table public.leagues cascade;
 select plan(20);
 
 -- Tables exist

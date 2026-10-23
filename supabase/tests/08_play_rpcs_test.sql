@@ -19,6 +19,9 @@
 -- ============================================================
 
 begin;
+
+-- These tests assume an empty database; clear the dev seed (rolled back with the transaction).
+truncate table public.leagues cascade;
 select plan(93);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
