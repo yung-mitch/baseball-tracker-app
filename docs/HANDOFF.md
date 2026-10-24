@@ -46,9 +46,11 @@ The user asked Claude to own the design and build end to end, using best judgmen
   - `task-brief PLAN N`
   - `review-package PLAN BASE HEAD`
   - `sdd-workspace PLAN`
-- **Branches:** no git remote and no `gh`, so phases are stacked LOCAL branches and no PRs are possible.
-  - `master` ← `feat/frontend-scoring` ← `feat/league-tenancy` (Phase 1) ← `feat/league-app` (Phase 2, current)
-  - Merging into master is the user's call.
+- **Branches:** there is no git remote and no `gh`, so phases live on LOCAL branches and no PRs are possible.
+  - On 2026-10-24 the user merged everything through Phase 2 into `master` as a fast-forward to `306487a`, and `feat/league-app` was deleted.
+  - Start each new phase on a fresh branch off `master`, for example `feat/league-ops`.
+  - Merging into `master` is the user's call. (The user says "main"; the branch is called `master`.)
+  - The old branches `feat/db-schema`, `feat/frontend-scoring` and `feat/league-tenancy` are fully merged and still exist.
 - **Local stack:** Docker Desktop plus `npx supabase start`.
   - Database checks: `npx supabase db reset`, `npx supabase test db`
   - App checks: `npx tsc --noEmit`, `npm test`, `npm run lint`
@@ -95,29 +97,39 @@ The user asked Claude to own the design and build end to end, using best judgmen
 - **App:** minimal compatibility: a league-aware season lookup and no `owner_id`.
 - **Tests:** pgTAP files 00–13 plus Jest 274.
 
-### Phase 2 — in progress, branch `feat/league-app`
-- `9397d63`: the Phase 2 plan.
-- `782539d` (Task 1):
-  - `public.league_members(p_league)` (email shown to staff only)
+### Phase 2 — accounts, league context, membership UI. Merged to `master` 2026-10-24 (`9397d63..306487a`)
+- **Task 1, DB** (`782539d`, `ba307f7`):
+  - `public.league_members(p_league)`, which returns email only to staff
   - the `public.v_invites` view
-  - `public.update_my_profile`
-  - the closed I4 residual for inactive roster entries
-  - DB tests at 1036
-- `ba307f7` (Task 1, fix round 1):
-  - managers are limited to the current season
-  - a display-name guard trigger
-  - DB tests at 1053
+  - `public.update_my_profile` and a display-name guard trigger
+  - the I4 residual closed: non-staff managers roster only into the current season
+- **Task 2** (`008d2ef`): the sign-up and forgot-password screens.
+- **Task 3** (`751457f`):
+  - `LeagueProvider` / `useLeague`, `useCurrentSeason`
+  - a pure `computePermissions` plus `usePermissions`
+  - league-scoped query keys
+- **Task 4** (`b734ad3`):
+  - the onboarding gate: no active league goes to onboarding; a failed membership load shows a retry screen
+  - create and join forms, shared with Settings
+  - the cache is cleared when the signed-in user changes
+- **Task 5** (`e2bcd6d`, `a6036db`): the Settings stack, with profile, league switcher, Members, Invites (copy and share) and Account.
+- **Task 6** (`f28d5ad`, `2b41cdf`): role gates on games, scoring, rosters and the new-game flow, plus a read-only "View only" mode.
+- **Final-review fix wave** (`6ff7040`, `19ac7ea`, `3a5dc5a`):
+  - memberships refresh when the app returns to the foreground
+  - games and teams are judged against their own league
+  - the tabs reset when you switch league
+  - password reset works end to end
+  - granting commissioner asks for confirmation
+  - Retry no longer blanks the screen, and refresh errors reach the forms
+- **Password reset moved to PKCE** (`f5ae591`, `dbdb581`). This replaced the interim implicit-flow hardening (`6661546`, `3a918c1`). Details are in section 4.
+- **Verification on merged `master`:** `tsc` and lint are clean, Jest passes 829 of 829, and `supabase test db` passes 1053 of 1053.
 
 ## 4. Running right now
-**Phase 2 is done except one decision the user has to make.** Updated 2026-10-23 (evening).
+**Nothing is running.** Phases 1 and 2 are on `master`, and Phase 3 hasn't started. Updated 2026-10-24.
 
-All six tasks are complete and reviewed (commits `9397d63..2b41cdf`). The final review's fix wave is done too (`6ff7040`, `19ac7ea`, `3a5dc5a`), and its re-review found all 8 findings addressed.
+The Phase 2 SDD workspace has been deleted, so git history is the record. Every ruling was surfaced to the user.
 
-Verification at `3a5dc5a`:
-- `tsc` is clean, lint is clean, and Jest passes 785 of 785.
-- DB tests passed 1053 of 1053 at `2b41cdf`. They have not been re-run since, because Docker was down; the fix wave touched only `supabase/config.toml`.
-
-**Password reset uses PKCE.** The user chose this: "get it right the first time so it's maintainable". It landed in `f5ae591` and `dbdb581`, reviewed clean. The details are in `pkce-brief.md`, `pkce-report.md`, `pkce-review.md` and `pkce-rereview-1.md`. It replaces the implicit-flow hardening from `6661546` and `3a918c1`, which has been deleted.
+**Password reset uses PKCE.** The user chose this: "get it right the first time so it's maintainable".
 - **Client:** `flowType: 'pkce'` is set on every platform, with `detectSessionInUrl: false`. The app handles every link itself, so there is one code path.
 - **Link format:** a reset link carries only `?code=` on `/reset-password`. Only the device that requested the reset holds the verifier, so a code opened anywhere else fails. Login CSRF is closed.
 - **No sessions from URLs:** nothing builds a session from tokens in a URL. Implicit-style links are ignored.
@@ -147,20 +159,31 @@ Verification at `3a5dc5a`:
 - **Minor, deferred:** a new reset request made during a hung exchange of more than 30 s can be spent when the old exchange settles. There is also no test for a late success after leaving the spinner (`auth.test.tsx:518`).
 - If email confirmations are turned on, sign-up links will also carry `?code=` and need a handler. None exists yet.
 
-**Waiting on the user:** the branch decision (merge locally or keep as-is). There is no remote.
-
 **Not yet tried on a device or in a browser:**
 - the email → app reset round trip (verifier surviving a cold start in LargeSecureStore, Android re-delivery, Expo Go, the web build);
 - the NativeTabs reset when switching league;
 - the AppState refetch.
 
 ## 5. Still to do
-- **Phase 2:** the user's branch decision. After that, delete the workspace at `.superpowers/sdd/2026-10-23-phase2-league-app/`. Every ruling has already been surfaced to the user.
-- **Phase 3 must also cover** (rulings from the Phase 2 ledger):
-  - invalidate `['season',L]` and `['players',L]` when the current season changes;
-  - substitutions use the game's own roster;
-  - managers lose rights when they deactivate an entry or when a new season becomes current;
-  - deferred minors M3–M6, M8 and M9 from `final-review.md` (for example, viewers see the member directory without emails).
+- **Phase 3 must also cover** (carried over from Phase 2; the review files are deleted, so the details live here):
+  - **Season changes:** when the current season changes, invalidate `['season',L]` and `['players',L]`. `ensureQueryData` returns a stale season, including a cached null, and the players key has no season id.
+  - **Substitutions:** use the game's own roster (`fetchGameRoster`), not the current-season `usePlayers`.
+  - **Manager rights:** a manager loses edit rights when they deactivate a player's entry, and every manager loses them when a new season becomes current, until players are re-rostered. Design for both.
+  - **Deferred minors, none of them a security gap:**
+    - Cleanup after a failed roster insert fails silently for managers (`src/lib/roster-api.ts` ~174-184).
+    - `league_members` returns the whole directory, without emails, to every member, viewers included.
+    - Leaving, or being removed from, the active league leaves the user on the Members screen of the next league, with the old league's cache still loaded.
+    - Invite scopes are matched by label (`settings/invites.tsx` ~193).
+    - There are two different `NoAccess` components (`src/components/role-ui.tsx` and `src/components/league/settings-ui.tsx`); consolidate them.
+    - `canManageTeam` and `isViewerOnly` are unused.
+    - `parseMemberships` accepts malformed entries.
+    - `setActiveLeague` with an id that isn't in the list yet falls back to the first league.
+    - Copying an invite has no error handling.
+    - On the Members screen, the chip order varies by row and errors can be off screen.
+    - The invites form doesn't avoid the keyboard on iOS.
+    - A failed profile load has no retry.
+    - `validateEmail` only checks that the field isn't empty.
+    - There's a pre-existing `act()` warning in `game-api.test.ts`.
 - **Phase 3, league operations:**
   - team colors and coaching staff UI
   - league-level players with per-season rosters and transfers (staff)
