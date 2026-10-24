@@ -137,6 +137,9 @@ export default function SettingsScreen() {
       {sections.seasons ? (
         <SecondaryButton label="Seasons" onPress={() => push('/settings/seasons')} />
       ) : null}
+      {sections.rules ? (
+        <SecondaryButton label="Rules" onPress={() => push('/settings/rules')} />
+      ) : null}
       {sections.members ? (
         <SecondaryButton label="Members" onPress={() => push('/settings/members')} />
       ) : null}

@@ -1,6 +1,6 @@
 # Testing
 
-Last verified: 2026-10-24 against 880a499
+Last verified: 2026-10-24 against 464f657
 
 This page covers how to run the app locally, how to run every test suite, how to write new tests, and what still has to be checked by hand.
 
@@ -61,6 +61,7 @@ Use these to check role-gated behaviour. For example, a viewer sees "View only" 
 | `15_phase3_carryovers_test.sql` | `league_id` pinned on rulesets and seasons, legacy function hygiene, same-league lineup and substitution players, team-in-game for substitutions and pitching appearances |
 | `16_phase3_league_ops_test.sql` | `set_current_season` and `archive_season` per persona, the archived-season guard, every row of the game status transition table, forfeit winners, the lineup lock for postponed, cancelled and forfeited games, the ruleset snapshot on insert, `transfer_player`, `save_lineup` |
 | `17_league_settings_guard_test.sql` | `leagues_settings_guard`: offset, lower-case and unknown time zones and blank, whitespace-only or over-long names are refused (staff and postgres alike), and the name is stored trimmed; staff can change both; manager, team admin, viewer and another league's member still change nothing; `create_league` and direct inserts get the same rules |
+| `18_ruleset_rules_test.sql` | The ruleset value checks: each mercy, pitch-limit and rest-ladder refusal and its boundaries (`23514`); commissioner, league admin and super admin can update, and staff can add a ruleset to a league with none and make it current; manager, team admin, viewer and another league's member change nothing and cannot insert; `create_league`'s default, the seed's ladder and every existing ruleset pass |
 
 Database tests are the main protection for permissions, because the database is the authority (see [Permissions](permissions.md)).
 

@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-24 against 880a499
+Last verified: 2026-10-24 against 464f657
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -251,6 +251,20 @@ Phase 3's seasons work must design for this.
 - What `Intl` resolves is unverified on Hermes (iOS and Android). A difference there mostly changes which wrong names the app catches itself, because the database still decides; but a valid zone that Hermes can't resolve at all would be refused by the app before the database sees it.
 
 *Revised before merge:* this entry was first an app-only check, then a database check on update only with an exact-`Intl`-name app rule. Review found that the app rule refused valid current names and that `create_league` had no length limit. Both are fixed here.
+
+### D-31 · Rules are edited in place, checked by the database, with rest tiers highest first
+*2026-10-24 · Active*
+**Decision:** the Rules screen (`src/app/(tabs)/settings/rules.tsx`) edits the league's current ruleset (`leagues.ruleset_id`) in place with a direct UPDATE (`rulesets_update`, league staff). A league with no current ruleset shows the defaults, and its first save inserts a ruleset and points `ruleset_id` at it. `20261025000400_ruleset_rules.sql` makes the database enforce the same rules as the app's `validateRules`: CHECKs `rulesets_mercy_valid` and `rulesets_max_pitches_range`, and the `rulesets_rest_rules_guard` trigger for the rest ladder, all `23514`. Rest-day tiers are stored, shown and edited highest pitch count first. Down the list `min_pitches` strictly decreases (1 to 200) and `rest_days` never increases (0 to 7). The screen maps every refusal to plain text (`rulesErrorMessage`).
+**Why:**
+- Each game copies the rules when it is created (`games_snapshot_ruleset`), so editing in place can't change a game already created. A new ruleset per save would only pile up rows nobody can choose between, because there is no ruleset picker.
+- The database is the authority (D-30 does the same for league settings): a client or the service role that skips the app must not be able to store a mercy inning past regulation or a ladder `v_pitcher_workload` misreads.
+- Highest first is how the seed and the column's own comment already store the ladder, and how youth leagues usually publish it ("66+ pitches: 4 days"). The task brief said "strictly increasing", read as listed lowest first. Keeping the stored order means existing rows pass unchanged and the form round-trips without reordering. "More pitches never means less rest" is the same rule either way. `v_pitcher_workload` takes the highest rest-day count of the tiers reached, so it reads any order the same.
+- The ladder is a trigger, not a CHECK, because comparing neighbouring array elements needs a loop. A CHECK calling a helper function would need EXECUTE (and, in `private`, schema USAGE) for every role that writes rulesets, the service role included.
+
+**Trade-off:**
+- With mercy off, the run difference and inning are not checked beyond the old "more than 0" column rule. The app keeps usable values so turning mercy back on restores them.
+- A league with no ruleset is saved in two writes (insert, then point `ruleset_id`). If the second is refused, an unused ruleset row is left behind. Only staff can get that far, and both writes pass the same staff policy.
+- The trigger checks every update, like a CHECK, so a legacy row with a bad ladder can't be edited at all until its ladder is fixed. There were no such rows: the seed and `create_league`'s `[]` pass.
 
 ## Sources
 

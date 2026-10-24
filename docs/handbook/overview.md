@@ -1,6 +1,6 @@
 # Overview and glossary
 
-Last verified: 2026-10-24 against 1d5c273
+Last verified: 2026-10-24 against 464f657
 
 This page explains what MLLB is, who it is for, what is built today, and what the words used in the app and the code mean. It is the place to start if you are new to the project.
 
@@ -52,7 +52,7 @@ The work is delivered in phases. The scoring core came first, then Phases 1 and 
 - Every screen is gated by role: controls you cannot use are hidden, screens you may not use show a "no access" notice, and the game overview shows a "View only" badge when you can look but not score.
 
 **Not built yet** (from the platform spec and the build handoff)
-- **Phase 3, league operations:** screens for editing team colors and coaching staff (the database columns and the `team_staff` table already exist; only the screens are missing), league-level players with per-season rosters and transfers, seasons, a rules editor, and a schedule (postpone, cancel, forfeit), with new games started from the schedule.
+- **Phase 3, league operations** (in progress on `feat/league-ops`): the League settings, Seasons and Rules screens are built. Still to come: screens for editing team colors and coaching staff (the database columns and the `team_staff` table already exist; only the screens are missing), league-level players with per-season rosters and transfers, and a schedule (postpone, cancel, forfeit), with new games started from the schedule.
 - **Phase 4, scoring depth:** baserunning events between pitches (stolen bases, wild pitches and so on), sac-fly detection, pitch-count and rest-day enforcement, and automatic game end for regulation innings and the mercy rule.
 - **Phase 5, stats and viewers:** season and career stats, standings, leaderboards, a pitcher eligibility board, a live game view, and a Home tab. The Stats tab is a placeholder today.
 - **Phase 6, quality:** automated CI, a README rewrite, and web layout fixes.
@@ -79,9 +79,11 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Commissioner.** The top role inside one league. Whoever creates a league becomes its commissioner. A league must always keep at least one.
 
+**Continuous batting order.** A youth-baseball rule where every player present bats, in a fixed order, whether or not they are in the field, instead of only nine. A league turns it on in Settings > Rules (`continuous_batting_order` on the ruleset). The app's lineups already allow more than nine batters; the setting itself is stored but not used yet (Phase 4).
+
 **Count.** The balls and strikes on the current batter, for example "2-1". The app also shows fouls. The server works the count out; the app only displays it.
 
-**Courtesy runner.** A substitute who runs for a player (often the pitcher or catcher) without removing that player from the game. A youth-baseball rule a league may allow (`courtesy_runner_allowed` on the ruleset).
+**Courtesy runner.** A substitute who runs for a player (often the pitcher or catcher) without removing that player from the game. A youth-baseball rule a league may allow (`courtesy_runner_allowed` on the ruleset), set by league staff in Settings > Rules. The Substitutions screen offers courtesy runners whatever the setting; checking it is Phase 4.
 
 **Current season.** The one season of a league marked `is_current`. New games and new roster entries go into it. A league with no current season cannot start games.
 
@@ -121,13 +123,13 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Membership.** A person's role in a league (`league_memberships`: commissioner, league admin or viewer) or on a team (`team_memberships`: manager, team admin or viewer). The app loads all of a user's memberships with the `my_memberships` function.
 
-**Mercy rule.** A rule that ends a game early when one team leads by a set number of runs after a set inning. A ruleset can store it (`mercy_rule_enabled`, `mercy_run_differential`, `mercy_after_inning`), but the app does not apply it yet (Phase 4).
+**Mercy rule.** A rule that ends a game early when one team leads by a set number of runs after a set inning. A ruleset can store it (`mercy_rule_enabled`, `mercy_run_differential`, `mercy_after_inning`; set in Settings > Rules, where the inning must be within regulation), but the app does not apply it yet (Phase 4).
 
 **On deck, in the hole.** The batter after the current one, and the one after that. Shown on the game overview.
 
 **Outs.** Zero to three per half-inning. The third out ends the half-inning; no run can score on a third out made by a force or by the batter.
 
-**Pitch count and rest rules.** Limits on how many pitches a pitcher may throw in one outing (`max_pitches_per_outing`) and how many days of rest a number of pitches requires (`pitch_count_rest_rules`, a ladder such as "66 or more pitches needs 4 days"). Stored on the ruleset and summarised by the `v_pitcher_workload` view; not enforced yet (Phase 4).
+**Pitch count and rest rules.** Limits on how many pitches a pitcher may throw in one outing (`max_pitches_per_outing`) and how many days of rest a number of pitches requires (`pitch_count_rest_rules`, a ladder such as "66 or more pitches needs 4 days"). Stored on the ruleset (see **Rest-day tiers**) and summarised by the `v_pitcher_workload` view; not enforced yet (Phase 4).
 
 **Pitching appearance (`pitching_appearances`).** One pitcher's stint on the mound in one game, from the event they entered to the event they left. A team has exactly one open appearance at a time: its current pitcher.
 
@@ -139,11 +141,13 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Redeem.** Using an invite code to join a league or team.
 
-**Regulation innings.** How many innings a full game lasts in this league (`regulation_innings` on the ruleset, default 6). Stored but not used to end games yet (Phase 4).
+**Regulation innings.** How many innings a full game lasts in this league (`regulation_innings` on the ruleset, 1 to 15, default 6). Stored but not used to end games yet (Phase 4).
+
+**Rest-day tiers.** The rows of a league's pitch-count rest ladder (`pitch_count_rest_rules`). Each says that a pitcher who throws at least so many pitches in a day must rest so many days, for example "66+ pitches: 4 days of rest". They are stored, shown and edited highest pitch count first: down the list the pitch counts must go down and the rest days may not go up, with 1 to 200 pitches and 0 to 7 days per tier. No tiers means no rest rule. `v_pitcher_workload` applies the highest tier the pitcher reached.
 
 **Roster entry (`roster_entries`).** A player's place on one team for one season, with a jersey number and position. Players belong to the league; roster entries put them on a team.
 
-**Ruleset (`rulesets`).** A league's game rules: regulation innings, mercy rule, DH, courtesy runners, continuous batting order, pitch limits and rest rules. Each game carries a copy (`ruleset_snapshot`), which the database takes from the league's current rules when the game is created; editing the rules later changes only new games.
+**Ruleset (`rulesets`).** A league's game rules: regulation innings, mercy rule, DH, courtesy runners, continuous batting order, pitch limits and rest rules. Each game carries a copy (`ruleset_snapshot`), which the database takes from the league's current rules when the game is created; editing the rules later changes only new games. League staff edit the current ruleset in Settings > Rules; every member can read it there. A league with no ruleset plays by the defaults until its first save creates one.
 
 **Runner advance (`runner_advances`).** One row per runner on a play: the base they started from (0 is the batter), the base they reached (4 is home, a run), or out. The app suggests these rows and the scorer corrects them.
 

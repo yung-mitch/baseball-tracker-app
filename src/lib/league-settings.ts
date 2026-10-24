@@ -29,6 +29,7 @@ export function membershipRoleSummary(league: LeagueMembership, isSuperAdmin: bo
 export type SettingsSections = {
   league: boolean;
   seasons: boolean;
+  rules: boolean;
   members: boolean;
   invites: boolean;
   account: boolean;
@@ -38,13 +39,14 @@ export type SettingsSections = {
 export const NO_SETTINGS_SECTIONS: SettingsSections = {
   league: false,
   seasons: false,
+  rules: false,
   members: false,
   invites: false,
   account: false,
 };
 
 /**
- * League settings and Seasons are open to every member of the league: league staff
+ * League settings, Seasons and Rules are open to every member of the league: league staff
  * (`canManageLeague`) edit them, everyone else sees them read-only. Members and Invites are for
  * whoever can invite someone: league staff, or the manager of one of the caller's teams (who
  * sees and invites for that team only). Account is commissioner or super admin only.
@@ -57,6 +59,7 @@ export function settingsSections(perms: Permissions, league: LeagueMembership): 
   return {
     league: true,
     seasons: true,
+    rules: true,
     members: staffOrManager,
     invites: staffOrManager,
     account: perms.canManageAccount,

@@ -216,9 +216,10 @@ describe('SettingsScreen', () => {
     expect(!!ui.queryByLabelText('Members')).toBe(members);
     expect(!!ui.queryByLabelText('Invites')).toBe(invites);
     expect(!!ui.queryByLabelText('League account')).toBe(account);
-    // Every member gets League settings and Seasons (read-only below staff).
+    // Every member gets League settings, Seasons and Rules (read-only below staff).
     expect(ui.getByLabelText('League settings')).toBeTruthy();
     expect(ui.getByLabelText('Seasons')).toBeTruthy();
+    expect(ui.getByLabelText('Rules')).toBeTruthy();
     // Everyone keeps join/create and sign out.
     expect(ui.getByLabelText('Join another league')).toBeTruthy();
     expect(ui.getByLabelText('Create a league')).toBeTruthy();
@@ -232,6 +233,8 @@ describe('SettingsScreen', () => {
     expect(mockPush).toHaveBeenLastCalledWith('/settings/league');
     await fireEvent.press(ui.getByLabelText('Seasons'));
     expect(mockPush).toHaveBeenLastCalledWith('/settings/seasons');
+    await fireEvent.press(ui.getByLabelText('Rules'));
+    expect(mockPush).toHaveBeenLastCalledWith('/settings/rules');
     await fireEvent.press(ui.getByLabelText('Members'));
     expect(mockPush).toHaveBeenLastCalledWith('/settings/members');
     await fireEvent.press(ui.getByLabelText('Invites'));
