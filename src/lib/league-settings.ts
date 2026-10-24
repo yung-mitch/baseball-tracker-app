@@ -25,19 +25,41 @@ export function membershipRoleSummary(league: LeagueMembership, isSuperAdmin: bo
   return isSuperAdmin ? 'Super admin' : 'Member';
 }
 
-export type SettingsSections = { members: boolean; invites: boolean; account: boolean };
+export type SettingsSections = {
+  league: boolean;
+  seasons: boolean;
+  members: boolean;
+  invites: boolean;
+  account: boolean;
+};
+
+/** No league is active: nothing league-specific to show. */
+export const NO_SETTINGS_SECTIONS: SettingsSections = {
+  league: false,
+  seasons: false,
+  members: false,
+  invites: false,
+  account: false,
+};
 
 /**
- * Members and Invites are for whoever can invite someone: league staff, or the manager of one of
- * the caller's teams (who sees and invites for that team only). Account is commissioner or super
- * admin only.
+ * League settings and Seasons are open to every member of the league: league staff
+ * (`canManageLeague`) edit them, everyone else sees them read-only. Members and Invites are for
+ * whoever can invite someone: league staff, or the manager of one of the caller's teams (who
+ * sees and invites for that team only). Account is commissioner or super admin only.
  */
 export function settingsSections(perms: Permissions, league: LeagueMembership): SettingsSections {
   const invitesForATeam = league.teams.some((t) =>
     perms.canInviteTo({ kind: 'team', teamId: t.id, role: 'team_admin' })
   );
   const staffOrManager = perms.canManageLeague || invitesForATeam;
-  return { members: staffOrManager, invites: staffOrManager, account: perms.canManageAccount };
+  return {
+    league: true,
+    seasons: true,
+    members: staffOrManager,
+    invites: staffOrManager,
+    account: perms.canManageAccount,
+  };
 }
 
 export const LAST_COMMISSIONER_MESSAGE = 'A league needs at least one commissioner';

@@ -56,6 +56,8 @@ beforeEach(() => {
       mutations: { retry: false, gcTime: Infinity },
     },
   });
+  // As in the app (staleTime 30 s): a season seeded below is fresh, so requireSeasonScope uses it.
+  queryClient.setQueryDefaults(currentSeasonKey('league-1'), { staleTime: 30_000 });
   league.mockReturnValue({ activeLeague: { id: 'league-1' } });
 });
 

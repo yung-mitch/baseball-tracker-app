@@ -3,12 +3,30 @@ import {
   OTHER_TIMEZONE,
   TIMEZONE_CHOICES,
   createLeagueErrorMessage,
+  isKnownTimezone,
   normalizeInviteCode,
   parseRedeemResult,
   redeemErrorMessage,
   resolveTimezone,
+  timezoneLabel,
   validateLeagueName,
 } from '@/lib/league-onboarding';
+
+describe('timezoneLabel', () => {
+  it('finds the chip of a listed zone, and Other for any other zone', () => {
+    expect(timezoneLabel('America/Chicago')).toBe('Central');
+    expect(timezoneLabel('Europe/London')).toBe(OTHER_TIMEZONE);
+  });
+});
+
+describe('isKnownTimezone', () => {
+  it('accepts IANA zone names and refuses anything else', () => {
+    expect(isKnownTimezone('America/Chicago')).toBe(true);
+    expect(isKnownTimezone('Europe/London')).toBe(true);
+    expect(isKnownTimezone('America/Chicgo')).toBe(false);
+    expect(isKnownTimezone('')).toBe(false);
+  });
+});
 
 describe('timezone choices', () => {
   it('defaults to America/New_York and lists US zones plus Other', () => {

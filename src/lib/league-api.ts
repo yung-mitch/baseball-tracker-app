@@ -28,13 +28,15 @@ export async function redeemInvite(code: string): Promise<RedeemResult> {
 }
 
 // ---------------------------------------------------------------------------
-// Settings: profile, members, invites, account.
+// Settings: profile, members, invites, account, league details.
 // League data is keyed `[kind, leagueId]`, so switching league drops it (league-context).
 // ---------------------------------------------------------------------------
 
 export const membersKey = (leagueId: string) => ['members', leagueId] as const;
 export const invitesKey = (leagueId: string) => ['invites', leagueId] as const;
 export const accountKey = (leagueId: string) => ['account', leagueId] as const;
+/** The league row itself: name and time zone. */
+export const leagueKey = (leagueId: string) => ['league', leagueId] as const;
 /** The signed-in user's own profile; not league data. */
 export const profileKey = (userId: string) => ['profile', userId] as const;
 
@@ -219,6 +221,63 @@ export function useRevokeInvite() {
     },
     // Also after a failure: a refused invite change usually means the list was stale.
     onSettled: () => queryClient.invalidateQueries({ queryKey: invitesKey(leagueId ?? '') }),
+  });
+}
+
+export type LeagueDetails = { id: string; name: string; timezone: string };
+
+/**
+ * The active league's own row: its name and time zone (which `my_memberships` does not
+ * carry). Idle while there is no active league.
+ */
+export function useLeagueDetails() {
+  const leagueId = useActiveLeagueId();
+  return useQuery({
+    queryKey: leagueKey(leagueId ?? ''),
+    enabled: leagueId !== null,
+    queryFn: async (): Promise<LeagueDetails> => {
+      const { data, error } = await supabase
+        .from('leagues')
+        .select('id, name, timezone')
+        .eq('id', leagueId ?? '')
+        .maybeSingle();
+      if (error) throw error;
+      // RLS hides the row from someone who is no longer a member.
+      if (!data) throw Object.assign(new Error('Could not load the league.'), { code: 'P0002' });
+      return data;
+    },
+  });
+}
+
+/**
+ * Renames the active league and sets its time zone (league staff; RLS `leagues_update`).
+ * The caller validates both first: unlike create_league, a direct update does not check the
+ * zone. Afterwards the league row and the memberships (league card, switcher) are refetched.
+ */
+export function useUpdateLeague() {
+  const queryClient = useQueryClient();
+  const leagueId = useActiveLeagueId();
+  const { refresh } = useLeague();
+  return useMutation({
+    mutationFn: async ({ name, timezone }: { name: string; timezone: string }) => {
+      const { data, error } = await supabase
+        .from('leagues')
+        .update({ name: name.trim(), timezone })
+        .eq('id', requireLeague(leagueId))
+        .select('id');
+      if (error) throw error;
+      // RLS hides the row from non-staff, so the update matches nothing.
+      if (!data || data.length === 0) {
+        throw Object.assign(new Error('Not allowed to edit this league.'), { code: '42501' });
+      }
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: leagueKey(leagueId ?? '') }),
+        // The save worked; a failed memberships refetch shows up as the memberships error.
+        refresh().catch(() => undefined),
+      ]);
+    },
   });
 }
 

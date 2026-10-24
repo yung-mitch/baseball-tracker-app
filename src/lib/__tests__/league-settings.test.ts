@@ -63,26 +63,29 @@ describe('membershipRoleSummary', () => {
 describe('settingsSections', () => {
   const sections = (league: LeagueMembership, superAdmin = false) =>
     settingsSections(computePermissions(league, superAdmin), league);
+  // League settings and Seasons are open to every member (read-only below staff).
+  const everyone = { league: true, seasons: true };
 
   it('gives a commissioner and a super admin everything', () => {
-    expect(sections(membership('commissioner'))).toEqual({ members: true, invites: true, account: true });
-    expect(sections(membership(null), true)).toEqual({ members: true, invites: true, account: true });
+    expect(sections(membership('commissioner'))).toEqual({ ...everyone, members: true, invites: true, account: true });
+    expect(sections(membership(null), true)).toEqual({ ...everyone, members: true, invites: true, account: true });
   });
 
   it('gives a league admin members and invites but not the account', () => {
-    expect(sections(membership('league_admin'))).toEqual({ members: true, invites: true, account: false });
+    expect(sections(membership('league_admin'))).toEqual({ ...everyone, members: true, invites: true, account: false });
   });
 
   it('gives a team manager members and invites (their team)', () => {
     expect(sections(membership(null, [{ id: 't1', name: 'T', role: 'manager' }]))).toEqual({
+      ...everyone,
       members: true,
       invites: true,
       account: false,
     });
   });
 
-  it('gives team admins and viewers nothing', () => {
-    const none = { members: false, invites: false, account: false };
+  it('gives team admins and viewers only the read-only league and seasons pages', () => {
+    const none = { ...everyone, members: false, invites: false, account: false };
     expect(sections(membership(null, [{ id: 't1', name: 'T', role: 'team_admin' }]))).toEqual(none);
     expect(sections(membership('viewer'))).toEqual(none);
   });

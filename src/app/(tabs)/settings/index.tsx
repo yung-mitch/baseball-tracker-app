@@ -21,6 +21,7 @@ import {
   adminErrorMessage,
   MAX_DISPLAY_NAME_LENGTH,
   membershipRoleSummary,
+  NO_SETTINGS_SECTIONS,
   settingsSections,
   validateDisplayName,
 } from '@/lib/league-settings';
@@ -41,9 +42,7 @@ export default function SettingsScreen() {
   const [nameSaved, setNameSaved] = useState(false);
   const displayName = draftName ?? profile.data?.displayName ?? '';
 
-  const sections = activeLeague
-    ? settingsSections(perms, activeLeague)
-    : { members: false, invites: false, account: false };
+  const sections = activeLeague ? settingsSections(perms, activeLeague) : NO_SETTINGS_SECTIONS;
 
   async function onSaveName() {
     const invalid = validateDisplayName(displayName);
@@ -132,6 +131,12 @@ export default function SettingsScreen() {
         </View>
       ) : null}
 
+      {sections.league ? (
+        <SecondaryButton label="League settings" onPress={() => push('/settings/league')} />
+      ) : null}
+      {sections.seasons ? (
+        <SecondaryButton label="Seasons" onPress={() => push('/settings/seasons')} />
+      ) : null}
       {sections.members ? (
         <SecondaryButton label="Members" onPress={() => push('/settings/members')} />
       ) : null}

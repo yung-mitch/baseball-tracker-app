@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-24 against 9569f51
+Last verified: 2026-10-24 against 49ce35b
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -215,6 +215,33 @@ Phase 3's seasons work must design for this.
 - League staff can still reopen a final game (`final` to `in_progress`), so a mistaken "End game" never strands a game; correction tooling comes in Phase 4. A final game can't be moved back to `scheduled`, and a forfeit can't be turned back into a game by anyone but the service role.
 - Reopening changes only the status. The `game_end` event already in the log is left as it is, and Phase 4's correction tooling must decide how to treat it.
 - Adding a status means changing the trigger, the CHECK and the app's mirror together.
+
+## App, continued (Phase 3)
+
+### D-28 · Writes wait for a fresh current season
+*2026-10-24 · Active*
+**Decision:** `requireSeasonScope` (used by "create game" and "add player") reads the current season with `queryClient.query`, which returns the cached season while it is fresh (30 seconds) and otherwise refetches and waits for the result. It used to use `ensureQueryData`, which never refetches a cached value.
+**Why:**
+- Once staff can change the current season from another device, a cached season can be wrong. A cached "no current season" would block every write until the app restarted, and a cached old season would put new games and roster entries in the wrong season without any error.
+- `ensureQueryData` with `revalidateIfStale: true` was considered and rejected: it returns the stale value at once and only refetches in the background, so the write that triggered it still uses the stale season.
+
+**Trade-off:** a write can take one extra round trip when the cached season is older than 30 seconds. Within those 30 seconds a change made on another device can still be missed; the device that made the change refreshes its own cache straight away.
+
+### D-29 · League settings and Seasons are open to every member, read-only below staff
+*2026-10-24 · Active*
+**Decision:** the League settings (name, time zone) and Seasons screens are listed in Settings for every member of the league. League staff (`canManageLeague`) get the edit controls; everyone else sees the same information without them. "Make current" asks first through `confirmAction`, a non-destructive confirm; archiving does not ask, because unarchiving undoes it.
+**Why:**
+- Every member reads the league's name, time zone and seasons anyway (the `leagues_select` and `seasons_select` policies), and seeing which season is current explains what Rosters and Games show.
+- Changing the current season moves rosters and new-game defaults for the whole league, so it deserves a pause. But it isn't destructive (it can be changed back), so a red "destructive" button would mislead.
+
+**Trade-off:** two more Settings entries for members who can't change anything there.
+
+### D-30 · The league time zone is checked by the app on update
+*2026-10-24 · Active · Revisit in Phase 3*
+**Decision:** League settings updates `leagues` directly (the `leagues_update` policy, league staff only). `create_league` checks the time zone against `pg_timezone_names`, but nothing in the database checks it on update, so the screen checks it first with `isKnownTimezone` (an `Intl.DateTimeFormat` with that `timeZone`) and refuses an unknown zone.
+**Why:** an unknown zone saved by mistake would break how every game time is entered and shown (times are stored as UTC and shown in the league's zone). The change that added the screen was kept app-only, without a new migration.
+
+**Trade-off:** the database is not the authority here. A direct API call can still store a bad zone. A trigger on `leagues` that checks `timezone` against `pg_timezone_names` would close the gap; it should land before the schedule screens depend on the zone.
 
 ## Sources
 

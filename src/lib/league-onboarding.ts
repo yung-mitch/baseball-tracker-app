@@ -29,6 +29,25 @@ export function resolveTimezone(label: string | null, otherText: string): string
   return TIMEZONE_CHOICES.find((c) => c.label === label)?.zone ?? null;
 }
 
+/** The chip that shows a saved zone: its listed label, or Other for any other zone. */
+export function timezoneLabel(zone: string): string {
+  return TIMEZONE_CHOICES.find((c) => c.zone === zone)?.label ?? OTHER_TIMEZONE;
+}
+
+/**
+ * Whether `Intl` knows the zone name. create_league checks zones on the server; a direct
+ * update of `leagues.timezone` (League settings) does not, so the app checks before saving.
+ */
+export function isKnownTimezone(zone: string): boolean {
+  if (!zone) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function validateLeagueName(name: string): string | null {
   const trimmed = name.trim();
   if (!trimmed) return 'Enter a league name.';
@@ -60,10 +79,13 @@ export function redeemErrorMessage(error: ErrorLike): string {
   return errorText(error) ?? 'Could not join the league.';
 }
 
+export const UNKNOWN_TIMEZONE_MESSAGE =
+  'That timezone was not recognised. Pick one from the list or enter a name like America/Chicago.';
+
 export function createLeagueErrorMessage(error: ErrorLike): string {
   const message = errorText(error);
   if (errorCode(error) === '22023' && message?.startsWith('unknown timezone')) {
-    return 'That timezone was not recognised. Pick one from the list or enter a name like America/Chicago.';
+    return UNKNOWN_TIMEZONE_MESSAGE;
   }
   return message ?? 'Could not create the league.';
 }

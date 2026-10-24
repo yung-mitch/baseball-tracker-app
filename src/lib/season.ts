@@ -35,15 +35,19 @@ export const currentSeasonQuery = (leagueId: string) =>
   });
 
 /**
- * The active league and its current season, from the query cache when it is there. Throws a
- * friendly error when there is no active league or the league has no current season.
+ * The active league and its current season, from the query cache while it is fresh; a stale
+ * entry (a cached "no season" included) is refetched and awaited first, so a write never lands
+ * in a season that staff have since replaced. Throws a friendly error when there is no active
+ * league or the league has no current season.
  */
 export async function requireSeasonScope(
   queryClient: QueryClient,
   leagueId: string | null
 ): Promise<SeasonScope> {
   if (!leagueId) throw new Error(NO_LEAGUE_MESSAGE);
-  const season = await queryClient.ensureQueryData(currentSeasonQuery(leagueId));
+  // `query` (not `ensureQueryData` with `revalidateIfStale`, which returns the stale value and
+  // refetches in the background) waits for the refetch.
+  const season = await queryClient.query(currentSeasonQuery(leagueId));
   if (!season) throw new Error(NO_SEASON_MESSAGE);
   return { leagueId, seasonId: season.id };
 }

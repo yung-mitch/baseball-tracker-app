@@ -1,6 +1,6 @@
 # Permissions
 
-Last verified: 2026-10-24 against 9569f51
+Last verified: 2026-10-24 against 49ce35b
 
 This page explains who can do what in MLLB, and where each rule is enforced. For the tables, functions and helpers named here, see the [Data model](data-model.md) page.
 
@@ -99,9 +99,10 @@ The database column is what actually protects the data. The app column shows whi
 | Read a league's data | Every `<table>_select` policy uses `private.is_league_member` on the row's league (child tables reach their league through their parent), except three: `invites_select` (creator or `private.caller_can_issue_invite`), `league_accounts_select` (`private.is_commissioner`) and `profiles_select` (own row, `private.shares_league`, or super admin), covered in the rows below. Stats views and `v_invites` are `security_invoker`, so the same policies apply | Screens only query the active league (league-scoped queries); no predicate |
 | Create a league | `create_league` (any signed-in user); `leagues` has no INSERT policy, so nothing else can | Onboarding and Settings create forms; no predicate |
 | Join a league | `redeem_invite` (any signed-in user); memberships have no client INSERT | Onboarding and Settings join forms; no predicate |
-| Edit league settings (name, time zone, current ruleset) | `leagues_update`: `private.is_league_staff`, ruleset must be the league's own (`private.league_of_ruleset`) | No UI yet (Phase 3) |
+| Edit league settings (name, time zone, current ruleset) | `leagues_update`: `private.is_league_staff`, ruleset must be the league's own (`private.league_of_ruleset`). The update does not check the time zone name (only `create_league` does) | `canManageLeague`: name and time zone on `src/app/(tabs)/settings/league.tsx`, which every member can open (read-only below staff; League settings entry from `settingsSections`). The app checks the zone with `isKnownTimezone` before saving. Ruleset choice: no UI yet (Phase 3) |
 | Delete or restore a league | `leagues_soft_delete_guard` trigger: `private.is_commissioner` | No UI yet |
-| Rules and seasons | `rulesets_insert/update`, `seasons_insert/update`: `private.is_league_staff`; `league_id` pinned on update. `set_current_season`, `archive_season`: `private.is_league_staff`; `archived_season_guard` trigger | No UI yet (Phase 3) |
+| Rules | `rulesets_insert/update`: `private.is_league_staff`; `league_id` pinned on update | No UI yet (Phase 3) |
+| Seasons | `seasons_insert/update`: `private.is_league_staff`; `league_id` pinned on update. `set_current_season`, `archive_season`: `private.is_league_staff`; `archived_season_guard` trigger | `canManageLeague`: "New season", "Make current" and "Archive"/"Unarchive" on `src/app/(tabs)/settings/seasons.tsx`, which every member can open to see the list (Seasons entry from `settingsSections`). The screen offers neither action on the current season and only "Unarchive" on an archived one; the server still refuses both (`55000`) |
 | Schedule a game | `games_insert`: `private.is_league_staff`; `games_default_scorer_team` trigger | `canManageLeague`: Games tab "New game" button and empty state (`src/app/(tabs)/games/index.tsx`); the whole New game flow (`src/app/new-game/_layout.tsx`) |
 | Change a game's schedule, teams, scorer or status | `games_update`: `private.can_score_game`, `league_id` pinned; `games_update_guard` trigger: the status transition table for staff (`23514`), and non-staff scorers may only start and end (`42501`); CHECKs on the forfeit winner | Start and end only, through the scoring screens (see scoring row); no schedule editing UI yet |
 | Create a team | `teams_insert`: `private.is_league_staff` | `canManageLeague`: Rosters tab "New team" button and empty state (`src/app/(tabs)/rosters/index.tsx`), `src/app/(tabs)/rosters/new-team.tsx` |
@@ -151,9 +152,9 @@ An invite is a short code that grants one role at one **scope**: the whole leagu
 | `55000` (wrong state) | "A league must keep at least one commissioner"; a game that is not in the state the call needs (not started, already final, or not `scheduled` for `save_lineup`); archiving the current season, making an archived season current, or adding a game or roster entry to an archived season. |
 | `22023` (invalid argument) | Bad input to an RPC, an impossible play, or any unusable invite code. |
 | `23514` (check violation) | League staff tried a status move outside the transition table; a forfeit without a winner or with a winner who is neither team; an integrity trigger (same league, team in game). |
-| No error, nothing changed | A direct table UPDATE of a row the caller may read but not update matches zero rows instead of failing. The app checks for this where it matters (the account screen throws code `42501`, which `adminErrorMessage` shows as "You don't have permission to do that."). |
+| No error, nothing changed | A direct table UPDATE of a row the caller may read but not update matches zero rows instead of failing. The app checks for this where it matters (the account and league settings screens throw code `42501`, which `adminErrorMessage` shows as "You don't have permission to do that."). |
 
-The app turns the membership and settings codes into plain messages in `src/lib/league-settings.ts` (`55000` → "A league needs at least one commissioner", `42501` → "You don't have permission to do that.", `P0002` → "That no longer exists"), and invite redemption failures in `src/lib/league-onboarding.ts`.
+The app turns the membership and settings codes into plain messages in `src/lib/league-settings.ts` (`55000` → "A league needs at least one commissioner", `42501` → "You don't have permission to do that.", `P0002` → "That no longer exists"), and invite redemption failures in `src/lib/league-onboarding.ts`. The Seasons screen uses `seasonErrorMessage` in `src/lib/seasons.ts` instead, because its `55000` means the season is in the wrong state: "The current season can't be archived" or "An archived season can't be made current".
 
 ## Known gaps
 
@@ -175,7 +176,7 @@ The app turns the membership and settings codes into plain messages in `src/lib/
 - `supabase/migrations/20261025000200_phase3_league_ops.sql`: season archiving and current-season RPCs, the status transition table, forfeit winners, `transfer_player`, `save_lineup`
 - `supabase/tests/06_permission_matrix_test.sql`, `13_phase1_hardening_test.sql`, `14_phase2_db_test.sql`, `15_phase3_carryovers_test.sql`, `16_phase3_league_ops_test.sql`: the database permission tests
 - `src/lib/permissions.ts`: the app's mirror (`computePermissions`, `usePermissions`)
-- `src/lib/members.ts`, `src/lib/invites.ts`, `src/lib/league-settings.ts`, `src/lib/league-onboarding.ts`: member, invite and error-message helpers
+- `src/lib/members.ts`, `src/lib/invites.ts`, `src/lib/league-settings.ts`, `src/lib/league-onboarding.ts`, `src/lib/seasons.ts`: member, invite, season and error-message helpers
 - `src/components/role-ui.tsx`, `src/components/lineup-editor.tsx` and the screens under `src/app/` named above
 - `docs/superpowers/specs/2026-10-23-mllb-platform-design.md`: the capability matrix
 - `docs/HANDOFF.md`: deferred items
