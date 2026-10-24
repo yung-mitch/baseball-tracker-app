@@ -41,6 +41,11 @@ The user asked Claude to own the design and build end to end, using best judgmen
   2. Task review (spec + quality), using the skill's `task-reviewer-prompt.md`.
   3. Fix rounds that resume the same implementer, then a scoped re-review.
   4. A whole-branch final review per phase, with ONE fix wave.
+- **Handbook:** `docs/handbook/` is the human-readable record of how the system works: architecture, stack, decisions, data model, permissions and testing. The user wants it kept current as code is written, and it will move to a wiki or Confluence later.
+  - Every phase plan's Global Constraints must say "update the affected handbook pages in the same commit".
+  - Every task brief names the pages its change affects, and task and phase reviews check them.
+  - `src/lib/__tests__/handbook.test.ts` enforces that migrations and public functions are documented.
+  - Rulings that settle a design question also become entries in `docs/handbook/decisions.md`.
 - **Ledgers:** per-phase ledgers (gitignored) at `.superpowers/sdd/<plan-name>/progress.md`. Rulings, deferred minors, briefs, reports and reviews all live there. **Trust the ledger plus `git log` over memory.**
 - **Scripts:** in `C:/Users/eldri/.claude/plugins/cache/claude-plugins-official/superpowers/7.0.0/skills/subagent-driven-development/scripts/`:
   - `task-brief PLAN N`
@@ -177,13 +182,21 @@ The Phase 2 SDD workspace has been deleted, so git history is the record. Every 
     - There are two different `NoAccess` components (`src/components/role-ui.tsx` and `src/components/league/settings-ui.tsx`); consolidate them.
     - `canManageTeam` and `isViewerOnly` are unused.
     - `parseMemberships` accepts malformed entries.
-    - `setActiveLeague` with an id that isn't in the list yet falls back to the first league.
     - Copying an invite has no error handling.
     - On the Members screen, the chip order varies by row and errors can be off screen.
     - The invites form doesn't avoid the keyboard on iOS.
     - A failed profile load has no retry.
     - `validateEmail` only checks that the field isn't empty.
     - There's a pre-existing `act()` warning in `game-api.test.ts`.
+- **Scoring gaps found while writing the handbook** (2026-10-24). These are for Phase 4/5.
+  - **Coordinate origin.** The `hit_locations` SQL comment says "home plate at origin", but `src/lib/coords.ts` sends 0..1 values relative to the drawing: origin top-left, home plate bottom-centre. Settle one convention before spray charts are built.
+  - **Fielding credits.** Nothing writes `fielding_credits`, so the fielding stats view is always empty, and earned runs depend only on a play_type of `error`.
+  - **Missing scoring controls.** The pitch screen has no plain "Walk" button; a walk happens on ball four. `foul_tip` has no button. The DB's `re_entry` substitution type isn't offered in the app.
+  - **Public helper functions.** The `_`-prefixed scoring helpers were never moved to `private`. They are still `public` and executable by authenticated users, and the app calls `_lineup` directly. Decide whether to move or wrap them; check they are security invoker.
+  - **No lineup screen for team staff.** The only lineup editor is in the New game flow, which is league-staff only, so team managers and scorers can't set their own pre-game lineup even though the DB allows it. This is a Phase 3 item.
+  - **Security, Phase 3 must fix: cross-league moves.** The `rulesets_update` and `seasons_update` policies don't pin `league_id` (games, teams and players do). Someone who is staff in two leagues can move a season or ruleset from one league to the other. Add `league_id` pinning in WITH CHECK, or a guard trigger, plus pgTAP tests.
+  - **Function hardening.** `set_updated_at`, `game_events_append_only` and `games_default_scorer_team` don't pin `search_path`. `set_updated_at`, `game_events_append_only` and `handle_new_user` are still executable by PUBLIC, anon and authenticated. Pin `search_path` and revoke EXECUTE, as later migrations already do.
+  - **Ruleset snapshot.** The app sends `ruleset_snapshot {}`, so `v_pitcher_workload` shows no rest days for games created in the app. This is already on the Phase 3 list as "games ruleset snapshot".
 - **Phase 3, league operations:**
   - team colors and coaching staff UI
   - league-level players with per-season rosters and transfers (staff)

@@ -1,0 +1,183 @@
+# Overview and glossary
+
+Last verified: 2026-10-24 against 77aa0fc (+ handbook review fixes)
+
+This page explains what MLLB is, who it is for, what is built today, and what the words used in the app and the code mean. It is the place to start if you are new to the project.
+
+## What MLLB is
+
+MLLB ("Major Little League Baseball") is a phone app for running a youth baseball league and scoring its games. It runs on iOS, Android and the web, built with Expo (React Native) and backed by Supabase (a hosted Postgres database with sign-in built in).
+
+Most volunteer leagues still keep score in a paper scorebook: one book per team, filled in by a parent in the stands, pitch by pitch. The books are hard to read, easy to lose, and nobody else in the league can see them. Season stats, standings and pitch-count rules (how many pitches a young pitcher may throw, and how many days of rest they need afterwards) all have to be worked out by hand from those books.
+
+MLLB replaces the paper scorebook for the **whole league**, not just one team. The scorer records every pitch and every play on a phone. The league's teams, players, schedule and rules live in one shared place. Everyone in the league sees the same data, and each person can only change what their role allows.
+
+## Who uses it
+
+There are six personas. The [Permissions](permissions.md) page has the full rules and says where each one is enforced.
+
+| Persona | In one line |
+|---|---|
+| Super admin | Runs the platform; can do everything in every league. Set only directly in the database. |
+| Commissioner | Owns a league: everything in it, plus the league account (billing contact) and appointing other commissioners. |
+| League admin | Helps run a league: the same as a commissioner except the league account and commissioner appointments. |
+| Team manager | Runs one team: its details, roster, lineups and scoring, and inviting people to the team. |
+| Team admin (scorer) | Keeps score for one team: lineups, substitutions and scoring for that team's games; cannot edit the team or roster. |
+| Viewer | Reads everything in the league and changes nothing. The game overview shows a "View only" badge; other screens hide the controls they cannot use or show a "no access" notice. |
+
+A person can hold several roles: for example a league viewer who is also the manager of one team. Roles are per league, and a person can belong to several leagues.
+
+## What exists today
+
+The work is delivered in phases. The scoring core came first, then Phases 1 and 2, which are merged to `master`.
+
+**Scoring core (built before Phase 1)**
+- Create teams and players, and put players on a team's roster.
+- Set up a game: pick home and away teams, build both batting orders, and start it.
+- Score pitch by pitch, with an optional pitch location on a strike-zone grid.
+- Record a ball in play: where it landed, the result, and what each runner did.
+- Undo the last thing recorded (a pitch, a whole at-bat, or a substitution).
+- Substitutions: pinch hitter, pinch runner, defensive change, pitching change, courtesy runner.
+- A box score and per-game batting, pitching and fielding stats (as database views).
+
+**Phase 1: tenancy and roles (database)**
+- Leagues own everything: teams, players, seasons, rulesets and games.
+- League and team memberships with roles, invite codes, and row-level security so the database itself enforces who can read and write what.
+
+**Phase 2: accounts and league context (app)**
+- Sign-up, sign-in, and password reset by email.
+- Onboarding for a new user: create a league, or join one with an invite code.
+- An "active league" you work in, remembered per user, with a switcher in Settings.
+- Settings: your display name, Members, Invites, and the league Account screen.
+- Every screen is gated by role: controls you cannot use are hidden, screens you may not use show a "no access" notice, and the game overview shows a "View only" badge when you can look but not score.
+
+**Not built yet** (from the platform spec and the build handoff)
+- **Phase 3, league operations:** screens for editing team colors and coaching staff (the database columns and the `team_staff` table already exist; only the screens are missing), league-level players with per-season rosters and transfers, seasons, a rules editor, and a schedule (postpone, cancel, forfeit), with new games started from the schedule.
+- **Phase 4, scoring depth:** baserunning events between pitches (stolen bases, wild pitches and so on), sac-fly detection, pitch-count and rest-day enforcement, and automatic game end for regulation innings and the mercy rule.
+- **Phase 5, stats and viewers:** season and career stats, standings, leaderboards, a pitcher eligibility board, a live game view, and a Home tab. The Stats tab is a placeholder today.
+- **Phase 6, quality:** automated CI, a README rewrite, and web layout fixes.
+
+## Glossary
+
+Terms are in alphabetical order. Where a term is also a database table, column or code name, that name is given in `code` style.
+
+**Active league.** The league the app is currently working in. Every list (games, teams, players, members) shows only that league's data. It is remembered per user on the device and changed in Settings. See [Architecture](architecture.md).
+
+**Advance reason (`advance_reason`).** Why a runner moved on a play: `hit`, `error`, `fielders_choice`, `forced` or `tag_up`, among others. Every runner row sent to the server carries one.
+
+**At-bat.** In everyday speech, a batter's turn at the plate. In the app, "Score at-bat" and "Confirm at-bat" mean one plate appearance. (Official statistics count "at-bats", AB, more narrowly: walks and hit-by-pitch are not at-bats.)
+
+**Balls and strikes.** The pitch outcomes the umpire calls. Four balls is a walk; three strikes is a strikeout. A foul counts as a strike only until the batter has two strikes. The app records `ball`, `called_strike`, `swinging_strike` and `foul` from buttons; the server also accepts `foul_tip`.
+
+**Ball in play.** A pitch the batter hits into fair territory (or that otherwise ends the at-bat with a play). The scorer marks where it landed, picks the result and confirms what each runner did, on the "Ball in play" screen. Sent with the `record_ball_in_play` function.
+
+**Batted ball type.** How the ball left the bat: ground, line, fly, pop-up or bunt. Stored as `batted_ball_type` (and as `trajectory` on the hit location).
+
+**Batting order (lineup).** The fixed order in which a team's players bat. The app needs at least nine slots and has no maximum. A slot is kept by a player until a substitution replaces them. See also **Lineup slot**.
+
+**Box score.** The summary table of a game: for each player, at-bats, hits, runs batted in, walks and strikeouts; for each pitcher, innings pitched, hits, runs, earned runs, walks, strikeouts and pitches. Built from the `v_batting_stats` and `v_pitching_stats` views.
+
+**Commissioner.** The top role inside one league. Whoever creates a league becomes its commissioner. A league must always keep at least one.
+
+**Count.** The balls and strikes on the current batter, for example "2-1". The app also shows fouls. The server works the count out; the app only displays it.
+
+**Courtesy runner.** A substitute who runs for a player (often the pitcher or catcher) without removing that player from the game. A youth-baseball rule a league may allow (`courtesy_runner_allowed` on the ruleset).
+
+**Current season.** The one season of a league marked `is_current`. New games and new roster entries go into it. A league with no current season cannot start games.
+
+**DH and EH.** Designated hitter (bats for a player who only fields, usually the pitcher) and extra hitter (an extra batter who does not field; youth leagues often allow several). Both are fielding positions in a lineup slot. Only one DH is allowed per lineup; EH may repeat.
+
+**Earned run (ER).** A run the pitcher is held responsible for, as opposed to one that scored because of a fielding error. The pitching view uses a simplified rule: a run is unearned only if the play on which it scored was an error (or carried an error credit). The view's own comments list where this differs from the official rule.
+
+**Event spine (`game_events`).** The append-only log of everything that happens in a game, in order (`seq`): game start, plate-appearance start, pitch, ball in play, substitution, plate-appearance end, inning end, game end. Rows are never deleted, and the only thing ever changed on one is `undone_at`; every other scoring table hangs off an event. Undo marks events rather than deleting them.
+
+**Fielding credit (`fielding_credits`).** Which fielder made a putout, an assist or an error on a play. The table and the fielding view exist, but the app does not record fielding credits yet.
+
+**Fielding position.** Where a player plays: `P`, `C`, `1B`, `2B`, `3B`, `SS`, `LF`, `CF`, `RF`, plus `DH` and `EH`.
+
+**Fielder's choice.** The batter reaches base because the fielders chose to put out another runner instead. The app suggests the runner on the lead forced base as the one put out.
+
+**Force (forced runner).** A runner who must move up because the batter (or the runner behind) needs their base. The app uses forces to suggest runner movement. (Whether a run counts on a third out is decided by the type of play instead: if a groundout, flyout or fielder's choice makes the third out, no run counts.)
+
+**Free base.** The app's name for an intentional walk or a hit-by-pitch (HBP), sent with `record_free_base`. An ordinary walk happens on ball four through `record_pitch`.
+
+**Half-inning (`half_innings`).** One team's turn at bat: the top (visitors bat) or bottom (home team bats) of an inning. It ends after three outs.
+
+**Hit location (spray).** Where a ball in play landed, tapped on a field drawing and stored as `landing_x`/`landing_y` from 0 to 1 across and down the field drawing, with home plate at the bottom centre (`hit_locations`; see [Data model](data-model.md) for a convention gap to settle before spray charts). A spray chart is a map of many of these; spray charts are a later idea, not built.
+
+**Innings pitched (IP).** Shown in baseball notation from outs recorded: 19 outs is "6.1" (six innings and one out), never 6.33.
+
+**Invite code.** A short code that lets someone join a league, or a team in it, with a given role. Staff (and, for their own team, team managers) create invites in Settings > Invites with an expiry and a maximum number of uses, and can revoke them. Redeemed with `redeem_invite`.
+
+**League.** The top-level unit: a group of teams playing each other. A league owns its teams, players, seasons, rulesets, games and members.
+
+**League account (`league_accounts`).** A league's billing contact details. Only the commissioner (and super admin) can see it. There is no payment processing.
+
+**League admin.** A league staff role: runs the league day to day, but cannot touch the league account or commissioners.
+
+**League staff.** Commissioners and league admins (and the super admin). In the code, `canManageLeague` and the database helper `private.is_league_staff`.
+
+**Lineup slot (`lineup_slots`).** One row of a team's starting batting order in one game: batting order number, player and fielding position. Lineups are locked once the game starts; after that, changes are substitutions.
+
+**Membership.** A person's role in a league (`league_memberships`: commissioner, league admin or viewer) or on a team (`team_memberships`: manager, team admin or viewer). The app loads all of a user's memberships with the `my_memberships` function.
+
+**Mercy rule.** A rule that ends a game early when one team leads by a set number of runs after a set inning. A ruleset can store it (`mercy_rule_enabled`, `mercy_run_differential`, `mercy_after_inning`), but the app does not apply it yet (Phase 4).
+
+**On deck, in the hole.** The batter after the current one, and the one after that. Shown on the game overview.
+
+**Outs.** Zero to three per half-inning. The third out ends the half-inning; no run can score on a third out made by a force or by the batter.
+
+**Pitch count and rest rules.** Limits on how many pitches a pitcher may throw in one outing (`max_pitches_per_outing`) and how many days of rest a number of pitches requires (`pitch_count_rest_rules`, a ladder such as "66 or more pitches needs 4 days"). Stored on the ruleset and summarised by the `v_pitcher_workload` view; not enforced yet (Phase 4).
+
+**Pitching appearance (`pitching_appearances`).** One pitcher's stint on the mound in one game, from the event they entered to the event they left. A team has exactly one open appearance at a time: its current pitcher.
+
+**Plate appearance (PA, `plate_appearances`).** One batter's complete turn at the plate, from the first pitch to its result (hit, out, walk, strikeout and so on). It is "open" until the result is recorded.
+
+**Play (`plays`).** What happened on a ball in play (or a walk's forced advances): its type, how many outs it made, and the runner movements under it.
+
+**RBI (runs batted in).** Runs that score because of the batter's plate appearance. The app works it out from the runner rows (none on an error or a double play, at most four).
+
+**Redeem.** Using an invite code to join a league or team.
+
+**Regulation innings.** How many innings a full game lasts in this league (`regulation_innings` on the ruleset, default 6). Stored but not used to end games yet (Phase 4).
+
+**Roster entry (`roster_entries`).** A player's place on one team for one season, with a jersey number and position. Players belong to the league; roster entries put them on a team.
+
+**Ruleset (`rulesets`).** A league's game rules: regulation innings, mercy rule, DH, courtesy runners, continuous batting order, pitch limits and rest rules. Each game will carry a copy (`ruleset_snapshot`); the app sends an empty one today.
+
+**Runner advance (`runner_advances`).** One row per runner on a play: the base they started from (0 is the batter), the base they reached (4 is home, a run), or out. The app suggests these rows and the scorer corrects them.
+
+**Scorer team (`scorer_team_id`).** The team whose staff may score a game, for both sides. It defaults to the home team. League staff may always score.
+
+**Season (`seasons`).** A league's season, such as "Spring 2026". Rosters and games belong to a season. See **Current season**.
+
+**Soft delete (`deleted_at`).** Eight tables (leagues, rulesets, seasons, teams, team staff, players, roster entries and games) are never emptied: a row is "deleted" by setting `deleted_at`. The app's own list queries skip such rows, but the database's access rules and the stats views do not yet, which is a known gap (see [Data model](data-model.md)). This keeps game history intact.
+
+**Substitution (`substitutions`).** Replacing a player during a game: pinch hitter, pinch runner, defensive change, pitching change or courtesy runner (the database also knows `re_entry`, which the app does not offer). Sent with the `substitute` function and recorded as an event, so it can be undone.
+
+**Super admin.** The platform operator, flagged on the profile (`is_super_admin`). Can do everything in every league. Can only be set directly in the database.
+
+**Team.** A team in a league, with a name and an optional short name. Teams have members (manager, team admin, viewer) and a roster per season.
+
+**Team admin.** A team role for the scorer: lineups, substitutions and scoring for the team's games, but no team or roster edits.
+
+**Team manager.** A team role: the team's details, roster, lineups and scoring, and invites to the team.
+
+**Undo (`undone_at`).** Takes back the last thing recorded in a game: a pitch, a whole at-bat, an inning-ending play together with the inning change, or a substitution. Nothing is deleted: the events are stamped with `undone_at`, and every view ignores stamped events. Sent with `undo_last`.
+
+**View only.** The label the app shows on a screen the user may look at but not change, for example a game they cannot score. The database refuses the writes anyway; the label just explains why the controls are missing.
+
+**Viewer.** A read-only role, at league or team level.
+
+**Walk (base on balls).** The batter goes to first after four balls. An intentional walk is awarded without pitches. Both force runners up a base when needed.
+
+## Sources
+
+- `docs/superpowers/specs/2026-10-23-mllb-platform-design.md` (personas, phases)
+- `docs/superpowers/specs/2026-10-16-frontend-scoring-core-design.md` (scoring core)
+- `docs/HANDOFF.md` (what is done and what is next)
+- `src/lib/game-state.ts`, `src/lib/advances.ts`, `src/lib/substitution.ts`, `src/lib/lineup.ts`, `src/lib/format.ts`, `src/lib/permissions.ts`, `src/lib/memberships.ts`, `src/lib/invites.ts`
+- `src/app/game/[id]/pitch.tsx`, `src/app/game/[id]/in-play.tsx`, `src/app/(tabs)/stats.tsx`
+- `supabase/migrations/20260918000100_identity_rules_org.sql` (rulesets)
+- `supabase/migrations/20260918000300_event_spine.sql`, `supabase/migrations/20260918000400_play_resolution.sql`, `supabase/migrations/20260918000500_stats_views.sql`
+- `supabase/migrations/20261023000100_league_tenancy_schema.sql`, `supabase/migrations/20261023000300_league_membership_rpcs.sql`

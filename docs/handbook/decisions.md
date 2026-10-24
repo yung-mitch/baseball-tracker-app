@@ -1,0 +1,190 @@
+# Decision log
+
+Last verified: 2026-10-24 against 77aa0fc (+ handbook review fixes)
+
+This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
+
+Each entry has a number, date, status (**Active**, **Superseded by D-n**, or **Revisit in Phase n**), the decision, why, and the trade-off. Add new entries at the bottom, and never renumber. When a decision is reversed, mark the old entry *Superseded* and add a new entry rather than deleting it.
+
+Dates are when the decision took effect in the repository: the commit or migration that introduced it (or, for the early database decisions, the design spec). Sources for the early entries are the design specs in `docs/superpowers/specs/`, the git history, and the build ledgers: per-phase progress notes that the build process keeps locally in `.superpowers/sdd/` and does not commit. See [Sources](#sources).
+
+## Data and backend
+
+### D-1 · Supabase (Postgres) as the backend
+*2026-09-14 · Active*
+**Decision:** use Supabase for the database, auth and API, run locally in Docker through the Supabase CLI.
+**Why:** a real relational database for a rules-heavy domain, built-in auth, an instant API, and row-level security for multi-tenant access. All of it runs locally for development and tests.
+**Trade-off:** business rules live partly in SQL, which needs SQL skills and pgTAP tests.
+
+### D-2 · An append-only event log for games (the "event spine")
+*2026-09-18 · Active*
+**Decision:** everything that happens in a game is an inserted row in `game_events` with a per-game sequence number. Each event's details go in a typed table joined 1:1 (pitches, plays, substitutions, and so on).
+**Why:**
+- A total order per game makes replay and undo simple.
+- Real columns and foreign keys give integrity and fast stats.
+- An append-only log can't conflict when two devices sync.
+
+**Trade-off:** more tables than one JSON blob, and stats must be derived rather than stored.
+
+### D-3 · Undo marks events; it never deletes them
+*2026-09-18 · Active*
+**Decision:** undo sets `undone_at` on an event. Every view and calculation ignores undone events.
+**Why:** scorers mistap constantly, and the full log stays for audit and for answering "why does this box score look wrong?".
+**Trade-off:** every query must remember to filter `undone_at is null`.
+
+### D-4 · Built for offline from the start
+*2026-09-18 · Active (the offline client itself is not built yet)*
+**Decision:**
+- Primary keys are client-generated UUIDs.
+- Mutable tables use soft delete (`deleted_at`) and `updated_at`.
+- Mutable rows resolve conflicts as last-write-wins.
+
+**Why:** a device with no signal at a ballfield must still create records that never collide.
+**Trade-off:** no serial IDs, and soft-deleted rows must be filtered everywhere.
+
+### D-5 · Statistics are SQL views, not stored totals
+*2026-09-18 · Active*
+**Decision:** derive box scores and stats from the event log with views.
+**Why:** there is one source of truth, and if a scoring rule was wrong the stats fix themselves once it's corrected.
+**Trade-off:** the views get heavier as data grows, and may need materialising later (Phase 5).
+
+### D-6 · Categorical columns are `text` with CHECK constraints, not enums
+*2026-09-18 · Active*
+**Why:** adding a value is a plain migration, and text maps cleanly onto an offline client.
+**Trade-off:** typos are caught by the CHECK constraint, not by the type system.
+
+### D-7 · Pitches record outcome and zone location only
+*2026-09-18 · Active*
+**Why:** a single volunteer scorer can't know pitch type or velocity.
+**Trade-off:** no pitch-type analytics.
+
+### D-8 · Rulesets are configurable per league
+*2026-09-18 · Active*
+**Why:** one app serves youth, high school and adult play: regulation innings, mercy rule, and pitch-count and rest rules.
+**Trade-off:** rule logic must read the ruleset rather than hard-code numbers. Enforcement comes in Phase 4.
+
+### D-9 · Scoring goes through server functions (RPCs), and the server derives game state
+*2026-10-16 · Active*
+**Decision:** the app records pitches, plays, undos and substitutions by calling Postgres functions. `get_game_state` returns the score, count, runners and upcoming batters.
+**Why:**
+- Each action is one transaction.
+- Server-side rules can't be bypassed.
+- The client never has to replay events itself.
+
+**Trade-off:** scoring logic lives in PL/pgSQL and is tested with pgTAP.
+
+## Tenancy and permissions
+
+### D-10 · Multi-league tenancy, with per-role row-level security
+*2026-10-23 · Active. Supersedes the original single-owner model.*
+**Decision:**
+- Every league-owned row carries `league_id`.
+- Access comes from league and team memberships, checked by `private.*` security-definer helper functions inside RLS policies.
+- The original `owner_id = auth.uid()` model was removed.
+
+**Why:** the product became a whole-league platform with six personas (see [Permissions](permissions.md)).
+**Trade-off:** the policies are more complex, so they're covered by a pgTAP permission matrix.
+
+### D-11 · The database is the authority; the app only hides or disables controls
+*2026-10-23 · Active*
+**Why:** a client can always be bypassed. `src/lib/permissions.ts` mirrors the DB helpers purely so the UI doesn't offer actions that will fail.
+**Trade-off:** each rule exists twice, in SQL and in TypeScript, and they must be kept in step. [Permissions](permissions.md) maps each pair.
+
+### D-12 · Scoring authority belongs to one team per game
+*2026-10-23 · Active*
+**Decision:** each game has a `scorer_team_id`, the home team by default. That team's staff, plus league staff, record events for both sides. Each team's staff edits its own pre-game lineup.
+**Why:** one official scorebook per game, as on paper.
+
+### D-13 · People join by invite code; any signed-in user can create a league
+*2026-10-23 · Active*
+**Decision:** a new league's creator becomes its commissioner. Super admin is a database flag that only SQL or the service role can set. There is no impersonation.
+
+### D-14 · Billing is a permission area only
+*2026-10-23 · Active*
+**Decision:** commissioners edit billing contact fields. `plan` and `status` are read-only to them and writable by super admin only. There is no payment processor yet.
+
+### D-15 · Non-staff managers roster only into the current season
+*2026-10-24 · Active · Revisit in Phase 3*
+**Decision:** a team manager can add players only to the league's current season, and can edit a player only through an active, current-season roster entry.
+**Why:** this closes a hole where a manager could gain edit rights over another team's player by rostering them in another season.
+**Trade-off:**
+- Managers can't prepare next season's roster; staff can.
+- Deactivating a player's entry, or moving to a new current season, removes the manager's edit rights until the player is re-rostered.
+
+Phase 3's seasons work must design for this.
+
+## App
+
+### D-16 · Expo with expo-router, one codebase for iOS, Android and web
+*2026-09-14 · Active*
+**Why:** one TypeScript codebase across all three platforms. File-based routing gives deep links for free.
+**Trade-off:** Expo APIs change between SDKs, so we always check the versioned docs (`AGENTS.md`).
+
+### D-17 · React Query for all server state, with no global store
+*2026-10-16 · Active*
+**Decision:**
+- Query keys for league data put the league id **second**, after the name of the data: `['teams', leagueId]`, never `[leagueId, 'teams']`. The position matters. When the active league changes, `LeagueProvider` removes every query whose second key element is the old league id, so a key with the id anywhere else would survive the switch and show one league's data in the next.
+- The cache is cleared on sign-out and when the signed-in user changes.
+- Queries refetch when the app returns to the foreground.
+
+**Why:** server data is the state that matters, and React Query handles caching and invalidation well.
+
+### D-18 · The active league lives in a context and is remembered per user
+*2026-10-23 · Active*
+**Decision:** `LeagueProvider` loads the user's memberships, keeps the active league in AsyncStorage under `mllb.activeLeague.<userId>`, and falls back to the first league. Switching league clears league-scoped queries and resets the tabs.
+
+### D-19 · A session is stored encrypted on native (LargeSecureStore)
+*2026-09-14 · Active*
+**Why:** Secure Store's roughly 2 KB value limit can't hold a session. Keeping an AES key in Secure Store and the encrypted session in AsyncStorage gives both the capacity and the protection.
+
+### D-20 · Password reset uses PKCE, and the app handles the link itself
+*2026-10-24 · Active. Supersedes an interim implicit-flow version.*
+**Decision:**
+- The Supabase client uses `flowType: 'pkce'`.
+- A reset email links to `/reset-password?code=…`. The app exchanges the code only:
+  - on the device that requested the reset, which holds the verifier;
+  - when nobody is signed in;
+  - once per link.
+- No session is ever built from tokens in a URL.
+- Error wording is fixed and never copied from the link.
+
+**Why:**
+- The earlier implicit flow put live tokens in the URL, so a crafted link could sign someone into an attacker's account.
+- PKCE closes that by design, and needs far less defensive code.
+- The product owner asked for the robust fix over incremental patches.
+
+**Trade-off:**
+- Only the most recent reset email works, and only on the device where it was requested. Opening an older email also spoils the newest one.
+- auth-js 2.116 supports several pending resets only behind an experimental flag, which we chose not to enable.
+
+### D-21 · The app owns all auth deep links (`detectSessionInUrl: false`)
+*2026-10-24 · Active*
+**Why:** one code path on every platform, with every check in our own tested code.
+**Note:** if email confirmations are turned on, sign-up links will also carry `?code=` and need a handler. None exists yet.
+
+## Process
+
+### D-22 · Build phase by phase with test-first subagent development, reviewed per task and per phase
+*2026-10-23 · Active*
+**Decision:**
+- Each phase gets a spec and a plan (`docs/superpowers/`).
+- Each task is built test-first and reviewed for spec compliance and quality.
+- Each phase gets a whole-branch review and one fix wave.
+- Decisions taken on the owner's behalf are recorded as rulings and reported.
+
+### D-23 · Local branches only, for now
+*2026-10-23 · Active*
+**Decision:** there is no git remote yet, so phases are local branches merged into `master` by the product owner. GitHub CI is planned for Phase 6.
+
+### D-24 · Documentation moves with the code
+*2026-10-24 · Active*
+**Decision:** this handbook is updated in the same change as the code it describes. A Jest test fails when a migration, a public DB function or a public view isn't documented. See the [README](README.md).
+**Why:** it keeps comprehension debt low as features pile up. The plan is to move the handbook to a wiki or Confluence later.
+
+## Sources
+
+- `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions
+- The git history of the repository: commit dates for the entries above
+- `supabase/migrations/`: the database decisions as executable SQL (for example D-10 to D-15)
+- `src/lib/supabase.ts`, `src/lib/league-context.tsx`, `src/lib/query-client.tsx`, `src/lib/recovery-links.ts`, `src/lib/permissions.ts`: the app decisions in code
+- `docs/HANDOFF.md`: the current build status and the rulings recorded for each phase

@@ -1,0 +1,85 @@
+# Tech stack
+
+Last verified: 2026-10-24 against 77aa0fc (+ handbook review fixes)
+
+MLLB is one TypeScript codebase. It runs on iOS, Android and the web, and talks to a Supabase backend. This page lists what we are built on and what each piece is for. The reasons behind the bigger choices are in the [Decision log](decisions.md).
+
+## At a glance
+
+```mermaid
+flowchart LR
+  subgraph Client["Expo app (iOS, Android, web)"]
+    UI["Screens: expo-router + React Native"]
+    RQ["React Query cache"]
+    SB["supabase-js client"]
+    UI --> RQ --> SB
+  end
+  subgraph Supabase["Supabase (local: Docker via Supabase CLI)"]
+    Auth["Auth (GoTrue)"]
+    API["PostgREST API"]
+    PG[("Postgres 17: RLS policies, RPC functions, stats views")]
+    API --> PG
+    Auth --> PG
+  end
+  SB -->|"sign-in, reset (PKCE)"| Auth
+  SB -->|"table reads/writes, RPC calls"| API
+```
+
+## Client
+
+| Piece | Version | What it's for |
+|---|---|---|
+| Expo SDK | 57 (`expo ~57.0.30`) | App runtime, build tooling and native modules. **Always read the SDK 57 docs** before using an Expo API: https://docs.expo.dev/versions/v57.0.0/ (required by `AGENTS.md`; APIs changed between SDKs). |
+| React Native | 0.86 | Native UI primitives. The web build uses `react-native-web`. |
+| React | 19.2, with the **React Compiler** on (`app.json` → `experiments.reactCompiler`) | UI. The compiler memoises for us, so manual `useMemo`/`useCallback` is rarely needed. |
+| expo-router | 57 | File-based routing in `src/app/`. Typed routes are on. Uses `Stack.Protected` for auth/onboarding gates and NativeTabs (`expo-router/unstable-native-tabs`) for the tab bar. |
+| TanStack React Query | v5 | All server data: fetching, caching, mutations and invalidation. There is no other global store. |
+| supabase-js | 2.116 (auth-js 2.116) | Talks to Supabase Auth and the database API. Configured with the **PKCE** auth flow and `detectSessionInUrl: false`; the app handles auth links itself. |
+| expo-secure-store + AsyncStorage + aes-js | — | `LargeSecureStore` (`src/lib/supabase.ts`) keeps the session on native. Secure Store caps each value at about 2 KB, so it holds only a random AES-256 key, and the encrypted session lives in AsyncStorage. The web uses supabase-js's default storage. |
+| react-native-get-random-values | 1.11 | A secure random source for the AES key and for client-generated UUIDs (`src/lib/ids.ts`). |
+| expo-linking | 57 | Builds and receives deep links: the password-reset redirect, and the app scheme `baseballscoringapp`. |
+| react-native-svg | 15 | The strike zone, field and diamond graphics used in scoring. |
+| expo-clipboard | 57 | Copying invite codes. |
+| Others from the Expo template | matching SDK 57 (for example Reanimated 4.5, gesture handler 2.32, screens 4.26, safe-area 5.7) | Splash screen, status bar, symbols, image, fonts, gesture handler, Reanimated, screens and safe-area. |
+
+## Backend
+
+| Piece | Version | What it's for |
+|---|---|---|
+| Supabase CLI | 2.122 when last checked, run with `npx supabase`. **Not pinned** in `package.json`, so `npx` may resolve a different version on another machine. | Runs the whole backend locally in Docker; applies migrations, seeds and pgTAP tests; generates TypeScript types. |
+| Postgres | 17 (`supabase/config.toml`) | The system of record. **The database is the authority on permissions**: row-level security (RLS) policies, `private.*` helper functions and RPC functions enforce every rule. See [Permissions](permissions.md). |
+| Supabase Auth | bundled | Email and password accounts, sign-up, and password reset by email (PKCE). Email confirmations are off locally. |
+| PostgREST | bundled | The HTTP API that supabase-js calls for table access and `rpc()` calls. |
+| Mailpit | bundled (local only) | Catches outgoing auth emails locally: http://127.0.0.1:54324 |
+
+Local ports: API 54321, DB 54322, Studio 54323, Mailpit 54324.
+
+## Tooling and tests
+
+| Tool | What it's for |
+|---|---|
+| TypeScript 6 (strict) | Type checking: `npx tsc --noEmit`. Path alias `@/` → `src/`. |
+| ESLint 9 + `eslint-config-expo` | Linting: `npm run lint`. |
+| Jest 29 + `jest-expo` + React Native Testing Library | Unit tests for pure logic and render tests for screens: `npm test`. `jest.setup.js` swaps in the AsyncStorage mock. |
+| pgTAP (via `npx supabase test db`) | Database tests in `supabase/tests/`, including the permission matrix for every persona. |
+| Node.js | v24. On Windows, if an MSI upgrade fails (error 1603), install the ZIP build instead. |
+
+How to run all of it is on the [Testing](testing.md) page.
+
+## Generated code
+
+- `src/lib/database.types.ts` is **generated**. Don't edit it by hand. Regenerate it after any migration:
+  `npx supabase gen types typescript --local > src/lib/database.types.ts`
+- Known gap: the generator can't tell when a function's returned columns can be null. For `league_members`, the corrected type `LeagueMember` (`email`, `league_role` and `display_name` nullable) is defined in `src/lib`. Use that, not the generated row type.
+
+## Environment and configuration
+
+- `.env.development` holds `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` for the local stack. `.env.example` shows the shape. `.gitignore` covers only `.env` and `.env*.local`, so `.env.development` is not ignored: commit it only while it holds the public local demo values (the product owner decides), and keep a hosted project's keys in a git-ignored `.env.local`. **Never commit real project keys.**
+- `supabase/config.toml` is the local backend configuration. The auth redirect allow-list holds exact URLs only. Developers add their own LAN or tunnel Expo URL locally and don't commit it. A hosted project must never list `exp://` URLs.
+- `app.json`: scheme `baseballscoringapp`, typed routes on, React Compiler on.
+
+## Sources
+
+- `package.json`, `app.json`, `tsconfig.json`, `eslint.config.js`, `jest.setup.js`
+- `src/lib/supabase.ts`, `src/lib/query-client.tsx`, `src/lib/ids.ts`
+- `supabase/config.toml`

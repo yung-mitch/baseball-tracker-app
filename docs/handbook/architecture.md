@@ -1,0 +1,371 @@
+# Architecture
+
+Last verified: 2026-10-24 against 77aa0fc (+ handbook review fixes)
+
+This page explains how the MLLB app is put together: the parts of the system, where code lives, how screens are routed, how state flows, and how the main features work end to end. Terms such as "plate appearance" or "scorer team" are defined on the [Overview and glossary](overview.md) page. Tables and database functions are described on the [Data model](data-model.md) page, and who may do what on the [Permissions](permissions.md) page.
+
+## The shape of the system
+
+MLLB is one Expo app (iOS, Android and web from the same code) talking straight to one Supabase project. There is no server of our own in between.
+
+```mermaid
+flowchart LR
+  subgraph Device["Expo app: iOS, Android, web"]
+    UI["Screens: expo-router"]
+    RQ["React Query cache"]
+    SB["supabase-js client"]
+    UI --> RQ --> SB
+  end
+  subgraph Supabase
+    Auth["Auth: sign-in, sessions, reset email"]
+    REST["PostgREST: tables, views, RPCs over HTTP"]
+    subgraph PG["Postgres"]
+      RLS["Row-level security policies"]
+      RPC["Functions (RPCs): scoring, invites, memberships"]
+      Views["Stats views"]
+    end
+  end
+  SB -- "session, password reset" --> Auth
+  SB -- "select / insert / rpc" --> REST
+  REST --> RLS
+  REST --> RPC
+  REST --> Views
+```
+
+**The database is the authority.** Every business rule that matters lives in Postgres:
+
+- **Who may do what** is enforced by row-level security (RLS) policies built on helper functions in a `private` schema (for example `private.can_score_game`). The app's own permission checks only decide which buttons to show.
+- **Scoring rules** live in database functions called as RPCs: `start_game`, `record_pitch`, `record_free_base`, `record_ball_in_play`, `undo_last`, `substitute` and `end_game`. They run as the caller (`security invoker`), so RLS still decides whether that person may score the game.
+- **Game state is derived on the server.** `get_game_state` replays the game's events and returns the score, inning, outs, count, runners and the next three batters as one JSON object. Every scoring RPC returns this same object, so the app never replays events itself.
+- **Membership changes** (create a league, redeem or revoke an invite, change a role) are `security definer` functions with their own checks, because they must write rows the caller could not write directly.
+
+The app's job is to collect input, show the server's state, and make good suggestions (for example, which runners probably advanced on a single). The few rules the app does apply itself, such as cancelling a run that would score on a third out, are applied before sending; the server still refuses anything impossible.
+
+## Code map
+
+### Top-level folders
+
+| Folder | What goes there |
+|---|---|
+| `src/app/` | Screens, one file per route (expo-router file-based routing). Layout files (`_layout.tsx`) define navigators and gates. |
+| `src/components/` | Reusable UI: scoring widgets (`StrikeZone`, `Field`, `Diamond`, `Scoreboard`, `CountBadge`, `RunnerRow`, `BattingOrderList`, `BoxScoreTables`), the lineup editor, role-gating UI (`role-ui.tsx`), league forms (`league/`), and the shared primitives in `ui.tsx`. |
+| `src/components/__tests__/` | Screen and component tests (Jest with React Native Testing Library). |
+| `src/lib/` | Everything that is not a screen: the Supabase client, auth, league context, permissions, data-access hooks, and pure logic. |
+| `src/lib/__tests__/` | Unit tests for `src/lib`, including the handbook check (`handbook.test.ts`). |
+| `src/hooks/` | Small React hooks: theme and color scheme, sign-out, and the tab reset on league switch. |
+| `src/constants/theme.ts` | Design tokens: `Colors` (light and dark), `Fonts`, `Spacing`, `MaxContentWidth`. |
+| `src/test/personas.ts` | Role fixtures for screen tests (viewer, team admin, manager, league admin, commissioner). |
+| `supabase/migrations/` | The database schema as SQL, applied in file-name order. |
+| `supabase/tests/` | Database tests (pgTAP). |
+| `supabase/seed.sql` | Demo data for local development. |
+| `docs/` | This handbook, the design specs and plans, and the build handoff. |
+
+### `src/lib` modules by role
+
+**Supabase client and auth**
+
+| Module | Purpose |
+|---|---|
+| `supabase.ts` | The one typed Supabase client, its session storage (`LargeSecureStore` on native) and the PKCE settings. |
+| `database.types.ts` | Types generated from the database schema. |
+| `auth.tsx` | `AuthProvider` / `useSession`: the session, sign-in, sign-up, password reset, sign-out, and clearing the cache when the user changes. |
+| `auth-redirect.ts` | Reads a password-reset link: is it the `/reset-password` route, and does it carry a `?code=` or an error. |
+| `recovery-links.ts` | Uses a reset link safely: the checks before exchanging the code, the handled-link memory, the timeout, and the fixed error wording. |
+| `auth-validation.ts` | Form checks for email, password and display name. |
+| `route-gate.ts` | The pure decision of which part of the app the root layout shows. |
+
+**League context and permissions**
+
+| Module | Purpose |
+|---|---|
+| `league-context.tsx` | `LeagueProvider` / `useLeague`: the user's memberships, the active league, switching, and dropping the old league's cache. |
+| `memberships.ts` | Types and parsing for `my_memberships`, picking the active league, and the storage key. |
+| `permissions.ts` | `computePermissions` (pure) and `usePermissions`: a client-side mirror of the role rules. |
+| `league-nav.ts` | Pure helper that works out the tab reset after a league switch. |
+| `season.ts` | The active league's current season (`useCurrentSeason`) and `requireSeasonScope` for writes. |
+
+**Data access (React Query hooks)**
+
+| Module | Purpose |
+|---|---|
+| `query-client.tsx` | The single `QueryClient` and the app-focus wiring. |
+| `games-api.ts` | The games list (`useGames`) and its sort order. |
+| `game-api.ts` | One game: create and start, game state, teams, game roster, scoring writes, undo, substitutions, box score, end game. |
+| `roster-api.ts` | Teams and current-season rosters; create team, create player. |
+| `league-api.ts` | Create league, redeem invite, profile, members, invites, league account. |
+| `new-game-store.tsx` | In-memory draft of the new-game flow (teams and lineups), shared by its screens. |
+
+**Pure logic (unit tested, no I/O)**
+
+| Module | Purpose |
+|---|---|
+| `invites.ts` | Invite status, expiry, uses, which scopes and roles the caller may issue or revoke. |
+| `members.ts` | Grouping members and deciding which role actions to offer on each row. |
+| `league-settings.ts` | Role labels, which Settings sections to show, friendly error text, account form clean-up. |
+| `league-onboarding.ts` | League name and time zone checks, invite code normalisation, error text. |
+| `lineup.ts` | Batting-order validation: at least nine slots, no player twice, no fielding position repeated (except EH, which may repeat), a pitcher (P) present, and batting orders running 1, 2, 3 with no gaps. |
+| `format.ts` | Innings-pitched notation. |
+| `coords.ts` | Turning taps into strike-zone and field coordinates. |
+| `ids.ts` | Client-generated UUIDs, so inserts can be retried safely. |
+| `confirm.ts` | A destructive-action confirm that works on native and web. |
+
+**Scoring logic**
+
+| Module | Purpose |
+|---|---|
+| `game-state.ts` | The `GameState` type, a strict parser for `get_game_state`'s JSON, and labels ("Top 3rd", "Runners on first and third"). |
+| `advances.ts` | Suggested runner movement for each result, the third-out rule, double/triple play detection, RBI, and checks before sending. |
+| `substitution.ts` | Substitution types, which players may come in, when the form can be sent, and plain-language errors. |
+| `box-score.ts` | Splits stat rows into the two teams' box scores. |
+| `scoring-errors.ts` | The scoring timeout (15 s) and the "check the count before trying again" wording. |
+
+### Conventions
+
+- **Imports use the `@/` alias** for `src/` (set in `tsconfig.json`), for example `import { supabase } from '@/lib/supabase'`.
+- **UI primitives come from `src/components/ui.tsx`**: `PrimaryButton`, `SecondaryButton`, `HeaderButton`, `TextField`, `ChipGroup`, `FormScreen`, `EmptyState`, `LoadingState`, `ListError`, `ErrorText`, `StaleDataBanner`, and `MIN_TOUCH` (44 pt minimum touch target). Text and backgrounds use `ThemedText` and `ThemedView`.
+- **Colors and spacing come from theme tokens** in `src/constants/theme.ts`, read through `useTheme()`; screens do not hard-code colors.
+- **Pure logic goes in `src/lib/*.ts`** with its tests in `src/lib/__tests__/`. Screens stay thin and call those functions.
+- **Screen tests live in `src/components/__tests__/`**, even for screens under `src/app/`, and use the personas in `src/test/personas.ts` to check role gating.
+
+## Routing
+
+The app uses expo-router: each file under `src/app/` is a route, and each `_layout.tsx` wraps the routes in its folder. Folder names in parentheses, such as `(tabs)`, group routes without adding to the URL.
+
+| Route | What it is |
+|---|---|
+| `_layout.tsx` | Root layout: providers, splash screen, and the gate that picks which part of the app is reachable. |
+| `index.tsx` | Redirects to `/games`. |
+| `(auth)/sign-in`, `(auth)/sign-up`, `(auth)/forgot-password` | The signed-out screens. |
+| `reset-password.tsx` | Choose a new password after opening a reset link. |
+| `onboarding/` (`index`, `create-league`, `join`) | For a signed-in user in no league: create one, or join with an invite code. |
+| `(tabs)/` | The four bottom tabs (native tabs). |
+| `(tabs)/games/` | Stack: `index` (games list, "+" for league staff). |
+| `(tabs)/rosters/` | Stack: `index` (teams), `team/[id]` (a team's roster), `new-team` and `new-player` (modals). |
+| `(tabs)/stats.tsx` | Placeholder ("Stats are coming soon"). |
+| `(tabs)/settings/` | Stack: `index` (profile, league card, league switcher, links), `members`, `invites`, `account`. |
+| `new-game/` | Modal stack: `teams` → `lineup-away` → `lineup-home` → `confirm`, plus `new-player`. League staff only. |
+| `game/[id]/` | Stack for one game: `index` (overview), `pitch`, `in-play`, `box-score`, `substitutions`. |
+| `league/` (`create`, `join`) | Create or join another league, for users who already have one (opened from Settings). |
+
+### The root gate
+
+The root layout computes one value with `routeGate()` (`src/lib/route-gate.ts`) and uses it to switch `Stack.Protected` groups on and off. A route in a group whose guard is false cannot be reached; expo-router sends the user to the first reachable screen.
+
+```mermaid
+flowchart TD
+  A["App opens or state changes"] --> B{"Reset link being handled?"}
+  B -- yes --> R["recovery: reset-password screen"]
+  B -- no --> C{"Stored session still loading?"}
+  C -- yes --> L["loading: splash screen stays up"]
+  C -- no --> D{"Signed in?"}
+  D -- no --> S["signed-out: sign-in, sign-up, forgot-password"]
+  D -- yes --> E{"Memberships still loading?"}
+  E -- yes --> L
+  E -- no --> F{"Has an active league?"}
+  F -- yes --> P["app: tabs, game, new-game, league"]
+  F -- no --> G{"Memberships failed to load?"}
+  G -- yes --> X["error: MembershipsError with Retry and Sign out"]
+  G -- no --> O["onboarding: create or join a league"]
+```
+
+Points worth knowing:
+
+- **A reset link wins over everything**, so neither onboarding nor the tabs can appear before the new password is chosen.
+- **The splash screen stays up** until the first decision is not "loading", so nobody sees a flash of the wrong screen. A later loading state (a sign-in, a Retry) shows a spinner instead.
+- **A failed background refresh does not block the app** when a league is already in hand. Only a user with no league and a failed load sees the error screen, which is never routed past silently.
+- **A super admin with no league** gets onboarding like anyone else.
+
+### Tabs and nested stacks
+
+`(tabs)/_layout.tsx` uses `NativeTabs` from `expo-router/unstable-native-tabs`: the platform's own tab bar, with SF Symbols on iOS and Material icons on Android. The tabs are Games, Rosters, Stats and Settings. Games, Rosters and Settings each have their own native stack, so they can push screens and show a header.
+
+Native tabs keep each tab's stack when you switch tabs. That is a problem after a league switch: a team from the old league could still be open in Rosters. `useResetTabsOnLeagueSwitch` (called in the tabs layout) watches the active league id and, when it changes, resets the tab navigator so every tab is back at its root screen and the focused tab stays focused. The reset state is worked out by the pure `tabsResetTarget` in `src/lib/league-nav.ts`.
+
+### The new-game flow
+
+`new-game/_layout.tsx` checks `canManageLeague` first. Only league staff may insert games (the `games_insert` policy), so everyone else sees a "You can't start games" notice instead of the flow. For staff, a `NewGameProvider` holds the draft while the user picks the two teams, builds the away and home lineups (`lineup-editor.tsx`), and reviews them on `confirm`. Confirm calls `useStartGame`, then replaces the modal with the new game's overview.
+
+### The game screens
+
+- **Overview (`game/[id]/index`)**: scoreboard, situation (inning, outs, count, runners), the batting order with now batting, on deck and in the hole, and buttons for Score at-bat, Box score, Substitutions and End game. Scoring buttons only show to someone who may score; otherwise a "View only" badge shows. A game of another league than the active one gets a note saying so.
+- **Pitch (`pitch`)**: optional zone tap, then Ball, Called strike, Swing and miss, Foul or In play; Undo, Hit by pitch and Intentional walk below. When an at-bat ends, a short result banner shows and the screen returns to the overview.
+- **Ball in play (`in-play`)**: field tap (or skip), result, batted ball type, and one row per runner; "Confirm at-bat" sends it and goes back to the overview.
+- **Substitutions (`substitutions`)** and **Box score (`box-score`)**.
+
+`pitch`, `in-play` and `substitutions` are wrapped in `ScoringGuard` (`src/components/role-ui.tsx`), so opening them by a deep link without scoring rights shows a read-only notice, never the controls.
+
+## Providers and state
+
+The root layout nests the providers in this order, outermost first:
+
+1. `AuthProvider` (`src/lib/auth.tsx`): the session and the password-reset state.
+2. `AppQueryClientProvider` (`src/lib/query-client.tsx`): the React Query cache.
+3. `LeagueProvider` (`src/lib/league-context.tsx`): memberships and the active league. It needs both the session and the query client, so it sits inside both.
+4. `ThemeProvider` (from expo-router): light or dark navigation theme.
+5. `RootNavigator`: the gate and the root stack.
+
+The new-game flow adds its own `NewGameProvider` inside `new-game/_layout.tsx`.
+
+There is no global state store. Server data lives in the React Query cache; session state lives in `AuthProvider`; the active league lives in `LeagueProvider`; everything else is local component state.
+
+### React Query conventions
+
+- **One client.** `queryClient` is a module singleton, not created inside the provider, so `AuthProvider` (which sits above the provider) can clear it. Defaults: `retry: 1`, `staleTime: 30_000` (30 seconds).
+- **League-scoped keys.** Any query that belongs to a league puts the league id second: `['teams', leagueId]`, `['players', leagueId, teamId]`, `['games', leagueId]`, `['season', leagueId]`, `['members', leagueId]`, `['invites', leagueId]`, `['account', leagueId]`. When the active league changes, `LeagueProvider` removes every query whose second key part is the old league id.
+- **Keys that are not league-scoped.** `['memberships']`, `['profile', userId]`, and the per-game keys (`['game-state', gameId]`, `['game-teams', gameId]`, `['game-players', gameId]`, `['box-score', gameId]`, `['lineup', gameId, …]`) do not depend on the active league.
+- **Invalidation after writes.** Mutations invalidate the keys they affect. Scoring writes put the returned game state straight into `['game-state', gameId]` and then invalidate the game state, the games list (`['games']`, every league) and the box score; undo also refreshes the lineups and the game roster. A substitution refreshes the game state, box score, lineups and game roster, but not the games list.
+- **Refetch on return to the app.** On native, an `AppState` listener tells React Query's `focusManager` when the app comes to the foreground, so stale queries (above all the memberships, which every permission comes from) refetch. The web build keeps React Query's own window-focus listener.
+- **The cache is cleared** on sign-out, when the session ends any other way, and when a different user signs in without a sign-out in between. Nothing cached for one user is shown to the next.
+
+### The active league
+
+- `LeagueProvider` loads the user's leagues and roles with the `my_memberships` RPC (only while signed in).
+- The chosen league id is stored per user in AsyncStorage under `mllb.activeLeague.<userId>`. Storage is read and written only in effects and event handlers, never while rendering, so the static web render never touches it.
+- `pickActiveLeague` chooses the stored league if the user is still in it, otherwise the first league by name. A league picked before it appears in the memberships list (just after a create or join) is remembered and takes effect once the refreshed list includes it; until then the current league stays active.
+- `setActiveLeague` switches; `refresh` refetches the memberships and throws if that fails.
+
+### `usePermissions`
+
+`usePermissions()` runs the pure `computePermissions(activeLeague, isSuperAdmin)` and returns booleans and checks such as `canManageLeague`, `canManageAccount`, `canManageRoster(teamId)`, `canScoreGame(game)`, `canEditLineup(game, teamId)` and `canInviteTo(scope)`. It mirrors the database helpers so screens can hide what the user cannot do. It is not a security boundary: the database checks every write again. Detail is on the [Permissions](permissions.md) page.
+
+## Key flows end to end
+
+### Sign-up
+
+1. `(auth)/sign-up.tsx` checks the form with `validateSignUp` (`auth-validation.ts`).
+2. `signUp` in `auth.tsx` calls `supabase.auth.signUp` with the display name in the user metadata.
+3. A database trigger (`handle_new_user`) creates the user's profile and copies the display name into it.
+4. Email confirmations are off (`supabase/config.toml`), so a session comes back at once. The auth listener stores it, `LeagueProvider` finds no leagues, and the gate shows onboarding. If confirmations were turned on, the screen would show "check your email" instead; the link handler for that does not exist yet.
+
+### Sign-in
+
+1. `(auth)/sign-in.tsx` calls `signIn`, which calls `supabase.auth.signInWithPassword`.
+2. `onAuthStateChange` in `AuthProvider` sets the session (and clears the cache if it belongs to another user).
+3. `LeagueProvider` fetches memberships and reads the stored active league; the splash or spinner shows meanwhile.
+4. The gate opens the app (or onboarding, or the memberships error screen), and `index.tsx` redirects to `/games`.
+
+### Password reset (PKCE)
+
+PKCE ("proof key for code exchange") means the reset link carries only a one-time code, and the code is worthless without a secret (the "code verifier") that stays on the device that asked for the reset. This stops someone tricking a user into signing in to the attacker's account through a crafted link (login CSRF), and means no session tokens ever travel in a URL.
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant App as App (requesting device)
+  participant Auth as Supabase Auth
+  participant Mail as Email
+  U->>App: Forgot password, enter email
+  App->>Auth: resetPasswordForEmail(redirectTo = /reset-password)
+  Note over App: supabase-js stores the code verifier on this device
+  Auth->>Mail: Reset email with link
+  U->>Mail: Open the newest email on the same device
+  Mail->>App: /reset-password?code=...
+  App->>App: Checks: handled before? session readable? already signed in?
+  App->>Auth: exchangeCodeForSession(code) with the verifier, 30 s limit
+  Auth-->>App: Recovery session (PASSWORD_RECOVERY event)
+  App->>U: Reset screen: choose a new password
+  U->>App: New password
+  App->>Auth: updateUser(password)
+```
+
+Step by step:
+
+1. **Request.** `(auth)/forgot-password.tsx` calls `requestPasswordReset`, which calls `supabase.auth.resetPasswordForEmail` with `redirectTo` set to the app's `/reset-password` URL (`Linking.createURL`, for example `baseballscoringapp://reset-password`). The URL must be on the exact allow-list in `supabase/config.toml`. supabase-js stores the code verifier in the auth storage, so it survives an app restart while the user is in their mail app.
+2. **Email.** Auth sends the email. The link goes to Supabase, which redirects to the app with `?code=…` (or with an error if the link is used or expired).
+3. **Link arrives.** `AuthProvider` watches every URL the operating system hands the app (the launch URL and later `url` events; the same link opened twice counts as two deliveries). `parseRecoveryLink` (`auth-redirect.ts`) only accepts a URL whose route is exactly `/reset-password`, reads the code from the query only, and reduces any error to "expired or not". Any other link is ignored. While a reset is already verifying or ready, further links are ignored so a re-tap cannot wipe the form.
+4. **Gate.** `passwordRecovery` becomes `verifying`, so the root gate shows `reset-password` with a spinner at once. On web the code is removed from the address bar.
+5. **Checks, in order** (`handleRecoveryLink` in `recovery-links.ts`):
+   1. A link handled before (a fingerprint of its code is kept in AsyncStorage under `mllb.handledRecoveryLinks`, for 7 days, at most 20) is never exchanged again: ignored if signed in, reported as expired if signed out. This covers Android re-delivering the launch link.
+   2. If the stored session cannot be read, nothing is exchanged (fail closed).
+   3. If someone is already signed in, nothing is exchanged, because the exchange would replace their session. The user is told to sign out and request a new link.
+   4. Otherwise the link is marked as handled first, then the code is exchanged with a 30-second limit (`EXCHANGE_TIMEOUT_MS`). The spinner screen has a "Back to sign in" button.
+6. **Recovery session.** supabase-js fires `PASSWORD_RECOVERY`; `passwordRecovery` becomes `ready` and the reset screen shows the new-password form.
+7. **Save.** `reset-password.tsx` checks the password with `validateNewPassword` and calls `updatePassword`, which calls `supabase.auth.updateUser({ password })`. The reset ends and the user is signed in normally.
+
+Every failure is shown in fixed app wording; no text from the link or the server is ever displayed.
+
+**Known limit: only the newest email on the requesting device works.** The app does not send a flow id, so supabase-js keeps one "current" verifier per device, belonging to the newest reset request. Opening an older email uses up that verifier, so the newest email then fails too; a failed second request also spends it. A link opened on another device always fails ("request a new link, then open the most recent email on the device where you asked for it"). The user's remedy is always the same: request a new link and open the newest email on that device.
+
+### Onboarding: create a league or join with a code
+
+1. The gate shows `onboarding/index` to a signed-in user with no league.
+2. **Create:** `CreateLeagueForm` (`src/components/league/`) checks the name and time zone and calls the `create_league` RPC. The database creates the league, its account, a default ruleset, a current season, and the caller's commissioner membership, and returns the league id.
+3. **Join:** `JoinLeagueForm` normalises the code and calls `redeem_invite`, which returns the league (and team, if any) joined.
+4. Both forms then call `refresh()` to reload the memberships, and `setActiveLeague(newId)`.
+5. With an active league, the gate switches from onboarding to the app on its own; the onboarding screens pass an empty `onDone`. If the reload fails, the form shows an error and Try again only reloads; it never creates or redeems twice.
+6. The same forms are reused under `league/create` and `league/join` from Settings, where `onDone` returns to `/games`.
+
+### Switching league
+
+1. Settings shows a "Switch league" list when the user is in more than one league.
+2. Tapping one calls `setActiveLeague`, which updates the selection and stores it under `mllb.activeLeague.<userId>`.
+3. `LeagueProvider` removes the old league's queries from the cache.
+4. `useResetTabsOnLeagueSwitch` resets every tab to its root screen.
+5. Screens re-render against the new league: their league-scoped queries load fresh, and `usePermissions` reflects the roles in the new league.
+
+### Scoring a game
+
+All scoring screens read the game the same way: `useGameState(gameId)` calls the `get_game_state` RPC and parses the result strictly with `parseGameState` (a mismatch between server and client fails loudly rather than drawing nonsense). Player names come from `useGameRoster`/`usePlayerMap`, built from the lineups, substitutions and roster entries.
+
+**A pitch**
+1. On `pitch.tsx` the scorer optionally taps the strike zone, then taps an outcome.
+2. `useRecordPitch` calls `record_pitch(game, outcome, zone_x, zone_y)`. The server opens a plate appearance if none is open, works out the count, and closes the at-bat on ball four or strike three.
+3. The RPC returns the new game state. The mutation writes it straight into the cache and refreshes the games list and box score in the background.
+4. If the at-bat ended, a short banner shows the result and the screen goes back to the overview.
+
+Hit by pitch and intentional walk use `useRecordFreeBase` (`record_free_base`) the same way.
+
+**A ball in play**
+1. "In play" opens `in-play.tsx`, carrying the zone (if marked) in the route parameters. Nothing is saved yet; Back returns without saving.
+2. The scorer taps where the ball landed (or skips), picks the result and the batted ball type.
+3. `suggestAdvances` (`advances.ts`) fills one row per runner (batter first); the scorer corrects any that moved differently.
+4. `buildAtBat` applies the third-out rule, turns a groundout that retires two (or three) runners on the play into a double (or triple) play, sets each row's advance reason, and computes the RBI. `advancesProblem` blocks impossible rows before sending.
+5. `useRecordBallInPlay` calls `record_ball_in_play`, which writes the play, hit location and runner advances, closes the plate appearance and, on the third out, starts the next half-inning. The returned state goes into the cache and the app returns to the overview.
+
+**Undo**
+1. "Undo" on the pitch screen calls `useUndoLast` → `undo_last`.
+2. The server stamps `undone_at` on the last event and whatever belongs with it (a whole at-bat, an inning change with the play that caused it, or a substitution, whose side effects are put back).
+3. The returned state goes into the cache; lineups and the game roster are refreshed too.
+
+**A substitution**
+1. `substitutions.tsx` loads the team's current batting order (`_lineup` RPC), the current pitcher (the open pitching appearance) and the team's roster.
+2. `substitution.ts` decides who may come in and when the form is complete (for example, a pitching change must take out the current pitcher).
+3. `useSubstitute` calls `substitute`; errors are rewritten into plain language by `substitutionErrorMessage`.
+
+**If a scoring write fails or hangs:** writes give up after 15 seconds (`SCORING_TIMEOUT_MS`). Because the write may still have reached the server, the app refetches the game state before unlocking the screen and asks the scorer to check the count before trying again. (The substitution write does not have this timeout yet.)
+
+### A role-gated screen in "View only"
+
+Take a viewer opening a game:
+
+1. The games list shows the game; there is no "+" button, because `canManageLeague` is false.
+2. The overview loads the game state and the game's teams (`useGameTeams`, which includes the scorer team and the league id).
+3. `usePermissions().canScoreGame(teams)` is false, so the overview shows the "View only" badge and hides Score at-bat, Substitutions and End game. Box score is still available.
+4. If the viewer opens `/game/<id>/pitch` directly (a deep link), `ScoringGuard` shows "You can't score this game" with a way back, never the controls.
+5. If they somehow sent a scoring call anyway, the database would refuse it. Treat both P0002 ("not found", because RLS hides the row) and 42501 ("permission denied") as failure.
+
+The same pattern is used elsewhere: Rosters hides "+" and add-player controls, `new-team`, `new-player` and the new-game flow show a `NoAccess` notice, and the Settings screens only list Members, Invites and Account to people who may use them.
+
+## Platform notes
+
+- **Native session storage.** `expo-secure-store` (the iOS Keychain or Android Keystore) can hold only about 2 KB per value, which is too small for a Supabase session. `LargeSecureStore` in `supabase.ts` therefore encrypts the session with a fresh random AES-256 key, keeps only that key in SecureStore, and keeps the encrypted session in AsyncStorage. The PKCE code verifier lives in the same storage.
+- **Session refresh only in the foreground.** On native, an `AppState` listener starts the session's auto-refresh when the app is active and stops it in the background.
+- **Web is statically rendered** (`"web": { "output": "static" }` in `app.json`), which means each page is first rendered ahead of time in Node, where there is no `window`. So on web the Supabase client uses supabase-js's own SSR-safe default storage, AsyncStorage is only touched from effects, the AppState wiring is skipped, and `use-color-scheme.web.ts` reports light until the page has hydrated.
+- **Links.** The app scheme is `baseballscoringapp` (`app.json`), so reset links on a device look like `baseballscoringapp://reset-password`. In Expo Go they look like `exp://<host>:8081/--/reset-password`, and on web `http://localhost:8081/reset-password`. supabase-js never reads URLs itself (`detectSessionInUrl: false`); the app handles every link through one code path.
+- **React Compiler is on** (`experiments.reactCompiler`), so components are memoised automatically.
+- **Typed routes are on** (`experiments.typedRoutes`), so `router.push` targets are type-checked. A few places cast to `Href` on purpose, for example `/games`, which the generated types list as `/games/index`.
+- **Tests.** Jest uses the `jest-expo` preset; `jest.setup.js` swaps AsyncStorage for its in-memory mock. See the [Testing](testing.md) page.
+
+## Sources
+
+- `src/app/_layout.tsx`, `src/app/index.tsx`, `src/app/(tabs)/_layout.tsx` and the stack layouts under `src/app/`
+- `src/app/(auth)/*.tsx`, `src/app/reset-password.tsx`, `src/app/onboarding/*.tsx`, `src/app/league/*.tsx`
+- `src/app/(tabs)/games/index.tsx`, `src/app/(tabs)/rosters/*`, `src/app/(tabs)/settings/*`, `src/app/(tabs)/stats.tsx`
+- `src/app/new-game/*.tsx`, `src/app/game/[id]/*.tsx`
+- `src/lib/supabase.ts`, `src/lib/auth.tsx`, `src/lib/auth-redirect.ts`, `src/lib/recovery-links.ts`, `src/lib/route-gate.ts`
+- `src/lib/query-client.tsx`, `src/lib/league-context.tsx`, `src/lib/memberships.ts`, `src/lib/permissions.ts`, `src/lib/league-nav.ts`, `src/lib/season.ts`
+- `src/lib/game-api.ts`, `src/lib/games-api.ts`, `src/lib/roster-api.ts`, `src/lib/league-api.ts`, `src/lib/game-state.ts`, `src/lib/advances.ts`, `src/lib/substitution.ts`, `src/lib/scoring-errors.ts`
+- `src/components/ui.tsx`, `src/components/role-ui.tsx`, `src/components/league/*.tsx`
+- `src/hooks/use-reset-tabs-on-league-switch.ts`, `src/hooks/use-color-scheme.web.ts`
+- `src/constants/theme.ts`, `app.json`, `tsconfig.json`, `jest.setup.js`, `supabase/config.toml`
+- `supabase/migrations/20261016000100_scoring_rpcs.sql`, `supabase/migrations/20261023000200_role_based_access.sql`, `supabase/migrations/20261023000300_league_membership_rpcs.sql`

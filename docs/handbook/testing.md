@@ -1,0 +1,115 @@
+# Testing
+
+Last verified: 2026-10-24 against 77aa0fc (+ handbook review fixes)
+
+This page covers how to run the app locally, how to run every test suite, how to write new tests, and what still has to be checked by hand.
+
+## One-time setup
+
+1. **Node.js 24.** On Windows, if upgrading Node through the MSI installer fails (error 1603), install the ZIP build instead.
+2. **Docker Desktop**, running. The whole backend runs in Docker.
+3. Install dependencies: `npm install`
+4. Start the local backend: `npx supabase start`. The first run downloads images and takes a few minutes. When it finishes, it prints the local URLs and keys.
+5. Make sure `.env.development` has `EXPO_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321` and the local anon key printed by `npx supabase status`. That key is the public local demo default, not a secret. `.env.development` is not git-ignored (only `.env` and `.env*.local` are), so it may be committed **only** while it holds just those local demo values; whether to commit it is the product owner's call. Never put a hosted project's keys in it: use a git-ignored `.env.local` for those.
+
+## Everyday commands
+
+| What | Command | Notes |
+|---|---|---|
+| Start the backend | `npx supabase start` | API 54321, DB 54322, Studio 54323, Mailpit 54324 |
+| Stop the backend | `npx supabase stop` | |
+| Rebuild the DB from scratch | `npx supabase db reset` | Reapplies every migration and `supabase/seed.sql`. Local data can be reset freely. |
+| Run the app | `npm start`, then press `i` / `a` / `w`, or `npm run web` | Signs in against the local backend |
+| Type check | `npx tsc --noEmit` | Must be clean |
+| Lint | `npm run lint` | Must be clean |
+| App tests | `npm test` | Jest. Includes the handbook drift check. |
+| One test file | `npx jest src/lib/__tests__/permissions.test.tsx` | Fast loop while working |
+| Database tests | `npx supabase test db` | pgTAP files in `supabase/tests/`. Needs the backend running. |
+| Regenerate DB types | `npx supabase gen types typescript --local > src/lib/database.types.ts` | After any migration |
+
+**A change is ready when all four are green:** `npx tsc --noEmit`, `npm run lint`, `npm test`, and `npx supabase test db`.
+
+## Seed logins
+
+`supabase/seed.sql` creates a demo league with five teams (tigers, hawks, bears, sharks, eagles), 12 players each, six scheduled games, and one account per persona. The password for every account is `devtest123`, and all of them are `@example.test` addresses:
+
+| Account | Persona |
+|---|---|
+| `super@` | Super admin |
+| `commish@` | Commissioner of the demo league |
+| `leagueadmin@` | League admin |
+| `viewer@` | Viewer |
+| `manager.<team>@`, for example `manager.tigers@` | Team manager of that team |
+| `scorer.<team>@`, for example `scorer.hawks@` | Team admin (scorer) of that team |
+| `dev-test1@` | Commissioner |
+| `dev-test2@`, `dev-test3@` | No league, so they see onboarding |
+
+Use these to check role-gated behaviour. For example, a viewer sees "View only" and no scoring controls, and a scorer of the away team can't score a game whose scorer team is the home team.
+
+## What each suite covers
+
+### Database (pgTAP, `supabase/tests/`)
+
+| File | Covers |
+|---|---|
+| `00_harness_test.sql` | Smoke test: the `pgcrypto` extension is installed and `gen_random_uuid()` returns distinct values. (There are no shared helpers: each test file sets up its own signed-in user.) |
+| `01`–`05` | Identity and rules, game setup, the event spine, play resolution, stats views |
+| `06_permission_matrix_test.sql` | Who can read and write what, for every persona |
+| `07`–`10` | Scoring RPCs: pitches, plays, undo, substitutions, ending a game |
+| `11`–`13` | League tenancy schema, membership and invite RPCs, Phase 1 hardening |
+| `14_phase2_db_test.sql` | Member directory, invite list, profile rename, roster rules across seasons |
+
+Database tests are the main protection for permissions, because the database is the authority (see [Permissions](permissions.md)).
+
+### App (Jest)
+
+- **Pure logic** in `src/lib/*.ts` has unit tests in `src/lib/__tests__/`. Examples: game-state derivation, runner advances, substitutions, the permission predicates (`permissions.test.tsx` checks every persona against every predicate), invite status, auth-link parsing and the reset-link rules.
+- **Screens** have render tests in `src/components/__tests__/`. They mock `expo-router`, `@/lib/supabase`, the `*-api` modules and `@/lib/league-context`. Persona fixtures for role-gated screens are in `src/test/personas.ts`.
+- **The handbook drift check** (`src/lib/__tests__/handbook.test.ts`) fails when a migration file, a `public` DB function or a `public` view isn't named in [Data model](data-model.md), or a page listed in the handbook README is missing.
+
+## Writing tests
+
+- **Test first.** Write the failing test, watch it fail for the right reason, then implement.
+- Put logic in a pure function in `src/lib/` so it can be unit-tested without rendering. Keep screens thin.
+- Every new pure function gets a unit test. Every new screen gets render tests for each role-gated state; the usual trio is a viewer, a team admin of the other team, and a commissioner.
+- Every new migration gets pgTAP tests, including permission checks for the personas it affects.
+- Test output should be clean. A warning such as "not wrapped in act()" counts as a defect. One known instance is in `game-api.test.ts`.
+
+## Testing password reset
+
+Reset emails never leave your machine. Mailpit catches them at http://127.0.0.1:54324.
+
+1. In the app, go to sign-in, then **Forgot password**, and enter a seed or test address.
+2. Open Mailpit and open the email.
+3. Open the link **on the same device or simulator that requested the reset**. Under PKCE, a link opened anywhere else is refused by design.
+4. You land on the reset screen. Set a new password, then sign in with it.
+
+Points to know:
+- Only the **most recent** reset email works. Opening an older one also spoils the newest, so request a new link.
+- If you're already signed in when the link opens, the app asks you to sign out and request a new link.
+- **Expo Go on a phone over your LAN:** add your exact URL, for example `exp://192.168.1.20:8081/--/reset-password`, to `additional_redirect_urls` in `supabase/config.toml` **locally only**. Don't commit it. Then restart the backend with `npx supabase stop && npx supabase start`.
+- An automated end-to-end check of the server side of this flow was run during the PKCE work. It wasn't committed: it's a throwaway script run against the local stack. It showed four things: the link carries only a code, a second client can't use the code, the requesting client can, and a replay fails. Re-create it if you change the flow.
+
+## Manual checks still needed
+
+These have only been verified in code and tests, never on a real device or browser. Check them before a release:
+
+- [ ] The password-reset round trip on iOS, Android, Expo Go and the web build. On native, this includes the app being killed while the user is in their mail app (the verifier must survive a cold start).
+- [ ] Android re-delivering an already-used reset link when the app is reopened from Recents: it must not reopen the reset form.
+- [ ] Switching league resets the tabs, with NativeTabs on a device.
+- [ ] Returning the app to the foreground refreshes memberships and permissions after someone else changes your role.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `ECONNREFUSED 127.0.0.1:54322`, or DB tests can't connect | Docker or the backend isn't running. Start Docker Desktop, then `npx supabase start`. |
+| A change to `supabase/config.toml` (for example the redirect URLs) has no effect | Config loads only at start: `npx supabase stop && npx supabase start`. |
+| `DbConnectError` during `supabase start` right after a stop | Run it again; it usually succeeds the second time. |
+| A reset email's link lands on the wrong page | The `redirectTo` didn't match the allow-list, so Supabase fell back to `site_url`. Check `additional_redirect_urls`. |
+| Types are out of date after a migration | Regenerate `src/lib/database.types.ts` (see the command above). |
+
+## Sources
+
+- `package.json` (scripts), `jest.setup.js`, `supabase/config.toml`, `supabase/seed.sql`
+- `supabase/tests/`, `src/lib/__tests__/`, `src/components/__tests__/`, `src/test/personas.ts`

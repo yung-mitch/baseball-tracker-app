@@ -1,0 +1,177 @@
+# Permissions
+
+Last verified: 2026-10-24 against 77aa0fc (+ handbook review fixes)
+
+This page explains who can do what in MLLB, and where each rule is enforced. For the tables, functions and helpers named here, see the [Data model](data-model.md) page.
+
+## The principle: the database decides
+
+**The database is the authority. The app only hides or disables controls.**
+
+Every read and write is checked in Postgres, by row-level security (RLS) policies, by guard triggers, and by checks inside the database functions (RPCs). The app's permission code (`src/lib/permissions.ts`) mirrors those rules so that people are not shown buttons they cannot use. If the app's mirror is wrong or out of date, the worst outcome is a button that fails with an error; it can never grant access. Some database rules are deliberately not mirrored in the app at all (they are listed below).
+
+## Personas and roles
+
+A person's rights come from **memberships**. There are two kinds:
+
+- a **league membership** gives a role in a whole league (`league_memberships`);
+- a **team membership** gives a role on one team (`team_memberships`).
+
+A person can hold several at once (for example, league viewer and manager of the Tigers, or managers of two teams). Their rights are the union of all of them. Holding any team role in a league also makes them a **member** of that league, which lets them read it.
+
+| Persona | Stored as | What it is for | How someone gets it |
+|---|---|---|---|
+| **Super admin** | `profiles.is_super_admin = true` | Platform operator. Counts as a commissioner in every league that exists. No impersonation. | Only by SQL or the service role. Clients can never write this column (they may update only `display_name`). The seed makes `super@example.test` one. |
+| **Commissioner** | League role `commissioner` | Runs the league, including billing, deleting the league and appointing commissioners. A league always has at least one. | Creating a league (`create_league` makes the creator commissioner), or from another commissioner (invite or `set_league_role`). |
+| **League admin** | League role `league_admin` | Runs the league day to day: settings, rules, seasons, schedule, all teams and rosters, members and invites. Never billing, never commissioners. | From league staff (invite or `set_league_role`). |
+| **Team manager** | Team role `manager` | Runs one team: team details, coaching staff, roster, lineups, and scoring the games their team is assigned to score. | From league staff. |
+| **Team admin (scorer)** | Team role `team_admin` | Keeps the book for one team: lineups, substitutions and scoring. No team or roster edits. | From league staff or the team's manager. |
+| **Viewer** | League role `viewer` or team role `viewer` | Read-only access to the league. A team viewer and a league viewer have the same rights. | League viewer from league staff; team viewer from league staff or the team's manager. |
+
+Two shorthand terms used below, matching the database helper names:
+
+- **League staff** = commissioner or league admin of the league, or a super admin (`private.is_league_staff`).
+- **Team staff** = manager or team admin of the team, or league staff of its league (`private.is_team_staff`). **Team manager** in the helper sense (`private.is_team_manager`) also includes league staff.
+
+## The capability matrix
+
+This is the design from the platform spec (`docs/superpowers/specs/2026-10-23-mllb-platform-design.md`, "Roles and permissions"). ✔ = allowed, ✖ = not allowed, – = not applicable.
+
+| Capability | Super admin | Commissioner | League admin | Team manager | Team admin | Viewer |
+|---|---|---|---|---|---|---|
+| All leagues, all data | ✔ | – | – | – | – | – |
+| League account/billing, delete league, assign commissioners | ✔ | ✔ | ✖ | ✖ | ✖ | ✖ |
+| League settings, rules, seasons, schedule, all teams/rosters, members & invites | ✔ | ✔ | ✔ | ✖ | ✖ | ✖ |
+| Own team details (name, colors, coaching staff) | ✔ | ✔ | ✔ | ✔ | ✖ | ✖ |
+| Own team roster (players, jerseys, positions) | ✔ | ✔ | ✔ | ✔ | ✖ | ✖ |
+| Own team lineups, substitutions, game scoring | ✔ | ✔ | ✔ | ✔ | ✔ | ✖ |
+| Invite team admins/viewers to own team | ✔ | ✔ | ✔ | ✔ | ✖ | ✖ |
+| Read league schedule, games (live), standings, stats | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+
+### How the database refines the matrix
+
+The database matches the matrix, with these refinements made during Phase 1 and Phase 2. Where the matrix and this list disagree, this list (the database) is right.
+
+**Scoring and lineups**
+
+- **Scoring authority is per game, not per team.** Each game has a `scorer_team_id` (the home team unless league staff choose otherwise). League staff, and the staff (manager or team admin) of the *scorer team*, may record pitches, plays, substitutions, undos, and start and end the game, for **both** teams. The other team's staff cannot score that game.
+- **Each team's staff may edit its own lineup** for a game their team plays in, even when they are not the scorer. The scorer may edit both lineups.
+- **Lineups are locked once the game starts.** `lineup_slots` can be written only while the game's status is `scheduled`, for everyone, super admins included. After that, lineup changes are substitutions.
+- **Scorers have limited control of the game row.** A scorer who is not league staff may change only `games.status`, and only from `scheduled` to `in_progress` (start) or from `in_progress` to `final` (end). Rescheduling, changing teams, venue or scorer, suspending, forfeiting, reopening and soft-deleting a game are league staff only.
+
+**Teams and rosters**
+
+- **Team admins cannot edit the roster or the team.** Only managers (and league staff) can.
+- **Managers roster only into the current season.** A manager who is not league staff may add, change or remove roster entries only in the league's current season (`seasons.is_current`). Past seasons are league staff only.
+- **No poaching.** A manager may not roster a player who is already active on another team in the same season. League staff may (transfers are planned for Phase 3).
+- **Managers edit a player only through their roster.** A manager may edit a player only while that player has an active, live roster entry on the manager's team in the current season. League staff may edit any player in the league. Any manager in the league may *create* a player.
+- **Soft-deleting or restoring a player or team is league staff only.** Managers edit details but cannot delete.
+- **Games, teams and players cannot change league.** Their update policies pin `league_id`. Rulesets and seasons do not yet (see [Known gaps](#known-gaps)).
+
+**League, members and billing**
+
+- **Only a commissioner (or super admin) may grant, change or remove a commissioner**, including issuing a commissioner invite. League admins manage every other league role.
+- **A league must always keep at least one commissioner.** Demoting or removing the last one fails with `55000`, even when they remove themselves.
+- **Anyone may remove themselves** from a league or a team.
+- **Removing someone from a league also removes their team roles** on that league's teams.
+- **A manager who is not league staff** may grant only `team_admin` or `viewer` on their team, and may not change or remove another manager (they may change or remove themselves).
+- **Plan and account status are super admin only.** The commissioner reads the league account and edits billing contact name, billing email and notes; only a super admin changes `plan` or `status`. League admins cannot read the account at all.
+- **Deleting (soft-deleting) or restoring a league** is commissioner or super admin only. League admins can edit the league's other settings.
+- **A league may only use its own rulesets** (`leagues.ruleset_id` must point at one of them).
+
+**Visibility**
+
+- **Every member reads the whole league:** schedule, games, live scoring, rosters, stats, team staff and memberships.
+- **Invites are visible only to their creator and to people who could issue the same invite now.** So a league admin never sees a commissioner invite (or its code), and a manager sees only their own team's team admin and viewer invites.
+- **Email addresses are visible to league staff only**, through the member directory (`league_members`). Every member, viewers included, sees the directory's names and roles.
+- **Profiles (names) are visible** to yourself, to people who share at least one league with you, and to super admins.
+- **The league account is visible** to the commissioner and super admins only.
+
+## Where each rule is enforced
+
+The database column is what actually protects the data. The app column shows which predicate in `src/lib/permissions.ts` (via the `usePermissions()` hook) or other helper hides the control, and on which screens. "No UI yet" means the database already supports the action but no screen offers it.
+
+| Capability | Database enforcement | App gating |
+|---|---|---|
+| Read a league's data | Every `<table>_select` policy uses `private.is_league_member` on the row's league (child tables reach their league through their parent), except three: `invites_select` (creator or `private.caller_can_issue_invite`), `league_accounts_select` (`private.is_commissioner`) and `profiles_select` (own row, `private.shares_league`, or super admin), covered in the rows below. Stats views and `v_invites` are `security_invoker`, so the same policies apply | Screens only query the active league (league-scoped queries); no predicate |
+| Create a league | `create_league` (any signed-in user); `leagues` has no INSERT policy, so nothing else can | Onboarding and Settings create forms; no predicate |
+| Join a league | `redeem_invite` (any signed-in user); memberships have no client INSERT | Onboarding and Settings join forms; no predicate |
+| Edit league settings (name, time zone, current ruleset) | `leagues_update`: `private.is_league_staff`, ruleset must be the league's own (`private.league_of_ruleset`) | No UI yet (Phase 3) |
+| Delete or restore a league | `leagues_soft_delete_guard` trigger: `private.is_commissioner` | No UI yet |
+| Rules and seasons | `rulesets_insert/update`, `seasons_insert/update`: `private.is_league_staff` | No UI yet (Phase 3) |
+| Schedule a game | `games_insert`: `private.is_league_staff`; `games_default_scorer_team` trigger | `canManageLeague`: Games tab "New game" button and empty state (`src/app/(tabs)/games/index.tsx`); the whole New game flow (`src/app/new-game/_layout.tsx`) |
+| Change a game's schedule, teams, scorer or status | `games_update`: `private.can_score_game`, `league_id` pinned; `games_update_guard` trigger: non-staff scorers may only start and end | Start and end only, through the scoring screens (see scoring row); no schedule editing UI yet |
+| Create a team | `teams_insert`: `private.is_league_staff` | `canManageLeague`: Rosters tab "New team" button and empty state (`src/app/(tabs)/rosters/index.tsx`), `src/app/(tabs)/rosters/new-team.tsx` |
+| Edit own team details and coaching staff | `teams_update`, `team_staff_insert/update`: `private.is_team_manager`; `teams_soft_delete_guard` (league staff only) | `canManageTeam` exists but is unused: no team editing UI yet (Phase 3) |
+| Roster players | `players_insert`: league staff or `private.is_manager_in_league`; `players_update`: `private.can_edit_player`; `roster_entries_insert/update`: `private.is_team_manager`; triggers `roster_entries_no_poach`, `roster_entries_same_league`, `players_soft_delete_guard` | `canManageRoster(teamId)`: "Add player" on the team screen (`src/app/(tabs)/rosters/team/[id].tsx`), the gate on `src/app/(tabs)/rosters/new-player.tsx`, and the lineup builder's add-player option. Current-season and no-poach rules are not mirrored |
+| Edit a lineup | `lineup_slots_insert/update/delete`: `private.can_edit_lineup` **and** `private.game_is_scheduled`; `lineup_slots_team_in_game` trigger | `canEditLineup(game, teamId)` in `src/components/lineup-editor.tsx` (used by `src/app/new-game/lineup-home.tsx` and `lineup-away.tsx`, inside the staff-only New game flow). The lock after start is not mirrored |
+| Score a game (start, pitches, plays, free bases, substitutions, undo, end) | Insert/update policies on `half_innings`, `game_events`, `plate_appearances`, `pitches`, `plays`, `hit_locations`, `runner_advances`, `fielding_credits`, `substitutions`, `pitching_appearances`: `private.can_score_game`. The scoring RPCs are security invoker, so these policies apply inside them; `games_update` for the game-row lock | `canScoreGame(game)`: `ScoringGuard` in `src/components/role-ui.tsx` wraps `src/app/game/[id]/pitch.tsx`, `in-play.tsx` and `substitutions.tsx`; `src/app/game/[id]/index.tsx` hides "Score at-bat" and the live controls and shows a "View only" badge |
+| League account and billing | `league_accounts_select/update`: `private.is_commissioner`; client INSERT revoked; `league_accounts_billing_guard` (plan and status: super admin) | `canManageAccount`: `src/app/(tabs)/settings/account.tsx` and the Account entry in Settings (`settingsSections` in `src/lib/league-settings.ts`) |
+| Set or remove league roles (including commissioners) | `set_league_role`, `remove_league_member`: league staff, commissioner rules, last-commissioner rule (`55000`) | `leagueRowActions` in `src/lib/members.ts` on `src/app/(tabs)/settings/members.tsx` (its own mirror of the rule, not `usePermissions`); the last-commissioner rule is left to the server |
+| Set or remove team roles | `set_team_role`, `remove_team_member`: `private.is_team_manager` plus the manager limits | `teamRowActions` and `visibleMemberGroups` in `src/lib/members.ts` (a manager sees only the teams they manage) |
+| See the member directory | `league_members`: any league member; emails only for league staff | Members screen shown to league staff and managers (`settingsSections`) |
+| Issue invites | `create_invite`: `private.can_issue_invite` for the caller | `canInviteTo(scope)` through `issuableRoles` and `inviteScopeChoices` in `src/lib/invites.ts`, on `src/app/(tabs)/settings/invites.tsx`; Invites entry shown by `settingsSections` |
+| See invites | `invites_select`: creator, or `private.caller_can_issue_invite`; read through `v_invites` | The invites screen lists `v_invites` |
+| Revoke invites | `revoke_invite`: creator, league staff, or the team's manager (team invites) | `canRevokeInvite` in `src/lib/invites.ts` |
+| Edit own profile name | `profiles_update_self` (own row), UPDATE granted on `display_name` only, `profiles_display_name_guard`; `update_my_profile` | Settings profile section; no predicate |
+| Make someone a super admin | No client privilege on `profiles.is_super_admin` | None (SQL or service role only) |
+
+`isViewerOnly` in `src/lib/permissions.ts` is computed but not used by any screen today.
+
+## Invites
+
+An invite is a short code that grants one role at one **scope**: the whole league (a league role) or one team (a team role). The scope and role must match: a league invite grants `commissioner`, `league_admin` or `viewer`; a team invite grants `manager`, `team_admin` or `viewer`.
+
+**Who may issue which invite** (`private.can_issue_invite`, used by `create_invite`; a super admin may issue anything in a league that exists):
+
+| Invite grants | Scope | May be issued by |
+|---|---|---|
+| `commissioner` | League | A commissioner of the league |
+| `league_admin` or `viewer` | League | League staff (commissioner or league admin) |
+| `manager` | Team | League staff |
+| `team_admin` or `viewer` | Team | League staff, or the manager of that team |
+
+**Creating.** `create_invite` checks the role fits the scope, that the league is live, that the team is a live team of that league, and the limits: 1 to 500 uses (default 1) and an expiry of more than zero and at most 90 days (default 14 days). The code is 8 random characters from an alphabet without `0`, `O`, `1` or `I`.
+
+**Redeeming.** `redeem_invite` matches the code case-insensitively, ignoring surrounding spaces, and locks the invite so two people cannot use the last use at once. It refuses, always with `22023`, a code that is unknown, revoked, expired, used up, for a deleted league or team, or whose **creator can no longer issue it** (for example, a league admin who has since been removed). The membership is then added at the invite's scope. An invite **never demotes**: if the person already has an equal or higher role there, nothing changes and the use is not counted. A team invite creates only the team membership, which is enough to read the league.
+
+**Revoking.** `revoke_invite` sets `revoked_at` and is allowed for the invite's creator, league staff, and (for team invites) the team's manager. Revoking twice keeps the first time.
+
+**Seeing.** An invite (including its code) is visible only to its creator and to people who could issue the same invite now. Note that `revoke_invite` lets league staff revoke an invite they cannot see (for example, a league admin revoking a commissioner invite by id). That is a nuisance, not an escalation.
+
+## When the database says no
+
+| What the client sees | When |
+|---|---|
+| `42501` (insufficient privilege) | Not signed in; an RPC's own role check fails; a guard trigger refuses (soft delete, billing, game update, no-poach, current season); an INSERT that fails a policy ("new row violates row-level security policy"); a direct write to a table whose client privilege was revoked (memberships, invites, `league_accounts` inserts). |
+| `P0002` (not found) | The id does not exist or is not visible. **A league member who may read a game but not score it gets `P0002` from a scoring RPC**, because the RPC's `select … for update` hides rows the caller may not update. Treat it as a refusal. |
+| `55000` (wrong state) | "A league must keep at least one commissioner"; a game that is not in the state the call needs (not started, already final). |
+| `22023` (invalid argument) | Bad input to an RPC, an impossible play, or any unusable invite code. |
+| No error, nothing changed | A direct table UPDATE of a row the caller may read but not update matches zero rows instead of failing. The app checks for this where it matters (the account screen throws code `42501`, which `adminErrorMessage` shows as "You don't have permission to do that."). |
+
+The app turns the membership and settings codes into plain messages in `src/lib/league-settings.ts` (`55000` → "A league needs at least one commissioner", `42501` → "You don't have permission to do that.", `P0002` → "That no longer exists"), and invite redemption failures in `src/lib/league-onboarding.ts`.
+
+## Known gaps
+
+- **Soft-deleted leagues and teams still grant access.** The `private.*` helpers do not check `deleted_at`, so members of a soft-deleted league can still read and write it directly. Must be handled before "delete league" ships.
+- **Scorers can write scoring tables directly.** RLS decides *who* may write a game's tables, but a scorer could bypass the RPCs' play validation by writing rows directly. Only who-may-write is a security boundary.
+- **The member directory is league-wide.** `league_members` returns every member's name and roles (without emails) to every member, viewers included. Deferred, not a security gap by ruling.
+- **Player ids in lineups and scoring rows are not checked to be in the game's league** (Phase 3).
+- **`rulesets_update` and `seasons_update` do not pin `league_id`.** Someone who is staff in two leagues can move a season or ruleset from one league to the other. Games, teams and players are pinned. Scheduled to be fixed in Phase 3, with pgTAP tests.
+- **Some trigger functions are not fully hardened.** `set_updated_at`, `game_events_append_only` and `games_default_scorer_team` have no pinned `search_path`, and `set_updated_at`, `game_events_append_only` and `handle_new_user` are still executable by `public`, `anon` and `authenticated`. Later migrations harden every other function; these three were missed. Scheduled to be fixed in Phase 3.
+- **Managers lose player edit rights** when they deactivate a player's entry, and every manager loses them when a new season becomes current, until players are re-rostered. Phase 3 must design for this.
+
+## Sources
+
+- `supabase/migrations/20261023000100_league_tenancy_schema.sql`: memberships, invites, `private.*` helpers, same-league triggers, league soft-delete guard
+- `supabase/migrations/20261023000200_role_based_access.sql`: every RLS policy and grant
+- `supabase/migrations/20261023000250_games_update_guard.sql`: game update guard, `league_id` pin, ruleset ownership
+- `supabase/migrations/20261023000300_league_membership_rpcs.sql`: `can_issue_invite` and the membership and invite RPCs
+- `supabase/migrations/20261023000400_phase1_hardening.sql`: invite visibility, lineup lock, status transitions, no-poach, soft-delete and billing guards
+- `supabase/migrations/20261024000100_phase2_db.sql`: current-season roster rules, `league_members`, `v_invites`, profile rules
+- `supabase/tests/06_permission_matrix_test.sql`, `13_phase1_hardening_test.sql`, `14_phase2_db_test.sql`: the database permission tests
+- `src/lib/permissions.ts`: the app's mirror (`computePermissions`, `usePermissions`)
+- `src/lib/members.ts`, `src/lib/invites.ts`, `src/lib/league-settings.ts`, `src/lib/league-onboarding.ts`: member, invite and error-message helpers
+- `src/components/role-ui.tsx`, `src/components/lineup-editor.tsx` and the screens under `src/app/` named above
+- `docs/superpowers/specs/2026-10-23-mllb-platform-design.md`: the capability matrix
+- `docs/HANDOFF.md`: deferred items
