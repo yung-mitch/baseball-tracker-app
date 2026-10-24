@@ -13,14 +13,12 @@ import {
 } from '@/components/ui';
 import { useLeagueDetails, useUpdateLeague, type LeagueDetails } from '@/lib/league-api';
 import {
-  isKnownTimezone,
   MAX_LEAGUE_NAME_LENGTH,
   OTHER_TIMEZONE,
   resolveTimezone,
   TIMEZONE_LABELS,
   timezoneLabel,
-  UNKNOWN_TIMEZONE_MESSAGE,
-  validateLeagueName,
+  validateLeagueSettings,
 } from '@/lib/league-onboarding';
 import { adminErrorMessage } from '@/lib/league-settings';
 import { usePermissions } from '@/lib/permissions';
@@ -86,14 +84,10 @@ export default function LeagueSettingsScreen() {
   };
 
   async function onSave() {
-    const invalidName = validateLeagueName(form.name);
-    if (invalidName) {
-      setError(invalidName);
-      return;
-    }
-    const timezone = resolveTimezone(form.zoneLabel, form.otherZone);
-    if (!timezone || !isKnownTimezone(timezone)) {
-      setError(UNKNOWN_TIMEZONE_MESSAGE);
+    const timezone = resolveTimezone(form.zoneLabel, form.otherZone) ?? '';
+    const invalid = validateLeagueSettings({ name: form.name, timezone });
+    if (invalid) {
+      setError(invalid);
       return;
     }
     setError(null);

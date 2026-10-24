@@ -35,17 +35,32 @@ export function timezoneLabel(zone: string): string {
 }
 
 /**
- * Whether `Intl` knows the zone name. create_league checks zones on the server; a direct
- * update of `leagues.timezone` (League settings) does not, so the app checks before saving.
+ * Whether `zone` is an IANA zone name exactly as `Intl` writes it. The database
+ * (`create_league`, `leagues_settings_guard`) wants an exact `pg_timezone_names` name, so case
+ * variants ("america/chicago") and offsets ("+05:00", which Postgres reads with the opposite
+ * sign to Intl) are refused here too, although `Intl` would resolve them.
  */
 export function isKnownTimezone(zone: string): boolean {
-  if (!zone) return false;
+  if (!zone || /^[+-]/.test(zone)) return false;
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone: zone });
-    return true;
+    return new Intl.DateTimeFormat('en-US', { timeZone: zone }).resolvedOptions().timeZone === zone;
   } catch {
     return false;
   }
+}
+
+/**
+ * The first problem with a league's settings, or null: the name (`validateLeagueName`), then
+ * the zone (`isKnownTimezone`). The same rules as `leagues_settings_guard` on the server.
+ */
+export function validateLeagueSettings({
+  name,
+  timezone,
+}: {
+  name: string;
+  timezone: string;
+}): string | null {
+  return validateLeagueName(name) ?? (isKnownTimezone(timezone) ? null : UNKNOWN_TIMEZONE_MESSAGE);
 }
 
 export function validateLeagueName(name: string): string | null {

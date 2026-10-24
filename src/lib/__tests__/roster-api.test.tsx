@@ -5,6 +5,7 @@ import type { PropsWithChildren } from 'react';
 import { useLeague } from '@/lib/league-context';
 import {
   playersKey,
+  playersPrefix,
   teamsKey,
   useCreatePlayer,
   useCreateTeam,
@@ -67,6 +68,9 @@ describe('query keys', () => {
   it('are prefixed with the league id', () => {
     expect(teamsKey('league-1')).toEqual(['teams', 'league-1']);
     expect(playersKey('league-1', 'team-1')).toEqual(['players', 'league-1', 'team-1']);
+    // The prefix of every team's roster in the league, for invalidating them all at once.
+    expect(playersPrefix('league-1')).toEqual(['players', 'league-1']);
+    expect(playersKey('league-1', 'team-1').slice(0, 2)).toEqual(playersPrefix('league-1'));
   });
 });
 

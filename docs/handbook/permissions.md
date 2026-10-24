@@ -1,6 +1,6 @@
 # Permissions
 
-Last verified: 2026-10-24 against 49ce35b
+Last verified: 2026-10-24 against dbe47a6
 
 This page explains who can do what in MLLB, and where each rule is enforced. For the tables, functions and helpers named here, see the [Data model](data-model.md) page.
 
@@ -99,7 +99,7 @@ The database column is what actually protects the data. The app column shows whi
 | Read a league's data | Every `<table>_select` policy uses `private.is_league_member` on the row's league (child tables reach their league through their parent), except three: `invites_select` (creator or `private.caller_can_issue_invite`), `league_accounts_select` (`private.is_commissioner`) and `profiles_select` (own row, `private.shares_league`, or super admin), covered in the rows below. Stats views and `v_invites` are `security_invoker`, so the same policies apply | Screens only query the active league (league-scoped queries); no predicate |
 | Create a league | `create_league` (any signed-in user); `leagues` has no INSERT policy, so nothing else can | Onboarding and Settings create forms; no predicate |
 | Join a league | `redeem_invite` (any signed-in user); memberships have no client INSERT | Onboarding and Settings join forms; no predicate |
-| Edit league settings (name, time zone, current ruleset) | `leagues_update`: `private.is_league_staff`, ruleset must be the league's own (`private.league_of_ruleset`). The update does not check the time zone name (only `create_league` does) | `canManageLeague`: name and time zone on `src/app/(tabs)/settings/league.tsx`, which every member can open (read-only below staff; League settings entry from `settingsSections`). The app checks the zone with `isKnownTimezone` before saving. Ruleset choice: no UI yet (Phase 3) |
+| Edit league settings (name, time zone, current ruleset) | `leagues_update`: `private.is_league_staff`, ruleset must be the league's own (`private.league_of_ruleset`). `leagues_settings_guard` (everyone): a changed time zone must be an exact `pg_timezone_names` name and a changed name 1 to 100 characters (`22023`) | `canManageLeague`: name and time zone on `src/app/(tabs)/settings/league.tsx`, which every member can open (read-only below staff; League settings entry from `settingsSections`). `useUpdateLeague` makes the same name and zone checks before writing. Ruleset choice: no UI yet (Phase 3) |
 | Delete or restore a league | `leagues_soft_delete_guard` trigger: `private.is_commissioner` | No UI yet |
 | Rules | `rulesets_insert/update`: `private.is_league_staff`; `league_id` pinned on update | No UI yet (Phase 3) |
 | Seasons | `seasons_insert/update`: `private.is_league_staff`; `league_id` pinned on update. `set_current_season`, `archive_season`: `private.is_league_staff`; `archived_season_guard` trigger | `canManageLeague`: "New season", "Make current" and "Archive"/"Unarchive" on `src/app/(tabs)/settings/seasons.tsx`, which every member can open to see the list (Seasons entry from `settingsSections`). The screen offers neither action on the current season and only "Unarchive" on an archived one; the server still refuses both (`55000`) |
@@ -150,7 +150,7 @@ An invite is a short code that grants one role at one **scope**: the whole leagu
 | `42501` (insufficient privilege) | Not signed in; an RPC's own role check fails; a guard trigger refuses (soft delete, billing, game update, no-poach, current season); an INSERT that fails a policy ("new row violates row-level security policy"); a direct write to a table whose client privilege was revoked (memberships, invites, `league_accounts` inserts). |
 | `P0002` (not found) | The id does not exist or is not visible. **A league member who may read a game but not score it gets `P0002` from a scoring RPC**, because the RPC's `select … for update` hides rows the caller may not update. Treat it as a refusal. |
 | `55000` (wrong state) | "A league must keep at least one commissioner"; a game that is not in the state the call needs (not started, already final, or not `scheduled` for `save_lineup`); archiving the current season, making an archived season current, or adding a game or roster entry to an archived season. |
-| `22023` (invalid argument) | Bad input to an RPC, an impossible play, or any unusable invite code. |
+| `22023` (invalid argument) | Bad input to an RPC, an impossible play, any unusable invite code, or a league name or time zone that `leagues_settings_guard` refuses. |
 | `23514` (check violation) | League staff tried a status move outside the transition table; a forfeit without a winner or with a winner who is neither team; an integrity trigger (same league, team in game). |
 | No error, nothing changed | A direct table UPDATE of a row the caller may read but not update matches zero rows instead of failing. The app checks for this where it matters (the account and league settings screens throw code `42501`, which `adminErrorMessage` shows as "You don't have permission to do that."). |
 
@@ -174,7 +174,7 @@ The app turns the membership and settings codes into plain messages in `src/lib/
 - `supabase/migrations/20261024000100_phase2_db.sql`: current-season roster rules, `league_members`, `v_invites`, profile rules
 - `supabase/migrations/20261025000100_phase3_carryovers.sql`: `league_id` pinned on rulesets and seasons; same-league and team-in-game integrity triggers
 - `supabase/migrations/20261025000200_phase3_league_ops.sql`: season archiving and current-season RPCs, the status transition table, forfeit winners, `transfer_player`, `save_lineup`
-- `supabase/tests/06_permission_matrix_test.sql`, `13_phase1_hardening_test.sql`, `14_phase2_db_test.sql`, `15_phase3_carryovers_test.sql`, `16_phase3_league_ops_test.sql`: the database permission tests
+- `supabase/tests/06_permission_matrix_test.sql`, `13_phase1_hardening_test.sql`, `14_phase2_db_test.sql`, `15_phase3_carryovers_test.sql`, `16_phase3_league_ops_test.sql`, `17_league_settings_guard_test.sql`: the database permission tests
 - `src/lib/permissions.ts`: the app's mirror (`computePermissions`, `usePermissions`)
 - `src/lib/members.ts`, `src/lib/invites.ts`, `src/lib/league-settings.ts`, `src/lib/league-onboarding.ts`, `src/lib/seasons.ts`: member, invite, season and error-message helpers
 - `src/components/role-ui.tsx`, `src/components/lineup-editor.tsx` and the screens under `src/app/` named above

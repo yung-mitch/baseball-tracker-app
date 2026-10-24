@@ -95,6 +95,10 @@ it('shows an unlisted zone under Other and refuses an unknown zone', async () =>
   await fireEvent.press(ui.getByLabelText('Save'));
 
   expect(ui.getByText(/That timezone was not recognised/)).toBeTruthy();
+  // An offset, which Postgres and Intl read with opposite signs, is refused too.
+  await fireEvent.changeText(ui.getByLabelText('Time zone name'), '+05:00');
+  await fireEvent.press(ui.getByLabelText('Save'));
+  expect(ui.getByText(/That timezone was not recognised/)).toBeTruthy();
   expect(save).not.toHaveBeenCalled();
 });
 

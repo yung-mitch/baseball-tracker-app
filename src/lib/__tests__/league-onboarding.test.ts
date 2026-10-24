@@ -9,7 +9,9 @@ import {
   redeemErrorMessage,
   resolveTimezone,
   timezoneLabel,
+  UNKNOWN_TIMEZONE_MESSAGE,
   validateLeagueName,
+  validateLeagueSettings,
 } from '@/lib/league-onboarding';
 
 describe('timezoneLabel', () => {
@@ -25,6 +27,33 @@ describe('isKnownTimezone', () => {
     expect(isKnownTimezone('Europe/London')).toBe(true);
     expect(isKnownTimezone('America/Chicgo')).toBe(false);
     expect(isKnownTimezone('')).toBe(false);
+  });
+
+  it('needs the exact canonical name: no case variants, no offsets', () => {
+    // Intl resolves all of these, but Postgres refuses them or (for "+05:00") reads the
+    // offset with the opposite sign.
+    expect(isKnownTimezone('america/chicago')).toBe(false);
+    expect(isKnownTimezone('EUROPE/LONDON')).toBe(false);
+    expect(isKnownTimezone('+05:00')).toBe(false);
+    expect(isKnownTimezone('-0300')).toBe(false);
+    expect(isKnownTimezone(' America/Chicago')).toBe(false);
+  });
+});
+
+describe('validateLeagueSettings', () => {
+  it('passes a valid name and zone', () => {
+    expect(validateLeagueSettings({ name: ' Sunday League ', timezone: 'America/Denver' })).toBeNull();
+  });
+
+  it('checks the name first, then the zone', () => {
+    expect(validateLeagueSettings({ name: '  ', timezone: '+05:00' })).toBe('Enter a league name.');
+    expect(validateLeagueSettings({ name: 'x'.repeat(101), timezone: 'America/Denver' })).toBe(
+      'League names can be at most 100 characters.'
+    );
+    expect(validateLeagueSettings({ name: 'Sunday', timezone: '+05:00' })).toBe(UNKNOWN_TIMEZONE_MESSAGE);
+    expect(validateLeagueSettings({ name: 'Sunday', timezone: 'europe/london' })).toBe(
+      UNKNOWN_TIMEZONE_MESSAGE
+    );
   });
 });
 

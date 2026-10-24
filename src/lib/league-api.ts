@@ -3,7 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSession } from '@/lib/auth';
 import type { InviteRow } from '@/lib/invites';
 import { useLeague } from '@/lib/league-context';
-import { parseRedeemResult, type RedeemResult } from '@/lib/league-onboarding';
+import {
+  parseRedeemResult,
+  validateLeagueSettings,
+  type RedeemResult,
+} from '@/lib/league-onboarding';
 import type { AccountValues } from '@/lib/league-settings';
 import type { LeagueMember, LeagueRole, TeamRole } from '@/lib/memberships';
 import { NO_LEAGUE_MESSAGE } from '@/lib/season';
@@ -251,8 +255,9 @@ export function useLeagueDetails() {
 
 /**
  * Renames the active league and sets its time zone (league staff; RLS `leagues_update`).
- * The caller validates both first: unlike create_league, a direct update does not check the
- * zone. Afterwards the league row and the memberships (league card, switcher) are refetched.
+ * Refuses an invalid name or zone (22023, with `validateLeagueSettings`' text) before writing;
+ * `leagues_settings_guard` checks the same on the server. Afterwards the league row and the
+ * memberships (league card, switcher) are refetched.
  */
 export function useUpdateLeague() {
   const queryClient = useQueryClient();
@@ -260,6 +265,8 @@ export function useUpdateLeague() {
   const { refresh } = useLeague();
   return useMutation({
     mutationFn: async ({ name, timezone }: { name: string; timezone: string }) => {
+      const invalid = validateLeagueSettings({ name, timezone });
+      if (invalid) throw Object.assign(new Error(invalid), { code: '22023' });
       const { data, error } = await supabase
         .from('leagues')
         .update({ name: name.trim(), timezone })

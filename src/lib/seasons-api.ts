@@ -8,7 +8,7 @@ import {
 
 import { gamesKey } from '@/lib/games-api';
 import { useLeague } from '@/lib/league-context';
-import { teamsKey } from '@/lib/roster-api';
+import { playersPrefix, teamsKey } from '@/lib/roster-api';
 import { currentSeasonKey, NO_LEAGUE_MESSAGE } from '@/lib/season';
 import { blankToNull, sortSeasons, type SeasonInput, type SeasonRow } from '@/lib/seasons';
 import { supabase } from '@/lib/supabase';
@@ -53,21 +53,26 @@ export function useSeasons(): UseQueryResult<SeasonRow[]> {
 }
 
 /**
- * A season change can move the current season, and with it the rosters (`['players', L, …]`),
- * the new-game defaults and which teams and games read as this season's. The players prefix
- * covers every team's roster.
+ * A season change can move the current season, and with it the rosters (every team's, through
+ * `playersPrefix`), the new-game defaults and which teams and games read as this season's.
  */
 function invalidateSeasonData(queryClient: QueryClient, leagueId: string) {
   return Promise.all(
-    [seasonsKey(leagueId), currentSeasonKey(leagueId), ['players', leagueId], gamesKey(leagueId), teamsKey(leagueId)].map(
-      (queryKey) => queryClient.invalidateQueries({ queryKey })
-    )
+    [
+      seasonsKey(leagueId),
+      currentSeasonKey(leagueId),
+      playersPrefix(leagueId),
+      gamesKey(leagueId),
+      teamsKey(leagueId),
+    ].map((queryKey) => queryClient.invalidateQueries({ queryKey }))
   );
 }
 
 /**
- * Shared settle step: after success every season-dependent key is refetched; after a refusal
- * only the season list, since a refused change usually means the list was stale.
+ * Shared settle step. After success, or a wrong-state refusal (55000: the season was made
+ * current or archived on another device, so the current season and rosters here are stale
+ * too), every season-dependent key is refetched. After any other refusal only the season
+ * list, which was probably stale.
  */
 function useSeasonMutationCallbacks() {
   const queryClient = useQueryClient();
@@ -75,7 +80,7 @@ function useSeasonMutationCallbacks() {
   return {
     leagueId,
     onSettled: (_data: unknown, error: unknown) =>
-      error
+      error && (error as { code?: unknown }).code !== '55000'
         ? queryClient.invalidateQueries({ queryKey: seasonsKey(leagueId ?? '') })
         : invalidateSeasonData(queryClient, leagueId ?? ''),
   };

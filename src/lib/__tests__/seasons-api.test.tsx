@@ -202,14 +202,27 @@ describe('season mutations', () => {
     expectAllInvalidated(invalidate);
   });
 
-  it('rethrows a refusal with its code and refetches the season list', async () => {
-    rpc.mockResolvedValue({ data: null, error: { message: 'archived', code: '55000' } });
+  it('rethrows a refusal with its code and refetches only the season list', async () => {
+    rpc.mockResolvedValue({ data: null, error: { message: 'denied', code: '42501' } });
     const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
     const { result } = await renderHook(() => useSetCurrentSeason(), { wrapper: Wrapper });
 
-    expect(await runError(() => result.current.mutateAsync('s2'))).toMatchObject({ code: '55000' });
+    expect(await runError(() => result.current.mutateAsync('s2'))).toMatchObject({ code: '42501' });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['seasons', 'L1'] });
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['players', 'L1'] });
+  });
+
+  it('refetches every season-dependent key after a wrong-state refusal', async () => {
+    // A 55000 on Archive means the season was made current elsewhere, so this device's
+    // current season and rosters are stale too.
+    rpc.mockResolvedValue({ data: null, error: { message: 'current', code: '55000' } });
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+    const { result } = await renderHook(() => useArchiveSeason(), { wrapper: Wrapper });
+
+    expect(
+      await runError(() => result.current.mutateAsync({ seasonId: 's2', archived: true }))
+    ).toMatchObject({ code: '55000' });
+    expectAllInvalidated(invalidate);
   });
 });
 

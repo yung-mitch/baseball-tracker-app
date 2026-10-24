@@ -15,6 +15,8 @@ export const teamsKey = (leagueId: string) => ['teams', leagueId] as const;
 /** A team's roster in the current season of the league. */
 export const playersKey = (leagueId: string, teamId: string) =>
   ['players', leagueId, teamId] as const;
+/** The prefix of every team's roster in a league: invalidating it refetches them all. */
+export const playersPrefix = (leagueId: string) => ['players', leagueId] as const;
 
 /** The active league's id, or null when the user is in no league. */
 function useActiveLeagueId(): string | null {

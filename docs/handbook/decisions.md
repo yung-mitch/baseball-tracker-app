@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-24 against 49ce35b
+Last verified: 2026-10-24 against dbe47a6
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -236,12 +236,18 @@ Phase 3's seasons work must design for this.
 
 **Trade-off:** two more Settings entries for members who can't change anything there.
 
-### D-30 · The league time zone is checked by the app on update
-*2026-10-24 · Active · Revisit in Phase 3*
-**Decision:** League settings updates `leagues` directly (the `leagues_update` policy, league staff only). `create_league` checks the time zone against `pg_timezone_names`, but nothing in the database checks it on update, so the screen checks it first with `isKnownTimezone` (an `Intl.DateTimeFormat` with that `timeZone`) and refuses an unknown zone.
-**Why:** an unknown zone saved by mistake would break how every game time is entered and shown (times are stored as UTC and shown in the league's zone). The change that added the screen was kept app-only, without a new migration.
+### D-30 · League name and time zone are checked by the database on update
+*2026-10-24 · Active*
+**Decision:** League settings updates `leagues` directly (the `leagues_update` policy, league staff only). The `leagues_settings_guard` trigger (`20261025000300_league_settings_guard.sql`) checks that a changed `timezone` exactly matches a `pg_timezone_names` name, the rule `create_league` uses, and that a changed name is 1 to 100 characters after trimming. Both refusals are `22023`, and the trigger binds everyone, the service role included. `useUpdateLeague` makes the same checks before writing (`validateLeagueSettings`, with `isKnownTimezone` requiring the exact name `Intl` resolves to), so the screen can say what is wrong without a round trip.
+**Why:**
+- Times are stored as UTC and entered and shown in the league's zone, so a bad zone breaks every game time.
+- An earlier app-only check accepted whatever `Intl` could resolve. That let through case variants and POSIX offsets: Postgres reads `+05:00` as UTC−5, while `Intl` reads it as UTC+5, ten hours apart. Only an exact name means the same thing to both.
+- The 100-character limit is the app's existing `validateLeagueName` rule, so the form and the database agree.
 
-**Trade-off:** the database is not the authority here. A direct API call can still store a bad zone. A trigger on `leagues` that checks `timezone` against `pg_timezone_names` would close the gap; it should land before the schedule screens depend on the zone.
+**Trade-off:**
+- Only changed columns are checked, so a legacy row with an odd zone can still be renamed.
+- `create_league` still refuses only a blank name; it does not apply the 100-character limit. The onboarding form does.
+- An `Intl` and Postgres zone database that disagree on a name (for example an alias one side has renamed) can make the app refuse a zone the database would take; the user then picks the current name.
 
 ## Sources
 

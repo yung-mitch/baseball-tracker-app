@@ -11,9 +11,17 @@ describe.each([
   ['confirmAction', confirmAction, 'default'],
 ] as const)('%s', (_name, confirm, style) => {
   const originalOS = Platform.OS;
+  // jest.restoreAllMocks does not undo Object.defineProperty, so put window.confirm back by hand.
+  const originalConfirm = Object.getOwnPropertyDescriptor(window, 'confirm');
   afterEach(() => {
     Platform.OS = originalOS;
     jest.restoreAllMocks();
+    if (originalConfirm) Object.defineProperty(window, 'confirm', originalConfirm);
+    else delete (window as { confirm?: unknown }).confirm;
+  });
+
+  it('starts each test with the original window.confirm', () => {
+    expect(Object.getOwnPropertyDescriptor(window, 'confirm')).toEqual(originalConfirm);
   });
 
   it(`shows Cancel and a ${style} confirm button on native, and runs onConfirm only from it`, () => {

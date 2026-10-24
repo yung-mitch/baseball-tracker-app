@@ -52,6 +52,13 @@ const client = supabase as unknown as {
 
 const SCOPE = { leagueId: 'league-1', seasonId: 'season-1' };
 
+/**
+ * React Query delivers observer updates on a setTimeout(0) batch. Awaiting this inside the same
+ * act() as a mutation lets that batch land there; otherwise, under load, it can arrive after the
+ * act and React warns "An update to HookContainer ... was not wrapped in act(...)".
+ */
+const flushNotifications = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 const POSITIONS = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
 
 function lineup(prefix: string): LineupSlot[] {
@@ -262,6 +269,7 @@ describe('useStartGame', () => {
     const { result } = await renderHook(() => useStartGame(), { wrapper: Wrapper });
     await act(async () => {
       await result.current.mutateAsync(DRAFT);
+      await flushNotifications();
     });
 
     expect(t.gamesInsert).toHaveBeenCalledWith(
@@ -277,6 +285,7 @@ describe('useStartGame', () => {
     const { result } = await renderHook(() => useStartGame(), { wrapper: Wrapper });
     await act(async () => {
       await expect(result.current.mutateAsync(DRAFT)).rejects.toThrow(NO_LEAGUE_MESSAGE);
+      await flushNotifications();
     });
     expect(t.calls).toEqual([]);
   });
@@ -288,6 +297,7 @@ describe('useStartGame', () => {
     const { result } = await renderHook(() => useStartGame(), { wrapper: Wrapper });
     await act(async () => {
       await expect(result.current.mutateAsync(DRAFT)).rejects.toThrow(NO_SEASON_MESSAGE);
+      await flushNotifications();
     });
     expect(t.calls).toEqual([]);
   });
@@ -1019,6 +1029,7 @@ describe('scoring mutations', () => {
     const { result } = await renderHook(() => useUndoLast('g1'), { wrapper: Wrapper });
     await act(async () => {
       await result.current.mutateAsync(undefined);
+      await flushNotifications();
     });
 
     const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);

@@ -1,6 +1,7 @@
 import {
   ARCHIVE_CURRENT_MESSAGE,
   CURRENT_ARCHIVED_MESSAGE,
+  blankToNull,
   MAX_SEASON_NAME_LENGTH,
   seasonDatesLabel,
   seasonErrorMessage,
@@ -75,6 +76,16 @@ describe('validateSeasonInput', () => {
     expect(validateSeasonInput({ name: 'S', endsOn: '2027-4-1' })).toBe(bad);
     expect(validateSeasonInput({ name: 'S', startsOn: '2027-02-30' })).toBe(bad);
     expect(validateSeasonInput({ name: 'S', startsOn: '2027-13-01' })).toBe(bad);
+  });
+});
+
+describe('blankToNull', () => {
+  it('turns blank, missing and space-only text into null and trims the rest', () => {
+    expect(blankToNull('')).toBeNull();
+    expect(blankToNull('   ')).toBeNull();
+    expect(blankToNull(null)).toBeNull();
+    expect(blankToNull(undefined)).toBeNull();
+    expect(blankToNull(' 2027-04-01 ')).toBe('2027-04-01');
   });
 });
 

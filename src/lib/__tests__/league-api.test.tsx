@@ -22,6 +22,7 @@ import {
   useUpdateMyProfile,
 } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
+import { UNKNOWN_TIMEZONE_MESSAGE } from '@/lib/league-onboarding';
 import { supabase } from '@/lib/supabase';
 
 jest.mock('@/lib/supabase', () => ({ supabase: { from: jest.fn(), rpc: jest.fn() } }));
@@ -339,6 +340,21 @@ describe('league details', () => {
     expect(
       await runError(() => result.current.mutateAsync({ name: 'X', timezone: 'America/Denver' }))
     ).toBeUndefined();
+  });
+
+  it.each([
+    ['a blank name', { name: '  ', timezone: 'America/Denver' }, 'Enter a league name.'],
+    ['a POSIX offset', { name: 'X', timezone: '+05:00' }, UNKNOWN_TIMEZONE_MESSAGE],
+    ['a lower-case zone', { name: 'X', timezone: 'america/denver' }, UNKNOWN_TIMEZONE_MESSAGE],
+  ])('refuses %s before writing', async (_case, input, message) => {
+    const { result } = await renderHook(() => useUpdateLeague(), { wrapper: Wrapper });
+
+    expect(await runError(() => result.current.mutateAsync(input))).toMatchObject({
+      code: '22023',
+      message,
+    });
+    expect(from).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it('reports a row hidden by RLS as not allowed', async () => {
