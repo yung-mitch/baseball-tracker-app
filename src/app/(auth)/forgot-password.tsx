@@ -13,7 +13,8 @@ import { validateEmail } from '@/lib/auth-validation';
 const SIGN_IN = '/sign-in' as Href;
 
 // The emailed link opens the app's reset-password screen (see requestPasswordReset and the
-// recovery-link handling in src/lib/auth.tsx).
+// recovery-link handling in src/lib/auth.tsx). It is a PKCE link: it only works on the device
+// that asked for it, so the confirmation says so.
 export default function ForgotPasswordScreen() {
   const { requestPasswordReset } = useSession();
   const router = useRouter();
@@ -56,7 +57,7 @@ export default function ForgotPasswordScreen() {
             <>
               <ThemedText themeColor="textSecondary">
                 If an account exists for {email.trim()}, we sent a link to reset the password.
-                Check your email.
+                Check your email, and open the link on this device.
               </ThemedText>
               <PrimaryButton label="Back to sign in" onPress={backToSignIn} />
             </>

@@ -159,23 +159,32 @@ site_url = "http://127.0.0.1:3000"
 # The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
 # external_url = ""
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-# The app's password-reset screen (see passwordResetRedirectUrl in src/lib/auth.tsx): the app
-# scheme for dev/production builds, Expo Go and the web dev server. Restart Supabase
-# (npx supabase stop && npx supabase start) after changing this.
+# Only the app's password-reset screen is listed (see passwordResetRedirectUrl in
+# src/lib/auth.tsx): the app scheme for dev/production builds, Expo Go on this machine, and the
+# web dev server. Restart Supabase (npx supabase stop && npx supabase start) after changing this.
+# A redirectTo that matches nothing here silently falls back to site_url.
+#
+# Auth runs the PKCE flow (src/lib/supabase.ts): the email link redirects here with only a
+# one-time `?code=`, which nothing but the device that asked for the reset (it holds the code
+# verifier) can exchange. Auth matches the whole redirect URL, query included, so these exact
+# entries rely on supabase-js sending redirectTo without a query. Its opt-in `sb_flow_id`
+# parameter (auth experimental.appendPkceFlowIdToRedirects) is off and would need wildcards.
 #
 # Expo Go's URL names the Metro dev server: exp://<host>:8081/--/reset-password. Only exact
 # loopback entries are listed (simulator/emulator on this machine). No wildcard host: Auth's `*`
 # matches any run of characters except "." and "/", letters included, so a pattern such as
-# exp://192.168.*.*:8081/... would also match exp://192.168.attacker.com:8081/... and hand a
-# recovery session to someone else's dev server. The documented glob syntax has no digit-only
-# form to prevent that.
+# exp://192.168.*.*:8081/... would also match exp://192.168.attacker.com:8081/.... A code sent
+# there is useless without the verifier, but the list stays exact anyway.
 #
 # To test on a phone over the LAN (or with `npx expo start --tunnel`), add the EXACT URL that
 # Expo Go shows, e.g. "exp://192.168.1.23:8081/--/reset-password", locally and do not commit it.
 # A hosted project's allow-list must not contain any exp:// entry at all, only the app scheme
-# and the real web origin.
+# and the real web origin's /reset-password.
+#
+# Sign-up: email confirmations are off (enable_confirmations under [auth.email]). Under PKCE a
+# confirmation email would also redirect with `?code=`, and the app has no handler for that:
+# turning confirmations on needs one, with its redirect URL listed here.
 additional_redirect_urls = [
-  "https://127.0.0.1:3000",
   "baseballscoringapp://reset-password",
   "exp://127.0.0.1:8081/--/reset-password",
   "exp://localhost:8081/--/reset-password",

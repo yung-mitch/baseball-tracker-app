@@ -64,9 +64,21 @@ const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY!
 // APIs. Expo Router statically renders the web build on the server (no
 // `window`), and AsyncStorage's web shim isn't SSR-safe — so on web we defer
 // to supabase-js's own SSR-safe default storage instead of our native store.
+//
+// PKCE on every platform: resetPasswordForEmail stores a one-time code
+// verifier in this storage (so it survives an app restart while the user is
+// in their mail app), and the email link carries only a `?code=` that just
+// this device can exchange. No tokens ever travel in a URL. The app reads
+// links itself on web too (detectSessionInUrl off), so there is one code
+// path: src/lib/auth-redirect.ts and src/lib/recovery-links.ts.
+//
+// Sign-up: email confirmations are off (supabase/config.toml). If they are
+// turned on, the confirmation link also arrives with `?code=` and needs its
+// own handler; none exists yet.
 export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
   auth: {
     storage: Platform.OS === 'web' ? undefined : new LargeSecureStore(),
+    flowType: 'pkce',
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,

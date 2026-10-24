@@ -11,34 +11,19 @@ import {
 } from 'react';
 import { Platform } from 'react-native';
 
-import {
-  failureOfError,
-  jwtSubject,
-  parseAuthRedirect,
-  recoveryFailureMessage,
-  RESET_PASSWORD_PATH,
-  type AuthRedirectLink,
-  type RecoveryFailure,
-} from '@/lib/auth-redirect';
+import { parseRecoveryLink, RESET_PASSWORD_PATH, type RecoveryLink } from '@/lib/auth-redirect';
 import { queryClient } from '@/lib/query-client';
-import {
-  markRecoveryLinkHandled,
-  recoveryLinkFingerprint,
-  wasRecoveryLinkHandled,
-} from '@/lib/recovery-links';
+import { handleRecoveryLink, type RecoveryResult } from '@/lib/recovery-links';
 import { supabase } from '@/lib/supabase';
 
 /**
  * A password reset in progress, from opening the emailed link until the new password is saved:
- * - `verifying`: the link's session is being set up,
+ * - `verifying`: the link's code is being exchanged,
  * - `ready`: signed in with the recovery session; the user can choose a new password,
- * - `failed`: the link could not be used (expired, already used, another user is signed in);
- *   `message` is fixed app wording, never text from the link.
+ * - `failed`: the link could not be used (expired, already used, another device, someone signed
+ *   in); `message` is fixed app wording, never text from the link or the server.
  */
-export type PasswordRecovery =
-  | { status: 'verifying' }
-  | { status: 'ready' }
-  | { status: 'failed'; message: string };
+export type PasswordRecovery = { status: 'verifying' } | NonNullable<RecoveryResult>;
 
 type AuthContextValue = {
   session: Session | null;
@@ -53,7 +38,10 @@ type AuthContextValue = {
     password: string,
     displayName: string
   ): Promise<{ needsEmailConfirmation: boolean }>;
-  /** Emails a reset link that opens the app's reset-password screen. */
+  /**
+   * Emails a reset link that opens the app's reset-password screen. Under PKCE the link only
+   * works on this device, which keeps the code verifier until the link is used.
+   */
   requestPasswordReset(email: string): Promise<void>;
   /** Non-null while a reset link is being handled; the root layout then shows the reset screen. */
   passwordRecovery: PasswordRecovery | null;
@@ -69,44 +57,6 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 /** The URL the reset email sends the user back to, e.g. `baseballscoringapp://reset-password`. */
 export function passwordResetRedirectUrl(): string {
   return Linking.createURL(RESET_PASSWORD_PATH);
-}
-
-const failed = (failure: RecoveryFailure): PasswordRecovery => ({
-  status: 'failed',
-  message: recoveryFailureMessage(failure),
-});
-
-/**
- * Uses a reset link, and returns the state of the reset (null: nothing to do).
- * - A link used before, even in an earlier launch, is ignored.
- * - A link for another user than the signed-in one never replaces that session, and neither
- *   does any link while the stored session cannot be read (fail closed).
- * - A link is only remembered as used once it passed every check, right before it is used, so
- *   a refused link can be opened again (e.g. after signing out, as the message says).
- * Tokens and claims are never logged or stored.
- */
-async function applyRecoveryLink(url: string, link: AuthRedirectLink): Promise<PasswordRecovery | null> {
-  const fingerprint = recoveryLinkFingerprint(url);
-  if (await wasRecoveryLinkHandled(fingerprint)) return null;
-
-  if (link.kind === 'error') return failed(link.failure);
-
-  // The stored session, read through supabase-js so it is known even on a cold start. On an
-  // error (e.g. a stored session whose refresh failed) it may still be in storage: refuse.
-  const { data, error: sessionError } = await supabase.auth.getSession();
-  if (sessionError) return failed('unknown');
-  const current = data.session?.user.id ?? null;
-  if (current !== null && current !== jwtSubject(link.accessToken)) return failed('other-user');
-
-  // Every check passed: remember the link before using it, so a crash or a kill half-way, or
-  // the OS delivering it again after a cold start, never lets it be used twice.
-  await markRecoveryLinkHandled(fingerprint);
-  const { error } = await supabase.auth.setSession({
-    access_token: link.accessToken,
-    refresh_token: link.refreshToken,
-  });
-  if (error) return failed(failureOfError(error));
-  return { status: 'ready' };
 }
 
 /** One hand-over of a URL to the app: the launch URL (seq 0) or a later `url` event. */
@@ -130,7 +80,7 @@ function useLinkDeliveries(): LinkDelivery | null {
   return delivery;
 }
 
-/** On web the tokens stay in the address bar; drop them once read. */
+/** On web the code stays in the address bar; drop it once read. */
 function clearAuthParamsFromAddressBar() {
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
     window.history.replaceState(window.history.state, '', window.location.pathname);
@@ -156,7 +106,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       cacheUserId = nextUserId;
       setSession(next);
       setLoading(false);
-      // supabase-js reports a recovery session itself when it reads a link (detectSessionInUrl).
+      // supabase-js reports the recovery session when the reset link's code is exchanged.
       if (event === 'PASSWORD_RECOVERY') setPasswordRecovery({ status: 'ready' });
       if (event === 'SIGNED_OUT') setPasswordRecovery(null);
     });
@@ -182,27 +132,34 @@ export function AuthProvider({ children }: PropsWithChildren) {
     };
   }, []);
 
-  // The reset email's link opens the app (detectSessionInUrl is off, so supabase-js does not
-  // read it). Only a link to /reset-password with type=recovery is used (see auth-redirect.ts).
-  // Each delivery is handled once; a link that was used is ignored for good, across launches
-  // (the OS can deliver the launch URL again).
+  // The reset email's link opens the app (detectSessionInUrl is off, so supabase-js never reads
+  // a URL itself). Only a reset link is acted on (auth-redirect.ts), with the checks in
+  // recovery-links.ts. Each delivery is looked at once. While a reset is verifying or ready,
+  // further links are ignored: the same link again (a re-tap, a re-delivery) must not wipe the
+  // new-password form, and any other link would be refused anyway, as the user is signed in.
   const delivery = useLinkDeliveries();
-  const [recoveryDelivery, setRecoveryDelivery] = useState<LinkDelivery | null>(null);
-  if (delivery && delivery !== recoveryDelivery && parseAuthRedirect(delivery.url)?.recovery) {
-    // A new reset link: show the reset screen at once (adjusting state while rendering).
-    setRecoveryDelivery(delivery);
-    setPasswordRecovery({ status: 'verifying' });
+  const [seenDelivery, setSeenDelivery] = useState<LinkDelivery | null>(null);
+  const [pendingLink, setPendingLink] = useState<{ link: RecoveryLink } | null>(null);
+  if (delivery !== seenDelivery) {
+    // Adjusting state while rendering, so the reset screen shows at once.
+    setSeenDelivery(delivery);
+    const link = delivery ? parseRecoveryLink(delivery.url) : null;
+    const inProgress = passwordRecovery !== null && passwordRecovery.status !== 'failed';
+    if (link && !inProgress) {
+      setPendingLink({ link });
+      setPasswordRecovery({ status: 'verifying' });
+    }
   }
   useEffect(() => {
-    const url = recoveryDelivery?.url ?? null;
-    const link = url ? parseAuthRedirect(url) : null;
-    if (!url || !link?.recovery) return;
+    if (!pendingLink) return;
     clearAuthParamsFromAddressBar();
-    // Not cancelled when the URL changes again: the reset must not be left half-way.
-    applyRecoveryLink(url, link).then(setPasswordRecovery, (e: unknown) =>
-      setPasswordRecovery(failed(failureOfError(e as { message?: unknown; code?: unknown })))
+    // Not cancelled when another link arrives: the reset must not be left half-way.
+    void handleRecoveryLink(pendingLink.link, supabase.auth).then((result) =>
+      // Nothing to show (a link used before): leave the reset screen, unless the
+      // PASSWORD_RECOVERY event already showed the form.
+      setPasswordRecovery((current) => result ?? (current?.status === 'verifying' ? null : current))
     );
-  }, [recoveryDelivery]);
+  }, [pendingLink]);
 
   const signIn = useCallback(async (email: string, password: string) => {
     const { error } = await supabase.auth.signInWithPassword({ email, password });

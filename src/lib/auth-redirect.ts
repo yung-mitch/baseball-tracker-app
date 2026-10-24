@@ -1,36 +1,30 @@
 /**
- * Reading the links Supabase Auth sends users back to the app with.
+ * Reading the link a password-reset email sends the user back to the app with.
  *
- * The client uses supabase-js's default (implicit) flow with `detectSessionInUrl: false`, so the
- * app reads these links itself. After a password-reset email, Supabase redirects to the
- * `redirectTo` URL (the app's `/reset-password` route) with either
- * - the session in the fragment: `#access_token=…&refresh_token=…&type=recovery`, or
- * - an error, e.g. `#error=access_denied&error_code=otp_expired&error_description=…`.
+ * Supabase Auth runs the PKCE flow (`flowType: 'pkce'` in src/lib/supabase.ts). Asking for a
+ * reset stores a one-time code verifier on this device; the email link, once verified by Auth,
+ * redirects to the `redirectTo` URL (the app's `/reset-password` route) with either
+ * - a one-time code in the query: `?code=…`, which only the device holding the verifier can
+ *   exchange for a session (see src/lib/recovery-links.ts), or
+ * - an error, e.g. `#error=access_denied&error_code=otp_expired&error_description=…` (query or
+ *   fragment).
  *
- * Anyone can craft such a link, so it is trusted as little as possible:
- * - a session is only taken from a link to `/reset-password` that also says `type=recovery`
- *   (anything else is an ordinary deep link and is ignored),
- * - an error link is shown with fixed wording keyed off its code, never with its text,
- * - and the caller never lets a link replace another signed-in user (see src/lib/auth.tsx).
+ * Anyone can craft such a link, so this module only reads facts out of it:
+ * - only a URL whose app route is exactly `/reset-password` counts; any other URL is an
+ *   ordinary deep link and is ignored,
+ * - the code is read from the query only. Tokens (`access_token`, `refresh_token`, as the
+ *   implicit flow sent them) are never read: no session is ever built from a URL,
+ * - an error is reduced to "expired or not"; its text is never kept, so it can never be shown.
  */
 
 /** The app route a password-reset email links to. */
 export const RESET_PASSWORD_PATH = '/reset-password';
 
-/** Why a reset link could not be used. Each maps to fixed wording. */
-export type RecoveryFailure = 'expired' | 'other-user' | 'unknown';
-
-export type AuthRedirect =
-  | { kind: 'session'; accessToken: string; refreshToken: string }
-  | { kind: 'error'; failure: RecoveryFailure };
-
-export type AuthRedirectLink = AuthRedirect & {
-  /**
-   * The link may be acted on as a password reset. A session link needs both the reset path and
-   * `type=recovery`; an error link (which never touches the session) only the reset path.
-   */
-  recovery: boolean;
-};
+export type RecoveryLink =
+  /** A one-time PKCE auth code, to exchange for a recovery session. */
+  | { kind: 'code'; code: string }
+  /** Auth refused the email link (e.g. used or expired); `expired` keys the fixed wording. */
+  | { kind: 'error'; expired: boolean };
 
 function decode(value: string): string {
   try {
@@ -73,75 +67,25 @@ export function appPathOf(url: string): string | null {
   return path.startsWith('/') ? path : `/${path}`;
 }
 
-/** Maps a link's error code to a failure; unknown codes are not trusted for wording. */
-function failureOfCode(params: Record<string, string>): RecoveryFailure {
-  const code = params.error_code || params.error;
-  return code === 'otp_expired' || code === 'access_denied' ? 'expired' : 'unknown';
-}
-
 /**
- * The auth result carried by a redirect URL, or null when the URL carries none (an ordinary
- * deep link). Query and fragment parameters are both read; the fragment wins.
+ * The reset link a URL carries, or null when it carries none (any other URL, including a
+ * reset-path URL with neither a code nor an error). An error wins over a code, so a link with
+ * both is never exchanged.
  */
-export function parseAuthRedirect(url: string): AuthRedirectLink | null {
+export function parseRecoveryLink(url: string): RecoveryLink | null {
+  if (appPathOf(url) !== RESET_PASSWORD_PATH) return null;
+
   const hashAt = url.indexOf('#');
   const beforeHash = hashAt === -1 ? url : url.slice(0, hashAt);
   const queryAt = beforeHash.indexOf('?');
-  const params = {
-    ...(queryAt === -1 ? {} : parseParams(beforeHash.slice(queryAt + 1))),
-    ...(hashAt === -1 ? {} : parseParams(url.slice(hashAt + 1))),
-  };
+  const query = queryAt === -1 ? {} : parseParams(beforeHash.slice(queryAt + 1));
+  const fragment = hashAt === -1 ? {} : parseParams(url.slice(hashAt + 1));
 
-  const onResetPath = appPathOf(url) === RESET_PASSWORD_PATH;
-
-  if (params.error || params.error_code || params.error_description) {
-    return { kind: 'error', failure: failureOfCode(params), recovery: onResetPath };
+  for (const params of [fragment, query]) {
+    if ('error' in params || 'error_code' in params || 'error_description' in params) {
+      const code = params.error_code || params.error;
+      return { kind: 'error', expired: code === 'otp_expired' || code === 'access_denied' };
+    }
   }
-  if (params.access_token && params.refresh_token) {
-    return {
-      kind: 'session',
-      accessToken: params.access_token,
-      refreshToken: params.refresh_token,
-      recovery: onResetPath && params.type === 'recovery',
-    };
-  }
-  return null;
-}
-
-/**
- * The `sub` (user id) claim of a JWT, read WITHOUT verifying it. Only for comparing a link's
- * user with the signed-in one before deciding whether to use the link; the server verifies the
- * token when it is used. Null when the token cannot be read.
- */
-export function jwtSubject(token: string): string | null {
-  const payload = token.split('.')[1];
-  if (!payload) return null;
-  try {
-    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
-    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
-    const claims: unknown = JSON.parse(globalThis.atob(padded));
-    const sub = (claims as { sub?: unknown } | null)?.sub;
-    return typeof sub === 'string' && sub ? sub : null;
-  } catch {
-    return null;
-  }
-}
-
-/** A server error from using the link, as a failure (its text is never shown). */
-export function failureOfError(error: { message?: unknown; code?: unknown } | null): RecoveryFailure {
-  const text = typeof error?.message === 'string' ? error.message : '';
-  if (/expired|invalid|not found/i.test(text) || error?.code === 'otp_expired') return 'expired';
-  return 'unknown';
-}
-
-/** What to tell someone whose reset link did not work. Fixed wording only. */
-export function recoveryFailureMessage(failure: RecoveryFailure): string {
-  switch (failure) {
-    case 'expired':
-      return 'This reset link is invalid or has expired. Request a new one from the sign-in screen.';
-    case 'other-user':
-      return "You're signed in as someone else. Sign out first, then open the reset link again.";
-    default:
-      return 'This reset link could not be used. Request a new one from the sign-in screen.';
-  }
+  return query.code ? { kind: 'code', code: query.code } : null;
 }
