@@ -5,6 +5,7 @@ import { NoAccess } from '@/components/role-ui';
 import { ErrorText, FormScreen, HeaderButton, TextField } from '@/components/ui';
 import { usePermissions } from '@/lib/permissions';
 import { useCreateTeam } from '@/lib/roster-api';
+import { MAX_SHORT_NAME_LENGTH, MAX_TEAM_NAME_LENGTH, teamErrorMessage } from '@/lib/team';
 
 function NewTeamForm() {
   const router = useRouter();
@@ -16,7 +17,10 @@ function NewTeamForm() {
   const inFlight = useRef(false);
 
   const nameError = name.trim() ? null : 'Enter a team name.';
-  const shortNameError = shortName.trim().length > 8 ? 'Use 8 characters or fewer.' : null;
+  const shortNameError =
+    shortName.trim().length > MAX_SHORT_NAME_LENGTH
+      ? `Use ${MAX_SHORT_NAME_LENGTH} characters or fewer.`
+      : null;
 
   async function save() {
     if (inFlight.current) return;
@@ -29,7 +33,7 @@ function NewTeamForm() {
       await createTeam.mutateAsync({ name, shortName });
       router.back();
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : 'Could not save the team.');
+      setSaveError(teamErrorMessage(e));
     } finally {
       inFlight.current = false;
     }
@@ -51,6 +55,7 @@ function NewTeamForm() {
         onChangeText={setName}
         error={submitted ? nameError : null}
         autoCapitalize="words"
+        maxLength={MAX_TEAM_NAME_LENGTH}
         autoFocus
         returnKeyType="next"
         editable={!createTeam.isPending}

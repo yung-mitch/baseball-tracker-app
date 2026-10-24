@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { useLeague } from '@/lib/league-context';
 import { supabase } from '@/lib/supabase';
+import { teamLook, type TeamLook } from '@/lib/team';
 
 /** The active league's games list. */
 export const gamesKey = (leagueId: string) => ['games', leagueId] as const;
@@ -19,6 +20,9 @@ export type GameListItem = {
   scorerTeamId: string;
   homeName: string;
   awayName: string;
+  /** Names, abbreviations and colours, for the team badges. */
+  homeTeam: TeamLook;
+  awayTeam: TeamLook;
 };
 
 export const STATUS_LABELS: Record<string, string> = {
@@ -54,7 +58,7 @@ export function useGames() {
       const { data, error } = await supabase
         .from('games')
         .select(
-          'id, status, scheduled_at, created_at, home_team_id, away_team_id, scorer_team_id, home:teams!games_home_team_id_fkey(name), away:teams!games_away_team_id_fkey(name)'
+          'id, status, scheduled_at, created_at, home_team_id, away_team_id, scorer_team_id, home:teams!games_home_team_id_fkey(name, abbreviation, primary_color, secondary_color), away:teams!games_away_team_id_fkey(name, abbreviation, primary_color, secondary_color)'
         )
         .eq('league_id', leagueId ?? '')
         .is('deleted_at', null);
@@ -70,6 +74,8 @@ export function useGames() {
           scorerTeamId: g.scorer_team_id,
           homeName: g.home.name,
           awayName: g.away.name,
+          homeTeam: teamLook(g.home),
+          awayTeam: teamLook(g.away),
         }))
       );
     },

@@ -58,7 +58,11 @@ export const MAX_REST_DAYS = 7;
 /** `rulesets_mercy_run_differential_range`: the run difference is 1 to 99, mercy on or off. */
 export const MAX_MERCY_RUNS = 99;
 
-/** The column defaults: what `create_league` gives a new league, and what a league with no ruleset plays by. */
+/**
+ * The column defaults: what `create_league` gives a new league. A league with no ruleset
+ * (`leagues.ruleset_id` null) shows these on the Rules screen, but its games get an empty `{}`
+ * snapshot (`games_snapshot_ruleset`), not these values.
+ */
 export const DEFAULT_RULES: RulesValues = {
   regulation_innings: 6,
   mercy_rule_enabled: false,

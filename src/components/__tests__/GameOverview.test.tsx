@@ -80,6 +80,8 @@ function setup(
       scorerTeamId: 'home',
       homeName: 'Bears',
       awayName: 'Tigers',
+      homeTeam: { name: 'Bears', abbreviation: 'BEA', primaryColor: '#6B4423', secondaryColor: null },
+      awayTeam: { name: 'Tigers', abbreviation: null, primaryColor: null, secondaryColor: null },
     },
   });
   mocked.players.mockReturnValue({

@@ -163,8 +163,8 @@ function Overview({
       <Scoreboard
         linescore={state.linescore}
         state={state}
-        awayName={teams.awayName}
-        homeName={teams.homeName}
+        away={teams.awayTeam}
+        home={teams.homeTeam}
       />
 
       {live && state.inning !== null && state.half !== null ? (

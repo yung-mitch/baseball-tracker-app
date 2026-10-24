@@ -1,6 +1,6 @@
 # Architecture
 
-Last verified: 2026-10-24 against 464f657
+Last verified: 2026-10-24 against 76690f8
 
 This page explains how the MLLB app is put together: the parts of the system, where code lives, how screens are routed, how state flows, and how the main features work end to end. Terms such as "plate appearance" or "scorer team" are defined on the [Overview and glossary](overview.md) page. Tables and database functions are described on the [Data model](data-model.md) page, and who may do what on the [Permissions](permissions.md) page.
 
@@ -48,7 +48,7 @@ The app's job is to collect input, show the server's state, and make good sugges
 | Folder | What goes there |
 |---|---|
 | `src/app/` | Screens, one file per route (expo-router file-based routing). Layout files (`_layout.tsx`) define navigators and gates. |
-| `src/components/` | Reusable UI: scoring widgets (`StrikeZone`, `Field`, `Diamond`, `Scoreboard`, `CountBadge`, `RunnerRow`, `BattingOrderList`, `BoxScoreTables`), the lineup editor, role-gating UI (`role-ui.tsx`), league forms (`league/`), and the shared primitives in `ui.tsx`. |
+| `src/components/` | Reusable UI: scoring widgets (`StrikeZone`, `Field`, `Diamond`, `Scoreboard`, `CountBadge`, `RunnerRow`, `BattingOrderList`, `BoxScoreTables`), `TeamBadge`, the lineup editor, role-gating UI (`role-ui.tsx`), league forms (`league/`), and the shared primitives in `ui.tsx`. |
 | `src/components/__tests__/` | Screen and component tests (Jest with React Native Testing Library). |
 | `src/lib/` | Everything that is not a screen: the Supabase client, auth, league context, permissions, data-access hooks, and pure logic. |
 | `src/lib/__tests__/` | Unit tests for `src/lib`, including the handbook check (`handbook.test.ts`). |
@@ -89,9 +89,10 @@ The app's job is to collect input, show the server's state, and make good sugges
 | Module | Purpose |
 |---|---|
 | `query-client.tsx` | The single `QueryClient` and the app-focus wiring. |
-| `games-api.ts` | The games list (`useGames`) and its sort order. |
-| `game-api.ts` | One game: create and start, game state, teams, game roster, scoring writes, undo, substitutions, box score, end game. |
-| `roster-api.ts` | Teams and current-season rosters; create team, create player. |
+| `games-api.ts` | The games list (`useGames`, each game with both teams' names, abbreviations and colours) and its sort order. |
+| `game-api.ts` | One game: create and start, game state, teams (with their abbreviations and colours, for the scoreboard), game roster, scoring writes, undo, substitutions, box score, end game. |
+| `roster-api.ts` | Teams (with short name, abbreviation and colours) and current-season rosters; create team, create player. |
+| `team-api.ts` | Team details and coaching staff: `useUpdateTeam` (checks with `validateTeamInput` before writing), `useTeamStaff`, `useSaveStaffMember` (insert or update) and `useRemoveStaffMember` (soft delete). |
 | `league-api.ts` | Create league, redeem invite, profile, members, invites, league account, and the league row itself (`useLeagueDetails`: name and time zone; `useUpdateLeague`, which refuses an invalid name or zone before writing). |
 | `seasons-api.ts` | The league's seasons (`useSeasons`) and the season writes: create, make current, archive and unarchive. |
 | `rules-api.ts` | The league's current ruleset (`useLeagueRuleset`, null when `leagues.ruleset_id` is null) and `useUpdateRuleset`, which updates that ruleset in place or, for a league with none, adds one and points `leagues.ruleset_id` at it. |
@@ -106,6 +107,7 @@ The app's job is to collect input, show the server's state, and make good sugges
 | `league-settings.ts` | Role labels, which Settings sections to show, friendly error text (`adminErrorMessage`, and `leagueSettingsErrorMessage` for the League settings save), account form clean-up. |
 | `seasons.ts` | The `SeasonRow` type, season order (`sortSeasons`), new-season checks, status and date labels, season error text. |
 | `ruleset.ts` | The rules form (`RulesForm`) and its lossless round trip to a `rulesets` row, `validateRules` (the same rules the database enforces), the defaults a league with no ruleset shows (`DEFAULT_RULES`), read-only summaries, and rules error text (`rulesErrorMessage`). Rest-day tiers keep their stored order, highest pitch count first. |
+| `team.ts` | Team details and coaching staff: `TEAM_PALETTE` (12 colours with 3:1 contrast on both the light and dark backgrounds), `validateTeamInput` and `validateStaffInput` (the same rules the database enforces), `badgeTextColor` (black or white, whichever has the higher WCAG 2.x contrast), `defaultAbbreviation` ("Hawks" → "HAW", "Blue Jays" → "BJ"), `teamLook`, and team error text (`teamErrorMessage`). |
 | `league-onboarding.ts` | League name and time zone checks (`validateLeagueSettings`, which checks the zone only when it changed; `isKnownTimezone`, a first check that refuses offsets and wrong-case names and leaves the final word to the database; `timezoneLabel`), invite code normalisation, error text. |
 | `lineup.ts` | Batting-order validation: at least nine slots, no player twice, no fielding position repeated (except EH, which may repeat), a pitcher (P) present, and batting orders running 1, 2, 3 with no gaps. |
 | `format.ts` | Innings-pitched notation. |
@@ -144,7 +146,7 @@ The app uses expo-router: each file under `src/app/` is a route, and each `_layo
 | `onboarding/` (`index`, `create-league`, `join`) | For a signed-in user in no league: create one, or join with an invite code. |
 | `(tabs)/` | The four bottom tabs (native tabs). |
 | `(tabs)/games/` | Stack: `index` (games list, "+" for league staff). |
-| `(tabs)/rosters/` | Stack: `index` (teams), `team/[id]` (a team's roster), `new-team` and `new-player` (modals). |
+| `(tabs)/rosters/` | Stack: `index` (teams), `team/[id]` (a team's badge, roster, and links to edit it and its staff), `team/[id]/edit` (name, short name, abbreviation and colours: palette chips plus hex entry; the team's manager and league staff), `team/[id]/staff` (the coaching staff: everyone reads it, the team's manager and league staff add, edit and remove), `new-team` and `new-player` (modals). `team/[id].tsx` stays a file beside the `team/[id]/` folder, which has no layout of its own, so all three are screens of the one Rosters stack (D-33). |
 | `(tabs)/stats.tsx` | Placeholder ("Stats are coming soon"). |
 | `(tabs)/settings/` | Stack: `index` (profile, league card, league switcher, links), `league` (name and time zone), `seasons`, `rules` (the game rules), `members`, `invites`, `account`. |
 | `new-game/` | Modal stack: `teams` → `lineup-away` → `lineup-home` → `confirm`, plus `new-player`. League staff only. |
@@ -189,6 +191,10 @@ Native tabs keep each tab's stack when you switch tabs. That is a problem after 
 
 `new-game/_layout.tsx` checks `canManageLeague` first. Only league staff may insert games (the `games_insert` policy), so everyone else sees a "You can't start games" notice instead of the flow. For staff, a `NewGameProvider` holds the draft while the user picks the two teams, builds the away and home lineups (`lineup-editor.tsx`), and reviews them on `confirm`. Confirm calls `useStartGame`, then replaces the modal with the new game's overview.
 
+### Team badges
+
+`TeamBadge` (`src/components/TeamBadge.tsx`) is a small coloured chip with a team's abbreviation, in two sizes (`sm`, `md`). The chip is the team's primary colour, or the theme accent when it has none; the text is the abbreviation, or `defaultAbbreviation(name)`; the text colour is `badgeTextColor`, black or white by WCAG contrast. It always sits next to the team's name, so screen readers skip it. It shows in the Rosters team list, on the team screen and the edit screen's preview, in the games list (both teams) and on the scoreboard (one per row).
+
 ### The game screens
 
 - **Overview (`game/[id]/index`)**: scoreboard, situation (inning, outs, count, runners), the batting order with now batting, on deck and in the hole, and buttons for Score at-bat, Box score, Substitutions and End game. Scoring buttons only show to someone who may score; otherwise a "View only" badge shows. A game of another league than the active one gets a note saying so.
@@ -215,9 +221,9 @@ There is no global state store. Server data lives in the React Query cache; sess
 ### React Query conventions
 
 - **One client.** `queryClient` is a module singleton, not created inside the provider, so `AuthProvider` (which sits above the provider) can clear it. Defaults: `retry: 1`, `staleTime: 30_000` (30 seconds).
-- **League-scoped keys.** Any query that belongs to a league puts the league id second: `['teams', leagueId]`, `['players', leagueId, teamId]`, `['games', leagueId]`, `['season', leagueId]` (the current season), `['seasons', leagueId]` (all its live seasons), `['league', leagueId]` (the league row: name and time zone), `['ruleset', leagueId]` (the league's current rules), `['members', leagueId]`, `['invites', leagueId]`, `['account', leagueId]`. When the active league changes, `LeagueProvider` removes every query whose second key part is the old league id.
+- **League-scoped keys.** Any query that belongs to a league puts the league id second: `['teams', leagueId]`, `['players', leagueId, teamId]`, `['games', leagueId]`, `['season', leagueId]` (the current season), `['seasons', leagueId]` (all its live seasons), `['league', leagueId]` (the league row: name and time zone), `['ruleset', leagueId]` (the league's current rules), `['team-staff', leagueId, teamId]` (a team's coaching staff), `['members', leagueId]`, `['invites', leagueId]`, `['account', leagueId]`. When the active league changes, `LeagueProvider` removes every query whose second key part is the old league id.
 - **Keys that are not league-scoped.** `['memberships']`, `['profile', userId]`, and the per-game keys (`['game-state', gameId]`, `['game-teams', gameId]`, `['game-players', gameId]`, `['box-score', gameId]`, `['lineup', gameId, …]`) do not depend on the active league.
-- **Invalidation after writes.** Mutations invalidate the keys they affect. Scoring writes put the returned game state straight into `['game-state', gameId]` and then invalidate the game state, the games list (`['games']`, every league) and the box score; undo also refreshes the lineups and the game roster. A substitution refreshes the game state, box score, lineups and game roster, but not the games list. A season change (create, make current, archive, unarchive) refreshes `['seasons', L]`, `['season', L]`, every roster (`['players', L]`), `['games', L]` and `['teams', L]`, so rosters, the current-season label and new-game defaults switch at once; so does a wrong-state refusal (`55000`, the season changed on another device), while any other refusal refreshes only the season list. Saving the league settings refreshes `['league', L]` and the memberships (the league card and switcher show the name). Saving the rules refreshes `['ruleset', L]`, after a refusal too (it usually means the screen was stale); games are not refreshed, because each keeps the snapshot it was created with.
+- **Invalidation after writes.** Mutations invalidate the keys they affect. Scoring writes put the returned game state straight into `['game-state', gameId]` and then invalidate the game state, the games list (`['games']`, every league) and the box score; undo also refreshes the lineups and the game roster. A substitution refreshes the game state, box score, lineups and game roster, but not the games list. A season change (create, make current, archive, unarchive) refreshes `['seasons', L]`, `['season', L]`, every roster (`['players', L]`), `['games', L]` and `['teams', L]`, so rosters, the current-season label and new-game defaults switch at once; so does a wrong-state refusal (`55000`, the season changed on another device), while any other refusal refreshes only the season list. Saving the league settings refreshes `['league', L]` and the memberships (the league card and switcher show the name). Saving the rules refreshes `['ruleset', L]`, after a refusal too (it usually means the screen was stale); games are not refreshed, because each keeps the snapshot it was created with. Saving a team's details refreshes `['teams', L]`, `['games', L]` and every game's `['game-teams', …]`, because all three show the team's badge; a coaching staff change refreshes `['team-staff', L, teamId]`.
 - **Refetch on return to the app.** On native, an `AppState` listener tells React Query's `focusManager` when the app comes to the foreground, so stale queries (above all the memberships, which every permission comes from) refetch. The web build keeps React Query's own window-focus listener.
 - **The cache is cleared** on sign-out, when the session ends any other way, and when a different user signs in without a sign-out in between. Nothing cached for one user is shown to the next.
 
@@ -348,7 +354,7 @@ Take a viewer opening a game:
 4. If the viewer opens `/game/<id>/pitch` directly (a deep link), `ScoringGuard` shows "You can't score this game" with a way back, never the controls.
 5. If they somehow sent a scoring call anyway, the database would refuse it. Treat both P0002 ("not found", because RLS hides the row) and 42501 ("permission denied") as failure.
 
-The same pattern is used elsewhere: Rosters hides "+" and add-player controls, `new-team`, `new-player` and the new-game flow show a `NoAccess` notice, and the Settings screens only list Members, Invites and Account to people who may use them. League settings, Seasons and Rules are listed for every member and open read-only below league staff; Rules also shows the "View only" badge.
+The same pattern is used elsewhere: Rosters hides "+" and add-player controls, `new-team`, `new-player` and the new-game flow show a `NoAccess` notice, and the Settings screens only list Members, Invites and Account to people who may use them. League settings, Seasons and Rules are listed for every member and open read-only below league staff; Rules also shows the "View only" badge. On a team, "Edit" and "Edit staff" show only to the team's manager and league staff (`canManageTeam`); everyone else gets "Coaching staff", a read-only list with the "View only" badge, and the edit screen opened by a deep link shows a `NoAccess` notice.
 
 ## Platform notes
 
@@ -369,7 +375,8 @@ The same pattern is used elsewhere: Rosters hides "+" and add-player controls, `
 - `src/lib/supabase.ts`, `src/lib/auth.tsx`, `src/lib/auth-redirect.ts`, `src/lib/recovery-links.ts`, `src/lib/route-gate.ts`
 - `src/lib/query-client.tsx`, `src/lib/league-context.tsx`, `src/lib/memberships.ts`, `src/lib/permissions.ts`, `src/lib/league-nav.ts`, `src/lib/season.ts`
 - `src/lib/game-api.ts`, `src/lib/games-api.ts`, `src/lib/roster-api.ts`, `src/lib/league-api.ts`, `src/lib/game-state.ts`, `src/lib/advances.ts`, `src/lib/substitution.ts`, `src/lib/scoring-errors.ts`
-- `src/components/ui.tsx`, `src/components/role-ui.tsx`, `src/components/league/*.tsx`
+- `src/components/ui.tsx`, `src/components/role-ui.tsx`, `src/components/TeamBadge.tsx`, `src/components/league/*.tsx`
+- `src/lib/team.ts`, `src/lib/team-api.ts`
 - `src/hooks/use-reset-tabs-on-league-switch.ts`, `src/hooks/use-color-scheme.web.ts`
 - `src/constants/theme.ts`, `app.json`, `tsconfig.json`, `jest.setup.js`, `supabase/config.toml`
 - `supabase/migrations/20261016000100_scoring_rpcs.sql`, `supabase/migrations/20261023000200_role_based_access.sql`, `supabase/migrations/20261023000300_league_membership_rpcs.sql`

@@ -77,13 +77,37 @@ describe('query keys', () => {
 describe('useTeams', () => {
   it("lists the active league's teams", async () => {
     const t = tables({
-      teams: chain({ data: [{ id: 't1', name: 'Tigers', short_name: 'TIG' }], error: null }),
+      teams: chain({
+        data: [
+          {
+            id: 't1',
+            name: 'Tigers',
+            short_name: 'TIG',
+            abbreviation: 'TIG',
+            primary_color: '#F28C28',
+            secondary_color: null,
+          },
+        ],
+        error: null,
+      }),
     });
 
     const { result } = await renderHook(() => useTeams(), { wrapper: Wrapper });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(result.current.data).toEqual([{ id: 't1', name: 'Tigers', shortName: 'TIG' }]);
+    expect(result.current.data).toEqual([
+      {
+        id: 't1',
+        name: 'Tigers',
+        shortName: 'TIG',
+        abbreviation: 'TIG',
+        primaryColor: '#F28C28',
+        secondaryColor: null,
+      },
+    ]);
+    expect(t.teams.select).toHaveBeenCalledWith(
+      'id, name, short_name, abbreviation, primary_color, secondary_color'
+    );
     expect(t.teams.eq).toHaveBeenCalledWith('league_id', 'league-1');
     expect(t.teams.is).toHaveBeenCalledWith('deleted_at', null);
     expect(queryClient.getQueryData(teamsKey('league-1'))).toEqual(result.current.data);

@@ -18,6 +18,7 @@ import { requireSeasonScope, type SeasonScope } from '@/lib/season';
 import { SCORING_TIMEOUT_MS, ScoringTimeoutError } from '@/lib/scoring-errors';
 import { substitutionErrorMessage, type SubType } from '@/lib/substitution';
 import { supabase } from '@/lib/supabase';
+import { teamLook, type TeamLook } from '@/lib/team';
 
 export type NewGameDraft = {
   homeTeamId: string;
@@ -166,13 +167,16 @@ export type GameTeams = {
   scorerTeamId: string;
   homeName: string;
   awayName: string;
+  /** Names, abbreviations and colours, for the scoreboard badges. */
+  homeTeam: TeamLook;
+  awayTeam: TeamLook;
 };
 
 export async function fetchGameTeams(gameId: string): Promise<GameTeams> {
   const { data, error } = await supabase
     .from('games')
     .select(
-      'league_id, home_team_id, away_team_id, scorer_team_id, home:teams!games_home_team_id_fkey(name), away:teams!games_away_team_id_fkey(name)'
+      'league_id, home_team_id, away_team_id, scorer_team_id, home:teams!games_home_team_id_fkey(name, abbreviation, primary_color, secondary_color), away:teams!games_away_team_id_fkey(name, abbreviation, primary_color, secondary_color)'
     )
     .eq('id', gameId)
     .is('deleted_at', null)
@@ -186,6 +190,8 @@ export async function fetchGameTeams(gameId: string): Promise<GameTeams> {
     scorerTeamId: data.scorer_team_id,
     homeName: data.home.name,
     awayName: data.away.name,
+    homeTeam: teamLook(data.home),
+    awayTeam: teamLook(data.away),
   };
 }
 

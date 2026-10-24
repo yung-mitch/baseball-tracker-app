@@ -75,8 +75,8 @@ describe('useGames', () => {
         home_team_id: 'h',
         away_team_id: 'a',
         scorer_team_id: 'h',
-        home: { name: 'Home' },
-        away: { name: 'Away' },
+        home: { name: 'Home', abbreviation: 'HOM', primary_color: '#8B1E3F', secondary_color: null },
+        away: { name: 'Away', abbreviation: null, primary_color: null, secondary_color: '#FFFFFF' },
       },
     ]);
 
@@ -94,9 +94,14 @@ describe('useGames', () => {
         scorerTeamId: 'h',
         homeName: 'Home',
         awayName: 'Away',
+        homeTeam: { name: 'Home', abbreviation: 'HOM', primaryColor: '#8B1E3F', secondaryColor: null },
+        awayTeam: { name: 'Away', abbreviation: null, primaryColor: null, secondaryColor: '#FFFFFF' },
       },
     ]);
     expect(c.select).toHaveBeenCalledWith(expect.stringContaining('scorer_team_id'));
+    expect(c.select).toHaveBeenCalledWith(
+      expect.stringContaining('home:teams!games_home_team_id_fkey(name, abbreviation, primary_color, secondary_color)')
+    );
     expect(c.eq).toHaveBeenCalledWith('league_id', 'league-1');
     expect(c.is).toHaveBeenCalledWith('deleted_at', null);
     expect(queryClient.getQueryData(gamesKey('league-1'))).toEqual(result.current.data);

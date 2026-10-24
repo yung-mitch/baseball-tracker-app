@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-24 against b3e085c
+Last verified: 2026-10-24 against 76690f8
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -269,6 +269,39 @@ Phase 3's seasons work must design for this.
 
   The orphans are invisible and harmless. No reuse logic was added for a legacy-only path; an RPC doing both writes in one transaction would close it if it ever matters.
 - The trigger fires only when the ladder is written, not on every update. A legacy row with a bad ladder can still be renamed or soft deleted, but not saved with that ladder. The migration's sweep found no such rows: the seed and `create_league`'s `[]` pass.
+
+### D-32 · Team and coaching staff values are plain CHECKs that refuse, not fold
+*2026-10-24 · Active*
+**Decision:** `20261025000500_team_details_checks.sql` makes the database enforce what the team edit and coaching staff screens check (`validateTeamInput`, `validateStaffInput` in `src/lib/team.ts`), as CHECKs (`23514`) on every writer:
+- teams: name 1 to 60 characters after trimming; short name null or 1 to 8; abbreviation null or `^[A-Z0-9]{1,4}$`;
+- team staff: name 1 to 80; title null or 1 to 60; email null or a plain address of at most 254 characters; phone null or 1 to 30 of digits, spaces and `+ ( ) . -`, with at least one digit.
+
+A lower-case abbreviation and an empty string are refused, not folded to upper case or null. The app trims, uppercases the abbreviation and colours, and sends blanks as null.
+**Why:**
+- The database is the authority (D-30, D-31): a client or the service role that skips the app must not store a blank coach or an abbreviation the badge would show differently from what was typed.
+- CHECKs need no function, so no EXECUTE grants, and they validated every existing row when added, so the migration fails on bad data rather than leaving it behind. A trimming trigger, as `leagues_settings_guard` does for league names, would add a function for a rule the app already follows.
+- The limits are what the forms can show: 60 matches the display-name limit, 8 is the New team form's existing short-name limit, 254 is the longest valid email address, 30 fits any formatted phone number. The email and phone checks are shapes, not proof the address or number works; they stop typos such as a missing `@` or a stray letter.
+
+**Trade-off:**
+- A writer that sends `''` for "no title" is refused rather than helped. Only the app writes these tables, and it sends null.
+- The stored name is not trimmed by the database; a name with surrounding spaces passes if it is 1 to 60 characters once trimmed. The app always trims first.
+- A phone extension written as "x12" is refused. It can go in the title, or the rule can be widened later.
+
+### D-33 · Team edit and staff screens sit beside the team screen; badges pick text by contrast
+*2026-10-24 · Active*
+**Decision:**
+- `src/app/(tabs)/rosters/team/[id]/edit.tsx` and `staff.tsx` are added next to the existing `team/[id].tsx`, which is not moved, and the `team/[id]/` folder gets no `_layout.tsx`. All three are screens of the one Rosters stack, registered in `(tabs)/rosters/_layout.tsx`.
+- Editing is for the team's manager and league staff (`canManageTeam`, the mirror of `private.is_team_manager`); a team admin keeps read-only access, like viewers.
+- `TeamBadge` uses black or white text, whichever has the higher WCAG 2.x contrast ratio with the badge colour (`badgeTextColor`). The 12 palette colours each have at least 3:1 contrast with both the white and the black background.
+
+**Why:**
+- expo-router (SDK 57) treats `team/[id].tsx` and `team/[id]/edit.tsx` as separate routes in the parent stack, so no move or nested layout is needed. A nested stack would add a second header and its own back history inside the tab. A `renderRouter` test (`TabsLeagueReset.test.tsx`) pins that the sibling routes resolve and that the league-switch tab reset still clears them. Existing links to `/rosters/team/[id]` keep working unchanged.
+- The better of black and white always reaches at least 4.58:1, so the badge text meets WCAG AA (4.5:1) on any colour a team picks, without a luminance threshold to tune.
+- 3:1 is WCAG's minimum for non-text graphics; with it a palette badge stands out in the light and the dark theme alike.
+
+**Trade-off:**
+- A colour typed in hex is not held to the 3:1 rule, so a team may choose a badge that fades into one theme's background. The text on it stays readable.
+- Without a layout, the edit and staff screens can't share state through a layout; they read the team from the cached teams list.
 
 ## Sources
 

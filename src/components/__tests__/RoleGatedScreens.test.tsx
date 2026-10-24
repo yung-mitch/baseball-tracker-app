@@ -52,8 +52,8 @@ const as = (persona: PersonaName) =>
   (useLeague as jest.Mock).mockReturnValue(leagueContext(persona));
 
 const TEAMS = [
-  { id: 'home', name: 'Bears', shortName: 'BRS' },
-  { id: 'away', name: 'Tigers', shortName: null },
+  { id: 'home', name: 'Bears', shortName: 'BRS', abbreviation: 'BEA', primaryColor: '#6B4423', secondaryColor: null },
+  { id: 'away', name: 'Tigers', shortName: null, abbreviation: null, primaryColor: null, secondaryColor: null },
 ];
 
 const GAME = {
@@ -66,6 +66,8 @@ const GAME = {
   scorerTeamId: 'home',
   homeName: 'Bears',
   awayName: 'Tigers',
+  homeTeam: { name: 'Bears', abbreviation: 'BEA', primaryColor: '#6B4423', secondaryColor: null },
+  awayTeam: { name: 'Tigers', abbreviation: null, primaryColor: null, secondaryColor: null },
 };
 
 const ok = (data: unknown) => ({
@@ -121,6 +123,14 @@ describe('Games tab', () => {
 
     await fireEvent.press(getByLabelText('New game'));
     expect(mockPush).toHaveBeenCalledWith('/new-game/teams');
+  });
+
+  it("shows both teams' badges in the list", async () => {
+    as('viewer');
+    const { getByText } = await show(<GamesScreen />);
+
+    expect(getByText('TIG', { includeHiddenElements: true })).toBeTruthy();
+    expect(getByText('BEA', { includeHiddenElements: true })).toBeTruthy();
   });
 
   it('opens a game for a viewer', async () => {
@@ -287,6 +297,60 @@ describe('Team screen', () => {
     expect(getByText('Could not load the teams. offline')).toBeTruthy();
     await fireEvent.press(getByLabelText('Try again'));
     expect(refetch).toHaveBeenCalled();
+  });
+
+  it.each(['viewer', 'homeTeamAdmin'] as const)(
+    'shows a %s the team and its staff link, without Edit or Edit staff',
+    async (persona) => {
+      as(persona);
+      const { getByText, getByLabelText, queryByLabelText } = await show(<TeamScreen />);
+
+      expect(getByText('Bears')).toBeTruthy();
+      expect(queryByLabelText('Edit')).toBeNull();
+      expect(queryByLabelText('Edit staff')).toBeNull();
+      await fireEvent.press(getByLabelText('Coaching staff'));
+      expect(mockPush).toHaveBeenCalledWith({
+        pathname: '/rosters/team/[id]/staff',
+        params: { id: 'home' },
+      });
+    }
+  );
+
+  it('shows Edit and Edit staff to the manager of that team', async () => {
+    as('awayManager');
+    mockParams = { id: 'away' };
+    const { getByLabelText, queryByLabelText } = await show(<TeamScreen />);
+
+    expect(queryByLabelText('Coaching staff')).toBeNull();
+    await fireEvent.press(getByLabelText('Edit'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/rosters/team/[id]/edit', params: { id: 'away' } });
+    await fireEvent.press(getByLabelText('Edit staff'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/rosters/team/[id]/staff', params: { id: 'away' } });
+  });
+
+  it('hides Edit and Edit staff from the manager of a different team', async () => {
+    as('awayManager');
+    mockParams = { id: 'home' };
+    const { getByLabelText, queryByLabelText } = await show(<TeamScreen />);
+
+    expect(queryByLabelText('Edit')).toBeNull();
+    expect(queryByLabelText('Edit staff')).toBeNull();
+    expect(getByLabelText('Coaching staff')).toBeTruthy();
+  });
+
+  it.each(STAFF)('shows Edit and Edit staff to a %s, on an empty roster too', async (persona) => {
+    as(persona);
+    (usePlayers as jest.Mock).mockReturnValue(ok([]));
+    const { getByLabelText } = await show(<TeamScreen />);
+
+    expect(getByLabelText('Edit')).toBeTruthy();
+    expect(getByLabelText('Edit staff')).toBeTruthy();
+  });
+
+  it("shows the team's badge", async () => {
+    as('viewer');
+    const { getByText } = await show(<TeamScreen />);
+    expect(getByText('BEA', { includeHiddenElements: true })).toBeTruthy();
   });
 });
 

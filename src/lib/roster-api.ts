@@ -23,7 +23,19 @@ function useActiveLeagueId(): string | null {
   return useLeague().activeLeague?.id ?? null;
 }
 
-export type Team = { id: string; name: string; shortName: string | null };
+export type Team = {
+  id: string;
+  name: string;
+  shortName: string | null;
+  /** 1 to 4 of A-Z and 0-9, or null (badges then show `defaultAbbreviation`). */
+  abbreviation: string | null;
+  /** `#RRGGBB`, or null (badges then use the theme accent). */
+  primaryColor: string | null;
+  secondaryColor: string | null;
+};
+
+/** The `teams` columns behind `Team`. */
+export const TEAM_COLUMNS = 'id, name, short_name, abbreviation, primary_color, secondary_color';
 
 export type RosterPlayer = {
   entryId: string;
@@ -45,12 +57,19 @@ export function useTeams() {
     queryFn: async (): Promise<Team[]> => {
       const { data, error } = await supabase
         .from('teams')
-        .select('id, name, short_name')
+        .select(TEAM_COLUMNS)
         .eq('league_id', leagueId ?? '')
         .is('deleted_at', null)
         .order('name', { ascending: true });
       if (error) throw error;
-      return data.map((t) => ({ id: t.id, name: t.name, shortName: t.short_name }));
+      return data.map((t) => ({
+        id: t.id,
+        name: t.name,
+        shortName: t.short_name,
+        abbreviation: t.abbreviation,
+        primaryColor: t.primary_color,
+        secondaryColor: t.secondary_color,
+      }));
     },
   });
 }

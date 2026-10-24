@@ -1,4 +1,5 @@
 import { render } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
 import { Scoreboard } from '@/components/Scoreboard';
 
@@ -12,8 +13,8 @@ const LINESCORE = [
 
 const BASE = {
   linescore: LINESCORE,
-  awayName: 'Tigers',
-  homeName: 'Bears',
+  away: { name: 'Tigers', abbreviation: 'TIG', primaryColor: '#FFD600' },
+  home: { name: 'Bears', abbreviation: null, primaryColor: '#1A237E' },
 };
 
 const TOP_OF_THIRD = { inning: 3, half: 'top', score: { away: 3, home: 3 } } as const;
@@ -36,6 +37,14 @@ describe('Scoreboard', () => {
 
     expect(getByText('Tigers')).toBeTruthy();
     expect(getByText('Bears')).toBeTruthy();
+  });
+
+  it('shows each team badge, with the default abbreviation when there is none', async () => {
+    const { getByText } = await render(<Scoreboard {...BASE} state={TOP_OF_THIRD} />);
+
+    const hidden = { includeHiddenElements: true } as const;
+    expect(StyleSheet.flatten(getByText('TIG', hidden).props.style).color).toBe('#000000');
+    expect(StyleSheet.flatten(getByText('BEA', hidden).props.style).color).toBe('#FFFFFF');
   });
 
   it('marks only the current half inning cell as selected', async () => {

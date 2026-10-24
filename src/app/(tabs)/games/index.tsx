@@ -1,6 +1,7 @@
 import { Stack, useRouter, type Href } from 'expo-router';
-import { FlatList, Pressable, StyleSheet } from 'react-native';
+import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 
+import { TeamBadge } from '@/components/TeamBadge';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { EmptyState, HeaderButton, ListError, LoadingState, MIN_TOUCH } from '@/components/ui';
@@ -64,9 +65,13 @@ export default function GamesScreen() {
               { backgroundColor: theme.backgroundElement },
               pressed && styles.pressed,
             ]}>
-            <ThemedText type="default" style={styles.teams}>
-              {item.awayName} at {item.homeName}
-            </ThemedText>
+            <View style={styles.matchup}>
+              <TeamBadge team={item.awayTeam} />
+              <ThemedText type="default" style={styles.teams} numberOfLines={1}>
+                {item.awayName} at {item.homeName}
+              </ThemedText>
+              <TeamBadge team={item.homeTeam} />
+            </View>
             <ThemedText
               type="small"
               style={item.status === 'in_progress' ? { color: theme.success } : undefined}
@@ -109,5 +114,6 @@ const styles = StyleSheet.create({
     gap: Spacing.one,
   },
   pressed: { opacity: 0.6 },
-  teams: { fontWeight: '600' },
+  matchup: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  teams: { fontWeight: '600', flexShrink: 1 },
 });

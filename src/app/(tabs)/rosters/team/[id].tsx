@@ -1,9 +1,17 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { FlatList, StyleSheet, View } from 'react-native';
 
+import { TeamBadge } from '@/components/TeamBadge';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { EmptyState, ListError, LoadingState, MIN_TOUCH, PrimaryButton } from '@/components/ui';
+import {
+  EmptyState,
+  ListError,
+  LoadingState,
+  MIN_TOUCH,
+  PrimaryButton,
+  SecondaryButton,
+} from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { usePermissions } from '@/lib/permissions';
@@ -22,8 +30,11 @@ export default function TeamScreen() {
   const teams = useTeams();
   const { data, isPending, isError, error, refetch, isRefetching } = usePlayers(id);
 
-  // League staff and the team's manager edit the roster; everyone else reads it.
-  const canAddPlayers = usePermissions().canManageRoster(id);
+  // League staff and the team's manager edit the roster and the team; everyone else reads them.
+  // A team admin is read-only here (private.is_team_manager).
+  const permissions = usePermissions();
+  const canAddPlayers = permissions.canManageRoster(id);
+  const canEditTeam = permissions.canManageTeam(id);
 
   // Only a team of the active league is shown: a link to another league's team, or a screen
   // left open across a league switch, reads as not found rather than as an empty roster.
@@ -31,6 +42,40 @@ export default function TeamScreen() {
   const teamName = team?.name ?? 'Team';
   const addPlayer = () =>
     router.push({ pathname: '/rosters/new-player', params: { teamId: id } });
+  const openStaff = () => router.push({ pathname: '/rosters/team/[id]/staff', params: { id } });
+
+  // The team's badge and name, with Edit and Edit staff for its manager and league staff. Every
+  // member can open the coaching staff list.
+  const header = team ? (
+    <View style={[styles.header, { backgroundColor: theme.backgroundElement }]}>
+      <View style={styles.identity}>
+        <TeamBadge team={team} size="md" />
+        <View style={styles.flex}>
+          <ThemedText type="subtitle" numberOfLines={2}>
+            {team.name}
+          </ThemedText>
+          {team.shortName ? (
+            <ThemedText type="small" themeColor="textSecondary">
+              {team.shortName}
+            </ThemedText>
+          ) : null}
+        </View>
+      </View>
+      <View style={styles.actions}>
+        {canEditTeam ? (
+          <>
+            <SecondaryButton
+              label="Edit"
+              onPress={() => router.push({ pathname: '/rosters/team/[id]/edit', params: { id } })}
+            />
+            <SecondaryButton label="Edit staff" onPress={openStaff} />
+          </>
+        ) : (
+          <SecondaryButton label="Coaching staff" onPress={openStaff} />
+        )}
+      </View>
+    </View>
+  ) : null;
 
   let body;
   if (teams.isPending || isPending) {
@@ -52,15 +97,20 @@ export default function TeamScreen() {
   } else if (isError) {
     body = <ListError message={error.message} onRetry={() => void refetch()} />;
   } else if (data.length === 0) {
-    body = canAddPlayers ? (
-      <EmptyState
-        title="Add your first player"
-        body={`Build the ${teamName} roster one player at a time.`}
-        actionLabel="Add player"
-        onAction={addPlayer}
-      />
-    ) : (
-      <EmptyState title="No players yet" body={`The ${teamName} roster is empty.`} />
+    body = (
+      <View style={styles.flex}>
+        <View style={styles.list}>{header}</View>
+        {canAddPlayers ? (
+          <EmptyState
+            title="Add your first player"
+            body={`Build the ${teamName} roster one player at a time.`}
+            actionLabel="Add player"
+            onAction={addPlayer}
+          />
+        ) : (
+          <EmptyState title="No players yet" body={`The ${teamName} roster is empty.`} />
+        )}
+      </View>
     );
   } else {
     body = (
@@ -71,6 +121,7 @@ export default function TeamScreen() {
         contentContainerStyle={styles.list}
         onRefresh={() => void refetch()}
         refreshing={isRefetching}
+        ListHeaderComponent={header}
         ListFooterComponent={
           canAddPlayers ? (
             <View style={styles.footer}>
@@ -115,4 +166,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   footer: { paddingTop: Spacing.two },
+  header: { borderRadius: Spacing.two, padding: Spacing.three, gap: Spacing.three, marginBottom: Spacing.two },
+  identity: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
 });
