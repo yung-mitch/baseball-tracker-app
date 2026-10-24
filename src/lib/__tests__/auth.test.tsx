@@ -26,10 +26,15 @@ jest.mock('@react-native-async-storage/async-storage', () => {
   };
 });
 
-// The URL the app was opened with; set before rendering.
+// The URL the app was launched with (set before rendering), and the `url` event listeners.
 let mockLinkingUrl: string | null = null;
+const mockUrlListeners = new Set<(event: { url: string }) => void>();
 jest.mock('expo-linking', () => ({
-  useLinkingURL: () => mockLinkingUrl,
+  getLinkingURL: () => mockLinkingUrl,
+  addEventListener: (_type: 'url', listener: (event: { url: string }) => void) => {
+    mockUrlListeners.add(listener);
+    return { remove: () => mockUrlListeners.delete(listener) };
+  },
   createURL: (path: string) => `baseballscoringapp://${path.replace(/^\//, '')}`,
 }));
 
@@ -87,6 +92,7 @@ beforeEach(async () => {
   auth.setSession.mockResolvedValue({ data: {}, error: null });
   auth.updateUser.mockResolvedValue({ data: {}, error: null });
   mockLinkingUrl = null;
+  mockUrlListeners.clear();
   // The handled-reset-link memory lives in AsyncStorage (the in-memory mock).
   await AsyncStorage.clear();
 });
@@ -303,6 +309,11 @@ function signedInAs(userId: string | null) {
   });
 }
 
+/** The OS opening a link while the app runs (again, possibly the same link). */
+async function openLink(url: string) {
+  await act(async () => mockUrlListeners.forEach((listener) => listener({ url })));
+}
+
 describe('password recovery links', () => {
   it('has no recovery in progress without a link', async () => {
     const { ref, ui } = setup();
@@ -355,6 +366,71 @@ describe('password recovery links', () => {
       })
     );
     expect(auth.setSession).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the stored session cannot be read', async () => {
+    auth.getSession.mockResolvedValue({
+      data: { session: null },
+      error: { message: 'Failed to fetch', status: 0 },
+    });
+    mockLinkingUrl = recoveryUrl('attacker');
+    const { ref, ui } = setup();
+    await render(ui);
+
+    await waitFor(() =>
+      expect(ref.current?.passwordRecovery).toEqual({
+        status: 'failed',
+        message: 'This reset link could not be used. Request a new one from the sign-in screen.',
+      })
+    );
+    expect(auth.setSession).not.toHaveBeenCalled();
+  });
+
+  it('lets a link refused for another user be opened again after signing out', async () => {
+    signedInAs('victim');
+    mockLinkingUrl = recoveryUrl('u1');
+    const { ref, ui } = setup();
+    await render(ui);
+    await waitFor(() => expect(ref.current?.passwordRecovery?.status).toBe('failed'));
+    expect(auth.setSession).not.toHaveBeenCalled();
+
+    // Sign out (as the message says), then open the same link again.
+    await act(async () => ref.current?.endPasswordRecovery());
+    signedInAs(null);
+    await openLink(recoveryUrl('u1'));
+
+    await waitFor(() => expect(ref.current?.passwordRecovery).toEqual({ status: 'ready' }));
+    expect(auth.setSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a refused link be used after a cold start too', async () => {
+    signedInAs('victim');
+    mockLinkingUrl = recoveryUrl('u1');
+    const first = setup();
+    const firstUi = await render(first.ui);
+    await waitFor(() => expect(first.ref.current?.passwordRecovery?.status).toBe('failed'));
+    await firstUi.unmount();
+
+    signedInAs(null);
+    const second = setup();
+    await render(second.ui);
+    await waitFor(() => expect(second.ref.current?.passwordRecovery).toEqual({ status: 'ready' }));
+    expect(auth.setSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a used link opened again in the same run', async () => {
+    mockLinkingUrl = recoveryUrl();
+    const { ref, ui } = setup();
+    await render(ui);
+    await waitFor(() => expect(ref.current?.passwordRecovery).toEqual({ status: 'ready' }));
+    await act(async () => {
+      await ref.current?.updatePassword('newpass1');
+    });
+
+    await openLink(recoveryUrl());
+
+    await waitFor(() => expect(ref.current?.passwordRecovery).toBeNull());
+    expect(auth.setSession).toHaveBeenCalledTimes(1);
   });
 
   it('signed in, with a link whose user cannot be read: refuses it', async () => {
