@@ -1,6 +1,6 @@
 # Testing
 
-Last verified: 2026-10-24 against 76690f8
+Last verified: 2026-10-24 against 8414da2
 
 This page covers how to run the app locally, how to run every test suite, how to write new tests, and what still has to be checked by hand.
 
@@ -62,7 +62,7 @@ Use these to check role-gated behaviour. For example, a viewer sees "View only" 
 | `16_phase3_league_ops_test.sql` | `set_current_season` and `archive_season` per persona, the archived-season guard, every row of the game status transition table, forfeit winners, the lineup lock for postponed, cancelled and forfeited games, the ruleset snapshot on insert, `transfer_player`, `save_lineup` |
 | `17_league_settings_guard_test.sql` | `leagues_settings_guard`: offset, lower-case and unknown time zones and blank, whitespace-only or over-long names are refused (staff and postgres alike), and the name is stored trimmed; staff can change both; manager, team admin, viewer and another league's member still change nothing; `create_league` and direct inserts get the same rules |
 | `18_ruleset_rules_test.sql` | The ruleset value checks: each mercy (run difference 1 to 99), pitch-limit and rest-ladder refusal and its boundaries (`23514`), on update and on insert, for staff and postgres; commissioner, league admin and super admin can update and add a ruleset, and staff can make a new one current; manager, team admin, viewer and another league's member change nothing and cannot insert into the league; a legacy bad ladder still allows a soft delete but can't be written back; `create_league`'s default, the seed's ladder and every existing ruleset pass |
-| `19_team_details_test.sql` | The team and coaching staff checks: each refusal and its boundaries (`23514`: team name 1 to 60 after trimming, short name 1 to 8, abbreviation `^[A-Z0-9]{1,4}$`, colours; staff name 1 to 80, title 1 to 60, email shape and 254 limit, phone characters and 30 limit), on update and on insert; the team's manager, a league admin, a commissioner and a super admin update the team and add, edit and soft delete its staff; the team's team admin, another team's manager, a viewer and another league's member change nothing and cannot add staff; the seed's values pass |
+| `19_team_details_test.sql` | The team and coaching staff checks: each refusal and its boundaries (`23514`: team name 1 to 60 after trimming, short name 1 to 8, abbreviation `^[A-Z0-9]{1,4}$`, colours; staff name 1 to 80, title 1 to 60, email shape and 254 limit, phone characters and 30 limit), on update and on insert (a staff insert and, by a commissioner whom RLS allows, a team insert); the team's manager, a league admin, a commissioner and a super admin each update the team and add, edit and soft delete its staff; the team's team admin, another team's manager, a viewer and another league's member change nothing and cannot add staff; the seed's values pass |
 
 Database tests are the main protection for permissions, because the database is the authority (see [Permissions](permissions.md)).
 

@@ -347,6 +347,41 @@ describe('Team screen', () => {
     expect(getByLabelText('Edit staff')).toBeTruthy();
   });
 
+  it('keeps the team header above the error when the roster cannot be loaded', async () => {
+    as('awayManager');
+    mockParams = { id: 'away' };
+    const refetch = jest.fn();
+    (usePlayers as jest.Mock).mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error('Could not load the roster.'),
+      data: undefined,
+      refetch,
+    });
+    const { getByText, getByLabelText } = await show(<TeamScreen />);
+
+    expect(getByText('Could not load the roster.')).toBeTruthy();
+    expect(getByLabelText('Edit')).toBeTruthy();
+    expect(getByLabelText('Edit staff')).toBeTruthy();
+    await fireEvent.press(getByLabelText('Try again'));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it('shows a viewer the Coaching staff link above a roster error', async () => {
+    as('viewer');
+    (usePlayers as jest.Mock).mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error('Could not load the roster.'),
+      data: undefined,
+      refetch: jest.fn(),
+    });
+    const { getByLabelText, queryByLabelText } = await show(<TeamScreen />);
+
+    expect(getByLabelText('Coaching staff')).toBeTruthy();
+    expect(queryByLabelText('Edit')).toBeNull();
+  });
+
   it("shows the team's badge", async () => {
     as('viewer');
     const { getByText } = await show(<TeamScreen />);

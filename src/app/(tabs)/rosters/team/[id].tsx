@@ -95,7 +95,13 @@ export default function TeamScreen() {
       />
     );
   } else if (isError) {
-    body = <ListError message={error.message} onRetry={() => void refetch()} />;
+    // The team itself loaded, so its header (and Edit, Edit staff or Coaching staff) stays.
+    body = (
+      <View style={styles.flex}>
+        <View style={styles.list}>{header}</View>
+        <ListError message={error.message} onRetry={() => void refetch()} />
+      </View>
+    );
   } else if (data.length === 0) {
     body = (
       <View style={styles.flex}>

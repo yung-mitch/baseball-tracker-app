@@ -1,6 +1,6 @@
 # Data model
 
-Last verified: 2026-10-24 against 76690f8
+Last verified: 2026-10-24 against 8414da2
 
 This page explains the MLLB database as it is **now**, after every migration in `supabase/migrations/` has run. Later migrations often redefine objects from earlier ones (for example, Phase 1 removed the `owner_id` column everywhere and recreated the stats views). This page describes the end result, not the history. For the history, see [Migration history](#migration-history).
 
@@ -102,111 +102,7 @@ erDiagram
 
 | Table | Purpose | Key columns | Relationships | Notable rules |
 |---|---|---|---|---|
-| `teams` | A team in a league. | `name`, `short_name`, `abbreviation`, `primary_color`, `secondary_color`, `deleted_at` | `leagues`; memberships, staff, roster entries, games | CHECKs (`23514`, every writer): `teams_name_length` (1 to 60 characters after trimming spaces, tabs and line breaks), `teams_short_name_length` (null or 1 to 8 after trimming), `teams_abbreviation_format` (null or `^[A-Z0-9]{1,4}# Data model
-
-Last verified: 2026-10-24 against 76690f8
-
-This page explains the MLLB database as it is **now**, after every migration in `supabase/migrations/` has run. Later migrations often redefine objects from earlier ones (for example, Phase 1 removed the `owner_id` column everywhere and recreated the stats views). This page describes the end result, not the history. For the history, see [Migration history](#migration-history).
-
-For who may read and write each table, see the [Permissions](permissions.md) page. For baseball and league terms, see the [Overview and glossary](overview.md).
-
-## Big picture
-
-The database is a Postgres database hosted by Supabase. It has two halves.
-
-**League side (tenancy and people).** A **league** is the tenant: almost every row belongs to exactly one league, directly (`league_id`) or through its parent. A league has rulesets, seasons, teams and players. Players are placed on a team for a season by a **roster entry**. People (rows in `profiles`, one per sign-up) get access by holding a **league membership** (commissioner, league admin or viewer) or a **team membership** (manager, team admin or viewer). They join by redeeming an **invite** code. Each league also has one **league account** row for plan and billing details.
-
-**Game side (the scorebook).** A **game** is scheduled between a home and an away team in a season. Before it starts, each team's starting **lineup** is stored in `lineup_slots`. Once it starts, everything that happens is appended to `game_events`, an append-only log ordered by `seq`. Each event has typed detail rows: a pitch, a play (with its runner advances, fielding credits and hit location), a substitution, the start or end of a plate appearance. Nothing is ever deleted from the log: **undo** sets `game_events.undone_at`, and every count, score and statistic is recomputed from the events that are not undone. Statistics are never stored; they are views over the log.
-
-All game writes go through a small set of database functions (RPCs) such as `record_pitch` and `undo_last`, so that one scoring action is one transaction.
-
-### Tenancy and people
-
-```mermaid
-erDiagram
-  profiles ||--o{ league_memberships : "holds"
-  profiles ||--o{ team_memberships : "holds"
-  leagues ||--o{ league_memberships : "has members"
-  teams ||--o{ team_memberships : "has members"
-  leagues ||--|| league_accounts : "billing row"
-  leagues ||--o{ rulesets : "owns"
-  leagues ||--o{ seasons : "has"
-  leagues ||--o{ teams : "has"
-  leagues ||--o{ players : "has"
-  leagues ||--o{ invites : "issues"
-  teams |o--o{ invites : "team-scoped"
-  teams ||--o{ team_staff : "coaches"
-  teams ||--o{ roster_entries : "rosters"
-  seasons ||--o{ roster_entries : "in season"
-  players ||--o{ roster_entries : "placed by"
-  leagues ||--o{ games : "schedules"
-  seasons ||--o{ games : "contains"
-  teams ||--o{ games : "home or away"
-```
-
-### Games and the event spine
-
-```mermaid
-erDiagram
-  games ||--o{ lineup_slots : "starting lineups"
-  games ||--o{ half_innings : "innings"
-  games ||--o{ game_events : "log"
-  half_innings ||--o{ game_events : "happens in"
-  game_events ||--o| plate_appearances : "pa_start opens"
-  plate_appearances ||--o{ pitches : "pitches"
-  game_events ||--o| pitches : "pitch or ball_in_play"
-  game_events ||--o| plays : "pa_end carries"
-  plate_appearances ||--o{ plays : "resolved by"
-  plays ||--o| hit_locations : "landed at"
-  plays ||--o{ runner_advances : "runners moved"
-  plays ||--o{ fielding_credits : "putouts, assists, errors"
-  game_events ||--o| substitutions : "substitution"
-  games ||--o{ pitching_appearances : "pitchers"
-  game_events ||--o{ pitching_appearances : "entered or exited at"
-```
-
-## Conventions
-
-| Convention | What it means and why |
-|---|---|
-| **UUID primary keys** | Every table's `id` is a `uuid` with default `gen_random_uuid()` (from the `pgcrypto` extension). Clients may mint their own ids (the app does, in `src/lib/ids.ts`), so an insert can be retried without creating a duplicate and an offline device can never collide with another. The membership tables use composite keys instead (`(league_id, user_id)`, `(team_id, user_id)`), and `league_accounts` is keyed by `league_id`. |
-| **Soft delete** | Long-lived records carry `deleted_at` instead of being deleted: `leagues`, `rulesets`, `seasons`, `teams`, `players`, `roster_entries`, `games` and `team_staff`. Client roles have no DELETE privilege on any table except `lineup_slots` (pre-game corrections). Memberships are deleted only by the membership RPCs. |
-| **Append-only game log** | `game_events` rows can never be deleted (no DELETE, TRUNCATE or MAINTAIN privilege) and a trigger lets only `undone_at` change. Undo is a marker, not a delete. |
-| **Text + CHECK, not enums** | Categorical columns (positions, statuses, roles, pitch outcomes, results) are `text` with a `CHECK` constraint, never Postgres `enum` types. Adding a value is a plain migration rather than `ALTER TYPE`. |
-| **Positions** | Fielding positions everywhere are one of `P`, `C`, `1B`, `2B`, `3B`, `SS`, `LF`, `CF`, `RF`, `DH` (designated hitter) or `EH` (extra hitter). |
-| **Timestamps** | Every table has `created_at` (`timestamptz`, default `now()`). Mutable tables also have `updated_at`, kept current by the `set_updated_at` trigger: `profiles`, `rulesets`, `leagues`, `seasons`, `teams`, `players`, `roster_entries`, `games`, `lineup_slots`, `league_accounts`, `team_staff`. |
-| **League tenancy** | `rulesets`, `seasons`, `teams`, `players`, `invites` and `games` carry a required `league_id`. Child rows (roster entries, game events, plays and so on) inherit their league through their parent. Access is decided per league by the row-level security policies (see [Row-level security](#row-level-security)). |
-| **No more `owner_id`** | The original single-user design stamped every row with an `owner_id` and only let that user see it. Phase 1 (`20261023000200_role_based_access.sql`) **removed `owner_id` from every table** and replaced it with league and team roles. Audit columns `created_by` exist on `leagues`, `games`, `invites` and `game_events` only. |
-| **Same-league integrity** | Composite foreign keys and triggers stop rows from mixing leagues: a game's season and both teams must be in the game's league (composite FKs to `(id, league_id)`); a roster entry's team, season and player must share a league (`roster_entries_same_league` trigger); an invite's team must be in the invite's league (composite FK); a lineup slot's player and a substitution's players must be in the game's league (`lineup_slots_player_same_league`, `substitutions_players_same_league`). |
-| **Same-game integrity** | Composite foreign keys `(…_id, game_id)` pin plate appearances, plays, substitutions and events to one game, so a denormalized `game_id` can never disagree with its event. Triggers make `lineup_slots.team_id`, `substitutions.team_id`, `pitching_appearances.team_id` and the `half_innings` batting/fielding teams be the game's own home and away teams. |
-| **Permission guards bypass for admin tooling** | The permission guard triggers (soft delete, billing, games update, no-poach, display name) check only when `auth.uid()` is set, so migrations, the seed script and the service role (no signed-in user) are not blocked by them. The integrity triggers (`*_same_league`, `*_team_in_game`), the append-only guard on `game_events`, `archived_season_guard`, `games_snapshot_ruleset`, `leagues_settings_guard` and `rulesets_rest_rules_guard` apply to everyone, the service role included. |
-| **Function hygiene** | The convention for new code: a function pins `search_path = public, pg_temp`; callable RPCs have EXECUTE revoked from `public` and `anon` and granted to `authenticated`; trigger functions have EXECUTE revoked from `public`, `anon` and `authenticated` (firing a trigger does not need it); `service_role` keeps it through Supabase's default privileges, which is harmless because a trigger function cannot be called directly. The four older trigger functions (`set_updated_at`, `game_events_append_only`, `games_default_scorer_team`, `handle_new_user`) were brought into line by `20261025000100_phase3_carryovers.sql`. |
-
-## Tables by area
-
-### Tenancy and people
-
-| Table | Purpose | Key columns | Relationships | Notable rules |
-|---|---|---|---|---|
-| `profiles` | One row per signed-up user, mirroring `auth.users`. | `id` (= the auth user id), `display_name`, `is_super_admin` | Referenced by memberships, `created_by` columns | Created automatically on sign-up by trigger `on_auth_user_created` (function `handle_new_user`). Clients may update only `display_name` (column grant), and `profiles_display_name_guard` trims it and requires 1 to 60 characters. `is_super_admin` can only be set by SQL or the service role. |
-| `leagues` | The tenant. | `name`, `slug` (unique, optional), `timezone` (default `America/New_York`), `ruleset_id` (the league's current rules), `created_by`, `deleted_at` | Owns rulesets, seasons, teams, players, games, invites; 1:1 `league_accounts` | No client INSERT: leagues are made by `create_league`. `leagues_soft_delete_guard`: only a commissioner (or super admin) may set or clear `deleted_at`. The update policy only lets `ruleset_id` point at one of the league's own rulesets. `leagues_settings_guard` checks `timezone` (exact `pg_timezone_names` name) and `name` (1 to 100 characters after trimming spaces, tabs and line breaks; stored trimmed) on every insert and on any update that changes them, both `22023`. |
-| `league_accounts` | Plan and billing details, one per league. | `league_id` (PK), `plan` (`free`, `standard`, `premium`), `status` (`active`, `past_due`, `cancelled`), `billing_contact_name`, `billing_email`, `notes` | `leagues` | Created by `create_league`; no client INSERT. `league_accounts_billing_guard`: only a super admin may change `plan` or `status`. There is no payment processor. |
-| `league_memberships` | A user's role in a league. | `league_id`, `user_id`, `role` (`commissioner`, `league_admin`, `viewer`) | `leagues`, `profiles` | Primary key `(league_id, user_id)`: one league role per user per league. Written only by the membership RPCs (client INSERT/UPDATE revoked). |
-| `team_memberships` | A user's role on a team. | `team_id`, `user_id`, `role` (`manager`, `team_admin`, `viewer`) | `teams`, `profiles` | Primary key `(team_id, user_id)`. A team role alone makes the user a member of the team's league. Written only by the membership RPCs. |
-| `invites` | Join codes. | `code` (unique, 8 characters), `league_id`, `team_id` (null for a league invite), `role`, `created_by`, `expires_at` (default 14 days), `max_uses` (default 1), `use_count`, `revoked_at` | `leagues`, `teams` (composite FK so the team is in the league) | `invites_role_matches_scope`: a league invite grants a league role, a team invite a team role. Written only by `create_invite`, `redeem_invite`, `revoke_invite`. Visible only to the creator and to people who could issue the same invite now. |
-
-### Rules and seasons
-
-| Table | Purpose | Key columns | Relationships | Notable rules |
-|---|---|---|---|---|
-| `rulesets` | A league's game rules. | `name`, `regulation_innings` (1 to 15, default 6), `mercy_rule_enabled`, `mercy_run_differential`, `mercy_after_inning`, `dh_allowed`, `courtesy_runner_allowed`, `continuous_batting_order`, `max_pitches_per_outing`, `pitch_count_rest_rules` (JSON ladder, highest pitch count first, such as `[{"min_pitches":66,"rest_days":4}, {"min_pitches":51,"rest_days":3}, …]`) | `leagues` (many per league; `leagues.ruleset_id` picks the current one) | `league_id` is pinned on update (a ruleset cannot be moved to another league). CHECK `rulesets_mercy_valid`: with the mercy rule on, `mercy_run_differential` at least 1 and `mercy_after_inning` 1 to `regulation_innings` (with it off both may be null; `mercy_after_inning` is then only held above 0 by its column check, and `mercy_run_differential` by the next CHECK). CHECK `rulesets_mercy_run_differential_range`: `mercy_run_differential` null or 1 to 99, mercy on or off. CHECK `rulesets_max_pitches_range`: `max_pitches_per_outing` null (no limit) or 1 to 200. `rulesets_rest_rules_guard` checks the ladder. All `23514`. Edited on the app's Rules screen. A league with no ruleset (`leagues.ruleset_id` null) shows the defaults on the Rules screen, and its games get an empty `{}` snapshot. Stored only. No scoring function enforces these rules yet (Phase 4); `v_pitcher_workload` reads the rest ladder from each game's frozen snapshot. |
-| `seasons` | A season of a league. | `name`, `starts_on`, `ends_on` (not before `starts_on`), `is_current`, `archived_at` (null unless archived) | `leagues`; contains games and roster entries | At most one `is_current` season per league (partial unique index `seasons_one_current_per_league`); change it with `set_current_season`. A season is never both current and archived (`seasons_current_not_archived`); archive it with `archive_season`. An archived season takes no new games or roster entries (trigger `archived_season_guard`, `55000`), but its existing rows stay editable. `league_id` is pinned on update (a season cannot be moved to another league). Non-staff managers may only roster into the current season. |
-
-### Teams, players and rosters
-
-| Table | Purpose | Key columns | Relationships | Notable rules |
-|---|---|---|---|---|
-: the app stores it uppercased, so lower case is refused, not folded), and the older colour checks (`#RRGGBB`, either case) and abbreviation length check. The app stores blanks as null, never `''` (which the checks refuse). `teams_soft_delete_guard`: only league staff may delete or restore a team. The update policy pins `league_id`, so a team cannot be moved to another league. Edited by the team's manager or league staff on the app's team edit screen. |
+| `teams` | A team in a league. | `name`, `short_name`, `abbreviation`, `primary_color`, `secondary_color`, `deleted_at` | `leagues`; memberships, staff, roster entries, games | CHECKs (`23514`, every writer): `teams_name_length` (1 to 60 characters after trimming spaces, tabs and line breaks), `teams_short_name_length` (null or 1 to 8 after trimming), `teams_abbreviation_format` (null or `^[A-Z0-9]{1,4}$`: the app stores it uppercased, so lower case is refused, not folded), and the older colour checks (`#RRGGBB`, either case) and abbreviation length check. The app stores blanks as null, never `''` (which the checks refuse). `teams_soft_delete_guard`: only league staff may delete or restore a team. The update policy pins `league_id`, so a team cannot be moved to another league. Edited by the team's manager or league staff on the app's team edit screen. |
 | `team_staff` | Coaching personnel listed on a team. These are names, not user accounts. | `name`, `title`, `email`, `phone`, `deleted_at` | `teams` | Added, edited and soft deleted by the team's manager or league staff on the app's coaching staff screen. CHECKs (`23514`): `team_staff_name_length` (1 to 80 after trimming), `team_staff_title_length` (null or 1 to 60 after trimming), `team_staff_email_format` (null, or at most 254 characters with no spaces, one `@` and a dot in the domain), `team_staff_phone_format` (null, or 1 to 30 of digits, spaces and `+ ( ) . -` with at least one digit). |
 | `players` | A player in a league, independent of team. | `first_name`, `last_name`, `birthdate`, `bats` (`L`, `R`, `S`), `throws` (`L`, `R`), `deleted_at` | `leagues`; roster entries, lineups and every game table | `players_soft_delete_guard`: only league staff may delete or restore a player. `league_id` is pinned on update. |
 | `roster_entries` | Puts a player on a team for a season. | `team_id`, `season_id`, `player_id`, `jersey_number` (text, because `"00"` and `"0"` differ), `primary_position`, `active`, `deleted_at` | `teams`, `seasons`, `players` | At most one live entry per (team, season, player) (`roster_entries_unique_active`). `roster_entries_same_league`: team, season and player must share a league. `roster_entries_no_poach`: a manager who is not league staff may change rosters only in the current season, and may not roster a player who is active on another team that season. `archived_season_guard`: no entry may be added to, or moved into, an archived season. League staff move a player between teams with `transfer_player`. |

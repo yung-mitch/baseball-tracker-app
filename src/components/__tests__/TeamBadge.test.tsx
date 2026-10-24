@@ -5,6 +5,8 @@ import { TeamBadge } from '@/components/TeamBadge';
 import { Colors } from '@/constants/theme';
 import { badgeTextColor } from '@/lib/team';
 
+jest.mock('@/hooks/use-color-scheme', () => ({ useColorScheme: () => 'light' }));
+
 const OPTS = { includeHiddenElements: true } as const;
 const style = (el: { props: { style?: unknown } }) =>
   (StyleSheet.flatten(el.props.style as never) ?? {}) as { color?: string; backgroundColor?: string };
@@ -29,9 +31,10 @@ describe('TeamBadge', () => {
     const ui = await render(<TeamBadge team={{ name: 'Blue Jays', abbreviation: null, primaryColor: null }} />);
 
     const text = ui.getByText('BJ', OPTS);
-    const background = style(ui.getByTestId('team-badge', OPTS)).backgroundColor;
-    expect([Colors.light.accent, Colors.dark.accent]).toContain(background);
-    expect(style(text).color).toBe(badgeTextColor(background ?? ''));
+    // The light scheme is pinned above, so the fallback is exactly the light accent.
+    expect(style(ui.getByTestId('team-badge', OPTS)).backgroundColor).toBe(Colors.light.accent);
+    expect(style(text).color).toBe(badgeTextColor(Colors.light.accent));
+    expect(style(text).color).toBe('#FFFFFF');
   });
 
   it('is hidden from screen readers, next to the name it decorates', async () => {

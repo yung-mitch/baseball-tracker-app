@@ -1,6 +1,6 @@
 # Permissions
 
-Last verified: 2026-10-24 against 76690f8
+Last verified: 2026-10-24 against 8414da2
 
 This page explains who can do what in MLLB, and where each rule is enforced. For the tables, functions and helpers named here, see the [Data model](data-model.md) page.
 
@@ -152,7 +152,7 @@ An invite is a short code that grants one role at one **scope**: the whole leagu
 | `55000` (wrong state) | "A league must keep at least one commissioner"; a game that is not in the state the call needs (not started, already final, or not `scheduled` for `save_lineup`); archiving the current season, making an archived season current, or adding a game or roster entry to an archived season. |
 | `22023` (invalid argument) | Bad input to an RPC, an impossible play, any unusable invite code, or a league name or time zone that `leagues_settings_guard` refuses. |
 | `23514` (check violation) | League staff tried a status move outside the transition table; a forfeit without a winner or with a winner who is neither team; an integrity trigger (same league, team in game); a ruleset value the rules checks refuse (`rulesets_mercy_valid`, `rulesets_mercy_run_differential_range`, `rulesets_max_pitches_range`, `rulesets_rest_rules_guard`); a team or coaching staff value the team checks refuse (`teams_*`, `team_staff_*`). |
-| No error, nothing changed | A direct table UPDATE of a row the caller may read but not update matches zero rows instead of failing. The app checks for this where it matters (the account, league settings, team and coaching staff writes throw code `42501`, which `adminErrorMessage` shows as "You don't have permission to do that."). |
+| No error, nothing changed | A direct table UPDATE of a row the caller may read but not update matches zero rows instead of failing. The app checks for this where it matters (the account, league settings, team and coaching staff writes throw code `42501`, which `adminErrorMessage` on the account and league settings screens, and `teamErrorMessage` on the team edit and coaching staff screens, show as "You don't have permission to do that."). |
 
 The app turns the membership and settings codes into plain messages in `src/lib/league-settings.ts` (`55000` → "A league needs at least one commissioner", `42501` → "You don't have permission to do that.", `P0002` → "That no longer exists"), and invite redemption failures in `src/lib/league-onboarding.ts`. The Seasons screen uses `seasonErrorMessage` in `src/lib/seasons.ts` instead, because its `55000` means the season is in the wrong state: "The current season can't be archived" or "An archived season can't be made current". The Rules screen uses `rulesErrorMessage` in `src/lib/ruleset.ts`: a `23514` gets a message for the check that refused (named in the database message), `22023` and other invalid values a general "Those rules aren't valid", `42501` the usual permission text, and no raw database text is shown. The team edit and coaching staff screens use `teamErrorMessage` in `src/lib/team.ts` the same way: a `23514` names the field whose check refused.
 

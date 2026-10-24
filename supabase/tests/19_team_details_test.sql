@@ -32,7 +32,7 @@
 -- ============================================================
 
 begin;
-select plan(72);
+select plan(76);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
@@ -233,23 +233,36 @@ select is(pg_temp.n_rows($$update public.team_staff set deleted_at = now()
 set local request.jwt.claims = '{"sub":"19000000-0000-0000-0000-000000000003","role":"authenticated"}';
 select is(pg_temp.set_t1($s$short_name = 'Tigs'$s$), 1, 'OK: a league admin updates the team');
 select lives_ok(
-  $$insert into public.team_staff (team_id, name) values ('19d00000-0000-0000-0000-000000000001', 'By Admin')$$,
+  $$insert into public.team_staff (id, team_id, name) values ('19e00000-0000-0000-0000-000000000003', '19d00000-0000-0000-0000-000000000001', 'By Admin')$$,
   'OK: a league admin adds a staff member');
 select is(pg_temp.set_s1($s$title = 'Manager'$s$), 1, 'OK: a league admin edits a staff member');
+select is(pg_temp.n_rows($$update public.team_staff set deleted_at = now()
+                          where id = '19e00000-0000-0000-0000-000000000003'$$),
+  1, 'OK: a league admin removes (soft deletes) a staff member');
 
 set local request.jwt.claims = '{"sub":"19000000-0000-0000-0000-000000000002","role":"authenticated"}';
 select is(pg_temp.set_t1($s$secondary_color = '#222222'$s$), 1, 'OK: a commissioner updates the team');
 select lives_ok(
-  $$insert into public.team_staff (team_id, name) values ('19d00000-0000-0000-0000-000000000001', 'By Comm')$$,
+  $$insert into public.team_staff (id, team_id, name) values ('19e00000-0000-0000-0000-000000000004', '19d00000-0000-0000-0000-000000000001', 'By Comm')$$,
   'OK: a commissioner adds a staff member');
 select is(pg_temp.set_s1($s$phone = '555 0101'$s$), 1, 'OK: a commissioner edits a staff member');
+select is(pg_temp.n_rows($$update public.team_staff set deleted_at = now()
+                          where id = '19e00000-0000-0000-0000-000000000004'$$),
+  1, 'OK: a commissioner removes (soft deletes) a staff member');
+select throws_ok(
+  $$insert into public.teams (league_id, name) values ('19a00000-0000-0000-0000-000000000001', E' \t ')$$,
+  '23514', 'new row for relation "teams" violates check constraint "teams_name_length"',
+  'INS: a commissioner (allowed by RLS) cannot add a team with a blank name');
 
 set local request.jwt.claims = '{"sub":"19000000-0000-0000-0000-000000000001","role":"authenticated"}';
 select is(pg_temp.set_t1($s$primary_color = '#F28C29'$s$), 1, 'OK: a super admin updates the team');
 select lives_ok(
-  $$insert into public.team_staff (team_id, name) values ('19d00000-0000-0000-0000-000000000001', 'By Super')$$,
+  $$insert into public.team_staff (id, team_id, name) values ('19e00000-0000-0000-0000-000000000005', '19d00000-0000-0000-0000-000000000001', 'By Super')$$,
   'OK: a super admin adds a staff member');
 select is(pg_temp.set_s1($s$email = 'uno@example.test'$s$), 1, 'OK: a super admin edits a staff member');
+select is(pg_temp.n_rows($$update public.team_staff set deleted_at = now()
+                          where id = '19e00000-0000-0000-0000-000000000005'$$),
+  1, 'OK: a super admin removes (soft deletes) a staff member');
 
 select is(pg_temp.t1(), 'Tigers|Tigs|TIG|#F28C29|#222222', 'OK: the team changes are saved');
 select is(pg_temp.s1(), 'Coach Uno|Manager|uno@example.test|555 0101|f', 'OK: the staff changes are saved');

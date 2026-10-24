@@ -204,7 +204,7 @@ export function validateStaffInput(
 
 export const INVALID_DETAILS_MESSAGE = "Those details aren't valid.";
 
-type ErrorLike ={ code?: unknown; message?: unknown } | null | undefined;
+type ErrorLike = { code?: unknown; message?: unknown } | null | undefined;
 
 const CHECK_MESSAGES: [constraint: string, message: string][] = [
   ['teams_name_length', TEAM_NAME_MESSAGE],
