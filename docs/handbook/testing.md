@@ -58,6 +58,7 @@ Use these to check role-gated behaviour. For example, a viewer sees "View only" 
 | `07`–`10` | Scoring RPCs: pitches, plays, undo, substitutions, ending a game |
 | `11`–`13` | League tenancy schema, membership and invite RPCs, Phase 1 hardening |
 | `14_phase2_db_test.sql` | Member directory, invite list, profile rename, roster rules across seasons |
+| `15_phase3_carryovers_test.sql` | `league_id` pinned on rulesets and seasons, legacy function hygiene, same-league lineup and substitution players, team-in-game for substitutions and pitching appearances |
 
 Database tests are the main protection for permissions, because the database is the authority (see [Permissions](permissions.md)).
 

@@ -181,6 +181,18 @@ Phase 3's seasons work must design for this.
 **Decision:** this handbook is updated in the same change as the code it describes. A Jest test fails when a migration, a public DB function or a public view isn't documented. See the [README](README.md).
 **Why:** it keeps comprehension debt low as features pile up. The plan is to move the handbook to a wiki or Confluence later.
 
+## Data and backend, continued (Phase 3)
+
+### D-25 · `_`-prefixed scoring helpers stay in `public`
+*2026-10-25 · Active · Revisit in Phase 4*
+**Decision:** the internal scoring helpers (`_next_seq`, `_new_event`, `_lineup`, `_outs`, `_runners` and the rest) stay in the `public` schema, executable by `authenticated`. Moving them to a private schema is deferred to the Phase 4 scoring work.
+**Why:**
+- They are security invoker, so they run with the caller's own rights and RLS. They can do nothing a caller couldn't already do with direct table writes.
+- The scoring RPCs call them, and Postgres needs EXECUTE for `authenticated` on an invoker function that an invoker function calls. Revoking it would break scoring.
+- The app calls `_lineup` directly to show the current lineup, so a move also changes client code.
+
+**Trade-off:** the helpers show up in the generated API types and the public function list. The Phase 4 scoring rework touches these functions anyway, so the move is cheaper there.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

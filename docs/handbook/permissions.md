@@ -66,7 +66,7 @@ The database matches the matrix, with these refinements made during Phase 1 and 
 - **No poaching.** A manager may not roster a player who is already active on another team in the same season. League staff may (transfers are planned for Phase 3).
 - **Managers edit a player only through their roster.** A manager may edit a player only while that player has an active, live roster entry on the manager's team in the current season. League staff may edit any player in the league. Any manager in the league may *create* a player.
 - **Soft-deleting or restoring a player or team is league staff only.** Managers edit details but cannot delete.
-- **Games, teams and players cannot change league.** Their update policies pin `league_id`. Rulesets and seasons do not yet (see [Known gaps](#known-gaps)).
+- **Games, teams, players, rulesets and seasons cannot change league.** Their update policies pin `league_id` (the rulesets and seasons pins arrived in `20261025000100_phase3_carryovers.sql`). A user who is staff in two leagues gets `42501`, not a silent move.
 
 **League, members and billing**
 
@@ -98,7 +98,7 @@ The database column is what actually protects the data. The app column shows whi
 | Join a league | `redeem_invite` (any signed-in user); memberships have no client INSERT | Onboarding and Settings join forms; no predicate |
 | Edit league settings (name, time zone, current ruleset) | `leagues_update`: `private.is_league_staff`, ruleset must be the league's own (`private.league_of_ruleset`) | No UI yet (Phase 3) |
 | Delete or restore a league | `leagues_soft_delete_guard` trigger: `private.is_commissioner` | No UI yet |
-| Rules and seasons | `rulesets_insert/update`, `seasons_insert/update`: `private.is_league_staff` | No UI yet (Phase 3) |
+| Rules and seasons | `rulesets_insert/update`, `seasons_insert/update`: `private.is_league_staff`; `league_id` pinned on update | No UI yet (Phase 3) |
 | Schedule a game | `games_insert`: `private.is_league_staff`; `games_default_scorer_team` trigger | `canManageLeague`: Games tab "New game" button and empty state (`src/app/(tabs)/games/index.tsx`); the whole New game flow (`src/app/new-game/_layout.tsx`) |
 | Change a game's schedule, teams, scorer or status | `games_update`: `private.can_score_game`, `league_id` pinned; `games_update_guard` trigger: non-staff scorers may only start and end | Start and end only, through the scoring screens (see scoring row); no schedule editing UI yet |
 | Create a team | `teams_insert`: `private.is_league_staff` | `canManageLeague`: Rosters tab "New team" button and empty state (`src/app/(tabs)/rosters/index.tsx`), `src/app/(tabs)/rosters/new-team.tsx` |
@@ -156,9 +156,7 @@ The app turns the membership and settings codes into plain messages in `src/lib/
 - **Soft-deleted leagues and teams still grant access.** The `private.*` helpers do not check `deleted_at`, so members of a soft-deleted league can still read and write it directly. Must be handled before "delete league" ships.
 - **Scorers can write scoring tables directly.** RLS decides *who* may write a game's tables, but a scorer could bypass the RPCs' play validation by writing rows directly. Only who-may-write is a security boundary.
 - **The member directory is league-wide.** `league_members` returns every member's name and roles (without emails) to every member, viewers included. Deferred, not a security gap by ruling.
-- **Player ids in lineups and scoring rows are not checked to be in the game's league** (Phase 3).
-- **`rulesets_update` and `seasons_update` do not pin `league_id`.** Someone who is staff in two leagues can move a season or ruleset from one league to the other. Games, teams and players are pinned. Scheduled to be fixed in Phase 3, with pgTAP tests.
-- **Some trigger functions are not fully hardened.** `set_updated_at`, `game_events_append_only` and `games_default_scorer_team` have no pinned `search_path`, and `set_updated_at`, `game_events_append_only` and `handle_new_user` are still executable by `public`, `anon` and `authenticated`. Later migrations harden every other function; these three were missed. Scheduled to be fixed in Phase 3.
+- **Player ids in the other scoring rows are not checked to be in the game's league.** Lineup slots and substitutions are checked (by trigger, since Phase 3). Plate appearances, runner advances, fielding credits and pitching appearances are not; the scoring RPCs only write the game's own players.
 - **Managers lose player edit rights** when they deactivate a player's entry, and every manager loses them when a new season becomes current, until players are re-rostered. Phase 3 must design for this.
 
 ## Sources
@@ -169,7 +167,8 @@ The app turns the membership and settings codes into plain messages in `src/lib/
 - `supabase/migrations/20261023000300_league_membership_rpcs.sql`: `can_issue_invite` and the membership and invite RPCs
 - `supabase/migrations/20261023000400_phase1_hardening.sql`: invite visibility, lineup lock, status transitions, no-poach, soft-delete and billing guards
 - `supabase/migrations/20261024000100_phase2_db.sql`: current-season roster rules, `league_members`, `v_invites`, profile rules
-- `supabase/tests/06_permission_matrix_test.sql`, `13_phase1_hardening_test.sql`, `14_phase2_db_test.sql`: the database permission tests
+- `supabase/migrations/20261025000100_phase3_carryovers.sql`: `league_id` pinned on rulesets and seasons; same-league and team-in-game integrity triggers
+- `supabase/tests/06_permission_matrix_test.sql`, `13_phase1_hardening_test.sql`, `14_phase2_db_test.sql`, `15_phase3_carryovers_test.sql`: the database permission tests
 - `src/lib/permissions.ts`: the app's mirror (`computePermissions`, `usePermissions`)
 - `src/lib/members.ts`, `src/lib/invites.ts`, `src/lib/league-settings.ts`, `src/lib/league-onboarding.ts`: member, invite and error-message helpers
 - `src/components/role-ui.tsx`, `src/components/lineup-editor.tsx` and the screens under `src/app/` named above
