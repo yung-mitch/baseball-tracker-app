@@ -413,7 +413,7 @@ describe('password recovery links', () => {
       expect(ref.current?.passwordRecovery).toEqual({
         status: 'failed',
         message:
-          'Open this reset link on the device where you asked for it. If you did, request a new one from the sign-in screen.',
+          "This reset link can't be used here. Request a new link, then open the most recent email on the device where you asked for it.",
       })
     );
   });
@@ -479,7 +479,7 @@ describe('password recovery links', () => {
     expect(auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
   });
 
-  it('ignores a used link opened again after the reset', async () => {
+  it('ignores a used link opened again after the reset (signed in)', async () => {
     mockLinkingUrl = resetLink();
     const { ref, ui } = setup();
     await render(ui);
@@ -487,11 +487,49 @@ describe('password recovery links', () => {
     await act(async () => {
       await ref.current?.updatePassword('newpass1');
     });
+    signedInAs('u1'); // the recovery session stays after the new password is saved
 
     await openLink(resetLink());
 
     await waitFor(() => expect(ref.current?.passwordRecovery).toBeNull());
     expect(auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a used link opened again while signed out as expired', async () => {
+    mockLinkingUrl = resetLink();
+    const { ref, ui } = setup();
+    await render(ui);
+    await waitFor(() => expect(ref.current?.passwordRecovery).toEqual({ status: 'ready' }));
+    await act(async () => {
+      await ref.current?.updatePassword('newpass1');
+    });
+    await act(async () => {
+      await ref.current?.signOut();
+    });
+
+    await openLink(resetLink());
+
+    await waitFor(() =>
+      expect(ref.current?.passwordRecovery).toEqual({ status: 'failed', message: EXPIRED })
+    );
+    expect(auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the user leave a slow exchange, and does not bring its result back', async () => {
+    let resolve!: (v: unknown) => void;
+    auth.exchangeCodeForSession.mockReturnValue(new Promise((r) => (resolve = r)));
+    mockLinkingUrl = resetLink();
+    const { ref, ui } = setup();
+    await render(ui);
+    await waitFor(() => expect(auth.exchangeCodeForSession).toHaveBeenCalledTimes(1));
+
+    await act(async () => ref.current?.endPasswordRecovery());
+    expect(ref.current?.passwordRecovery).toBeNull();
+
+    await act(async () =>
+      resolve({ data: { redirectType: null }, error: { code: 'flow_state_not_found' } })
+    );
+    expect(ref.current?.passwordRecovery).toBeNull();
   });
 
   it('uses a new link opened while a failure shows', async () => {
@@ -514,7 +552,9 @@ describe('password recovery links', () => {
     await firstUi.unmount();
     expect(auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
 
-    // A new launch: fresh in-memory state, same persisted storage, same launch URL.
+    // A new launch: fresh in-memory state, same persisted storage, same launch URL, and the
+    // session the reset left behind.
+    signedInAs('u1');
     const second = setup();
     await render(second.ui);
     await waitFor(() => expect(second.ref.current?.passwordRecovery).toBeNull());

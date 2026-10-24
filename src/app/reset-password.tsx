@@ -20,8 +20,9 @@ import { validateNewPassword } from '@/lib/auth-validation';
 /**
  * Where the password-reset email lands. The root layout shows only this screen while a reset
  * link is handled (`passwordRecovery` in src/lib/auth.tsx): first while the link's one-time code
- * is exchanged for a recovery session, then the new-password form. Saving ends the reset, and the layout moves on to the app
- * (or onboarding) as the user is now signed in.
+ * is exchanged for a recovery session (with a way back, in case that hangs), then the
+ * new-password form. Saving ends the reset, and the layout moves on to the app (or onboarding)
+ * as the user is now signed in.
  */
 export default function ResetPasswordScreen() {
   const { passwordRecovery, endPasswordRecovery, session } = useSession();
@@ -30,6 +31,9 @@ export default function ResetPasswordScreen() {
     return (
       <Shell>
         <LoadingState />
+        {passwordRecovery ? (
+          <SecondaryButton label="Back to sign in" onPress={endPasswordRecovery} />
+        ) : null}
       </Shell>
     );
   }

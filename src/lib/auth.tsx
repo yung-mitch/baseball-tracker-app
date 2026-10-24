@@ -136,7 +136,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
   // a URL itself). Only a reset link is acted on (auth-redirect.ts), with the checks in
   // recovery-links.ts. Each delivery is looked at once. While a reset is verifying or ready,
   // further links are ignored: the same link again (a re-tap, a re-delivery) must not wipe the
-  // new-password form, and any other link would be refused anyway, as the user is signed in.
+  // new-password form, and no other code link could succeed. While verifying, the exchange under
+  // way spends this device's only reachable verifier; once ready, the user is signed in, so any
+  // code link would be refused.
   const delivery = useLinkDeliveries();
   const [seenDelivery, setSeenDelivery] = useState<LinkDelivery | null>(null);
   const [pendingLink, setPendingLink] = useState<{ link: RecoveryLink } | null>(null);
@@ -155,9 +157,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
     clearAuthParamsFromAddressBar();
     // Not cancelled when another link arrives: the reset must not be left half-way.
     void handleRecoveryLink(pendingLink.link, supabase.auth).then((result) =>
-      // Nothing to show (a link used before): leave the reset screen, unless the
-      // PASSWORD_RECOVERY event already showed the form.
-      setPasswordRecovery((current) => result ?? (current?.status === 'verifying' ? null : current))
+      // Only while still verifying: the PASSWORD_RECOVERY event may already have shown the form,
+      // or the user may have left the spinner ("Back to sign in").
+      setPasswordRecovery((current) => (current?.status === 'verifying' ? result : current))
     );
   }, [pendingLink]);
 

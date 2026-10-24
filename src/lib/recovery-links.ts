@@ -11,16 +11,27 @@ import type { RecoveryLink } from '@/lib/auth-redirect';
  * one-time `code`. Exchanging it needs that verifier, so a link asked for on another device, or
  * crafted from someone else's reset, never signs anyone in here: that is what closes login CSRF.
  * The checks below, in order, are what is left for the app to decide:
- * 1. A link handled before, even in an earlier launch, is ignored. Android re-delivers the launch
- *    intent when a killed app is reopened from Recents; the code would fail anyway, but the user
- *    must not see a failure for a reset that worked.
+ * 1. A link handled before, even in an earlier launch, is never exchanged again: its code is
+ *    single-use and this device's verifier for it is spent. While signed in (Android re-delivers
+ *    the launch intent when a killed app is reopened from Recents, after a reset that worked) it
+ *    is ignored silently; signed out, it is reported as expired.
  * 2. If the stored session cannot be read, nothing is exchanged (fail closed).
  * 3. If someone is signed in, nothing is exchanged: a successful exchange would replace that
  *    session, maybe with another account's. The link is not remembered, but signing out clears
  *    every pending verifier (auth-js does that), so the message asks for a new link.
- * 4. Otherwise the link is remembered, then its code exchanged. supabase-js reports the recovery
- *    session with a PASSWORD_RECOVERY event and removes the verifier, whatever the outcome.
+ * 4. Otherwise the link is remembered, then its code exchanged, with a time limit so a hung
+ *    request cannot leave the reset screen spinning. supabase-js reports the recovery session
+ *    with a PASSWORD_RECOVERY event.
  * Failures are shown in fixed wording only, never with text from the link or the server.
+ *
+ * The verifier, without a flow id: supabase-js keeps each request's verifier in a per-flow slot
+ * plus a fixed key that mirrors the newest request. The app sends no `sb_flow_id` (see
+ * supabase/config.toml), so an exchange reads the fixed key, i.e. the newest request on this
+ * device, and afterwards removes only that key (when the verifier was missing there is nothing to
+ * remove). The per-flow slot copies stay, unreachable without a flow id, until sign-out or until
+ * the ring of 5 evicts them. Hence: only the most recent email works, any exchange attempt
+ * (an older email's link, a bad code) spends it, and so does a failed second reset request.
+ * Enabling `sb_flow_id` would change all of this.
  *
  * Only a fingerprint of the code is stored: a 53-bit non-cryptographic hash. It identifies a code
  * that comes back verbatim, and cannot be turned back into the code. The list is bounded and
@@ -91,7 +102,7 @@ export async function markRecoveryLinkHandled(fingerprint: string, now = Date.no
 }
 
 /** Why a reset link could not be used. Each maps to fixed wording. */
-export type RecoveryFailure = 'expired' | 'signed-in' | 'other-device' | 'unknown';
+export type RecoveryFailure = 'expired' | 'signed-in' | 'no-verifier' | 'unknown';
 
 /** What to tell someone whose reset link did not work. Fixed wording only. */
 export function recoveryFailureMessage(failure: RecoveryFailure): string {
@@ -100,8 +111,8 @@ export function recoveryFailureMessage(failure: RecoveryFailure): string {
       return 'This reset link is invalid or has expired. Request a new one from the sign-in screen.';
     case 'signed-in':
       return "You're already signed in, so this reset link was not used. To reset your password, sign out and request a new link.";
-    case 'other-device':
-      return 'Open this reset link on the device where you asked for it. If you did, request a new one from the sign-in screen.';
+    case 'no-verifier':
+      return "This reset link can't be used here. Request a new link, then open the most recent email on the device where you asked for it.";
     default:
       return 'This reset link could not be used. Request a new one from the sign-in screen.';
   }
@@ -110,12 +121,21 @@ export function recoveryFailureMessage(failure: RecoveryFailure): string {
 /** Auth error codes for a code that was already used, or is too old. */
 const EXPIRED_CODES = new Set(['flow_state_not_found', 'flow_state_expired', 'otp_expired']);
 
-/** An error from exchanging the code, as a failure (its text is never shown). */
+/**
+ * An error from exchanging the code, as a failure (its text is never shown). This device holds
+ * no verifier for the link when it was asked for elsewhere or the verifier was spent (missing),
+ * or when the newest verifier here belongs to a later request (`bad_code_verifier`, i.e. an
+ * older email was opened).
+ */
 export function failureOfExchangeError(
   error: { name?: unknown; code?: unknown; message?: unknown } | null
 ): RecoveryFailure {
-  if (error?.name === 'AuthPKCECodeVerifierMissingError' || error?.code === 'pkce_code_verifier_not_found') {
-    return 'other-device';
+  if (
+    error?.name === 'AuthPKCECodeVerifierMissingError' ||
+    error?.code === 'pkce_code_verifier_not_found' ||
+    error?.code === 'bad_code_verifier'
+  ) {
+    return 'no-verifier';
   }
   return typeof error?.code === 'string' && EXPIRED_CODES.has(error.code) ? 'expired' : 'unknown';
 }
@@ -131,26 +151,47 @@ const failed = (failure: RecoveryFailure): RecoveryResult => ({
   message: recoveryFailureMessage(failure),
 });
 
+/**
+ * How long the code exchange may take before the reset gives up (generic failure). Generous for
+ * a slow mobile network; supabase-js itself sets no timeout on the request.
+ */
+export const EXCHANGE_TIMEOUT_MS = 30_000;
+
+/** Resolves like `promise`, or rejects after `ms`. */
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('timed out')), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 /** Uses a reset link, with the checks in the order described at the top of this file. */
-export async function handleRecoveryLink(link: RecoveryLink, auth: RecoveryAuth): Promise<RecoveryResult> {
+export async function handleRecoveryLink(
+  link: RecoveryLink,
+  auth: RecoveryAuth,
+  timeoutMs = EXCHANGE_TIMEOUT_MS
+): Promise<RecoveryResult> {
   if (link.kind === 'error') return failed(link.expired ? 'expired' : 'unknown');
   try {
     const fingerprint = recoveryLinkFingerprint(link.code);
-    if (await wasRecoveryLinkHandled(fingerprint)) return null;
+    const handled = await wasRecoveryLinkHandled(fingerprint);
 
     // Read through supabase-js so a stored session is known even on a cold start. On an error
     // (e.g. a stored session whose refresh failed) it may still be in storage: refuse.
     const { data: current, error: sessionError } = await auth.getSession();
+    if (handled) return current.session || sessionError ? null : failed('expired');
     if (sessionError) return failed('unknown');
     if (current.session) return failed('signed-in');
 
-    // Remembered before use, so a kill half-way or a re-delivery never shows it a second time.
+    // Remembered before use, so a kill half-way or a re-delivery never exchanges it again.
     await markRecoveryLinkHandled(fingerprint);
-    const { data, error } = await auth.exchangeCodeForSession(link.code);
+    const { data, error } = await withTimeout(auth.exchangeCodeForSession(link.code), timeoutMs);
     if (error) return failed(failureOfExchangeError(error));
     // auth-js also returns the stored flow's redirectType ('recovery' for a reset); its types
     // omit it. Anything else signed the user in but is not a reset.
-    return (data as { redirectType?: unknown }).redirectType === 'recovery' ? { status: 'ready' } : null;
+    const { redirectType } = data as { redirectType?: unknown };
+    return redirectType === 'recovery' ? { status: 'ready' } : null;
   } catch {
     return failed('unknown');
   }

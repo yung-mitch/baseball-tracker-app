@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import {
+  EXCHANGE_TIMEOUT_MS,
   failureOfExchangeError,
   handleRecoveryLink,
   HANDLED_LINK_TTL_MS,
@@ -23,8 +24,8 @@ const EXPIRED = 'This reset link is invalid or has expired. Request a new one fr
 const UNKNOWN = 'This reset link could not be used. Request a new one from the sign-in screen.';
 const SIGNED_IN =
   "You're already signed in, so this reset link was not used. To reset your password, sign out and request a new link.";
-const OTHER_DEVICE =
-  'Open this reset link on the device where you asked for it. If you did, request a new one from the sign-in screen.';
+const NO_VERIFIER =
+  "This reset link can't be used here. Request a new link, then open the most recent email on the device where you asked for it.";
 
 beforeEach(async () => {
   await AsyncStorage.clear();
@@ -121,21 +122,29 @@ describe('recoveryFailureMessage', () => {
   it('has fixed wording for each failure', () => {
     expect(recoveryFailureMessage('expired')).toBe(EXPIRED);
     expect(recoveryFailureMessage('signed-in')).toBe(SIGNED_IN);
-    expect(recoveryFailureMessage('other-device')).toBe(OTHER_DEVICE);
+    expect(recoveryFailureMessage('no-verifier')).toBe(NO_VERIFIER);
     expect(recoveryFailureMessage('unknown')).toBe(UNKNOWN);
   });
 });
 
 describe('failureOfExchangeError', () => {
-  it('reads a missing code verifier as another device', () => {
-    // As auth-js reports it: the code was not asked for on this device (or storage was cleared).
+  it('reads a missing code verifier as no verifier for this link', () => {
+    // As auth-js reports it: asked for on another device, storage cleared, or this device's
+    // verifier already spent (e.g. on an older email's link).
     expect(
       failureOfExchangeError({
         name: 'AuthPKCECodeVerifierMissingError',
         code: 'pkce_code_verifier_not_found',
         message: 'PKCE code verifier not found in storage.',
       })
-    ).toBe('other-device');
+    ).toBe('no-verifier');
+  });
+
+  it('reads a verifier for another request (an older email) as no verifier for this link', () => {
+    // Auth answers 400 bad_code_verifier (checked against the local stack).
+    expect(failureOfExchangeError({ code: 'bad_code_verifier', message: 'expired' })).toBe(
+      'no-verifier'
+    );
   });
 
   it('reads a used or expired code as expired', () => {
@@ -148,8 +157,6 @@ describe('failureOfExchangeError', () => {
   });
 
   it('reads anything else as unknown', () => {
-    // Another flow's verifier on this device: Auth answers 400 bad_code_verifier.
-    expect(failureOfExchangeError({ code: 'bad_code_verifier', message: 'expired' })).toBe('unknown');
     expect(failureOfExchangeError({ message: 'Network request failed' })).toBe('unknown');
     expect(failureOfExchangeError(null)).toBe('unknown');
   });
@@ -188,14 +195,47 @@ describe('handleRecoveryLink', () => {
     expect(handledBeforeExchange).toBe(true);
   });
 
-  it('ignores a link handled before, even in an earlier launch, without any auth call', async () => {
+  it('signed in: ignores a link handled before, even in an earlier launch', async () => {
+    // E.g. Android re-delivering the launch intent after a reset that worked.
+    await markRecoveryLinkHandled(recoveryLinkFingerprint(CODE_A));
+    const auth = fakeAuth({ session: { user: { id: 'u1' } } });
+
+    await expect(handleRecoveryLink(codeLink(), auth)).resolves.toBeNull();
+    expect(auth.exchangeCodeForSession).not.toHaveBeenCalled();
+  });
+
+  it('signed out: reports a link handled before as expired, without exchanging it', async () => {
     await markRecoveryLinkHandled(recoveryLinkFingerprint(CODE_A));
     const auth = fakeAuth();
 
-    await expect(handleRecoveryLink(codeLink(), auth)).resolves.toBeNull();
-
-    expect(auth.getSession).not.toHaveBeenCalled();
+    await expect(handleRecoveryLink(codeLink(), auth)).resolves.toEqual({
+      status: 'failed',
+      message: EXPIRED,
+    });
     expect(auth.exchangeCodeForSession).not.toHaveBeenCalled();
+  });
+
+  it('ignores a link handled before when the session cannot be read', async () => {
+    await markRecoveryLinkHandled(recoveryLinkFingerprint(CODE_A));
+    const auth = fakeAuth({ sessionError: { message: 'Failed to fetch', status: 0 } });
+
+    await expect(handleRecoveryLink(codeLink(), auth)).resolves.toBeNull();
+    expect(auth.exchangeCodeForSession).not.toHaveBeenCalled();
+  });
+
+  it('gives up on an exchange that never answers', async () => {
+    const auth = fakeAuth();
+    auth.exchangeCodeForSession.mockReturnValue(new Promise(() => {}));
+
+    await expect(handleRecoveryLink(codeLink(), auth, 20)).resolves.toEqual({
+      status: 'failed',
+      message: UNKNOWN,
+    });
+  });
+
+  it('waits a sensible time for the exchange by default', () => {
+    expect(EXCHANGE_TIMEOUT_MS).toBeGreaterThanOrEqual(15_000);
+    expect(EXCHANGE_TIMEOUT_MS).toBeLessThanOrEqual(60_000);
   });
 
   it('fails closed when the stored session cannot be read, and keeps the link usable', async () => {
@@ -222,7 +262,7 @@ describe('handleRecoveryLink', () => {
     expect(await wasRecoveryLinkHandled(recoveryLinkFingerprint(CODE_A))).toBe(false);
   });
 
-  it('reports a code asked for on another device (no verifier here)', async () => {
+  it('reports a code this device has no verifier for', async () => {
     const auth = fakeAuth({
       exchange: {
         data: { redirectType: null },
@@ -232,7 +272,7 @@ describe('handleRecoveryLink', () => {
 
     await expect(handleRecoveryLink(codeLink(), auth)).resolves.toEqual({
       status: 'failed',
-      message: OTHER_DEVICE,
+      message: NO_VERIFIER,
     });
   });
 

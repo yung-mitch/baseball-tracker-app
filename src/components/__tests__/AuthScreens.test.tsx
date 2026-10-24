@@ -148,6 +148,9 @@ describe('ForgotPasswordScreen', () => {
 
     await waitFor(() => expect(requestPasswordReset).toHaveBeenCalledWith('pat@example.test'));
     expect(await ui.findByText(/we sent a link to reset the password/)).toBeTruthy();
+    // PKCE without a flow id: only the newest request's link works, and only on this device.
+    expect(ui.getByText(/only the most recent email works/)).toBeTruthy();
+    expect(ui.getByText(/open it on this device/)).toBeTruthy();
   });
 
   it('requires an email', async () => {
@@ -180,6 +183,14 @@ describe('ResetPasswordScreen', () => {
 
     expect(ui.getByLabelText('Loading')).toBeTruthy();
     expect(ui.queryByLabelText('New password')).toBeNull();
+  });
+
+  it('lets the user leave while the link is checked', async () => {
+    recovering({ status: 'verifying' }, null);
+    const ui = await render(<ResetPasswordScreen />);
+
+    await fireEvent.press(ui.getByLabelText('Back to sign in'));
+    expect(endPasswordRecovery).toHaveBeenCalled();
   });
 
   it('saves a valid, confirmed new password', async () => {
