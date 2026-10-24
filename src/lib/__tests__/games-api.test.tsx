@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react-native';
 import type { PropsWithChildren } from 'react';
 
-import { allGamesKey, gamesKey, useGames } from '@/lib/games-api';
+import { STATUS_LABELS, allGamesKey, gamesKey, useGames } from '@/lib/games-api';
 import { useLeague } from '@/lib/league-context';
 import { supabase } from '@/lib/supabase';
 
@@ -47,6 +47,20 @@ describe('games query keys', () => {
   it('are prefixed with the league id, under one prefix for every league', () => {
     expect(gamesKey('league-1')).toEqual(['games', 'league-1']);
     expect(allGamesKey).toEqual(['games']);
+  });
+});
+
+describe('STATUS_LABELS', () => {
+  it('labels every status the database allows, so the list never shows a raw status', () => {
+    expect(STATUS_LABELS).toEqual({
+      scheduled: 'Scheduled',
+      in_progress: 'In progress',
+      final: 'Final',
+      suspended: 'Suspended',
+      forfeited: 'Forfeited',
+      postponed: 'Postponed',
+      cancelled: 'Cancelled',
+    });
   });
 });
 

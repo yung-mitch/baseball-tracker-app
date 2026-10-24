@@ -6,7 +6,14 @@
  * `batting_team_id`, `fielding_team_id`, `batter`, `on_deck` and `in_hole` are all
  * null and `linescore` is empty. Once started they are always set.
  */
-export type GameStatus = 'scheduled' | 'in_progress' | 'final' | 'suspended' | 'forfeited';
+export type GameStatus =
+  | 'scheduled'
+  | 'in_progress'
+  | 'final'
+  | 'suspended'
+  | 'forfeited'
+  | 'postponed'
+  | 'cancelled';
 export type Half = 'top' | 'bottom';
 export type Outs = 0 | 1 | 2 | 3;
 
@@ -36,7 +43,15 @@ export type GameState = {
   pitch_number_in_pa: number;
 };
 
-const STATUSES: readonly GameStatus[] = ['scheduled', 'in_progress', 'final', 'suspended', 'forfeited'];
+const STATUSES: readonly GameStatus[] = [
+  'scheduled',
+  'in_progress',
+  'final',
+  'suspended',
+  'forfeited',
+  'postponed',
+  'cancelled',
+];
 const HALVES: readonly Half[] = ['top', 'bottom'];
 
 function fail(path: string, expected: string): never {

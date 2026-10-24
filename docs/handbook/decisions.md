@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-24 against 4695010
+Last verified: 2026-10-24 against 1d5c273
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -192,6 +192,28 @@ Phase 3's seasons work must design for this.
 - The app calls `_lineup` directly to show the current lineup, so a move also changes client code.
 
 **Trade-off:** the helpers show up in the generated API types and the public function list. The Phase 4 scoring rework touches these functions anyway, so the move is cheaper there.
+
+### D-26 · Ruleset snapshot is taken by the database on insert
+*2026-10-24 · Active*
+**Decision:** the `games_snapshot_ruleset` trigger fills `games.ruleset_snapshot` when a game is inserted with none (null, or `{}`, which is also the column default). It copies the league's current ruleset (`leagues.ruleset_id`) as JSON. A non-empty snapshot sent by the client is kept as given. The snapshot is never refreshed afterwards.
+**Why:**
+- Rules edited mid-season must not rewrite history. A game keeps the rules it was created under, and editing the league's rules changes only new games.
+- Every way of creating a game (the schedule, the ad-hoc "new game" flow, the seed, SQL) gets the same snapshot without each client having to read and copy the ruleset first. Before this, the app sent `{}`, so pitch-count rest rules never applied to app-created games.
+
+**Trade-off:**
+- The snapshot is taken when the game is created, not at first pitch. Rules changed between scheduling and playing a game don't reach it. A staff "refresh rules" action can be added later if needed.
+- A client can still send its own non-empty snapshot. Only trusted flows do that today (the seed), and the column has no shape check.
+
+### D-27 · Status transitions are a fixed table enforced by `games_update_guard`
+*2026-10-24 · Active*
+**Decision:** a game's `status` changes only along one table (see [Data model](data-model.md#game-status-transitions)): `scheduled` to `in_progress`, `postponed`, `cancelled` or `forfeited`; `postponed` to `scheduled` or `cancelled`; `cancelled` to `scheduled` ("restore"); `in_progress` to `final` or `suspended`; `suspended` to `in_progress`. `final` and `forfeited` have no way out. The table binds league staff and super admins too (`23514`). Non-staff scorers keep their narrower start and end rights (`42501`). Only the service role is exempt.
+**Why:**
+- A postponed, cancelled or forfeited game must never be started, scored or have its lineups changed, and a cancelled game comes back only when staff choose "restore". That is only true if no direct table update can skip a step.
+- One table in one trigger is easy to test row by row (pgTAP) and to mirror in the app (`allowedStatusActions`, Phase 3 Task 8).
+
+**Trade-off:**
+- League staff can no longer reopen a final game, or turn a forfeit back into a game, by editing the row. Before Phase 3 they could. A wrongly ended game needs SQL (the service role) until a reviewed "reopen" feature exists.
+- Adding a status means changing the trigger, the CHECK and the app's mirror together.
 
 ## Sources
 

@@ -1,6 +1,6 @@
 # Data model
 
-Last verified: 2026-10-24 against 4695010
+Last verified: 2026-10-24 against 1d5c273
 
 This page explains the MLLB database as it is **now**, after every migration in `supabase/migrations/` has run. Later migrations often redefine objects from earlier ones (for example, Phase 1 removed the `owner_id` column everywhere and recreated the stats views). This page describes the end result, not the history. For the history, see [Migration history](#migration-history).
 
@@ -75,7 +75,7 @@ erDiagram
 | **No more `owner_id`** | The original single-user design stamped every row with an `owner_id` and only let that user see it. Phase 1 (`20261023000200_role_based_access.sql`) **removed `owner_id` from every table** and replaced it with league and team roles. Audit columns `created_by` exist on `leagues`, `games`, `invites` and `game_events` only. |
 | **Same-league integrity** | Composite foreign keys and triggers stop rows from mixing leagues: a game's season and both teams must be in the game's league (composite FKs to `(id, league_id)`); a roster entry's team, season and player must share a league (`roster_entries_same_league` trigger); an invite's team must be in the invite's league (composite FK); a lineup slot's player and a substitution's players must be in the game's league (`lineup_slots_player_same_league`, `substitutions_players_same_league`). |
 | **Same-game integrity** | Composite foreign keys `(…_id, game_id)` pin plate appearances, plays, substitutions and events to one game, so a denormalized `game_id` can never disagree with its event. Triggers make `lineup_slots.team_id`, `substitutions.team_id`, `pitching_appearances.team_id` and the `half_innings` batting/fielding teams be the game's own home and away teams. |
-| **Permission guards bypass for admin tooling** | The permission guard triggers (soft delete, billing, games update, no-poach, display name) check only when `auth.uid()` is set, so migrations, the seed script and the service role (no signed-in user) are not blocked by them. The integrity triggers (`*_same_league`, `*_team_in_game`) and the append-only guard on `game_events` apply to everyone, the service role included. |
+| **Permission guards bypass for admin tooling** | The permission guard triggers (soft delete, billing, games update, no-poach, display name) check only when `auth.uid()` is set, so migrations, the seed script and the service role (no signed-in user) are not blocked by them. The integrity triggers (`*_same_league`, `*_team_in_game`), the append-only guard on `game_events`, `archived_season_guard` and `games_snapshot_ruleset` apply to everyone, the service role included. |
 | **Function hygiene** | The convention for new code: a function pins `search_path = public, pg_temp`; callable RPCs have EXECUTE revoked from `public` and `anon` and granted to `authenticated`; trigger functions have EXECUTE revoked from everyone (firing a trigger does not need it). The four older trigger functions (`set_updated_at`, `game_events_append_only`, `games_default_scorer_team`, `handle_new_user`) were brought into line by `20261025000100_phase3_carryovers.sql`. |
 
 ## Tables by area
@@ -96,7 +96,7 @@ erDiagram
 | Table | Purpose | Key columns | Relationships | Notable rules |
 |---|---|---|---|---|
 | `rulesets` | A league's game rules. | `name`, `regulation_innings` (1 to 15, default 6), `mercy_rule_enabled`, `mercy_run_differential`, `mercy_after_inning`, `dh_allowed`, `courtesy_runner_allowed`, `continuous_batting_order`, `max_pitches_per_outing`, `pitch_count_rest_rules` (JSON ladder such as `[{"min_pitches":66,"rest_days":4}, …]`) | `leagues` (many per league; `leagues.ruleset_id` picks the current one) | `league_id` is pinned on update (a ruleset cannot be moved to another league). Stored only. No scoring function enforces these rules yet (Phase 4); `v_pitcher_workload` reads the rest ladder from each game's frozen snapshot. |
-| `seasons` | A season of a league. | `name`, `starts_on`, `ends_on` (not before `starts_on`), `is_current` | `leagues`; contains games and roster entries | At most one `is_current` season per league (partial unique index `seasons_one_current_per_league`). `league_id` is pinned on update (a season cannot be moved to another league). Non-staff managers may only roster into the current season. |
+| `seasons` | A season of a league. | `name`, `starts_on`, `ends_on` (not before `starts_on`), `is_current`, `archived_at` (null unless archived) | `leagues`; contains games and roster entries | At most one `is_current` season per league (partial unique index `seasons_one_current_per_league`); change it with `set_current_season`. A season is never both current and archived (`seasons_current_not_archived`); archive it with `archive_season`. An archived season takes no new games or roster entries (trigger `archived_season_guard`, `55000`), but its existing rows stay editable. `league_id` is pinned on update (a season cannot be moved to another league). Non-staff managers may only roster into the current season. |
 
 ### Teams, players and rosters
 
@@ -105,15 +105,30 @@ erDiagram
 | `teams` | A team in a league. | `name`, `short_name`, `abbreviation` (1 to 4 characters), `primary_color`, `secondary_color` (`#RRGGBB`), `deleted_at` | `leagues`; memberships, staff, roster entries, games | `teams_soft_delete_guard`: only league staff may delete or restore a team. The update policy pins `league_id`, so a team cannot be moved to another league. |
 | `team_staff` | Coaching personnel listed on a team. These are names, not user accounts. | `name`, `title`, `email`, `phone`, `deleted_at` | `teams` | Edited by the team's manager or league staff. |
 | `players` | A player in a league, independent of team. | `first_name`, `last_name`, `birthdate`, `bats` (`L`, `R`, `S`), `throws` (`L`, `R`), `deleted_at` | `leagues`; roster entries, lineups and every game table | `players_soft_delete_guard`: only league staff may delete or restore a player. `league_id` is pinned on update. |
-| `roster_entries` | Puts a player on a team for a season. | `team_id`, `season_id`, `player_id`, `jersey_number` (text, because `"00"` and `"0"` differ), `primary_position`, `active`, `deleted_at` | `teams`, `seasons`, `players` | At most one live entry per (team, season, player) (`roster_entries_unique_active`). `roster_entries_same_league`: team, season and player must share a league. `roster_entries_no_poach`: a manager who is not league staff may change rosters only in the current season, and may not roster a player who is active on another team that season. |
+| `roster_entries` | Puts a player on a team for a season. | `team_id`, `season_id`, `player_id`, `jersey_number` (text, because `"00"` and `"0"` differ), `primary_position`, `active`, `deleted_at` | `teams`, `seasons`, `players` | At most one live entry per (team, season, player) (`roster_entries_unique_active`). `roster_entries_same_league`: team, season and player must share a league. `roster_entries_no_poach`: a manager who is not league staff may change rosters only in the current season, and may not roster a player who is active on another team that season. `archived_season_guard`: no entry may be added to, or moved into, an archived season. League staff move a player between teams with `transfer_player`. |
 
 ### Games and lineups
 
 | Table | Purpose | Key columns | Relationships | Notable rules |
 |---|---|---|---|---|
-| `games` | One scheduled or played game. | `league_id`, `season_id` (required), `home_team_id`, `away_team_id`, `scorer_team_id`, `scheduled_at`, `venue`, `status` (`scheduled`, `in_progress`, `final`, `suspended`, `forfeited`), `ruleset_snapshot` (JSON copy of the rules at creation), `created_by`, `deleted_at` | Season and both teams via composite FKs to the same league; parent of every game table | Home and away must differ. `scorer_team_id` must be the home or away team; trigger `games_default_scorer_team` fills it with the home team when not given. `games_update_guard`: a scorer who is not league staff may change only `status`, and only `scheduled` to `in_progress` or `in_progress` to `final`. |
-| `lineup_slots` | The **starting** lineup of each team. The lineup later in the game is this replayed through `substitutions` (see `_lineup`). | `game_id`, `team_id`, `batting_order` (no upper bound, for continuous batting orders), `player_id`, `fielding_position` | `games`, `teams`, `players` | Unique `(game_id, team_id, batting_order)`. `lineup_slots_team_in_game`: the team must be the game's home or away team. `lineup_slots_player_same_league`: the player must be in the game's league. The only table with a client DELETE grant. Writable only while the game is `scheduled`. |
+| `games` | One scheduled or played game. | `league_id`, `season_id` (required), `home_team_id`, `away_team_id`, `scorer_team_id`, `scheduled_at`, `venue`, `status` (`scheduled`, `in_progress`, `final`, `suspended`, `forfeited`, `postponed`, `cancelled`), `forfeit_winner_team_id`, `ruleset_snapshot` (JSON copy of the rules at creation; default `{}`), `created_by`, `deleted_at` | Season and both teams via composite FKs to the same league; parent of every game table | Home and away must differ. `scorer_team_id` must be the home or away team; trigger `games_default_scorer_team` fills it with the home team when not given. `forfeit_winner_team_id` is set exactly when the status is `forfeited` (`games_forfeit_winner_iff_forfeited`) and must be the home or away team (`games_forfeit_winner_in_game`). Trigger `games_snapshot_ruleset` fills an empty or missing `ruleset_snapshot` from the league's current ruleset on insert. `games_update_guard` enforces the [status transitions](#game-status-transitions); a scorer who is not league staff may change only `status`, and only `scheduled` to `in_progress` or `in_progress` to `final`. `archived_season_guard`: no game may be added to, or moved into, an archived season. |
+| `lineup_slots` | The **starting** lineup of each team. The lineup later in the game is this replayed through `substitutions` (see `_lineup`). | `game_id`, `team_id`, `batting_order` (no upper bound, for continuous batting orders), `player_id`, `fielding_position` | `games`, `teams`, `players` | Unique `(game_id, team_id, batting_order)`. `lineup_slots_team_in_game`: the team must be the game's home or away team. `lineup_slots_player_same_league`: the player must be in the game's league. The only table with a client DELETE grant. Writable only while the game is `scheduled` (so never for a postponed, cancelled or forfeited game). `save_lineup` replaces one team's lineup in one call. |
 | `half_innings` | The top or bottom of one inning. | `game_id`, `inning_number`, `half` (`top`, `bottom`), `batting_team_id`, `fielding_team_id` | `games`; events, plate appearances | Unique `(game_id, inning_number, half)`. `half_innings_teams_in_game`: batting and fielding teams must be the game's two teams, one each. Created by `start_game` and when three outs are made; never deleted (an undone inning's row stays and is reused). |
+
+### Game status transitions
+
+A game's `status` may change only along this table. `games_update_guard` enforces it for every signed-in user, super admins included; only the service role and SQL run without a signed-in user (no `auth.uid()`) are exempt. An update that leaves the status unchanged is not a transition, so league staff can still correct a finished game's venue or a forfeit's winner.
+
+| From | Allowed next statuses |
+|---|---|
+| `scheduled` | `in_progress` (scorer or staff); `postponed`, `cancelled`, `forfeited` (staff) |
+| `postponed` | `scheduled` (staff: reschedule); `cancelled` (staff) |
+| `cancelled` | `scheduled` (staff only: "restore") |
+| `in_progress` | `final` (scorer or staff); `suspended` (staff) |
+| `suspended` | `in_progress` (staff: resume) |
+| `final`, `forfeited` | none |
+
+Any other move is refused with `23514` for league staff and `42501` for anyone else. A scorer who is not league staff keeps the two moves the scoring RPCs make (`start_game`: `scheduled` to `in_progress`; `end_game`: `in_progress` to `final`) and may change no other column. Moving to `forfeited` must set `forfeit_winner_team_id` in the same update. A postponed, cancelled or forfeited game cannot be started (`start_game` needs `scheduled`), scored (the scoring RPCs need `in_progress`) or have its lineups changed (lineups need `scheduled`).
 
 ### The event spine
 
@@ -180,9 +195,9 @@ All views are `security_invoker = true`, so the reader's row-level security appl
 | `42501` | Not allowed (not signed in, missing role, or a guard trigger refused). |
 | `22023` | Invalid argument (unknown value, impossible play, unusable invite code). |
 | `P0002` | Not found. A scoring RPC also returns this to a league member who may read the game but not score it. |
-| `55000` | Wrong state (game not started or already final, no pitcher or batter, or "a league must keep at least one commissioner"). |
+| `55000` | Wrong state (game not started or already final, no pitcher or batter, a lineup for a game that is not scheduled, an archived season, or "a league must keep at least one commissioner"). |
 | `02000` | `undo_last` with nothing to undo. |
-| `23514` | A check or integrity trigger refused the row (same league, team in game, append-only). |
+| `23514` | A check or integrity trigger refused the row (same league, team in game, append-only, forfeit winner), or league staff tried a status move outside the [transition table](#game-status-transitions). |
 
 ### Scoring
 
@@ -237,6 +252,17 @@ These are **security definer**: they run with the owner's rights so they can wri
 
 Note: the generated TypeScript types mark `league_members`' `email`, `league_role` and `display_name` as non-null, but each can be null.
 
+### League operations
+
+`set_current_season` and `archive_season` are **security definer** and check the caller themselves. `transfer_player` and `save_lineup` are **security invoker**, so the roster and lineup policies and triggers still apply inside them; they check the caller's rights explicitly first only to give a clear `42501`. Each call is one transaction.
+
+| Function | Arguments | What it does | Who may call | Notable errors |
+|---|---|---|---|---|
+| `set_current_season` | `p_season` | Makes the season its league's current season, unsetting the previous one in the same transaction (the league row is locked, so concurrent calls queue). Calling it on the current season does nothing. | League staff of the season's league | `42501` not staff, or unknown season; `55000` the season is archived or soft-deleted |
+| `archive_season` | `p_season`, `p_archived` | `true` sets `archived_at` (keeping the first time if already archived); `false` clears it. | League staff | `42501`; `22023` `p_archived` is null; `55000` archiving the current season ("make another season current first") |
+| `transfer_player` | `p_player`, `p_to_team`, `p_season`, `p_jersey_number` (optional), `p_primary_position` (optional) | Moves a player to `p_to_team` for that season: every live, active entry of the player on another team that season becomes inactive (`active = false`), and the player's entry on `p_to_team` is reactivated, or created if there is none. Jersey and position default to the old entry's values. Returns the `p_to_team` entry id. Lineups and games are never touched, so a game already started keeps the player where he was. | League staff of `p_to_team`'s league | `42501` not staff; `22023` player or season not in that league, or the player is already active on `p_to_team`; `55000` the season is archived or soft-deleted |
+| `save_lineup` | `p_game_id`, `p_team_id`, `p_slots` (JSON array of `{batting_order, player_id, fielding_position}`) | Replaces that team's starting lineup with `p_slots` atomically: the old slots are deleted and the new ones inserted in one transaction, so any failure leaves the old lineup in place. An empty array clears the lineup. | Whoever `private.can_edit_lineup` allows: the game's scorer (both lineups), or the team's own staff | `42501` may not edit that lineup; `55000` the game is not `scheduled`; `22023` not an array of objects, a missing or malformed field, an unknown position, or a repeated batting order or player; `23514` a team not in the game or a player from another league (the lineup triggers) |
+
 ### Profile
 
 | Function | Arguments | What it does | Who may call | Notable errors |
@@ -254,7 +280,9 @@ These run automatically; no one calls them directly.
 | `profiles_display_name_guard` | Before update of `profiles.display_name` | Trims the name and requires 1 to 60 characters (`22023`). |
 | `game_events_append_only` | Before update on `game_events` | Refuses any change except `undone_at` (`23514`). |
 | `games_default_scorer_team` | Before insert on `games` | Sets `scorer_team_id` to the home team when not given. |
-| `games_update_guard` | Before update on `games` | Non-league-staff scorers may change only `status`, and only `scheduled` to `in_progress` or `in_progress` to `final` (`42501`). |
+| `games_snapshot_ruleset` | Before insert on `games` | When `ruleset_snapshot` is null or `{}`, copies the league's current ruleset (`leagues.ruleset_id`) into it as JSON; a league with no ruleset keeps `{}`. A non-empty snapshot is kept as given. Never fires on update, so editing the rules changes only new games. |
+| `games_update_guard` | Before update on `games` | The [status transition table](#game-status-transitions): league staff may make only the listed moves (`23514`); non-league-staff scorers may change only `status`, and only `scheduled` to `in_progress` or `in_progress` to `final` (`42501`). |
+| `archived_season_guard` | Before insert, or update of `season_id`, on `games` and `roster_entries` | The row's season must not be archived (`55000`). Applies to everyone, the service role included. Rows already in an archived season can still be edited. |
 | `leagues_soft_delete_guard` | Before update of `leagues.deleted_at` | Only a commissioner or super admin may delete or restore a league (`42501`). |
 | `teams_soft_delete_guard` | Before update of `teams.deleted_at` | League staff only (`42501`). |
 | `players_soft_delete_guard` | Before update of `players.deleted_at` | League staff only (`42501`). |
@@ -304,8 +332,9 @@ Every table has row-level security (RLS) turned on, and every policy applies to 
 - **"MLLB Demo League"** (slug `mllb-demo`) with its `league_accounts` row (free, active).
 - One ruleset, "MLLB rules": 6 innings; mercy rule on, 10 runs after the 4th inning; at most 85 pitches per outing; rest ladder 66+ pitches = 4 days, 51+ = 3, 36+ = 2, 21+ = 1. It is the league's current ruleset.
 - One current season, named `<current year> Season`.
-- Five teams: Tigers (TIG), Hawks (HAW), Bears (BEA), Sharks (SHA), Eagles (EAG), each with colors, a head coach in `team_staff` (Tigers and Hawks also have an assistant coach), and 12 players rostered with jerseys 1 to 12 and positions P, C, 1B, 2B, 3B, SS, LF, CF, RF, DH, P, EH.
-- Six **scheduled** games over the next two weeks at three venues. The home team scores each by default. There is no finished game yet (planned for Phase 5).
+- One **archived** past season, "2025 Season" (April 1 to July 31, 2025), in which the first four players of each team (jerseys 1 to 4) were rostered on the same team: 20 roster entries.
+- Five teams: Tigers (TIG), Hawks (HAW), Bears (BEA), Sharks (SHA), Eagles (EAG), each with colors, a head coach in `team_staff` (Tigers and Hawks also have an assistant coach), and 12 players rostered in the current season with jerseys 1 to 12 and positions P, C, 1B, 2B, 3B, SS, LF, CF, RF, DH, P, EH.
+- Six **scheduled** games over the next two weeks at three venues, and one **postponed** game (Hawks at home to the Eagles, three days ago). The home team scores each by default. There is no finished game yet (planned for Phase 5).
 
 **Seed logins.** Every account uses the password `devtest123` and an `@example.test` address. These are local test accounts only.
 
@@ -337,7 +366,7 @@ These are true of the database today. Most were conscious deferrals. Phase 3 Tas
 - `pitches` rows should never be updated (correct a pitch by undoing it), but nothing enforces this. `plate_appearances.result` is mutable by design.
 - `hit_locations` coordinates have two competing conventions: the one the app stores and the one in the original column comment (see the `hit_locations` row). Settle one before building spray charts.
 - `games.scheduled_at` is optional; derived dates fall back to `created_at`. The app sets it.
-- `games.ruleset_snapshot` has no shape check, and the app currently sends `{}`, so `v_pitcher_workload` shows no rest days for app-created games (the seed copies the real ruleset).
+- `games.ruleset_snapshot` has no shape check. An empty or missing snapshot is filled from the league's current ruleset on insert (`games_snapshot_ruleset`, since `20261025000200_phase3_league_ops.sql`), so app-created games now carry real rules; games created before that migration keep the `{}` the app used to send, and `v_pitcher_workload` shows no rest days for them.
 
 **Statistics approximations**
 
@@ -379,6 +408,7 @@ Migrations run in file-name order. Each file is applied once; later files change
 | `20261023000400_phase1_hardening.sql` | Invites visible only to those who could issue them; lineups locked after the game starts; scorer status transitions; removing a league member removes their team roles; no-poach roster rule; player/team soft delete for league staff only; plan and status for super admins only. |
 | `20261024000100_phase2_db.sql` | Managers roster and edit players only in the current season; `league_members`, `v_invites`, `update_my_profile` and the display-name guard. |
 | `20261025000100_phase3_carryovers.sql` | Phase 3 carry-overs: `league_id` pinned on `rulesets` and `seasons` updates; `set_updated_at`, `game_events_append_only`, `games_default_scorer_team` and `handle_new_user` hardened (pinned `search_path`, EXECUTE revoked); same-league triggers for lineup and substitution players; team-in-game triggers for substitutions and pitching appearances. |
+| `20261025000200_phase3_league_ops.sql` | Phase 3 league operations: `seasons.archived_at` with `set_current_season`, `archive_season` and `archived_season_guard`; statuses `postponed` and `cancelled`; `games.forfeit_winner_team_id`; the status transition table in `games_update_guard`; `games_snapshot_ruleset` (and a `{}` default for `ruleset_snapshot`); `transfer_player`; `save_lineup`. |
 
 ## How to change the schema
 
@@ -391,7 +421,7 @@ Migrations run in file-name order. Each file is applied once; later files change
 
 ## Sources
 
-- `supabase/migrations/` (all 17 files listed above): the authority for everything on this page
+- `supabase/migrations/` (all 18 files listed above): the authority for everything on this page
 - `supabase/seed.sql`: demo data and logins
 - `supabase/tests/`: pgTAP tests for each migration
 - `src/lib/database.types.ts`: generated types

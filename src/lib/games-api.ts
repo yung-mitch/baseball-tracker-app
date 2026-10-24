@@ -27,6 +27,8 @@ export const STATUS_LABELS: Record<string, string> = {
   final: 'Final',
   suspended: 'Suspended',
   forfeited: 'Forfeited',
+  postponed: 'Postponed',
+  cancelled: 'Cancelled',
 };
 
 function gameTime(g: GameListItem): number {

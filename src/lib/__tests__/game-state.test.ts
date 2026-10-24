@@ -77,6 +77,13 @@ describe('parseGameState', () => {
     }
   );
 
+  it.each(['scheduled', 'in_progress', 'final', 'suspended', 'forfeited', 'postponed', 'cancelled'])(
+    'accepts every status the database allows (%s)',
+    (status) => {
+      expect(parseGameState({ ...SCHEDULED, status }).status).toBe(status);
+    }
+  );
+
   it('throws on a wrong enum value', () => {
     expect(() => parseGameState({ ...FRESH, status: 'paused' })).toThrow(
       'Invalid game state: "status"'

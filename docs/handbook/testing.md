@@ -1,6 +1,6 @@
 # Testing
 
-Last verified: 2026-10-24 against 4695010
+Last verified: 2026-10-24 against 1d5c273
 
 This page covers how to run the app locally, how to run every test suite, how to write new tests, and what still has to be checked by hand.
 
@@ -31,7 +31,7 @@ This page covers how to run the app locally, how to run every test suite, how to
 
 ## Seed logins
 
-`supabase/seed.sql` creates a demo league with five teams (tigers, hawks, bears, sharks, eagles), 12 players each, six scheduled games, and one account per persona. The password for every account is `devtest123`, and all of them are `@example.test` addresses:
+`supabase/seed.sql` creates a demo league with five teams (tigers, hawks, bears, sharks, eagles), 12 players each, six scheduled games, one postponed game, an archived "2025 Season" with a few roster entries, and one account per persona. The password for every account is `devtest123`, and all of them are `@example.test` addresses:
 
 | Account | Persona |
 |---|---|
@@ -59,6 +59,7 @@ Use these to check role-gated behaviour. For example, a viewer sees "View only" 
 | `11`–`13` | League tenancy schema, membership and invite RPCs, Phase 1 hardening |
 | `14_phase2_db_test.sql` | Member directory, invite list, profile rename, roster rules across seasons |
 | `15_phase3_carryovers_test.sql` | `league_id` pinned on rulesets and seasons, legacy function hygiene, same-league lineup and substitution players, team-in-game for substitutions and pitching appearances |
+| `16_phase3_league_ops_test.sql` | `set_current_season` and `archive_season` per persona, the archived-season guard, every row of the game status transition table, forfeit winners, the lineup lock for postponed, cancelled and forfeited games, the ruleset snapshot on insert, `transfer_player`, `save_lineup` |
 
 Database tests are the main protection for permissions, because the database is the authority (see [Permissions](permissions.md)).
 

@@ -95,14 +95,14 @@ isOneToOne: false
                   ]
                 },"games": {
                   Row: {
-                    "away_team_id": string,"created_at": string,"created_by": string | null,"deleted_at": string | null,"home_team_id": string,"id": string,"league_id": string,"ruleset_snapshot": NonNullable<Json>,"scheduled_at": string | null,"scorer_team_id": string,"season_id": string,"status": string,"updated_at": string,"venue": string | null
+                    "away_team_id": string,"created_at": string,"created_by": string | null,"deleted_at": string | null,"forfeit_winner_team_id": string | null,"home_team_id": string,"id": string,"league_id": string,"ruleset_snapshot": NonNullable<Json>,"scheduled_at": string | null,"scorer_team_id": string,"season_id": string,"status": string,"updated_at": string,"venue": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "away_team_id": string,"created_at"?: string,"created_by"?: string | null,"deleted_at"?: string | null,"home_team_id": string,"id"?: string,"league_id": string,"ruleset_snapshot": NonNullable<Json>,"scheduled_at"?: string | null,"scorer_team_id": string,"season_id": string,"status"?: string,"updated_at"?: string,"venue"?: string | null
+                    "away_team_id": string,"created_at"?: string,"created_by"?: string | null,"deleted_at"?: string | null,"forfeit_winner_team_id"?: string | null,"home_team_id": string,"id"?: string,"league_id": string,"ruleset_snapshot"?: NonNullable<Json>,"scheduled_at"?: string | null,"scorer_team_id": string,"season_id": string,"status"?: string,"updated_at"?: string,"venue"?: string | null
                   }
                   Update: {
-                    "away_team_id"?: string,"created_at"?: string,"created_by"?: string | null,"deleted_at"?: string | null,"home_team_id"?: string,"id"?: string,"league_id"?: string,"ruleset_snapshot"?: NonNullable<Json>,"scheduled_at"?: string | null,"scorer_team_id"?: string,"season_id"?: string,"status"?: string,"updated_at"?: string,"venue"?: string | null
+                    "away_team_id"?: string,"created_at"?: string,"created_by"?: string | null,"deleted_at"?: string | null,"forfeit_winner_team_id"?: string | null,"home_team_id"?: string,"id"?: string,"league_id"?: string,"ruleset_snapshot"?: NonNullable<Json>,"scheduled_at"?: string | null,"scorer_team_id"?: string,"season_id"?: string,"status"?: string,"updated_at"?: string,"venue"?: string | null
                   }
                   Relationships: [
                     {
@@ -633,14 +633,14 @@ isOneToOne: false
                   ]
                 },"seasons": {
                   Row: {
-                    "created_at": string,"deleted_at": string | null,"ends_on": string | null,"id": string,"is_current": boolean,"league_id": string,"name": string,"starts_on": string | null,"updated_at": string
+                    "archived_at": string | null,"created_at": string,"deleted_at": string | null,"ends_on": string | null,"id": string,"is_current": boolean,"league_id": string,"name": string,"starts_on": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"deleted_at"?: string | null,"ends_on"?: string | null,"id"?: string,"is_current"?: boolean,"league_id": string,"name": string,"starts_on"?: string | null,"updated_at"?: string
+                    "archived_at"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"ends_on"?: string | null,"id"?: string,"is_current"?: boolean,"league_id": string,"name": string,"starts_on"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"deleted_at"?: string | null,"ends_on"?: string | null,"id"?: string,"is_current"?: boolean,"league_id"?: string,"name"?: string,"starts_on"?: string | null,"updated_at"?: string
+                    "archived_at"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"ends_on"?: string | null,"id"?: string,"is_current"?: boolean,"league_id"?: string,"name"?: string,"starts_on"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -1046,6 +1046,9 @@ isOneToOne: false
 "_runners":
 { Args: { "p_game_id": string }; Returns: (string)[]
                            },
+"archive_season":
+{ Args: { "p_archived": boolean,"p_season": string }; Returns: undefined
+                           },
 "create_invite":
 { Args: { "p_expires_in"?: string,"p_league": string,"p_max_uses"?: number,"p_role": string,"p_team"?: string }; Returns: {
               "code": string,"id": string
@@ -1089,6 +1092,12 @@ isOneToOne: false
 "revoke_invite":
 { Args: { "p_invite": string }; Returns: undefined
                            },
+"save_lineup":
+{ Args: { "p_game_id": string,"p_slots": Json,"p_team_id": string }; Returns: undefined
+                           },
+"set_current_season":
+{ Args: { "p_season": string }; Returns: undefined
+                           },
 "set_league_role":
 { Args: { "p_league": string,"p_role": string,"p_user": string }; Returns: undefined
                            },
@@ -1100,6 +1109,9 @@ isOneToOne: false
                            },
 "substitute":
 { Args: { "p_game_id": string,"p_new_position"?: string,"p_player_in": string,"p_player_out": string,"p_sub_type": string,"p_team_id": string }; Returns: Json
+                           },
+"transfer_player":
+{ Args: { "p_jersey_number"?: string,"p_player": string,"p_primary_position"?: string,"p_season": string,"p_to_team": string }; Returns: string
                            },
 "undo_last":
 { Args: { "p_game_id": string }; Returns: Json
