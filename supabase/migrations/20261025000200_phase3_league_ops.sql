@@ -170,15 +170,15 @@ alter table public.games
 --   cancelled    scheduled (staff: "restore")
 --   in_progress  final (scorer or staff); suspended (staff)
 --   suspended    in_progress (staff)
---   final        none
+--   final        in_progress (staff: reopen a game ended by mistake)
 --   forfeited    none
 --
 -- The non-staff branch is exactly 20261023000400_phase1_hardening.sql (I2):
 -- a scorer who is not league staff may change only status (any new column,
 -- forfeit_winner_team_id included, is guarded by the whole-row comparison),
 -- and only scheduled -> in_progress or in_progress -> final (42501). Those
--- two moves are rows of the table, so non-staff are a subset of staff.
--- League staff, super admins included, may make any move in the table and
+-- two moves are rows of the table, so non-staff are a subset of staff (a
+-- scorer cannot reopen a final game). League staff, super admins included, may make any move in the table and
 -- nothing else (23514). An UPDATE that leaves status unchanged is not a
 -- transition, so staff can still correct a final game's venue or a forfeit's
 -- winner. postgres and service_role (auth.uid() null) bypass the guard.
@@ -221,6 +221,7 @@ begin
        ('cancelled',   'scheduled'),
        ('in_progress', 'final'),
        ('in_progress', 'suspended'),
+       ('final',       'in_progress'),
        ('suspended',   'in_progress'))
   then
     raise exception 'a game cannot move from % to %', old.status, new.status
@@ -275,9 +276,11 @@ revoke all on function public.archived_season_guard(),
 -- 6. transfer_player(p_player, p_to_team, p_season, p_jersey_number, p_primary_position)
 --
 -- League staff of p_to_team's league only (42501, checked explicitly; an
--- unknown team is 42501 too). The player and season must be in that league
--- (22023). An archived or soft-deleted season is 55000. A player already
--- active on p_to_team that season is 22023.
+-- unknown team is 42501 too). The player and season must be in that league,
+-- and the player and p_to_team must not be soft-deleted (22023, the same code
+-- as "not in this league"). An archived or soft-deleted season is 55000. A
+-- player already active on p_to_team that season is 22023. A blank jersey or
+-- position counts as not given.
 --
 -- In one transaction: every live, active entry of the player on another team
 -- that season is deactivated (active = false; never deleted), and the player
@@ -309,15 +312,22 @@ declare
   v_old    public.roster_entries%rowtype;
   v_target public.roster_entries%rowtype;
   v_jersey text := nullif(btrim(p_jersey_number), '');
+  v_pos    text := nullif(btrim(p_primary_position), '');
   v_id     uuid;
 begin
   if auth.uid() is null or v_league is null or not private.is_league_staff(v_league) then
     raise exception 'only league staff may transfer players' using errcode = '42501';
   end if;
 
-  perform 1 from public.players p where p.id = p_player and p.league_id = v_league for no key update;
+  if exists (select 1 from public.teams t where t.id = p_to_team and t.deleted_at is not null) then
+    raise exception 'team % is deleted', p_to_team using errcode = '22023';
+  end if;
+
+  perform 1 from public.players p
+   where p.id = p_player and p.league_id = v_league and p.deleted_at is null
+     for no key update;
   if not found then
-    raise exception 'player % is not in this league', p_player using errcode = '22023';
+    raise exception 'player % is not a live player of this league', p_player using errcode = '22023';
   end if;
 
   select * into v_season from public.seasons s where s.id = p_season and s.league_id = v_league;
@@ -352,14 +362,14 @@ begin
     update public.roster_entries r
        set active = true,
            jersey_number    = coalesce(v_jersey, v_old.jersey_number, v_target.jersey_number),
-           primary_position = coalesce(p_primary_position, v_old.primary_position, v_target.primary_position)
+           primary_position = coalesce(v_pos, v_old.primary_position, v_target.primary_position)
      where r.id = v_target.id
     returning r.id into v_id;
   else
     insert into public.roster_entries (team_id, season_id, player_id, jersey_number, primary_position, active)
     values (p_to_team, p_season, p_player,
             coalesce(v_jersey, v_old.jersey_number),
-            coalesce(p_primary_position, v_old.primary_position),
+            coalesce(v_pos, v_old.primary_position),
             true)
     returning id into v_id;
   end if;
@@ -382,7 +392,7 @@ grant execute on function public.transfer_player(uuid, uuid, uuid, text, text) t
 --          for postponed, cancelled and forfeited games);
 --   22023  p_slots is not an array of objects; a batting_order that is not a
 --          whole number from 1 to 32767; a player_id that is not a uuid; a
---          position that is not one of the ten; a repeated batting order or
+--          position that is not one of the eleven; a repeated batting order or
 --          player.
 -- The old slots are deleted and the new ones inserted in this one
 -- transaction, so any failure (including the integrity triggers' 23514 for a
@@ -427,7 +437,7 @@ begin
 
     v_num := (v_slot ->> 'batting_order')::numeric;
     if v_num <> trunc(v_num) or v_num < 1 or v_num > 32767 then
-      raise exception 'batting_order must be a whole number from 1' using errcode = '22023';
+      raise exception 'batting_order must be a whole number from 1 to 32767' using errcode = '22023';
     end if;
 
     begin

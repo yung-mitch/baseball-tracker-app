@@ -28,7 +28,8 @@
 --   08 awayadm  T2 team_admin (T2 is the away team)
 --
 -- L1 (16a...01): ruleset R1 (the league's, 7 innings); seasons S1 (current),
---   S2, S3 (archived), S4 (soft-deleted); teams T1, T2, T3; players P1..P6.
+--   S2, S3 (archived), S4 (soft-deleted); teams T1, T2, T3 and T4 (soft-deleted);
+--   players P1..P6 and P7 (soft-deleted).
 -- L2 (16a...02): no ruleset; season SX (current); teams TX, TY; player PX.
 -- Games (all L1, S1, T1 home and scorer vs T2 away), 16f...NN:
 --   01 GA sched   02 GB sched   03 GC sched   04 GD sched   05 GE in_progress
@@ -38,7 +39,7 @@
 -- ============================================================
 
 begin;
-select plan(145);
+select plan(152);
 
 -- ------------------------------------------------------------
 -- Users (the sign-up trigger creates each profile)
@@ -75,6 +76,7 @@ insert into public.teams (id, league_id, name) values
   ('16d00000-0000-0000-0000-000000000001', '16a00000-0000-0000-0000-000000000001', 'T1'),
   ('16d00000-0000-0000-0000-000000000002', '16a00000-0000-0000-0000-000000000001', 'T2'),
   ('16d00000-0000-0000-0000-000000000003', '16a00000-0000-0000-0000-000000000001', 'T3'),
+  ('16d00000-0000-0000-0000-000000000004', '16a00000-0000-0000-0000-000000000001', 'T4'),
   ('16d00000-0000-0000-0000-000000000009', '16a00000-0000-0000-0000-000000000002', 'TX'),
   ('16d00000-0000-0000-0000-00000000000a', '16a00000-0000-0000-0000-000000000002', 'TY');
 
@@ -93,6 +95,9 @@ insert into public.players (id, league_id, first_name, last_name)
 select format('16e00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid,
        '16a00000-0000-0000-0000-000000000001', 'P', n::text
 from generate_series(1, 6) as n;
+update public.teams set deleted_at = now() where id = '16d00000-0000-0000-0000-000000000004';
+insert into public.players (id, league_id, first_name, last_name, deleted_at) values
+  ('16e00000-0000-0000-0000-000000000007', '16a00000-0000-0000-0000-000000000001', 'P', 'Gone', now());
 insert into public.players (id, league_id, first_name, last_name) values
   ('16e00000-0000-0000-0000-000000000009', '16a00000-0000-0000-0000-000000000002', 'P', 'Foreign');
 
@@ -337,6 +342,16 @@ select throws_ok(
   $$update public.roster_entries set season_id = '16c00000-0000-0000-0000-000000000003'
      where id = '16900000-0000-0000-0000-000000000001'$$,
   '55000', null, 'ARC comm: a roster entry cannot be moved into an archived season');
+set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000005","role":"authenticated"}';
+-- The guard fires before roster_entries_no_poach (triggers fire by name), so
+-- the manager gets the archived-season error rather than the current-season one.
+select throws_ok(
+  $$insert into public.roster_entries (team_id, season_id, player_id)
+    values ('16d00000-0000-0000-0000-000000000001', '16c00000-0000-0000-0000-000000000003',
+            '16e00000-0000-0000-0000-000000000002')$$,
+  '55000', null, 'ARC mgr: a manager cannot add a roster entry to an archived season');
+set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000002","role":"authenticated"}';
+
 -- Unarchive first, then it works.
 select lives_ok($$select public.archive_season('16c00000-0000-0000-0000-000000000003', false)$$,
   'ARC comm: unarchive S3');
@@ -393,8 +408,10 @@ select is(pg_temp.n_rows($$update public.games set status = 'final' where id = '
 -- Staff: disallowed moves are 23514.
 select throws_ok($$update public.games set status = 'scheduled' where id = '16f00000-0000-0000-0000-000000000006'$$,
   '23514', null, 'TRN comm: final -> scheduled is refused');
-select throws_ok($$update public.games set status = 'in_progress' where id = '16f00000-0000-0000-0000-000000000006'$$,
-  '23514', null, 'TRN comm: final -> in_progress (reopen) is refused');
+select is(pg_temp.n_rows($$update public.games set status = 'in_progress' where id = '16f00000-0000-0000-0000-000000000006'$$), 1,
+  'TRN comm: final -> in_progress (staff reopen a game ended by mistake)');
+select is(pg_temp.n_rows($$update public.games set status = 'final' where id = '16f00000-0000-0000-0000-000000000006'$$), 1,
+  'TRN comm: ...and end it again');
 select throws_ok($$update public.games set status = 'in_progress' where id = '16f00000-0000-0000-0000-000000000004'$$,
   '23514', null, 'TRN comm: forfeited -> in_progress is refused');
 select throws_ok($$update public.games set status = 'scheduled', forfeit_winner_team_id = null where id = '16f00000-0000-0000-0000-000000000004'$$,
@@ -432,7 +449,9 @@ select throws_ok($$update public.games set status = 'scheduled' where id = '16f0
 select throws_ok($$update public.games set status = 'scheduled' where id = '16f00000-0000-0000-0000-000000000008'$$,
   '42501', null, 'TRN tadmin: a scorer cannot restore a cancelled game');
 select throws_ok($$update public.games set status = 'scheduled' where id = '16f00000-0000-0000-0000-000000000007'$$,
-  '42501', null, 'TRN tadmin: a scorer cannot reopen a final game');
+  '42501', null, 'TRN tadmin: a scorer cannot move a final game back to scheduled');
+select throws_ok($$update public.games set status = 'in_progress' where id = '16f00000-0000-0000-0000-000000000007'$$,
+  '42501', null, 'TRN tadmin: a scorer cannot reopen a final game (staff only)');
 select throws_ok($$update public.games set venue = 'Elsewhere' where id = '16f00000-0000-0000-0000-000000000013'$$,
   '42501', null, 'TRN tadmin: a scorer still cannot change the schedule');
 
@@ -573,6 +592,12 @@ select throws_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000
 select throws_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000003', '16d00000-0000-0000-0000-000000000002',
                                                 '16c00000-0000-0000-0000-000000000009')$$,
   '22023', null, 'XFR comm: the season must be in the team''s league');
+select throws_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000007', '16d00000-0000-0000-0000-000000000002',
+                                                '16c00000-0000-0000-0000-000000000001')$$,
+  '22023', null, 'XFR comm: a soft-deleted player cannot be transferred');
+select throws_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000003', '16d00000-0000-0000-0000-000000000004',
+                                                '16c00000-0000-0000-0000-000000000001')$$,
+  '22023', null, 'XFR comm: no transfer to a soft-deleted team');
 select is(pg_temp.lineup('16f00000-0000-0000-0000-000000000010', '16d00000-0000-0000-0000-000000000001'), '1:01:SS',
   'XFR comm: the in-progress game that started with P1 for T1 is unchanged');
 
@@ -589,6 +614,15 @@ select is((select format('%s|%s|%s', r.active, r.jersey_number, r.primary_positi
   't|99|SS', 'XFR ladmin: it is active with the new jersey and the old position');
 select is((select r.active from public.roster_entries r join xfr_result x on x.id = r.id and x.n = 1), false,
   'XFR ladmin: the T2 entry is now inactive');
+
+-- Blank jersey and position count as not given: both fall back to the old entry.
+select lives_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000001', '16d00000-0000-0000-0000-000000000003',
+                                               '16c00000-0000-0000-0000-000000000001', '  ', '  ')$$,
+  'XFR ladmin: a transfer with a blank jersey and position succeeds');
+select is((select format('%s|%s|%s', r.active, r.jersey_number, r.primary_position)
+             from public.roster_entries r
+            where r.player_id = '16e00000-0000-0000-0000-000000000001' and r.team_id = '16d00000-0000-0000-0000-000000000003'),
+  't|99|SS', 'XFR ladmin: the T3 entry keeps the old entry''s jersey and position');
 
 -- A player with no current team: the transfer simply rosters him.
 set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000001","role":"authenticated"}';

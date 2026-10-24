@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-24 against 1d5c273
+Last verified: 2026-10-24 against 9569f51
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -206,13 +206,14 @@ Phase 3's seasons work must design for this.
 
 ### D-27 · Status transitions are a fixed table enforced by `games_update_guard`
 *2026-10-24 · Active*
-**Decision:** a game's `status` changes only along one table (see [Data model](data-model.md#game-status-transitions)): `scheduled` to `in_progress`, `postponed`, `cancelled` or `forfeited`; `postponed` to `scheduled` or `cancelled`; `cancelled` to `scheduled` ("restore"); `in_progress` to `final` or `suspended`; `suspended` to `in_progress`. `final` and `forfeited` have no way out. The table binds league staff and super admins too (`23514`). Non-staff scorers keep their narrower start and end rights (`42501`). Only the service role is exempt.
+**Decision:** a game's `status` changes only along one table (see [Data model](data-model.md#game-status-transitions)): `scheduled` to `in_progress`, `postponed`, `cancelled` or `forfeited`; `postponed` to `scheduled` or `cancelled`; `cancelled` to `scheduled` ("restore"); `in_progress` to `final` or `suspended`; `suspended` to `in_progress`; `final` to `in_progress` (staff only: reopen). `forfeited` has no way out. The table binds league staff and super admins too (`23514`). Non-staff scorers keep their narrower start and end rights (`42501`). Only the service role is exempt.
 **Why:**
 - A postponed, cancelled or forfeited game must never be started, scored or have its lineups changed, and a cancelled game comes back only when staff choose "restore". That is only true if no direct table update can skip a step.
 - One table in one trigger is easy to test row by row (pgTAP) and to mirror in the app (`allowedStatusActions`, Phase 3 Task 8).
 
 **Trade-off:**
-- League staff can no longer reopen a final game, or turn a forfeit back into a game, by editing the row. Before Phase 3 they could. A wrongly ended game needs SQL (the service role) until a reviewed "reopen" feature exists.
+- League staff can still reopen a final game (`final` to `in_progress`), so a mistaken "End game" never strands a game; correction tooling comes in Phase 4. A final game can't be moved back to `scheduled`, and a forfeit can't be turned back into a game by anyone but the service role.
+- Reopening changes only the status. The `game_end` event already in the log is left as it is, and Phase 4's correction tooling must decide how to treat it.
 - Adding a status means changing the trigger, the CHECK and the app's mirror together.
 
 ## Sources

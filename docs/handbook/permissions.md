@@ -1,6 +1,6 @@
 # Permissions
 
-Last verified: 2026-10-24 against 1d5c273
+Last verified: 2026-10-24 against 9569f51
 
 This page explains who can do what in MLLB, and where each rule is enforced. For the tables, functions and helpers named here, see the [Data model](data-model.md) page.
 
@@ -57,8 +57,8 @@ The database matches the matrix, with these refinements made during Phase 1 and 
 - **Scoring authority is per game, not per team.** Each game has a `scorer_team_id` (the home team unless league staff choose otherwise). League staff, and the staff (manager or team admin) of the *scorer team*, may record pitches, plays, substitutions, undos, and start and end the game, for **both** teams. The other team's staff cannot score that game.
 - **Each team's staff may edit its own lineup** for a game their team plays in, even when they are not the scorer. The scorer may edit both lineups.
 - **Lineups are locked once the game starts.** `lineup_slots` can be written only while the game's status is `scheduled`, for everyone, super admins included. After that, lineup changes are substitutions. Postponed, cancelled and forfeited games are locked too. `save_lineup` follows the same rules (it is security invoker).
-- **Scorers have limited control of the game row.** A scorer who is not league staff may change only `games.status`, and only from `scheduled` to `in_progress` (start) or from `in_progress` to `final` (end). Rescheduling, changing teams, venue or scorer, postponing, cancelling, restoring, suspending, resuming, forfeiting and soft-deleting a game are league staff only.
-- **Status changes follow a fixed table, for staff too.** League staff (super admins included) may move a game only along the transition table on the [Data model](data-model.md#game-status-transitions) page: `scheduled` to `in_progress`, `postponed`, `cancelled` or `forfeited`; `postponed` to `scheduled` or `cancelled`; `cancelled` to `scheduled` ("restore"); `in_progress` to `final` or `suspended`; `suspended` to `in_progress`. `final` and `forfeited` are final: nobody, staff included, can reopen them (`23514`). A forfeit must name the winner, one of the two teams.
+- **Scorers have limited control of the game row.** A scorer who is not league staff may change only `games.status`, and only from `scheduled` to `in_progress` (start) or from `in_progress` to `final` (end). Rescheduling, changing teams, venue or scorer, postponing, cancelling, restoring, suspending, resuming, reopening, forfeiting and soft-deleting a game are league staff only.
+- **Status changes follow a fixed table, for staff too.** League staff (super admins included) may move a game only along the transition table on the [Data model](data-model.md#game-status-transitions) page: `scheduled` to `in_progress`, `postponed`, `cancelled` or `forfeited`; `postponed` to `scheduled` or `cancelled`; `cancelled` to `scheduled` ("restore"); `in_progress` to `final` or `suspended`; `suspended` to `in_progress`; `final` to `in_progress` (reopen a game ended by mistake). A final game can go nowhere else, and a `forfeited` game is terminal for everyone, staff included (`23514`). A forfeit must name the winner, one of the two teams.
 
 **Teams and rosters**
 
@@ -66,7 +66,7 @@ The database matches the matrix, with these refinements made during Phase 1 and 
 - **Managers roster only into the current season.** A manager who is not league staff may add, change or remove roster entries only in the league's current season (`seasons.is_current`). Past seasons are league staff only.
 - **No poaching.** A manager may not roster a player who is already active on another team in the same season. League staff may.
 - **Transfers are league staff only.** `transfer_player` checks `private.is_league_staff` itself (`42501` for managers and everyone else). It deactivates the player's entry on the old team and activates one on the new team in one transaction, and never touches lineups or games already started.
-- **Seasons: current and archived are league staff only.** `set_current_season` and `archive_season` are league staff only (`42501`). The current season cannot be archived, and an archived season cannot be made current (`55000`). Nobody, staff and the service role included, can add a game or roster entry to an archived season (`55000`); unarchive it first.
+- **Seasons: current and archived are league staff only.** `set_current_season` and `archive_season` are league staff only (`42501`). The current season cannot be archived, and an archived season cannot be made current (`55000`). Nobody, staff and the service role included, can add a game or roster entry to an archived season (`55000`); unarchive it first. A manager trying it gets this `55000`, not the current-season `42501`, because `archived_season_guard` fires before `roster_entries_no_poach`.
 - **Managers edit a player only through their roster.** A manager may edit a player only while that player has an active, live roster entry on the manager's team in the current season. League staff may edit any player in the league. Any manager in the league may *create* a player.
 - **Soft-deleting or restoring a player or team is league staff only.** Managers edit details but cannot delete.
 - **Games, teams, players, rulesets and seasons cannot change league.** Their update policies pin `league_id` (the rulesets and seasons pins arrived in `20261025000100_phase3_carryovers.sql`). A user who is staff in two leagues gets `42501`, not a silent move.

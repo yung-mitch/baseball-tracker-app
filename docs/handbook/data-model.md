@@ -1,6 +1,6 @@
 # Data model
 
-Last verified: 2026-10-24 against 1d5c273
+Last verified: 2026-10-24 against 9569f51
 
 This page explains the MLLB database as it is **now**, after every migration in `supabase/migrations/` has run. Later migrations often redefine objects from earlier ones (for example, Phase 1 removed the `owner_id` column everywhere and recreated the stats views). This page describes the end result, not the history. For the history, see [Migration history](#migration-history).
 
@@ -126,9 +126,10 @@ A game's `status` may change only along this table. `games_update_guard` enforce
 | `cancelled` | `scheduled` (staff only: "restore") |
 | `in_progress` | `final` (scorer or staff); `suspended` (staff) |
 | `suspended` | `in_progress` (staff: resume) |
-| `final`, `forfeited` | none |
+| `final` | `in_progress` (staff only: reopen a game ended by mistake) |
+| `forfeited` | none |
 
-Any other move is refused with `23514` for league staff and `42501` for anyone else. A scorer who is not league staff keeps the two moves the scoring RPCs make (`start_game`: `scheduled` to `in_progress`; `end_game`: `in_progress` to `final`) and may change no other column. Moving to `forfeited` must set `forfeit_winner_team_id` in the same update. A postponed, cancelled or forfeited game cannot be started (`start_game` needs `scheduled`), scored (the scoring RPCs need `in_progress`) or have its lineups changed (lineups need `scheduled`).
+Any other move is refused with `23514` for league staff and `42501` for anyone else. A scorer who is not league staff keeps the two moves the scoring RPCs make (`start_game`: `scheduled` to `in_progress`; `end_game`: `in_progress` to `final`) and may change no other column, so only league staff can reopen a final game. Moving to `forfeited` must set `forfeit_winner_team_id` in the same update. A postponed, cancelled or forfeited game cannot be started (`start_game` needs `scheduled`), scored (the scoring RPCs need `in_progress`) or have its lineups changed (lineups need `scheduled`).
 
 ### The event spine
 
@@ -260,7 +261,7 @@ Note: the generated TypeScript types mark `league_members`' `email`, `league_rol
 |---|---|---|---|---|
 | `set_current_season` | `p_season` | Makes the season its league's current season, unsetting the previous one in the same transaction (the league row is locked, so concurrent calls queue). Calling it on the current season does nothing. | League staff of the season's league | `42501` not staff, or unknown season; `55000` the season is archived or soft-deleted |
 | `archive_season` | `p_season`, `p_archived` | `true` sets `archived_at` (keeping the first time if already archived); `false` clears it. | League staff | `42501`; `22023` `p_archived` is null; `55000` archiving the current season ("make another season current first") |
-| `transfer_player` | `p_player`, `p_to_team`, `p_season`, `p_jersey_number` (optional), `p_primary_position` (optional) | Moves a player to `p_to_team` for that season: every live, active entry of the player on another team that season becomes inactive (`active = false`), and the player's entry on `p_to_team` is reactivated, or created if there is none. Jersey and position default to the old entry's values. Returns the `p_to_team` entry id. Lineups and games are never touched, so a game already started keeps the player where he was. | League staff of `p_to_team`'s league | `42501` not staff; `22023` player or season not in that league, or the player is already active on `p_to_team`; `55000` the season is archived or soft-deleted |
+| `transfer_player` | `p_player`, `p_to_team`, `p_season`, `p_jersey_number` (optional), `p_primary_position` (optional) | Moves a player to `p_to_team` for that season: every live, active entry of the player on another team that season becomes inactive (`active = false`), and the player's entry on `p_to_team` is reactivated, or created if there is none. Jersey and position default to the old entry's values (a blank value counts as not given). Returns the `p_to_team` entry id. Lineups and games are never touched, so a game already started keeps the player where he was. | League staff of `p_to_team`'s league | `42501` not staff; `22023` player or season not in that league, a soft-deleted player or `p_to_team`, or the player is already active on `p_to_team`; `55000` the season is archived or soft-deleted |
 | `save_lineup` | `p_game_id`, `p_team_id`, `p_slots` (JSON array of `{batting_order, player_id, fielding_position}`) | Replaces that team's starting lineup with `p_slots` atomically: the old slots are deleted and the new ones inserted in one transaction, so any failure leaves the old lineup in place. An empty array clears the lineup. | Whoever `private.can_edit_lineup` allows: the game's scorer (both lineups), or the team's own staff | `42501` may not edit that lineup; `55000` the game is not `scheduled`; `22023` not an array of objects, a missing or malformed field, an unknown position, or a repeated batting order or player; `23514` a team not in the game or a player from another league (the lineup triggers) |
 
 ### Profile

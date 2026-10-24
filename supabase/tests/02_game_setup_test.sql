@@ -1,5 +1,5 @@
 begin;
-select plan(8);
+select plan(10);
 
 select has_table('public', 'games',        'games table exists');
 select has_table('public', 'half_innings', 'half_innings table exists');
@@ -33,6 +33,12 @@ select lives_ok(
             '22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333')$$,
   'game without a ruleset_snapshot gets one from the database'
 );
+select is(
+  (select ruleset_snapshot from public.games where id = '44444444-4444-4444-4444-444444444445'),
+  '{}'::jsonb,
+  'a league with no ruleset gets the empty snapshot'
+);
+select col_not_null('public', 'games', 'ruleset_snapshot', 'ruleset_snapshot is still NOT NULL');
 
 insert into public.games (id, league_id, season_id, home_team_id, away_team_id, status, ruleset_snapshot)
 values ('44444444-4444-4444-4444-444444444444','ee000000-0000-0000-0000-00000000000a', 'ee000000-0000-0000-0000-00000000005a',
