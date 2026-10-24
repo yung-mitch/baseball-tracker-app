@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-24 against 77aa0fc (+ handbook review fixes)
+Last verified: 2026-10-24 against 4695010
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -184,7 +184,7 @@ Phase 3's seasons work must design for this.
 ## Data and backend, continued (Phase 3)
 
 ### D-25 · `_`-prefixed scoring helpers stay in `public`
-*2026-10-25 · Active · Revisit in Phase 4*
+*2026-10-24 · Active · Revisit in Phase 4*
 **Decision:** the internal scoring helpers (`_next_seq`, `_new_event`, `_lineup`, `_outs`, `_runners` and the rest) stay in the `public` schema, executable by `authenticated`. Moving them to a private schema is deferred to the Phase 4 scoring work.
 **Why:**
 - They are security invoker, so they run with the caller's own rights and RLS. They can do nothing a caller couldn't already do with direct table writes.

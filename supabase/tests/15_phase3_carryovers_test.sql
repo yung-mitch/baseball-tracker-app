@@ -26,7 +26,7 @@
 -- ============================================================
 
 begin;
-select plan(50);
+select plan(52);
 
 -- ------------------------------------------------------------
 -- Users (the sign-up trigger creates each profile)
@@ -157,8 +157,11 @@ select is((select count(*)::int from public.profiles where id::text like '150000
 select is((select scorer_team_id from public.games where id = '15f00000-0000-0000-0000-000000000001'),
   '15d00000-0000-0000-0000-000000000001'::uuid,
   'FN: games_default_scorer_team still defaults the scorer to the home team');
-select lives_ok($$update public.seasons set name = 'S1 renamed' where id = '15c00000-0000-0000-0000-000000000001'$$,
-  'FN: set_updated_at still fires on update');
+-- updated_at is forced to now() by the trigger even when the statement sets it to something else.
+update public.seasons set name = 'S1 renamed', updated_at = '2000-01-01T00:00:00Z'
+ where id = '15c00000-0000-0000-0000-000000000001';
+select is((select updated_at from public.seasons where id = '15c00000-0000-0000-0000-000000000001'), now(),
+  'FN: set_updated_at still fires and sets updated_at to now()');
 select throws_ok($$update public.game_events set seq = 99 where id = '15f20000-0000-0000-0000-000000000002'$$,
   '23514', null, 'FN: game_events_append_only still refuses a change');
 
@@ -286,6 +289,18 @@ select is(pg_temp.n_rows($$update public.seasons set name = 'S1 edited' where id
 select is(pg_temp.n_rows($$update public.rulesets set league_id = '15a00000-0000-0000-0000-000000000001', name = 'R2 edited'
                             where id = '15b00000-0000-0000-0000-000000000001'$$), 1,
   'PIN both: setting league_id to its current value is allowed');
+-- The upsert path is an UPDATE too: ON CONFLICT DO UPDATE runs the update
+-- policy's WITH CHECK, so it cannot move a row either.
+select throws_ok(
+  $$insert into public.rulesets (id, league_id, name)
+    values ('15b00000-0000-0000-0000-000000000001', '15a00000-0000-0000-0000-000000000002', 'R1 upsert')
+    on conflict (id) do update set league_id = excluded.league_id$$,
+  '42501', null, 'PIN both: an upsert cannot move a ruleset to another league');
+select throws_ok(
+  $$insert into public.seasons (id, league_id, name)
+    values ('15c00000-0000-0000-0000-000000000003', '15a00000-0000-0000-0000-000000000002', 'S3 upsert')
+    on conflict (id) do update set league_id = excluded.league_id$$,
+  '42501', null, 'PIN both: an upsert cannot move a season to another league');
 
 -- super admin is staff of every league, so the pin is what stops the move.
 set local request.jwt.claims = '{"sub":"15000000-0000-0000-0000-000000000001","role":"authenticated"}';

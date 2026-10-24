@@ -1,6 +1,6 @@
 # Data model
 
-Last verified: 2026-10-24 against 77aa0fc (+ handbook review fixes)
+Last verified: 2026-10-24 against 4695010
 
 This page explains the MLLB database as it is **now**, after every migration in `supabase/migrations/` has run. Later migrations often redefine objects from earlier ones (for example, Phase 1 removed the `owner_id` column everywhere and recreated the stats views). This page describes the end result, not the history. For the history, see [Migration history](#migration-history).
 
@@ -195,7 +195,7 @@ All scoring RPCs are **security invoker**: they run as the caller, so row-level 
 | `record_pitch` | `p_game_id`, `p_outcome`, `p_zone_x`, `p_zone_y` | Records a ball, called strike, swinging strike, foul or foul tip. Opens a plate appearance if none is open. Ball four records a walk (forcing runners); strike three records a strikeout (an out). Flips the half inning after the third out. | Scorer | `22023` unknown outcome; `55000` not in progress or no pitcher/batter; `P0002` |
 | `record_ball_in_play` | `p_game_id`, `p_result`, `p_batted_ball_type`, `p_zone_x`, `p_zone_y`, `p_landing_x`, `p_landing_y`, `p_advances` (JSON array of runner moves), `p_rbi` | Records the `in_play` pitch, the play, its hit location and every runner advance, closes the plate appearance and flips the inning on the third out. Refuses only the impossible: a runner not on the stated base, two runners on one base, a runner moving backwards, not exactly one batter row, more than three outs. | Scorer | `22023` for each refusal; `55000`; `P0002` |
 | `record_free_base` | `p_game_id`, `p_kind` (`intentional_walk` or `hbp`), `p_zone_x`, `p_zone_y` | Awards first base. A hit by pitch is also a pitch; an intentional walk throws none. Forces runners along; scores a run with the bases loaded. | Scorer | `22023` unknown kind; `55000`; `P0002` |
-| `substitute` | `p_game_id`, `p_team_id`, `p_player_out`, `p_player_in`, `p_sub_type`, `p_new_position` | Records a substitution. Pinch hit, defensive and re-entry: the outgoing player must be in the lineup and the incoming one must not. Pinch or courtesy runner: the outgoing player must be on base. Pitching change: the outgoing player must be the team's current pitcher; the incoming one may already be in the lineup (e.g. the shortstop comes in to pitch). | Scorer | `22023` bad sub type, position, player or team; `55000`; `P0002` |
+| `substitute` | `p_game_id`, `p_team_id`, `p_player_out`, `p_player_in`, `p_sub_type`, `p_new_position` | Records a substitution. Pinch hit, defensive and re-entry: the outgoing player must be in the lineup and the incoming one must not. Pinch or courtesy runner: the outgoing player must be on base. Pitching change: the outgoing player must be the team's current pitcher; the incoming one may already be in the lineup (e.g. the shortstop comes in to pitch). | Scorer | `22023` bad sub type, position, player or team; `23514` incoming or outgoing player not in the game's league (trigger); `55000`; `P0002` |
 | `undo_last` | `p_game_id` | Undoes the latest unit of events (see [Undo](#undo)). | Scorer | `02000` nothing to undo; `55000` not in progress; `P0002` |
 | `end_game` | `p_game_id` | Writes `game_end` and sets status `final`. Nothing about the score is checked; there is no reopen. | Scorer | `55000` not in progress; `P0002` |
 
@@ -327,7 +327,7 @@ These are true of the database today. Most were conscious deferrals. Phase 3 Tas
 **Integrity gaps**
 
 - `plate_appearances.result_event_id` is not pinned to the plate appearance's game (the other event references use composite `(id, game_id)` keys; this one cannot, because its `on delete set null` would null `game_id`).
-- Player ids in `lineup_slots` and `substitutions` are checked to be in the game's league, but the other scoring rows (`plate_appearances`, `runner_advances`, `fielding_credits`, `pitching_appearances`) are not, and no table checks that a player is on the team's roster. The scoring RPCs only write the game's own players.
+- Player ids in `lineup_slots` and `substitutions` are checked to be in the game's league, but the other scoring rows (`plate_appearances`, `runner_advances`, `fielding_credits`, `pitching_appearances`) are not, and no table checks that a player is on the team's roster. The scoring RPCs take players from the lineup, except `substitute`'s incoming player (`p_player_in`): it is checked only to be in the game's league, by the `substitutions` trigger, which fires before the RPC writes that player into `pitching_appearances` and `plate_appearances`. Nothing checks it against the team's roster; a roster check in `substitute` is Phase 4 work.
 - The `private.*` helpers ignore soft deletion of leagues and teams: members of a soft-deleted league can still read and write it directly (only `my_memberships` hides it). This must be handled before a "delete league" feature ships.
 - Supabase's own default privileges for objects created by the `supabase_admin` role still grant everything to `anon` and `authenticated`. This is harmless while every object is created by `postgres`, as all migrations are.
 
