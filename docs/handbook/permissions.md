@@ -1,6 +1,6 @@
 # Permissions
 
-Last verified: 2026-10-24 against dbe47a6
+Last verified: 2026-10-24 against 880a499
 
 This page explains who can do what in MLLB, and where each rule is enforced. For the tables, functions and helpers named here, see the [Data model](data-model.md) page.
 
@@ -99,7 +99,7 @@ The database column is what actually protects the data. The app column shows whi
 | Read a league's data | Every `<table>_select` policy uses `private.is_league_member` on the row's league (child tables reach their league through their parent), except three: `invites_select` (creator or `private.caller_can_issue_invite`), `league_accounts_select` (`private.is_commissioner`) and `profiles_select` (own row, `private.shares_league`, or super admin), covered in the rows below. Stats views and `v_invites` are `security_invoker`, so the same policies apply | Screens only query the active league (league-scoped queries); no predicate |
 | Create a league | `create_league` (any signed-in user); `leagues` has no INSERT policy, so nothing else can | Onboarding and Settings create forms; no predicate |
 | Join a league | `redeem_invite` (any signed-in user); memberships have no client INSERT | Onboarding and Settings join forms; no predicate |
-| Edit league settings (name, time zone, current ruleset) | `leagues_update`: `private.is_league_staff`, ruleset must be the league's own (`private.league_of_ruleset`). `leagues_settings_guard` (everyone): a changed time zone must be an exact `pg_timezone_names` name and a changed name 1 to 100 characters (`22023`) | `canManageLeague`: name and time zone on `src/app/(tabs)/settings/league.tsx`, which every member can open (read-only below staff; League settings entry from `settingsSections`). `useUpdateLeague` makes the same name and zone checks before writing. Ruleset choice: no UI yet (Phase 3) |
+| Edit league settings (name, time zone, current ruleset) | `leagues_update`: `private.is_league_staff`, ruleset must be the league's own (`private.league_of_ruleset`). `leagues_settings_guard` (everyone, on insert and on update): the time zone must be an exact `pg_timezone_names` name and the name 1 to 100 characters (`22023`); an unchanged column is not re-checked | `canManageLeague`: name and time zone on `src/app/(tabs)/settings/league.tsx`, which every member can open (read-only below staff; League settings entry from `settingsSections`). `useUpdateLeague` checks the name, and a changed zone, before writing; the screen maps the server's `22023` to plain text (`leagueSettingsErrorMessage`). Ruleset choice: no UI yet (Phase 3) |
 | Delete or restore a league | `leagues_soft_delete_guard` trigger: `private.is_commissioner` | No UI yet |
 | Rules | `rulesets_insert/update`: `private.is_league_staff`; `league_id` pinned on update | No UI yet (Phase 3) |
 | Seasons | `seasons_insert/update`: `private.is_league_staff`; `league_id` pinned on update. `set_current_season`, `archive_season`: `private.is_league_staff`; `archived_season_guard` trigger | `canManageLeague`: "New season", "Make current" and "Archive"/"Unarchive" on `src/app/(tabs)/settings/seasons.tsx`, which every member can open to see the list (Seasons entry from `settingsSections`). The screen offers neither action on the current season and only "Unarchive" on an archived one; the server still refuses both (`55000`) |

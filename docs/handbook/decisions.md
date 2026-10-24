@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-24 against dbe47a6
+Last verified: 2026-10-24 against 880a499
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -236,18 +236,21 @@ Phase 3's seasons work must design for this.
 
 **Trade-off:** two more Settings entries for members who can't change anything there.
 
-### D-30 · League name and time zone are checked by the database on update
+### D-30 · League name and time zone are checked by the database on every write
 *2026-10-24 · Active*
-**Decision:** League settings updates `leagues` directly (the `leagues_update` policy, league staff only). The `leagues_settings_guard` trigger (`20261025000300_league_settings_guard.sql`) checks that a changed `timezone` exactly matches a `pg_timezone_names` name, the rule `create_league` uses, and that a changed name is 1 to 100 characters after trimming. Both refusals are `22023`, and the trigger binds everyone, the service role included. `useUpdateLeague` makes the same checks before writing (`validateLeagueSettings`, with `isKnownTimezone` requiring the exact name `Intl` resolves to), so the screen can say what is wrong without a round trip.
+**Decision:** the `leagues_settings_guard` trigger (`20261025000300_league_settings_guard.sql`) checks every insert of `leagues` (so `create_league` too), and every update that changes the name or time zone. The time zone must exactly match a `pg_timezone_names` name, the rule `create_league` already used. The name is trimmed of spaces, tabs and line breaks and must then be 1 to 100 characters. Both refusals are `22023`, and the trigger binds everyone, the service role included. League settings updates `leagues` directly (the `leagues_update` policy, league staff only). In the app, `useUpdateLeague` and the screen run `validateLeagueSettings` first, and the screen maps the trigger's `22023` to plain text (`leagueSettingsErrorMessage`). The app check is a first filter, not the rule. `isKnownTimezone` refuses only what the database would refuse for sure: zones `Intl` can't resolve, `+`/`-` offsets, padding and wrong case. It is applied only when the zone changed.
 **Why:**
 - Times are stored as UTC and entered and shown in the league's zone, so a bad zone breaks every game time.
-- An earlier app-only check accepted whatever `Intl` could resolve. That let through case variants and POSIX offsets: Postgres reads `+05:00` as UTC−5, while `Intl` reads it as UTC+5, ten hours apart. Only an exact name means the same thing to both.
-- The 100-character limit is the app's existing `validateLeagueName` rule, so the form and the database agree.
+- Only an exact name means the same thing to `Intl` and Postgres. Postgres reads `+05:00` as UTC−5, `Intl` as UTC+5, ten hours apart.
+- The app can't demand the exact name `Intl` resolves to. `Intl` reports several current IANA names under older aliases (`Asia/Kolkata` as `Asia/Calcutta`, `Europe/Kyiv` as `Europe/Kiev`, `Etc/UTC` as `UTC`), while `pg_timezone_names` and the trigger accept the current names.
+- One limit for insert and update. The 100-character limit is the app's existing `validateLeagueName` rule, so the create form, the settings form and the database agree.
 
 **Trade-off:**
-- Only changed columns are checked, so a legacy row with an odd zone can still be renamed.
-- `create_league` still refuses only a blank name; it does not apply the 100-character limit. The onboarding form does.
-- An `Intl` and Postgres zone database that disagree on a name (for example an alias one side has renamed) can make the app refuse a zone the database would take; the user then picks the current name.
+- On update only changed columns are checked, so a legacy row with an odd zone or a long name can still have its other columns edited, and the app doesn't re-check an unchanged zone either.
+- A wrong name that passes the app's first check, such as a lower-case alias `Intl` resolves to a different name, is refused only by the database. The user then sees the same "not recognised" message, one round trip later.
+- What `Intl` resolves is unverified on Hermes (iOS and Android). A difference there mostly changes which wrong names the app catches itself, because the database still decides; but a valid zone that Hermes can't resolve at all would be refused by the app before the database sees it.
+
+*Revised before merge:* this entry was first an app-only check, then a database check on update only with an exact-`Intl`-name app rule. Review found that the app rule refused valid current names and that `create_league` had no length limit. Both are fixed here.
 
 ## Sources
 

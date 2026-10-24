@@ -5,11 +5,15 @@
 --        executable by anon or authenticated.
 --   TZ   An UPDATE of leagues.timezone must name a pg_timezone_names zone
 --        exactly: offsets, case variants and unknown names are 22023.
---   NAM  An UPDATE of leagues.name must be 1 to 100 characters after trim (22023).
+--   NAM  An UPDATE of leagues.name must be 1 to 100 characters after trimming
+--        spaces, tabs and line breaks (22023); the trimmed name is stored.
 --   OK   League staff (commissioner, league admin, super admin) can change both.
 --   RLS  Non-staff still change nothing: manager, team admin, viewer, and a
 --        member of another league (0 rows).
 --   ALL  The rule binds postgres too; unchanged columns are not re-checked.
+--   INS  Every insert is checked: create_league with a 101-character name is
+--        22023; a direct insert by a client is refused by RLS (42501), and one
+--        by postgres with a bad name or zone is 22023.
 --
 -- Personas (17000000-0000-0000-0000-0000000000NN):
 --   01 super    profiles.is_super_admin, no memberships
@@ -21,12 +25,12 @@
 --   07 other    L2 commissioner only
 --
 -- L1 (17a...01) 'Guard One', America/New_York; L2 (17a...02) 'Guard Two';
--- L3 (17a...03) 'Legacy', inserted with an unknown zone (inserts are not guarded:
--- create_league is the only client path and checks it itself).
+-- L3 (17a...03) 'Legacy', inserted with an unknown zone while the trigger is
+-- disabled, standing in for a row written before the guard existed.
 -- ============================================================
 
 begin;
-select plan(25);
+select plan(33);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
@@ -39,8 +43,12 @@ update public.profiles set is_super_admin = true
 
 insert into public.leagues (id, name, timezone) values
   ('17a00000-0000-0000-0000-000000000001', 'Guard One', 'America/New_York'),
-  ('17a00000-0000-0000-0000-000000000002', 'Guard Two', 'America/New_York'),
+  ('17a00000-0000-0000-0000-000000000002', 'Guard Two', 'America/New_York');
+
+alter table public.leagues disable trigger leagues_settings_guard;
+insert into public.leagues (id, name, timezone) values
   ('17a00000-0000-0000-0000-000000000003', 'Legacy', 'Not/AZone');
+alter table public.leagues enable trigger leagues_settings_guard;
 
 insert into public.teams (id, league_id, name) values
   ('17d00000-0000-0000-0000-000000000001', '17a00000-0000-0000-0000-000000000001', 'T1');
@@ -141,6 +149,15 @@ select is(
   1, 'OK: a super admin renames the league');
 select is(pg_temp.l1(), 'Super Renamed|Europe/London', 'OK: staff changes are saved');
 
+-- NAM: tabs and line breaks count as blank, and the stored name is trimmed.
+select throws_ok(
+  $$update public.leagues set name = E'\t\t\n' where id = '17a00000-0000-0000-0000-000000000001'$$,
+  '22023', null, 'NAM: a name of only tabs and line breaks is refused');
+select is(
+  pg_temp.n_rows($$update public.leagues set name = E'\t Super Renamed \n' where id = '17a00000-0000-0000-0000-000000000001'$$),
+  1, 'NAM: a padded name is accepted');
+select is(pg_temp.l1(), 'Super Renamed|Europe/London', 'NAM: the stored name is trimmed');
+
 -- ============================================================
 -- RLS: non-staff change nothing (a valid change, so only RLS can stop it)
 -- ============================================================
@@ -163,6 +180,21 @@ select is(
 select is(pg_temp.l1(), 'Super Renamed|Europe/London', 'RLS: L1 is unchanged by non-staff');
 
 -- ============================================================
+-- INS: inserts are checked too (create_league is the client path)
+-- ============================================================
+set local request.jwt.claims = '{"sub":"17000000-0000-0000-0000-000000000004","role":"authenticated"}';
+select throws_ok(
+  format($$select public.create_league(%L, 'America/Chicago')$$, repeat('x', 101)),
+  '22023', 'league name must be 1 to 100 characters',
+  'INS: create_league refuses a 101-character name');
+select isnt(
+  public.create_league(repeat('y', 100), 'Asia/Kolkata'), null,
+  'INS: create_league accepts a 100-character name and a current IANA zone');
+select throws_ok(
+  $$insert into public.leagues (name) values ('Direct')$$,
+  '42501', null, 'INS: a client cannot insert a league directly (no INSERT policy)');
+
+-- ============================================================
 -- ALL (as postgres)
 -- ============================================================
 reset role;
@@ -172,6 +204,12 @@ select throws_ok(
 select is(
   pg_temp.n_rows($$update public.leagues set name = 'Legacy Renamed' where id = '17a00000-0000-0000-0000-000000000003'$$),
   1, 'ALL: a legacy row with an unknown zone can still be renamed (the zone is not re-checked)');
+select throws_ok(
+  format($$insert into public.leagues (name) values (%L)$$, repeat('x', 101)),
+  '22023', null, 'INS: a direct insert by postgres with a 101-character name is refused');
+select throws_ok(
+  $$insert into public.leagues (name, timezone) values ('Offset', '+05:00')$$,
+  '22023', 'unknown timezone: +05:00', 'INS: a direct insert by postgres with an offset zone is refused');
 
 select * from finish();
 rollback;

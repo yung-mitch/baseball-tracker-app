@@ -1,6 +1,6 @@
 # Architecture
 
-Last verified: 2026-10-24 against dbe47a6
+Last verified: 2026-10-24 against 880a499
 
 This page explains how the MLLB app is put together: the parts of the system, where code lives, how screens are routed, how state flows, and how the main features work end to end. Terms such as "plate appearance" or "scorer team" are defined on the [Overview and glossary](overview.md) page. Tables and database functions are described on the [Data model](data-model.md) page, and who may do what on the [Permissions](permissions.md) page.
 
@@ -102,9 +102,9 @@ The app's job is to collect input, show the server's state, and make good sugges
 |---|---|
 | `invites.ts` | Invite status, expiry, uses, which scopes and roles the caller may issue or revoke. |
 | `members.ts` | Grouping members and deciding which role actions to offer on each row. |
-| `league-settings.ts` | Role labels, which Settings sections to show, friendly error text, account form clean-up. |
+| `league-settings.ts` | Role labels, which Settings sections to show, friendly error text (`adminErrorMessage`, and `leagueSettingsErrorMessage` for the League settings save), account form clean-up. |
 | `seasons.ts` | The `SeasonRow` type, season order (`sortSeasons`), new-season checks, status and date labels, season error text. |
-| `league-onboarding.ts` | League name and time zone checks (`validateLeagueSettings`, `isKnownTimezone`: an exact IANA name, the same rule as the database; `timezoneLabel`), invite code normalisation, error text. |
+| `league-onboarding.ts` | League name and time zone checks (`validateLeagueSettings`, which checks the zone only when it changed; `isKnownTimezone`, a first check that refuses offsets and wrong-case names and leaves the final word to the database; `timezoneLabel`), invite code normalisation, error text. |
 | `lineup.ts` | Batting-order validation: at least nine slots, no player twice, no fielding position repeated (except EH, which may repeat), a pitcher (P) present, and batting orders running 1, 2, 3 with no gaps. |
 | `format.ts` | Innings-pitched notation. |
 | `coords.ts` | Turning taps into strike-zone and field coordinates. |

@@ -357,6 +357,28 @@ describe('league details', () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
+  it('does not re-check the saved zone when only the name changes', async () => {
+    // A league stored with a zone the app would refuse can still be renamed.
+    queryClient.setQueryData(['league', 'L1'], { id: 'L1', name: 'Old', timezone: 'Legacy/Zone' });
+    const c = chain({ data: [{ id: 'L1' }], error: null });
+    from.mockReturnValue(c);
+    const { result } = await renderHook(() => useUpdateLeague(), { wrapper: Wrapper });
+
+    await run(() => result.current.mutateAsync({ name: 'New', timezone: 'Legacy/Zone' }));
+
+    expect(c.update).toHaveBeenCalledWith({ name: 'New', timezone: 'Legacy/Zone' });
+  });
+
+  it('accepts a current IANA name that Intl reports under an older alias', async () => {
+    const c = chain({ data: [{ id: 'L1' }], error: null });
+    from.mockReturnValue(c);
+    const { result } = await renderHook(() => useUpdateLeague(), { wrapper: Wrapper });
+
+    await run(() => result.current.mutateAsync({ name: 'Mumbai', timezone: 'Asia/Kolkata' }));
+
+    expect(c.update).toHaveBeenCalledWith({ name: 'Mumbai', timezone: 'Asia/Kolkata' });
+  });
+
   it('reports a row hidden by RLS as not allowed', async () => {
     from.mockReturnValue(chain({ data: [], error: null }));
     const { result } = await renderHook(() => useUpdateLeague(), { wrapper: Wrapper });

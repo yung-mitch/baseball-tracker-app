@@ -1,6 +1,7 @@
 import {
   adminErrorMessage,
   LAST_COMMISSIONER_MESSAGE,
+  leagueSettingsErrorMessage,
   membershipRoleSummary,
   normalizeAccountForm,
   NOT_ALLOWED_MESSAGE,
@@ -88,6 +89,25 @@ describe('settingsSections', () => {
     const none = { ...everyone, members: false, invites: false, account: false };
     expect(sections(membership(null, [{ id: 't1', name: 'T', role: 'team_admin' }]))).toEqual(none);
     expect(sections(membership('viewer'))).toEqual(none);
+  });
+});
+
+describe('leagueSettingsErrorMessage', () => {
+  it('turns the database refusals of a league settings save into plain text', () => {
+    expect(leagueSettingsErrorMessage({ code: '22023', message: 'unknown timezone: Asia/Kolkatta' })).toMatch(
+      /^That timezone was not recognised/
+    );
+    expect(
+      leagueSettingsErrorMessage({ code: '22023', message: 'league name must be 1 to 100 characters' })
+    ).toBe('League names must be 1 to 100 characters.');
+  });
+
+  it("keeps the app's own checks and the shared settings wording", () => {
+    expect(leagueSettingsErrorMessage({ code: '22023', message: 'Enter a league name.' })).toBe(
+      'Enter a league name.'
+    );
+    expect(leagueSettingsErrorMessage({ code: '42501', message: 'raw' })).toBe(NOT_ALLOWED_MESSAGE);
+    expect(leagueSettingsErrorMessage(null)).toBe('Could not save the league.');
   });
 });
 

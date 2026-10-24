@@ -20,7 +20,7 @@ import {
   timezoneLabel,
   validateLeagueSettings,
 } from '@/lib/league-onboarding';
-import { adminErrorMessage } from '@/lib/league-settings';
+import { adminErrorMessage, leagueSettingsErrorMessage } from '@/lib/league-settings';
 import { usePermissions } from '@/lib/permissions';
 
 type LeagueForm = { name: string; zoneLabel: string; otherZone: string };
@@ -78,6 +78,7 @@ export default function LeagueSettingsScreen() {
   }
 
   const form = draft ?? toForm(league.data);
+  const savedTimezone = league.data.timezone;
   const edit = (patch: Partial<LeagueForm>) => {
     setDraft({ ...form, ...patch });
     setSaved(false);
@@ -85,7 +86,7 @@ export default function LeagueSettingsScreen() {
 
   async function onSave() {
     const timezone = resolveTimezone(form.zoneLabel, form.otherZone) ?? '';
-    const invalid = validateLeagueSettings({ name: form.name, timezone });
+    const invalid = validateLeagueSettings({ name: form.name, timezone }, savedTimezone);
     if (invalid) {
       setError(invalid);
       return;
@@ -96,7 +97,7 @@ export default function LeagueSettingsScreen() {
       setDraft(null);
       setSaved(true);
     } catch (e) {
-      setError(adminErrorMessage(e, 'Could not save the league.'));
+      setError(leagueSettingsErrorMessage(e));
     }
   }
 

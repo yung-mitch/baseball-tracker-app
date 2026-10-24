@@ -102,6 +102,30 @@ it('shows an unlisted zone under Other and refuses an unknown zone', async () =>
   expect(save).not.toHaveBeenCalled();
 });
 
+it('renames a league saved with a current IANA name that Intl knows by an older alias', async () => {
+  details('Asia/Kolkata');
+  const ui = await render(<LeagueSettingsScreen />);
+
+  expect(ui.getByLabelText('Time zone name').props.value).toBe('Asia/Kolkata');
+  await fireEvent.changeText(ui.getByLabelText('League name'), 'Mumbai League');
+  await fireEvent.press(ui.getByLabelText('Save'));
+
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith({ name: 'Mumbai League', timezone: 'Asia/Kolkata' })
+  );
+});
+
+it("maps the database's unknown-timezone refusal to friendly text", async () => {
+  save.mockRejectedValue({ code: '22023', message: 'unknown timezone: Asia/Kolkatta' });
+  const ui = await render(<LeagueSettingsScreen />);
+
+  await fireEvent.changeText(ui.getByLabelText('League name'), 'Monday League');
+  await fireEvent.press(ui.getByLabelText('Save'));
+
+  expect(await ui.findByText(/That timezone was not recognised/)).toBeTruthy();
+  expect(ui.queryByText(/unknown timezone/)).toBeNull();
+});
+
 it('maps a refused save to friendly text', async () => {
   save.mockRejectedValue({ code: '42501', message: 'raw' });
   const ui = await render(<LeagueSettingsScreen />);

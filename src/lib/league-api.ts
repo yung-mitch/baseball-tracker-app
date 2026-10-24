@@ -255,9 +255,10 @@ export function useLeagueDetails() {
 
 /**
  * Renames the active league and sets its time zone (league staff; RLS `leagues_update`).
- * Refuses an invalid name or zone (22023, with `validateLeagueSettings`' text) before writing;
- * `leagues_settings_guard` checks the same on the server. Afterwards the league row and the
- * memberships (league card, switcher) are refetched.
+ * Refuses an invalid name, or a changed zone that is invalid (22023, with `validateLeagueSettings`'
+ * text), before writing; the saved zone is read from the cached league row. `leagues_settings_guard`
+ * checks the same on the server. Afterwards the league row and the memberships (league card,
+ * switcher) are refetched.
  */
 export function useUpdateLeague() {
   const queryClient = useQueryClient();
@@ -265,7 +266,8 @@ export function useUpdateLeague() {
   const { refresh } = useLeague();
   return useMutation({
     mutationFn: async ({ name, timezone }: { name: string; timezone: string }) => {
-      const invalid = validateLeagueSettings({ name, timezone });
+      const saved = queryClient.getQueryData<LeagueDetails>(leagueKey(leagueId ?? ''));
+      const invalid = validateLeagueSettings({ name, timezone }, saved?.timezone ?? null);
       if (invalid) throw Object.assign(new Error(invalid), { code: '22023' });
       const { data, error } = await supabase
         .from('leagues')

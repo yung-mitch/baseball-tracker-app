@@ -29,7 +29,7 @@ describe('isKnownTimezone', () => {
     expect(isKnownTimezone('')).toBe(false);
   });
 
-  it('needs the exact canonical name: no case variants, no offsets', () => {
+  it('refuses case variants and offsets', () => {
     // Intl resolves all of these, but Postgres refuses them or (for "+05:00") reads the
     // offset with the opposite sign.
     expect(isKnownTimezone('america/chicago')).toBe(false);
@@ -38,11 +38,34 @@ describe('isKnownTimezone', () => {
     expect(isKnownTimezone('-0300')).toBe(false);
     expect(isKnownTimezone(' America/Chicago')).toBe(false);
   });
+
+  it('accepts current IANA names that Intl reports under an older alias', () => {
+    // Intl resolves these to Asia/Calcutta, Europe/Kiev, Asia/Saigon, America/Godthab and UTC;
+    // pg_timezone_names has the names as written.
+    for (const zone of ['Asia/Kolkata', 'Europe/Kyiv', 'Asia/Ho_Chi_Minh', 'America/Nuuk', 'Etc/UTC']) {
+      expect(isKnownTimezone(zone)).toBe(true);
+    }
+  });
 });
 
 describe('validateLeagueSettings', () => {
   it('passes a valid name and zone', () => {
     expect(validateLeagueSettings({ name: ' Sunday League ', timezone: 'America/Denver' })).toBeNull();
+    expect(validateLeagueSettings({ name: 'Mumbai League', timezone: 'Asia/Kolkata' })).toBeNull();
+  });
+
+  it('does not re-check a zone that has not changed', () => {
+    // A legacy league whose saved zone the app would refuse can still be renamed.
+    expect(
+      validateLeagueSettings({ name: 'Renamed', timezone: 'Legacy/Zone' }, 'Legacy/Zone')
+    ).toBeNull();
+    expect(
+      validateLeagueSettings({ name: 'Renamed', timezone: '+05:00' }, 'America/Chicago')
+    ).toBe(UNKNOWN_TIMEZONE_MESSAGE);
+    // The name is always checked.
+    expect(validateLeagueSettings({ name: ' ', timezone: 'Legacy/Zone' }, 'Legacy/Zone')).toBe(
+      'Enter a league name.'
+    );
   });
 
   it('checks the name first, then the zone', () => {

@@ -35,32 +35,41 @@ export function timezoneLabel(zone: string): string {
 }
 
 /**
- * Whether `zone` is an IANA zone name exactly as `Intl` writes it. The database
- * (`create_league`, `leagues_settings_guard`) wants an exact `pg_timezone_names` name, so case
- * variants ("america/chicago") and offsets ("+05:00", which Postgres reads with the opposite
- * sign to Intl) are refused here too, although `Intl` would resolve them.
+ * A first check of a zone name before the database (`leagues_settings_guard`, `create_league`)
+ * decides: it wants an exact `pg_timezone_names` name. Refused here: anything `Intl` can't
+ * resolve, offsets ("+05:00", which Postgres reads with the opposite sign to Intl), padding,
+ * and names that differ from what `Intl` resolves only in case ("america/chicago").
+ *
+ * Any other difference is allowed, because `Intl` reports some current IANA names under older
+ * aliases (Asia/Kolkata resolves to Asia/Calcutta, Europe/Kyiv to Europe/Kiev, Etc/UTC to UTC)
+ * while Postgres lists the current names. A wrong name that still gets through is refused by
+ * the database (22023).
  */
 export function isKnownTimezone(zone: string): boolean {
-  if (!zone || /^[+-]/.test(zone)) return false;
+  if (!zone || zone !== zone.trim() || /^[+-]/.test(zone)) return false;
+  let resolved: string;
   try {
-    return new Intl.DateTimeFormat('en-US', { timeZone: zone }).resolvedOptions().timeZone === zone;
+    resolved = new Intl.DateTimeFormat('en-US', { timeZone: zone }).resolvedOptions().timeZone;
   } catch {
     return false;
   }
+  return resolved === zone || resolved.toLowerCase() !== zone.toLowerCase();
 }
 
 /**
  * The first problem with a league's settings, or null: the name (`validateLeagueName`), then
- * the zone (`isKnownTimezone`). The same rules as `leagues_settings_guard` on the server.
+ * the zone (`isKnownTimezone`), which is checked only when it differs from `savedTimezone`,
+ * as `leagues_settings_guard` does on the server. So a league whose saved zone the app would
+ * refuse can still be renamed.
  */
-export function validateLeagueSettings({
-  name,
-  timezone,
-}: {
-  name: string;
-  timezone: string;
-}): string | null {
-  return validateLeagueName(name) ?? (isKnownTimezone(timezone) ? null : UNKNOWN_TIMEZONE_MESSAGE);
+export function validateLeagueSettings(
+  { name, timezone }: { name: string; timezone: string },
+  savedTimezone: string | null = null
+): string | null {
+  const invalidName = validateLeagueName(name);
+  if (invalidName) return invalidName;
+  if (timezone === savedTimezone) return null;
+  return isKnownTimezone(timezone) ? null : UNKNOWN_TIMEZONE_MESSAGE;
 }
 
 export function validateLeagueName(name: string): string | null {

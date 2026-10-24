@@ -1,4 +1,5 @@
 /** Pure helpers for the Settings stack: labels, which sections to show, errors, validation. */
+import { MAX_LEAGUE_NAME_LENGTH, UNKNOWN_TIMEZONE_MESSAGE } from '@/lib/league-onboarding';
 import type { LeagueMembership, LeagueRole, TeamRole } from '@/lib/memberships';
 import type { Permissions } from '@/lib/permissions';
 
@@ -76,6 +77,22 @@ export function adminErrorMessage(error: unknown, fallback: string): string {
   if (code === '42501') return NOT_ALLOWED_MESSAGE;
   if (code === 'P0002') return NOT_FOUND_MESSAGE;
   return e && typeof e.message === 'string' && e.message ? e.message : fallback;
+}
+
+/**
+ * Friendly text for a failed League settings save. `leagues_settings_guard` refuses with 22023
+ * and server wording ("unknown timezone: …", "league name must be …"); `useUpdateLeague`'s own
+ * checks also use 22023 but already carry friendly text.
+ */
+export function leagueSettingsErrorMessage(error: unknown): string {
+  const e = error as ErrorLike;
+  if (e && e.code === '22023' && typeof e.message === 'string') {
+    if (e.message.startsWith('unknown timezone')) return UNKNOWN_TIMEZONE_MESSAGE;
+    if (e.message.startsWith('league name')) {
+      return `League names must be 1 to ${MAX_LEAGUE_NAME_LENGTH} characters.`;
+    }
+  }
+  return adminErrorMessage(error, 'Could not save the league.');
 }
 
 export const MAX_DISPLAY_NAME_LENGTH = 60;
