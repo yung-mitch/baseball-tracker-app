@@ -37,7 +37,7 @@ export function sortSeasons(rows: readonly SeasonRow[]): SeasonRow[] {
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** A real calendar date written `YYYY-MM-DD`. */
-function isIsoDate(text: string): boolean {
+export function isIsoDate(text: string): boolean {
   const match = DATE_PATTERN.exec(text);
   if (!match) return false;
   const [year, month, day] = match.slice(1).map(Number);

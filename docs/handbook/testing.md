@@ -1,6 +1,6 @@
 # Testing
 
-Last verified: 2026-10-24 against 8414da2
+Last verified: 2026-10-24 against 943ea83
 
 This page covers how to run the app locally, how to run every test suite, how to write new tests, and what still has to be checked by hand.
 
@@ -63,6 +63,7 @@ Use these to check role-gated behaviour. For example, a viewer sees "View only" 
 | `17_league_settings_guard_test.sql` | `leagues_settings_guard`: offset, lower-case and unknown time zones and blank, whitespace-only or over-long names are refused (staff and postgres alike), and the name is stored trimmed; staff can change both; manager, team admin, viewer and another league's member still change nothing; `create_league` and direct inserts get the same rules |
 | `18_ruleset_rules_test.sql` | The ruleset value checks: each mercy (run difference 1 to 99), pitch-limit and rest-ladder refusal and its boundaries (`23514`), on update and on insert, for staff and postgres; commissioner, league admin and super admin can update and add a ruleset, and staff can make a new one current; manager, team admin, viewer and another league's member change nothing and cannot insert into the league; a legacy bad ladder still allows a soft delete but can't be written back; `create_league`'s default, the seed's ladder and every existing ruleset pass |
 | `19_team_details_test.sql` | The team and coaching staff checks: each refusal and its boundaries (`23514`: team name 1 to 60 after trimming, short name 1 to 8, abbreviation `^[A-Z0-9]{1,4}$`, colours; staff name 1 to 80, title 1 to 60, email shape and 254 limit, phone characters and 30 limit), on update and on insert (a staff insert and, by a commissioner whom RLS allows, a team insert); the team's manager, a league admin, a commissioner and a super admin each update the team and add, edit and soft delete its staff; the team's team admin, another team's manager, a viewer and another league's member change nothing and cannot add staff; the seed's values pass |
+| `20_players_rosters_test.sql` | The player and roster entry checks: each refusal and its boundaries (`23514`: first and last name 1 to 40 after trimming, jersey `^[0-9]{1,3}$` with `"00"` kept distinct from `"0"`, position in the list), on update and on insert, for the manager, a commissioner and postgres. Who may write: the team's manager adds a player, rosters one on their own team in the current season, edits and (re)activates that entry and edits a player active on it; league staff (league admin, commissioner, super admin) edit any player and entry, past and archived seasons included, roster into past seasons and onto a second team. Refused: the team's team admin, another team's manager (including a poach), a viewer and another league's member (0 rows or `42501`); the manager in a past season (`42501`), adding to an archived one (`55000`), editing an archived entry (`42501`), and editing a player only on a past roster or inactive on theirs (0 rows); staff adding to an archived season (`55000`) |
 
 Database tests are the main protection for permissions, because the database is the authority (see [Permissions](permissions.md)).
 

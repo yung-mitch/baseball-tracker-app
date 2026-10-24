@@ -1,26 +1,167 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { FlatList, StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { FlatList, Modal, Pressable, StyleSheet, View } from 'react-native';
 
 import { TeamBadge } from '@/components/TeamBadge';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import {
+  ChipGroup,
   EmptyState,
+  ErrorText,
+  FormScreen,
   ListError,
   LoadingState,
   MIN_TOUCH,
   PrimaryButton,
   SecondaryButton,
+  SwitchField,
+  TextField,
 } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { usePermissions } from '@/lib/permissions';
-import { usePlayers, useTeams, type RosterPlayer } from '@/lib/roster-api';
+import {
+  canEditRosterEntry,
+  MAX_JERSEY_DIGITS,
+  POACH_MESSAGE,
+  POSITIONS,
+  rosterErrorMessage,
+  validateRosterEntry,
+  type Position,
+  type RosterEntryErrors,
+  type RosterEntryRights,
+} from '@/lib/roster';
+import { useTeamRoster, useTeams, useUpdateRosterEntry, type RosterEntry } from '@/lib/roster-api';
+import { useCurrentSeason } from '@/lib/season';
+import type { SeasonRow } from '@/lib/seasons';
+import { useSeasons } from '@/lib/seasons-api';
 
-function describe(player: RosterPlayer): string {
+function describe(player: RosterEntry): string {
   const number = player.jerseyNumber ? `#${player.jerseyNumber} ` : '';
   const position = player.primaryPosition ? ` · ${player.primaryPosition}` : '';
-  return `${number}${player.firstName} ${player.lastName}${position}`;
+  const inactive = player.active ? '' : ' · Inactive';
+  return `${number}${player.firstName} ${player.lastName}${position}${inactive}`;
+}
+
+const asPosition = (value: string | null): Position | null =>
+  value !== null && (POSITIONS as readonly string[]).includes(value) ? (value as Position) : null;
+
+/** Active entries first; each group keeps the roster's jersey order. */
+const activeFirst = (entries: RosterEntry[]) => [
+  ...entries.filter((e) => e.active),
+  ...entries.filter((e) => !e.active),
+];
+
+const seasonChipLabel = (s: SeasonRow) =>
+  `Season ${s.name}${s.isCurrent ? ', current' : s.archivedAt ? ', archived' : ''}`;
+
+/** League staff pick which season's roster to see: every live season, archived ones included. */
+function SeasonPicker({
+  seasons,
+  selectedId,
+  onSelect,
+}: {
+  seasons: SeasonRow[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+}) {
+  const theme = useTheme();
+  return (
+    <View style={styles.chips} accessibilityRole="radiogroup">
+      {seasons.map((s) => {
+        const selected = s.id === selectedId;
+        return (
+          <Pressable
+            key={s.id}
+            accessibilityRole="radio"
+            accessibilityLabel={seasonChipLabel(s)}
+            accessibilityState={{ selected }}
+            onPress={() => onSelect(s.id)}
+            style={({ pressed }) => [
+              styles.chip,
+              { backgroundColor: selected ? theme.accent : theme.background },
+              pressed && styles.pressed,
+            ]}>
+            <ThemedText type="small" style={{ color: selected ? '#ffffff' : theme.text, fontWeight: '600' }}>
+              {s.name}
+              {s.archivedAt ? ' (archived)' : ''}
+            </ThemedText>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/**
+ * Edits one roster entry: jersey, position and active. Who may do what is `canEditRosterEntry`;
+ * the database checks again (`roster_entries_update`, `roster_entries_no_poach`).
+ */
+function RosterEntrySheet({
+  entry,
+  rights,
+  onClose,
+  onOpenPlayer,
+}: {
+  entry: RosterEntry;
+  rights: RosterEntryRights;
+  onClose: () => void;
+  onOpenPlayer: () => void;
+}) {
+  const update = useUpdateRosterEntry();
+  const [jerseyNumber, setJerseyNumber] = useState(entry.jerseyNumber ?? '');
+  const [position, setPosition] = useState<Position | null>(asPosition(entry.primaryPosition));
+  const [active, setActive] = useState(entry.active);
+  const [errors, setErrors] = useState<RosterEntryErrors>({});
+  const [saveError, setSaveError] = useState<string | null>(null);
+  // An inactive entry can be turned back on only when the player isn't active elsewhere
+  // (managers); turning it off is always allowed.
+  const activeLocked = !entry.active && !rights.activate;
+
+  async function save() {
+    const checked = validateRosterEntry({ jerseyNumber, primaryPosition: position });
+    setErrors(checked.errors ?? {});
+    setSaveError(null);
+    if (checked.errors) return;
+    try {
+      await update.mutateAsync({ entryId: entry.entryId, jerseyNumber, primaryPosition: position, active });
+      onClose();
+    } catch (e) {
+      setSaveError(rosterErrorMessage(e, 'Could not save the roster entry.'));
+    }
+  }
+
+  return (
+    <FormScreen>
+      <ThemedText type="subtitle">
+        {entry.firstName} {entry.lastName}
+      </ThemedText>
+      <TextField
+        label="Jersey number"
+        value={jerseyNumber}
+        onChangeText={setJerseyNumber}
+        error={errors.jerseyNumber}
+        keyboardType="number-pad"
+        maxLength={MAX_JERSEY_DIGITS}
+        editable={!update.isPending}
+      />
+      <ChipGroup label="Position" options={POSITIONS} value={position} onChange={setPosition} />
+      <SwitchField
+        label="Active"
+        value={active}
+        onValueChange={setActive}
+        disabled={activeLocked || update.isPending}
+        hint={activeLocked ? POACH_MESSAGE : 'Inactive players stay on the roster but are left out of lineups.'}
+      />
+      {saveError ? <ErrorText>{saveError}</ErrorText> : null}
+      <View style={styles.actions}>
+        <PrimaryButton label="Save" loading={update.isPending} onPress={() => void save()} />
+        <SecondaryButton label="Cancel" disabled={update.isPending} onPress={onClose} />
+        <SecondaryButton label="Player details" disabled={update.isPending} onPress={onOpenPlayer} />
+      </View>
+    </FormScreen>
+  );
 }
 
 export default function TeamScreen() {
@@ -28,13 +169,27 @@ export default function TeamScreen() {
   const router = useRouter();
   const theme = useTheme();
   const teams = useTeams();
-  const { data, isPending, isError, error, refetch, isRefetching } = usePlayers(id);
+  const currentSeason = useCurrentSeason();
+  const seasons = useSeasons();
 
   // League staff and the team's manager edit the roster and the team; everyone else reads them.
   // A team admin is read-only here (private.is_team_manager).
   const permissions = usePermissions();
   const canAddPlayers = permissions.canManageRoster(id);
   const canEditTeam = permissions.canManageTeam(id);
+  const isStaff = permissions.canManageLeague;
+
+  // Staff may look at any season; everyone else sees the current one. Null: the current season.
+  const [pickedSeasonId, setPickedSeasonId] = useState<string | null>(null);
+  const seasonId = isStaff ? (pickedSeasonId ?? undefined) : undefined;
+  const { data, isPending, isError, error, refetch, isRefetching } = useTeamRoster(id, seasonId);
+  const currentSeasonId = currentSeason.data?.id ?? null;
+  const shownSeasonId = seasonId ?? currentSeasonId;
+  // Both add flows write into the current season.
+  const canAddHere = canAddPlayers && shownSeasonId !== null && shownSeasonId === currentSeasonId;
+
+  const [editing, setEditing] = useState<RosterEntry | null>(null);
+  const rightsOf = (entry: RosterEntry) => canEditRosterEntry(permissions, entry, currentSeasonId);
 
   // Only a team of the active league is shown: a link to another league's team, or a screen
   // left open across a league switch, reads as not found rather than as an empty roster.
@@ -42,10 +197,16 @@ export default function TeamScreen() {
   const teamName = team?.name ?? 'Team';
   const addPlayer = () =>
     router.push({ pathname: '/rosters/new-player', params: { teamId: id } });
+  const addExisting = () =>
+    router.push({ pathname: '/rosters/add-to-roster', params: { teamId: id } });
   const openStaff = () => router.push({ pathname: '/rosters/team/[id]/staff', params: { id } });
+  const openPlayer = (playerId: string) =>
+    router.push({ pathname: '/rosters/player/[id]', params: { id: playerId } });
+
+  const seasonLabel = currentSeason.data ? currentSeason.data.name : currentSeason.isSuccess ? 'No current season' : null;
 
   // The team's badge and name, with Edit and Edit staff for its manager and league staff. Every
-  // member can open the coaching staff list.
+  // member can open the coaching staff list. Staff get the season picker; others the current season.
   const header = team ? (
     <View style={[styles.header, { backgroundColor: theme.backgroundElement }]}>
       <View style={styles.identity}>
@@ -74,6 +235,20 @@ export default function TeamScreen() {
           <SecondaryButton label="Coaching staff" onPress={openStaff} />
         )}
       </View>
+      {isStaff && seasons.data && seasons.data.length > 0 ? (
+        <SeasonPicker seasons={seasons.data} selectedId={shownSeasonId} onSelect={setPickedSeasonId} />
+      ) : seasonLabel ? (
+        <ThemedText type="small" themeColor="textSecondary">
+          {seasonLabel}
+        </ThemedText>
+      ) : null}
+    </View>
+  ) : null;
+
+  const addButtons = canAddHere ? (
+    <View style={styles.footer}>
+      <PrimaryButton label="Add player" onPress={addPlayer} />
+      <SecondaryButton label="Add existing player" onPress={addExisting} />
     </View>
   ) : null;
 
@@ -83,7 +258,7 @@ export default function TeamScreen() {
   } else if (!teams.data) {
     body = (
       <ListError
-        message={teams.error?.message ?? 'Could not load the teams.'}
+        message={rosterErrorMessage(teams.error, 'Could not load the teams.')}
         onRetry={() => void teams.refetch()}
       />
     );
@@ -99,20 +274,25 @@ export default function TeamScreen() {
     body = (
       <View style={styles.flex}>
         <View style={styles.list}>{header}</View>
-        <ListError message={error.message} onRetry={() => void refetch()} />
+        <ListError message={rosterErrorMessage(error, 'Could not load the roster.')} onRetry={() => void refetch()} />
       </View>
     );
   } else if (data.length === 0) {
     body = (
       <View style={styles.flex}>
         <View style={styles.list}>{header}</View>
-        {canAddPlayers ? (
-          <EmptyState
-            title="Add your first player"
-            body={`Build the ${teamName} roster one player at a time.`}
-            actionLabel="Add player"
-            onAction={addPlayer}
-          />
+        {canAddHere ? (
+          <>
+            <EmptyState
+              title="Add your first player"
+              body={`Build the ${teamName} roster one player at a time.`}
+              actionLabel="Add player"
+              onAction={addPlayer}
+            />
+            <View style={styles.list}>
+              <SecondaryButton label="Add existing player" onPress={addExisting} />
+            </View>
+          </>
         ) : (
           <EmptyState title="No players yet" body={`The ${teamName} roster is empty.`} />
         )}
@@ -121,28 +301,30 @@ export default function TeamScreen() {
   } else {
     body = (
       <FlatList
-        data={data}
+        data={activeFirst(data)}
         keyExtractor={(player) => player.entryId}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={styles.list}
         onRefresh={() => void refetch()}
         refreshing={isRefetching}
         ListHeaderComponent={header}
-        ListFooterComponent={
-          canAddPlayers ? (
-            <View style={styles.footer}>
-              <PrimaryButton label="Add player" onPress={addPlayer} />
-            </View>
-          ) : null
-        }
-        renderItem={({ item }) => (
-          <View
-            accessible
-            accessibilityLabel={describe(item)}
-            style={[styles.row, { backgroundColor: theme.backgroundElement }]}>
-            <ThemedText>{describe(item)}</ThemedText>
-          </View>
-        )}
+        ListFooterComponent={addButtons}
+        renderItem={({ item }) => {
+          const canEdit = rightsOf(item).edit;
+          return (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={canEdit ? `Edit ${describe(item)}` : describe(item)}
+              onPress={() => (canEdit ? setEditing(item) : openPlayer(item.playerId))}
+              style={({ pressed }) => [
+                styles.row,
+                { backgroundColor: theme.backgroundElement },
+                pressed && styles.pressed,
+              ]}>
+              <ThemedText themeColor={item.active ? 'text' : 'textSecondary'}>{describe(item)}</ThemedText>
+            </Pressable>
+          );
+        }}
       />
     );
   }
@@ -151,6 +333,24 @@ export default function TeamScreen() {
     <ThemedView style={styles.flex}>
       <Stack.Screen options={{ title: teamName }} />
       {body}
+      <Modal
+        visible={editing !== null}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setEditing(null)}>
+        {editing ? (
+          <RosterEntrySheet
+            key={editing.entryId}
+            entry={editing}
+            rights={rightsOf(editing)}
+            onClose={() => setEditing(null)}
+            onOpenPlayer={() => {
+              setEditing(null);
+              openPlayer(editing.playerId);
+            }}
+          />
+        ) : null}
+      </Modal>
     </ThemedView>
   );
 }
@@ -171,8 +371,17 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.two,
     justifyContent: 'center',
   },
-  footer: { paddingTop: Spacing.two },
+  pressed: { opacity: 0.6 },
+  footer: { paddingTop: Spacing.two, gap: Spacing.two },
   header: { borderRadius: Spacing.two, padding: Spacing.three, gap: Spacing.three, marginBottom: Spacing.two },
   identity: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  chip: {
+    minHeight: MIN_TOUCH,
+    paddingHorizontal: Spacing.three,
+    borderRadius: Spacing.two,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

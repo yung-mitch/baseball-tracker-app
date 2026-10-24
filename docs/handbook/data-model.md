@@ -1,6 +1,6 @@
 # Data model
 
-Last verified: 2026-10-24 against 8414da2
+Last verified: 2026-10-24 against 943ea83
 
 This page explains the MLLB database as it is **now**, after every migration in `supabase/migrations/` has run. Later migrations often redefine objects from earlier ones (for example, Phase 1 removed the `owner_id` column everywhere and recreated the stats views). This page describes the end result, not the history. For the history, see [Migration history](#migration-history).
 
@@ -104,8 +104,8 @@ erDiagram
 |---|---|---|---|---|
 | `teams` | A team in a league. | `name`, `short_name`, `abbreviation`, `primary_color`, `secondary_color`, `deleted_at` | `leagues`; memberships, staff, roster entries, games | CHECKs (`23514`, every writer): `teams_name_length` (1 to 60 characters after trimming spaces, tabs and line breaks), `teams_short_name_length` (null or 1 to 8 after trimming), `teams_abbreviation_format` (null or `^[A-Z0-9]{1,4}$`: the app stores it uppercased, so lower case is refused, not folded), and the older colour checks (`#RRGGBB`, either case) and abbreviation length check. The app stores blanks as null, never `''` (which the checks refuse). `teams_soft_delete_guard`: only league staff may delete or restore a team. The update policy pins `league_id`, so a team cannot be moved to another league. Edited by the team's manager or league staff on the app's team edit screen. |
 | `team_staff` | Coaching personnel listed on a team. These are names, not user accounts. | `name`, `title`, `email`, `phone`, `deleted_at` | `teams` | Added, edited and soft deleted by the team's manager or league staff on the app's coaching staff screen. CHECKs (`23514`): `team_staff_name_length` (1 to 80 after trimming), `team_staff_title_length` (null or 1 to 60 after trimming), `team_staff_email_format` (null, or at most 254 characters with no spaces, one `@` and a dot in the domain), `team_staff_phone_format` (null, or 1 to 30 of digits, spaces and `+ ( ) . -` with at least one digit). |
-| `players` | A player in a league, independent of team. | `first_name`, `last_name`, `birthdate`, `bats` (`L`, `R`, `S`), `throws` (`L`, `R`), `deleted_at` | `leagues`; roster entries, lineups and every game table | `players_soft_delete_guard`: only league staff may delete or restore a player. `league_id` is pinned on update. |
-| `roster_entries` | Puts a player on a team for a season. | `team_id`, `season_id`, `player_id`, `jersey_number` (text, because `"00"` and `"0"` differ), `primary_position`, `active`, `deleted_at` | `teams`, `seasons`, `players` | At most one live entry per (team, season, player) (`roster_entries_unique_active`). `roster_entries_same_league`: team, season and player must share a league. `roster_entries_no_poach`: a manager who is not league staff may change rosters only in the current season, and may not roster a player who is active on another team that season. `archived_season_guard`: no entry may be added to, or moved into, an archived season. League staff move a player between teams with `transfer_player`. |
+| `players` | A player in a league, independent of team and season: the league's player directory. | `first_name`, `last_name`, `birthdate`, `bats` (`L`, `R`, `S`), `throws` (`L`, `R`), `deleted_at` | `leagues`; roster entries, lineups and every game table | CHECKs (`23514`, every writer): `players_first_name_length` and `players_last_name_length` (1 to 40 characters after trimming spaces, tabs and line breaks), and the older bats and throws checks. `players_soft_delete_guard`: only league staff may delete or restore a player. `league_id` is pinned on update. Edited on the app's player page by league staff, or by the manager of a team the player is active on this season. |
+| `roster_entries` | Puts a player on a team for a season. | `team_id`, `season_id`, `player_id`, `jersey_number` (text, because `"00"` and `"0"` differ), `primary_position`, `active`, `deleted_at` | `teams`, `seasons`, `players` | CHECKs (`23514`, every writer): `roster_entries_jersey_number_format` (null or 1 to 3 digits, `^[0-9]{1,3}$`; the app stores a blank as null, so `''` and a number with spaces are refused) and `roster_entries_primary_position_check` (null or one of P, C, 1B, 2B, 3B, SS, LF, CF, RF, DH, EH: the app's `POSITIONS`). At most one live entry per (team, season, player) (`roster_entries_unique_active`). `roster_entries_same_league`: team, season and player must share a league. `roster_entries_no_poach`: a manager who is not league staff may change rosters only in the current season, and may not roster a player who is active on another team that season. `archived_season_guard`: no entry may be added to, or moved into, an archived season. League staff move a player between teams with `transfer_player`. |
 
 ### Games and lineups
 
@@ -415,6 +415,7 @@ Migrations run in file-name order. Each file is applied once; later files change
 | `20261025000300_league_settings_guard.sql` | `leagues_settings_guard`: league name (1 to 100 characters) and time zone (an exact `pg_timezone_names` name) are checked on every insert (`create_league` included) and on updates that change them; the stored name is trimmed. |
 | `20261025000400_ruleset_rules.sql` | The rules editor's checks on `rulesets`: CHECKs `rulesets_mercy_valid`, `rulesets_mercy_run_differential_range` and `rulesets_max_pitches_range`, and the `rulesets_rest_rules_guard` trigger for the rest-day ladder (all `23514`), with a sweep that fails the migration if an existing row has a bad ladder. |
 | `20261025000500_team_details_checks.sql` | The team editor's and coaching staff editor's checks (all `23514`): `teams_name_length`, `teams_short_name_length`, `teams_abbreviation_format`; `team_staff_name_length`, `team_staff_title_length`, `team_staff_email_format`, `team_staff_phone_format`. |
+| `20261025000600_player_roster_checks.sql` | The player and roster entry editors' checks (all `23514`): `players_first_name_length`, `players_last_name_length` (1 to 40 after trimming) and `roster_entries_jersey_number_format` (null or 1 to 3 digits). The existing position, bats and throws checks are kept; no rights change. |
 
 ## How to change the schema
 
@@ -427,7 +428,7 @@ Migrations run in file-name order. Each file is applied once; later files change
 
 ## Sources
 
-- `supabase/migrations/` (all 21 files listed above): the authority for everything on this page
+- `supabase/migrations/` (all 22 files listed above): the authority for everything on this page
 - `supabase/seed.sql`: demo data and logins
 - `supabase/tests/`: pgTAP tests for each migration
 - `src/lib/database.types.ts`: generated types

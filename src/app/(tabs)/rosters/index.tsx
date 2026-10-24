@@ -76,6 +76,10 @@ export default function RostersScreen() {
     <ThemedView style={styles.flex}>
       <Stack.Screen
         options={{
+          // The league's player directory is open to every member.
+          headerLeft: () => (
+            <HeaderButton label="Players" accessibilityLabel="All players" onPress={() => router.push('/rosters/players')} />
+          ),
           headerRight: canManageLeague
             ? () => <HeaderButton label="+" accessibilityLabel="New team" onPress={newTeam} />
             : () => null,

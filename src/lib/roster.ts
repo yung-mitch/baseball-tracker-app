@@ -1,0 +1,364 @@
+/**
+ * Pure helpers for players and per-season rosters: the positions, form checks (the same rules
+ * the database enforces in 20261025000600_player_roster_checks.sql), who may edit a roster entry
+ * or a player (the client mirror of the roster policies and triggers), the player directory's
+ * search, the add-to-roster candidates, a player's roster history, and friendly error text.
+ */
+import { adminErrorMessage, NOT_ALLOWED_MESSAGE, NOT_FOUND_MESSAGE } from '@/lib/league-settings';
+import type { Permissions } from '@/lib/permissions';
+import { isIsoDate, sortSeasons, type SeasonRow } from '@/lib/seasons';
+
+/** The positions `roster_entries_primary_position_check` allows, in scorebook order. */
+export const POSITIONS = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH', 'EH'] as const;
+export type Position = (typeof POSITIONS)[number];
+export type Bats = 'L' | 'R' | 'S';
+export type Throws = 'L' | 'R';
+export const BATS: readonly Bats[] = ['L', 'R', 'S'];
+export const THROWS: readonly Throws[] = ['L', 'R'];
+
+export const MAX_PLAYER_NAME_LENGTH = 40;
+export const MAX_JERSEY_DIGITS = 3;
+
+export const FIRST_NAME_MESSAGE = `Enter a first name of 1 to ${MAX_PLAYER_NAME_LENGTH} characters.`;
+export const LAST_NAME_MESSAGE = `Enter a last name of 1 to ${MAX_PLAYER_NAME_LENGTH} characters.`;
+export const BIRTHDATE_MESSAGE = 'Enter the birthdate as YYYY-MM-DD, for example 2014-05-09, or leave it blank.';
+export const JERSEY_MESSAGE = `Use up to ${MAX_JERSEY_DIGITS} digits, or leave it blank.`;
+export const POSITION_MESSAGE = 'Pick a position from the list.';
+export const INVALID_DETAILS_MESSAGE = "Those details aren't valid.";
+export const POACH_MESSAGE =
+  'That player is already active on another team this season. Only league staff can roster them on a second team.';
+export const PAST_SEASON_MESSAGE = 'Only league staff can change rosters outside the current season.';
+export const ARCHIVED_SEASON_MESSAGE = 'This season is archived. A league admin must unarchive it first.';
+export const ALREADY_ON_ROSTER_MESSAGE = "That player is already on this team's roster for the season.";
+
+const JERSEY = /^[0-9]{1,3}$/;
+
+const isPosition = (value: string): value is Position => (POSITIONS as readonly string[]).includes(value);
+
+export type PlayerInput = {
+  firstName: string;
+  lastName: string;
+  /** `YYYY-MM-DD`; blank or absent means none. */
+  birthdate?: string | null;
+  bats?: Bats | null;
+  throws?: Throws | null;
+};
+
+/** The `players` columns a valid form saves: names trimmed, a blank birthdate as null. */
+export type PlayerValues = {
+  first_name: string;
+  last_name: string;
+  birthdate: string | null;
+  bats: Bats | null;
+  throws: Throws | null;
+};
+
+export type PlayerInputErrors = Partial<Record<'firstName' | 'lastName' | 'birthdate', string>>;
+
+/** Checks a player: first and last name 1–40 after trimming; birthdate a real `YYYY-MM-DD` or blank. */
+export function validatePlayerInput(
+  input: PlayerInput
+): { values: PlayerValues; errors?: undefined } | { errors: PlayerInputErrors; values?: undefined } {
+  const errors: PlayerInputErrors = {};
+  const firstName = input.firstName.trim();
+  const lastName = input.lastName.trim();
+  const birthdate = input.birthdate?.trim() ?? '';
+  if (firstName.length < 1 || firstName.length > MAX_PLAYER_NAME_LENGTH) errors.firstName = FIRST_NAME_MESSAGE;
+  if (lastName.length < 1 || lastName.length > MAX_PLAYER_NAME_LENGTH) errors.lastName = LAST_NAME_MESSAGE;
+  if (birthdate && !isIsoDate(birthdate)) errors.birthdate = BIRTHDATE_MESSAGE;
+  if (Object.keys(errors).length > 0) return { errors };
+  return {
+    values: {
+      first_name: firstName,
+      last_name: lastName,
+      birthdate: birthdate || null,
+      bats: input.bats ?? null,
+      throws: input.throws ?? null,
+    },
+  };
+}
+
+export type RosterEntryInput = { jerseyNumber?: string | null; primaryPosition?: string | null };
+export type RosterEntryValues = { jersey_number: string | null; primary_position: Position | null };
+export type RosterEntryErrors = Partial<Record<'jerseyNumber' | 'primaryPosition', string>>;
+
+/**
+ * Checks a roster entry: jersey 1–3 digits after trimming, kept as text so "00" and "0" stay
+ * different (blank is none); position one of `POSITIONS` or none.
+ */
+export function validateRosterEntry(
+  input: RosterEntryInput
+): { values: RosterEntryValues; errors?: undefined } | { errors: RosterEntryErrors; values?: undefined } {
+  const errors: RosterEntryErrors = {};
+  const jersey = input.jerseyNumber?.trim() ?? '';
+  if (jersey && !JERSEY.test(jersey)) errors.jerseyNumber = JERSEY_MESSAGE;
+  const position = input.primaryPosition ?? null;
+  if (position !== null && !isPosition(position)) errors.primaryPosition = POSITION_MESSAGE;
+  if (Object.keys(errors).length > 0) return { errors };
+  return {
+    values: {
+      jersey_number: jersey || null,
+      primary_position: position !== null && isPosition(position) ? position : null,
+    },
+  };
+}
+
+/** What `canEditRosterEntry` needs to know about an entry. */
+export type RosterEntryRef = {
+  teamId: string;
+  seasonId: string;
+  active: boolean;
+  /** The player has a live, active entry on another team in the same season. */
+  activeElsewhere: boolean;
+};
+
+export type RosterEntryRights = {
+  /** Change the jersey and position, or deactivate the entry. */
+  edit: boolean;
+  /** Turn the entry active (for an entry that is already active, the same as `edit`). */
+  activate: boolean;
+  /** Edit the player's own details (names, bats, throws, birthdate). */
+  editPlayer: boolean;
+};
+
+type RosterPerms = Pick<Permissions, 'canManageLeague' | 'canManageRoster'>;
+
+const NO_RIGHTS: RosterEntryRights = { edit: false, activate: false, editPlayer: false };
+const ALL_RIGHTS: RosterEntryRights = { edit: true, activate: true, editPlayer: true };
+
+/**
+ * What the signed-in user may do with one roster entry. The client mirror of the database rules,
+ * so the UI never offers what the database refuses:
+ *
+ * - `roster_entries_update` (20261023000200_role_based_access.sql):
+ *   `using (private.is_team_manager(team_id)) with check (private.is_team_manager(team_id))`.
+ *   `is_team_manager` is the team's `manager` role or league staff, which `canManageRoster`
+ *   mirrors. A team admin or viewer gets 0 rows.
+ * - `roster_entries_no_poach` (20261024000100_phase2_db.sql), for a team manager who is not
+ *   league staff: "if not exists (... s.id = new.season_id and s.is_current) or (tg_op = 'UPDATE'
+ *   and not exists (... s.id = old.season_id and s.is_current)) then raise ... 'only league staff
+ *   may change rosters outside the current season'". So nothing outside the current season
+ *   (archived seasons are never current). An UPDATE "where old.deleted_at is null and (old.active
+ *   or not new.active)" with the same team, season and player returns early, so editing an entry
+ *   and deactivating it are never re-checked; going from inactive to active is, and is refused
+ *   when "r.team_id <> new.team_id ... and r.active" exists for the player that season.
+ * - `players_update` (20261023000200_role_based_access.sql): `using (private.can_edit_player(id))`,
+ *   where `can_edit_player` (20261024000100_phase2_db.sql) is league staff, or "exists (select 1
+ *   from public.roster_entries r join public.seasons s on s.id = r.season_id and s.is_current
+ *   where r.player_id = p_player and r.deleted_at is null and r.active and
+ *   private.is_team_manager(r.team_id))".
+ *
+ * League staff are never checked by `roster_entries_no_poach`, and `archived_season_guard` fires
+ * only on an insert or a season change, so staff may edit any entry, archived seasons included.
+ * `currentSeasonId` is null when the league has no current season.
+ */
+export function canEditRosterEntry(
+  perms: RosterPerms,
+  entry: RosterEntryRef,
+  currentSeasonId: string | null
+): RosterEntryRights {
+  if (perms.canManageLeague) return ALL_RIGHTS;
+  const ownTeamThisSeason =
+    perms.canManageRoster(entry.teamId) && currentSeasonId !== null && entry.seasonId === currentSeasonId;
+  if (!ownTeamThisSeason) return NO_RIGHTS;
+  return { edit: true, activate: entry.active || !entry.activeElsewhere, editPlayer: entry.active };
+}
+
+/**
+ * Whether the signed-in user may edit a player's details: league staff, or the manager of a team
+ * the player is active on in the current season (`private.can_edit_player`). `entries` are the
+ * player's live roster entries.
+ */
+export function canEditPlayer(
+  perms: RosterPerms,
+  entries: readonly RosterEntryRef[],
+  currentSeasonId: string | null
+): boolean {
+  return (
+    perms.canManageLeague || entries.some((e) => canEditRosterEntry(perms, e, currentSeasonId).editPlayer)
+  );
+}
+
+type ErrorLike = { code?: unknown; message?: unknown } | null | undefined;
+
+const CHECK_MESSAGES: [constraint: string, message: string][] = [
+  ['players_first_name_length', FIRST_NAME_MESSAGE],
+  ['players_last_name_length', LAST_NAME_MESSAGE],
+  ['roster_entries_jersey_number_format', JERSEY_MESSAGE],
+  ['roster_entries_primary_position_check', POSITION_MESSAGE],
+];
+
+/**
+ * Friendly text for a failed player or roster read or write. A `23514` gets the message of the
+ * CHECK that refused; the no-poach and current-season refusals (`42501`, told apart by the
+ * trigger's wording) and an archived season (`55000`) get their own lines; a second live entry
+ * for the same player (`23505`) says so. Other database codes get `fallback`, so no raw database
+ * text is shown. An error without a code (the hooks' own checks, which carry friendly text, or a
+ * network failure) shows its message.
+ */
+export function rosterErrorMessage(error: unknown, fallback: string): string {
+  const e = error as ErrorLike;
+  const code = e && typeof e.code === 'string' ? e.code : null;
+  const message = e && typeof e.message === 'string' ? e.message : '';
+  switch (code) {
+    case null:
+      return adminErrorMessage(error, fallback);
+    case '23514':
+      return CHECK_MESSAGES.find(([name]) => message.includes(name))?.[1] ?? INVALID_DETAILS_MESSAGE;
+    case '42501':
+      if (message.includes('already active on another team')) return POACH_MESSAGE;
+      if (message.includes('outside the current season')) return PAST_SEASON_MESSAGE;
+      return NOT_ALLOWED_MESSAGE;
+    case '55000':
+      return ARCHIVED_SEASON_MESSAGE;
+    case '23505':
+      return ALREADY_ON_ROSTER_MESSAGE;
+    case 'P0002':
+      return NOT_FOUND_MESSAGE;
+    case '22001':
+    case '22007':
+    case '22008':
+    case '22023':
+      return INVALID_DETAILS_MESSAGE;
+    default:
+      return fallback;
+  }
+}
+
+/** A player's live entry in the league's current season. */
+export type CurrentTeam = { teamId: string; teamName: string; jerseyNumber: string | null; active: boolean };
+
+/** A live player of the league, with their live entries in the current season. */
+export type LeaguePlayer = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  bats: Bats | null;
+  throws: Throws | null;
+  birthdate: string | null;
+  currentTeams: CurrentTeam[];
+};
+
+export const UNROSTERED_LABEL = 'Unrostered this season';
+
+/** The directory's line for a player's season: "Tigers #7", "Bears (inactive)", or `UNROSTERED_LABEL`. */
+export function currentTeamsLabel(player: LeaguePlayer): string {
+  if (player.currentTeams.length === 0) return UNROSTERED_LABEL;
+  return player.currentTeams
+    .map((t) =>
+      t.active ? `${t.teamName}${t.jerseyNumber ? ` #${t.jerseyNumber}` : ''}` : `${t.teamName} (inactive)`
+    )
+    .join(', ');
+}
+
+/** "Bats R · Throws L · Born 2014-05-09", leaving out what is unknown; '' when nothing is. */
+export function playerFactsLabel(player: Pick<LeaguePlayer, 'bats' | 'throws' | 'birthdate'>): string {
+  return [
+    player.bats ? `Bats ${player.bats}` : null,
+    player.throws ? `Throws ${player.throws}` : null,
+    player.birthdate ? `Born ${player.birthdate}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** "Tigers · #7 · SS · Inactive": one line of a player's roster history. */
+export function historyEntryLabel(entry: PlayerHistoryEntry): string {
+  return [
+    entry.teamName,
+    entry.jerseyNumber ? `#${entry.jerseyNumber}` : null,
+    entry.primaryPosition,
+    entry.active ? null : 'Inactive',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** Not active on any team in the current season (an inactive entry does not count). */
+export function isUnrostered(player: LeaguePlayer): boolean {
+  return !player.currentTeams.some((t) => t.active);
+}
+
+/**
+ * The directory's search: every word of `query` must appear in "first last", ignoring case. With
+ * `unrosteredOnly`, only players `isUnrostered`. Keeps the order given.
+ */
+export function filterPlayers(
+  players: readonly LeaguePlayer[],
+  query: string,
+  unrosteredOnly: boolean
+): LeaguePlayer[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return players.filter((p) => {
+    if (unrosteredOnly && !isUnrostered(p)) return false;
+    const name = `${p.firstName} ${p.lastName}`.toLowerCase();
+    return words.every((w) => name.includes(w));
+  });
+}
+
+/**
+ * The players who can be added to `teamId`'s current-season roster: not already on it (a live
+ * entry, active or not, blocks a second one: `roster_entries_unique_active`), and, unless the
+ * caller is league staff, not active on another team this season (`roster_entries_no_poach`).
+ */
+export function addToRosterCandidates(
+  players: readonly LeaguePlayer[],
+  teamId: string,
+  isLeagueStaff: boolean
+): LeaguePlayer[] {
+  return players.filter(
+    (p) =>
+      !p.currentTeams.some((t) => t.teamId === teamId) &&
+      (isLeagueStaff || !p.currentTeams.some((t) => t.active))
+  );
+}
+
+/** One of a player's live roster entries, with its team and season. */
+export type PlayerHistoryEntry = {
+  entryId: string;
+  teamId: string;
+  teamName: string;
+  seasonId: string;
+  seasonName: string;
+  seasonStartsOn: string | null;
+  isCurrent: boolean;
+  archived: boolean;
+  jerseyNumber: string | null;
+  primaryPosition: string | null;
+  active: boolean;
+};
+
+export type SeasonHistory = {
+  seasonId: string;
+  seasonName: string;
+  isCurrent: boolean;
+  archived: boolean;
+  entries: PlayerHistoryEntry[];
+};
+
+/**
+ * A player's roster history grouped by season, in the Seasons screen's order (`sortSeasons`:
+ * current, then other live seasons, then archived; latest first). Within a season, active
+ * entries first, then by team name.
+ */
+export function historyBySeason(entries: readonly PlayerHistoryEntry[]): SeasonHistory[] {
+  const bySeason = new Map<string, PlayerHistoryEntry[]>();
+  for (const e of entries) bySeason.set(e.seasonId, [...(bySeason.get(e.seasonId) ?? []), e]);
+  const seasons: SeasonRow[] = [...bySeason.values()].map(([e]) => ({
+    id: e.seasonId,
+    name: e.seasonName,
+    startsOn: e.seasonStartsOn,
+    endsOn: null,
+    isCurrent: e.isCurrent,
+    archivedAt: e.archived ? 'archived' : null,
+  }));
+  return sortSeasons(seasons).map((s) => ({
+    seasonId: s.id,
+    seasonName: s.name,
+    isCurrent: s.isCurrent,
+    archived: s.archivedAt !== null,
+    entries: [...(bySeason.get(s.id) ?? [])].sort(
+      (a, b) => Number(b.active) - Number(a.active) || a.teamName.localeCompare(b.teamName)
+    ),
+  }));
+}

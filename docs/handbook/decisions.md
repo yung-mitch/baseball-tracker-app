@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-24 against 76690f8
+Last verified: 2026-10-24 against 943ea83
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -302,6 +302,36 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 **Trade-off:**
 - A colour typed in hex is not held to the 3:1 rule, so a team may choose a badge that fades into one theme's background. The text on it stays readable.
 - Without a layout, the edit and staff screens can't share state through a layout; they read the team from the cached teams list.
+
+### D-34 · Players are league-level; rosters are per season
+*2026-10-24 · Active*
+**Decision:**
+- A player is a row of the league (`players`), not of a team or a season. A roster entry (`roster_entries`) puts that player on one team for one season, with that season's jersey, position and active flag. The league's player directory (`/rosters/players`) lists every live player; a player's page (`/rosters/player/[id]`) shows their roster history by season.
+- Every roster query names its season: `['players', L, teamId, seasonId]`. `usePlayers(teamId, seasonId?)` defaults to the current season from `useCurrentSeason`, so the key changes the moment the current season does. The directory (`['players', L, 'directory', seasonId]`) and a player's page (`['players', L, 'player', playerId]`) share the `['players', L]` prefix, so a season change or any roster write refetches all of them at once.
+- League staff pick any season on the team screen, archived ones included; everyone else sees the current season only. Both ways to add a player (create one, or "Add existing player") write into the current season, so they show only there.
+- The team screen lists inactive entries too, marked "Inactive", so a manager can turn a player back on. `usePlayers` (lineups, substitutions, new game) still returns active entries only; it shares its cache entry with the team screen's `useTeamRoster`.
+- `canEditRosterEntry` mirrors the database exactly (`roster_entries_update`, `roster_entries_no_poach`, `can_edit_player`) and returns three rights: edit the entry, turn it active, and edit the player. A unit test pins each branch.
+- Names are 1 to 40 characters and jerseys 1 to 3 digits, enforced by CHECKs (`20261025000600_player_roster_checks.sql`) as well as by `validatePlayerInput` and `validateRosterEntry`.
+
+**Why:**
+- A player keeps one identity across teams and seasons: stats, a transfer (`transfer_player`) and next season's roster all point at the same row, and a returning player is added with "Add existing player" rather than retyped.
+- With the season in the key there is no stale "current" roster to invalidate by hand when staff change the current season (Review focus 3); the old season stays reachable through the picker.
+- The UI never offers what the database refuses, the Phase 2 carry-over about manager rights: a manager sees edits only in the current season, cannot reactivate a player who is active on another team, and edits a player only while that player is active on their team.
+
+**Trade-off:**
+- The roster query embeds each player's other active entries in the season, to know `activeElsewhere`, and the directory reads every player's entries and filters them on the device. Both are fine at league scale; a large league would want a view.
+- `'directory'` and `'player'` share the key position a team id takes. Team ids are UUIDs, so they cannot collide.
+- A manager still loses edit rights over a player when the new season becomes current, until the player is rostered for it (`can_edit_player` counts the current season only). "Add existing player" is how they get them back.
+
+### D-35 · Creating a player stays two writes; a failed cleanup is reported, not hidden
+*2026-10-24 · Active*
+**Decision:** "Add player" still inserts the player and then the roster entry, with no RPC. When the entry insert fails, the hook soft deletes the new player and checks that a row was hidden. If the cleanup fails or matches no row, the error says the player was added to the league but not to the roster, and to use "Add existing player", instead of "nothing was saved". Neither message shows the raw database text (`rosterErrorMessage`).
+
+**Why:**
+- The cleanup can never work for a manager: `players_soft_delete_guard` is league staff only, and `can_edit_player` needs the active roster entry that just failed, so the update matches no row. The old code ignored that result, so a manager was told nothing was saved while an orphaned player sat in the directory, and a retry made a duplicate.
+- The directory and "Add existing player" now exist, so the half-saved player is recoverable from the app. An atomic RPC would be a new `security definer` write path with its own permission tests, for a failure that needs a network drop or a race (the current season changing) between two calls.
+
+**Trade-off:** a manager's failed add can still leave an unrostered player in the directory. It is visible and reusable, never silent. Staff can soft delete it.
 
 ## Sources
 

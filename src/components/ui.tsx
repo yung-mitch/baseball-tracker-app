@@ -6,6 +6,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   TextInput,
   View,
   type TextInputProps,
@@ -273,6 +274,48 @@ export function ChipGroup<T extends string>({
   );
 }
 
+/** A labelled on/off switch. `hint` says what it does, or why it is off limits. */
+export function SwitchField({
+  label,
+  value,
+  onValueChange,
+  disabled,
+  hint,
+  accessibilityLabel,
+}: {
+  label: string;
+  value: boolean;
+  onValueChange: (next: boolean) => void;
+  disabled?: boolean;
+  hint?: string | null;
+  /** Defaults to the label. */
+  accessibilityLabel?: string;
+}) {
+  const theme = useTheme();
+  return (
+    <View style={styles.field}>
+      <View style={styles.switchRow}>
+        <ThemedText type="smallBold" style={styles.flex}>
+          {label}
+        </ThemedText>
+        <Switch
+          accessibilityLabel={accessibilityLabel ?? label}
+          accessibilityState={{ disabled: !!disabled, checked: value }}
+          value={value}
+          onValueChange={onValueChange}
+          disabled={disabled}
+          trackColor={{ true: theme.accent }}
+        />
+      </View>
+      {hint ? (
+        <ThemedText type="small" themeColor="textSecondary">
+          {hint}
+        </ThemedText>
+      ) : null}
+    </View>
+  );
+}
+
 /** Scrollable form body that keeps focused fields clear of the keyboard. */
 export function FormScreen({ children }: PropsWithChildren) {
   const theme = useTheme();
@@ -336,6 +379,7 @@ const styles = StyleSheet.create({
   },
   staleRetry: { minHeight: 28, justifyContent: 'center' },
   field: { gap: Spacing.two },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, minHeight: MIN_TOUCH },
   input: {
     minHeight: MIN_TOUCH,
     borderRadius: Spacing.two,

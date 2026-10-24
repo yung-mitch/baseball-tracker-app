@@ -1,6 +1,6 @@
 # Overview and glossary
 
-Last verified: 2026-10-24 against b3e085c
+Last verified: 2026-10-24 against 943ea83
 
 This page explains what MLLB is, who it is for, what is built today, and what the words used in the app and the code mean. It is the place to start if you are new to the project.
 
@@ -52,7 +52,7 @@ The work is delivered in phases. The scoring core came first, then Phases 1 and 
 - Every screen is gated by role: controls you cannot use are hidden, screens you may not use show a "no access" notice, and the game overview shows a "View only" badge when you can look but not score.
 
 **Not built yet** (from the platform spec and the build handoff)
-- **Phase 3, league operations** (in progress on `feat/league-ops`): the League settings, Seasons and Rules screens are built. Still to come: screens for editing team colors and coaching staff (the database columns and the `team_staff` table already exist; only the screens are missing), league-level players with per-season rosters and transfers, and a schedule (postpone, cancel, forfeit), with new games started from the schedule.
+- **Phase 3, league operations** (in progress on `feat/league-ops`): the League settings, Seasons and Rules screens, team details and coaching staff, and league-level players with per-season rosters (the player directory, player pages, "Add existing player" and the roster edit sheet) are built. Still to come: transfers, and a schedule (postpone, cancel, forfeit), with new games started from the schedule.
 - **Phase 4, scoring depth:** baserunning events between pitches (stolen bases, wild pitches and so on), sac-fly detection, pitch-count and rest-day enforcement, and automatic game end for regulation innings and the mercy rule.
 - **Phase 5, stats and viewers:** season and career stats, standings, leaderboards, a pitcher eligibility board, a live game view, and a Home tab. The Stats tab is a placeholder today.
 - **Phase 6, quality:** automated CI, a README rewrite, and web layout fixes.
@@ -145,7 +145,9 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Rest-day tiers.** The rows of a league's pitch-count rest ladder (`pitch_count_rest_rules`). Each says that a pitcher who throws at least so many pitches in a day must rest so many days, for example "66+ pitches: 4 days of rest". They are stored, shown and edited highest pitch count first: down the list the pitch counts must go down and the rest days may not go up, with 1 to 200 pitches and 0 to 7 days per tier. No tiers means no rest rule. `v_pitcher_workload` applies the highest tier the pitcher reached.
 
-**Roster entry (`roster_entries`).** A player's place on one team for one season, with a jersey number and position. Players belong to the league; roster entries put them on a team.
+**Player directory.** Every player of the league in one list (Rosters > Players), searchable by name, with a filter for players **unrostered this season** (not active on any team in the current season). A returning player is put on a new season's roster from here ("Add existing player"), not typed in again.
+
+**Roster entry (`roster_entries`).** A player's place on one team for one season, with a jersey number and position. Players belong to the league; roster entries put them on a team. An entry is **active** or **inactive**: an inactive player stays on the roster, marked "Inactive", but is left out of lineups.
 
 **Ruleset (`rulesets`).** A league's game rules: regulation innings, mercy rule, DH, courtesy runners, continuous batting order, pitch limits and rest rules. Each game carries a copy (`ruleset_snapshot`), which the database takes from the league's current rules when the game is created; editing the rules later changes only new games. League staff edit the current ruleset in Settings > Rules; every member can read it there. A league with no current ruleset (`leagues.ruleset_id` is null, which only leagues made outside the app can have): the Rules screen shows the defaults, and new games get an empty snapshot until the first save creates one.
 

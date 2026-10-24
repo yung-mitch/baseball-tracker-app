@@ -5,16 +5,25 @@ import { NoAccess } from '@/components/role-ui';
 import { ChipGroup, ErrorText, FormScreen, HeaderButton, TextField } from '@/components/ui';
 import { usePermissions } from '@/lib/permissions';
 import {
+  BATS,
+  MAX_JERSEY_DIGITS,
+  MAX_PLAYER_NAME_LENGTH,
   POSITIONS,
-  useCreatePlayer,
+  rosterErrorMessage,
+  THROWS,
+  validatePlayerInput,
+  validateRosterEntry,
   type Bats,
   type Position,
   type Throws,
-} from '@/lib/roster-api';
+} from '@/lib/roster';
+import { useCreatePlayer } from '@/lib/roster-api';
 
-const BATS: readonly Bats[] = ['L', 'R', 'S'];
-const THROWS: readonly Throws[] = ['L', 'R'];
-
+/**
+ * Creates a player in the league and puts them on this team's current-season roster
+ * (`useCreatePlayer`). A player who was created but could not be rostered is reported as such,
+ * with the way to roster them ("Add existing player"), rather than as nothing saved.
+ */
 function NewPlayerForm({ teamId }: { teamId: string }) {
   const router = useRouter();
   const createPlayer = useCreatePlayer();
@@ -28,15 +37,14 @@ function NewPlayerForm({ teamId }: { teamId: string }) {
   const [saveError, setSaveError] = useState<string | null>(null);
   const inFlight = useRef(false);
 
-  const firstNameError = firstName.trim() ? null : 'Enter a first name.';
-  const lastNameError = lastName.trim() ? null : 'Enter a last name.';
-  const jerseyError = /^\d{0,3}$/.test(jerseyNumber.trim()) ? null : 'Use up to 3 digits.';
+  const playerErrors = validatePlayerInput({ firstName, lastName }).errors ?? {};
+  const entryErrors = validateRosterEntry({ jerseyNumber }).errors ?? {};
 
   async function save() {
     if (inFlight.current) return;
     setSubmitted(true);
     setSaveError(null);
-    if (firstNameError || lastNameError || jerseyError) return;
+    if (Object.keys(playerErrors).length > 0 || Object.keys(entryErrors).length > 0) return;
 
     inFlight.current = true;
     try {
@@ -51,7 +59,7 @@ function NewPlayerForm({ teamId }: { teamId: string }) {
       });
       router.back();
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : 'Could not save the player.');
+      setSaveError(rosterErrorMessage(e, 'Could not save the player.'));
     } finally {
       inFlight.current = false;
     }
@@ -71,28 +79,30 @@ function NewPlayerForm({ teamId }: { teamId: string }) {
         label="First name"
         value={firstName}
         onChangeText={setFirstName}
-        error={submitted ? firstNameError : null}
+        error={submitted ? playerErrors.firstName : null}
         autoCapitalize="words"
         autoFocus
         returnKeyType="next"
+        maxLength={MAX_PLAYER_NAME_LENGTH}
         editable={!createPlayer.isPending}
       />
       <TextField
         label="Last name"
         value={lastName}
         onChangeText={setLastName}
-        error={submitted ? lastNameError : null}
+        error={submitted ? playerErrors.lastName : null}
         autoCapitalize="words"
         returnKeyType="next"
+        maxLength={MAX_PLAYER_NAME_LENGTH}
         editable={!createPlayer.isPending}
       />
       <TextField
         label="Jersey number (optional)"
         value={jerseyNumber}
         onChangeText={setJerseyNumber}
-        error={submitted ? jerseyError : null}
+        error={submitted ? entryErrors.jerseyNumber : null}
         keyboardType="number-pad"
-        maxLength={3}
+        maxLength={MAX_JERSEY_DIGITS}
         editable={!createPlayer.isPending}
       />
       <ChipGroup label="Position" options={POSITIONS} value={position} onChange={setPosition} />

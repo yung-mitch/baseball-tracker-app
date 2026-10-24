@@ -10,8 +10,9 @@ import type { LeagueMembership, LeagueRole, TeamRole } from '@/lib/memberships';
  *
  * This only decides which controls to show. The database is the authority: RLS and the RPCs
  * still check every write, and some rules are not mirrored here (for example lineups are only
- * editable while the game is scheduled, and non-staff managers roster only into the current
- * season).
+ * editable while the game is scheduled). The per-entry roster rules (current season only for
+ * non-staff managers, no poaching, editing a player through an active entry) are mirrored by
+ * `canEditRosterEntry` and `canEditPlayer` in `src/lib/roster.ts`, on top of `canManageRoster`.
  */
 
 /**
