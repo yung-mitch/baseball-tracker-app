@@ -3,21 +3,27 @@
 -- enforced on public.rulesets.
 --
 --   SCH  rulesets_rest_rules_guard exists, pins search_path and is not
---        executable by anon or authenticated; the two CHECKs exist.
+--        executable by anon or authenticated; the three CHECKs exist.
 --   MER  With mercy on, mercy_run_differential >= 1 and mercy_after_inning
 --        1..regulation_innings (23514 rulesets_mercy_valid). With mercy off the
---        two may stay null.
+--        two may stay null. mercy_run_differential is at most 99, mercy on or
+--        off (23514 rulesets_mercy_run_differential_range).
 --   MAX  max_pitches_per_outing is null or 1..200 (23514 rulesets_max_pitches_range).
 --   RST  pitch_count_rest_rules is an array of {min_pitches, rest_days} whole
 --        number objects, highest pitch count first: min_pitches 1..200 strictly
 --        decreasing, rest_days 0..7 never increasing. [] is allowed. 23514
 --        'rest tiers: ...'.
+--   INS  Inserts get the same checks (a CHECK case and a ladder case).
 --   OK   League staff (commissioner, league admin, super admin) can update the
 --        rules, and can add a ruleset and make it the league's current one.
 --   RLS  Manager, team admin, viewer and a member of another league change
---        nothing (0 rows) and cannot insert (42501).
+--        nothing (0 rows) and cannot insert into L1 (42501).
+--   ALL  postgres is refused a bad ladder too.
 --   DEF  create_league's default ruleset and the seed's ladder pass; every
---        ruleset already in the database passes (a no-op update re-checks it).
+--        ruleset already in the database passes (a no-op update of the ladder
+--        re-checks it, as the migration's sweep does).
+--   LEG  The guard fires only when the ladder is written: a legacy row with a
+--        bad ladder can be soft deleted, but not saved with that ladder.
 --
 -- Personas (18000000-0000-0000-0000-0000000000NN):
 --   01 super    profiles.is_super_admin, no memberships
@@ -32,7 +38,7 @@
 -- ============================================================
 
 begin;
-select plan(50);
+select plan(62);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
@@ -108,8 +114,9 @@ select ok(
   'SCH: the trigger function pins search_path');
 select ok(
   exists (select 1 from pg_constraint where conrelid = 'public.rulesets'::regclass and conname = 'rulesets_mercy_valid')
-  and exists (select 1 from pg_constraint where conrelid = 'public.rulesets'::regclass and conname = 'rulesets_max_pitches_range'),
-  'SCH: rulesets has the mercy and pitch-limit CHECKs');
+  and exists (select 1 from pg_constraint where conrelid = 'public.rulesets'::regclass and conname = 'rulesets_max_pitches_range')
+  and exists (select 1 from pg_constraint where conrelid = 'public.rulesets'::regclass and conname = 'rulesets_mercy_run_differential_range'),
+  'SCH: rulesets has the mercy, run-difference and pitch-limit CHECKs');
 
 -- ============================================================
 -- MER / MAX / RST as the commissioner
@@ -139,6 +146,16 @@ select is(
 select throws_ok(
   $$select pg_temp.set_r1('regulation_innings = 5')$$,
   '23514', null, 'MER: cutting the innings below the mercy inning is refused');
+select is(
+  pg_temp.set_r1('regulation_innings = 6, mercy_rule_enabled = true, mercy_run_differential = 99, mercy_after_inning = 4'),
+  1, 'MER: a run difference of 99 is allowed');
+select throws_ok(
+  $$select pg_temp.set_r1('mercy_run_differential = 100')$$,
+  '23514', 'new row for relation "rulesets" violates check constraint "rulesets_mercy_run_differential_range"',
+  'MER: a run difference of 100 is refused, naming the constraint');
+select throws_ok(
+  $$select pg_temp.set_r1('mercy_rule_enabled = false, mercy_run_differential = 100')$$,
+  '23514', null, 'MER: the 99 cap holds with mercy off too');
 select is(
   pg_temp.set_r1('mercy_rule_enabled = false, mercy_run_differential = null, mercy_after_inning = null'),
   1, 'MER: with mercy off the two may be null');
@@ -198,6 +215,15 @@ select is(
   pg_temp.set_r1($r$pitch_count_rest_rules = '[{"min_pitches":200,"rest_days":7},{"min_pitches":60,"rest_days":2},{"min_pitches":40,"rest_days":2},{"min_pitches":1,"rest_days":0}]'$r$),
   1, 'RST: the boundaries 200/7 and 1/0, with equal rest days, are allowed');
 select is(pg_temp.set_r1($r$pitch_count_rest_rules = '[]'$r$), 1, 'RST: no tiers is allowed');
+
+select throws_ok(
+  $$insert into public.rulesets (league_id, name, max_pitches_per_outing) values ('18a00000-0000-0000-0000-000000000001', 'Bad', 201)$$,
+  '23514', 'new row for relation "rulesets" violates check constraint "rulesets_max_pitches_range"',
+  'INS: an insert with a pitch limit of 201 is refused');
+select throws_ok(
+  $$insert into public.rulesets (league_id, name, pitch_count_rest_rules) values ('18a00000-0000-0000-0000-000000000001', 'Bad', '[{"min_pitches":21,"rest_days":1},{"min_pitches":36,"rest_days":2}]')$$,
+  '23514', 'rest tiers: min_pitches must decrease and rest_days must not increase from one tier to the next',
+  'INS: an insert with an ascending ladder is refused');
 select is(pg_temp.r1(), '6|f||||[]', 'MER/MAX/RST: refused updates changed nothing');
 
 -- ============================================================
@@ -232,6 +258,16 @@ select is(
   pg_temp.n_rows($$update public.leagues set ruleset_id = '18b00000-0000-0000-0000-000000000002'
                     where id = '18a00000-0000-0000-0000-000000000002'$$),
   1, 'OK: and makes it the league''s current ruleset');
+set local request.jwt.claims = '{"sub":"18000000-0000-0000-0000-000000000003","role":"authenticated"}';
+select is(
+  pg_temp.n_rows($$insert into public.rulesets (id, league_id, name)
+                   values ('18b00000-0000-0000-0000-000000000003', '18a00000-0000-0000-0000-000000000001', 'Admin rules')$$),
+  1, 'OK: a league admin adds a ruleset');
+set local request.jwt.claims = '{"sub":"18000000-0000-0000-0000-000000000001","role":"authenticated"}';
+select is(
+  pg_temp.n_rows($$insert into public.rulesets (id, league_id, name)
+                   values ('18b00000-0000-0000-0000-000000000004', '18a00000-0000-0000-0000-000000000002', 'Super rules')$$),
+  1, 'OK: a super admin adds a ruleset');
 
 -- ============================================================
 -- RLS: non-staff change nothing (a valid change, so only RLS can stop it)
@@ -243,6 +279,9 @@ select throws_ok(
   '42501', null, 'RLS: a manager cannot add a ruleset');
 set local request.jwt.claims = '{"sub":"18000000-0000-0000-0000-000000000006","role":"authenticated"}';
 select is(pg_temp.set_r1('regulation_innings = 9'), 0, 'RLS: a team admin changes nothing');
+select throws_ok(
+  $$insert into public.rulesets (league_id, name) values ('18a00000-0000-0000-0000-000000000001', 'TAdm')$$,
+  '42501', null, 'RLS: a team admin cannot add a ruleset');
 set local request.jwt.claims = '{"sub":"18000000-0000-0000-0000-000000000004","role":"authenticated"}';
 select is(pg_temp.set_r1('regulation_innings = 9'), 0, 'RLS: a viewer changes nothing');
 select throws_ok(
@@ -250,6 +289,9 @@ select throws_ok(
   '42501', null, 'RLS: a viewer cannot add a ruleset');
 set local request.jwt.claims = '{"sub":"18000000-0000-0000-0000-000000000007","role":"authenticated"}';
 select is(pg_temp.set_r1('regulation_innings = 9'), 0, 'RLS: a member of another league changes nothing');
+select throws_ok(
+  $$insert into public.rulesets (league_id, name) values ('18a00000-0000-0000-0000-000000000001', 'Other')$$,
+  '42501', null, 'RLS: a member of another league cannot add a ruleset to L1');
 select is(
   pg_temp.r1(),
   '8|t|10|4|85|[{"rest_days": 4, "min_pitches": 66}, {"rest_days": 3, "min_pitches": 51}]',
@@ -271,8 +313,27 @@ select lives_ok(
             '[{"min_pitches":66,"rest_days":4},{"min_pitches":51,"rest_days":3},{"min_pitches":36,"rest_days":2},{"min_pitches":21,"rest_days":1}]')$$,
   'DEF: the seed''s ruleset passes the rules');
 select lives_ok(
-  $$update public.rulesets set name = name$$,
+  $$update public.rulesets set pitch_count_rest_rules = pitch_count_rest_rules$$,
   'DEF: every ruleset already in the database (the seed''s included) passes the rules');
+
+-- ALL (as postgres)
+select throws_ok(
+  $$update public.rulesets set pitch_count_rest_rules = '[{"min_pitches":21,"rest_days":1},{"min_pitches":36,"rest_days":2}]'
+     where id = '18b00000-0000-0000-0000-000000000001'$$,
+  '23514', null, 'ALL: postgres is refused a bad ladder too');
+
+-- LEG: a row written before the guard existed, standing in for legacy data.
+alter table public.rulesets disable trigger rulesets_rest_rules_guard;
+insert into public.rulesets (id, league_id, name, pitch_count_rest_rules)
+values ('18b00000-0000-0000-0000-000000000005', '18a00000-0000-0000-0000-000000000002', 'Legacy', '[{"min_pitches":21,"rest_days":1},{"min_pitches":36,"rest_days":2}]');
+alter table public.rulesets enable trigger rulesets_rest_rules_guard;
+select lives_ok(
+  $$update public.rulesets set deleted_at = now() where id = '18b00000-0000-0000-0000-000000000005'$$,
+  'LEG: a legacy bad ladder does not block a soft delete');
+select throws_ok(
+  $$update public.rulesets set pitch_count_rest_rules = pitch_count_rest_rules
+     where id = '18b00000-0000-0000-0000-000000000005'$$,
+  '23514', null, 'LEG: but writing that ladder back is refused');
 
 select * from finish();
 rollback;

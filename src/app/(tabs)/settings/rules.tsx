@@ -28,6 +28,7 @@ import {
   rulesRowFromForm,
   validateRules,
   type RulesErrors,
+  type RulesField,
   type RulesForm,
   type RulesValues,
 } from '@/lib/ruleset';
@@ -133,12 +134,31 @@ export default function RulesScreen() {
   if (!canManageLeague) return <RulesSummary rules={savedRules} />;
 
   const form = draft ?? rulesFormFromRow(savedRules);
-  const edit = (patch: Partial<RulesForm>) => {
+  // Any edit clears the save message; the edited fields' own errors go too, the others stay
+  // until the next save checks them again.
+  const edit = (patch: Partial<RulesForm>, cleared: readonly RulesField[] = []) => {
     setDraft({ ...form, ...patch });
     setSaved(false);
+    setSaveError(null);
+    if (cleared.length > 0) {
+      setErrors((prev) => {
+        const next = { ...prev };
+        for (const field of cleared) delete next[field];
+        return next;
+      });
+    }
   };
   const editTier = (index: number, patch: Partial<RulesForm['restTiers'][number]>) =>
-    edit({ restTiers: form.restTiers.map((t, i) => (i === index ? { ...t, ...patch } : t)) });
+    edit(
+      { restTiers: form.restTiers.map((t, i) => (i === index ? { ...t, ...patch } : t)) },
+      Object.keys(patch).map((key) => `restTiers.${index}.${key}` as RulesField)
+    );
+  // Adding or removing a tier renumbers the ones below it, so their errors no longer line up.
+  const setTiers = (restTiers: RulesForm['restTiers']) =>
+    edit(
+      { restTiers },
+      Object.keys(errors).filter((key) => key.startsWith('restTiers.')) as RulesField[]
+    );
 
   async function onSave() {
     const invalid = validateRules(form);
@@ -169,26 +189,34 @@ export default function RulesScreen() {
       <TextField
         label="Regulation innings"
         value={form.regulationInnings}
-        onChangeText={(regulationInnings) => edit({ regulationInnings })}
+        onChangeText={(regulationInnings) => edit({ regulationInnings }, ['regulationInnings'])}
         maxLength={2}
         error={errors.regulationInnings}
         {...numberField}
       />
-      <Toggle label="Mercy rule" value={form.mercyEnabled} onChange={(mercyEnabled) => edit({ mercyEnabled })} />
+      <Toggle
+        label="Mercy rule"
+        value={form.mercyEnabled}
+        onChange={(mercyEnabled) =>
+          edit({ mercyEnabled }, ['mercyRunDifferential', 'mercyAfterInning'])
+        }
+      />
       {form.mercyEnabled ? (
         <>
           <TextField
             label="Mercy run difference"
             value={form.mercyRunDifferential}
-            onChangeText={(mercyRunDifferential) => edit({ mercyRunDifferential })}
-            maxLength={3}
+            onChangeText={(mercyRunDifferential) =>
+              edit({ mercyRunDifferential }, ['mercyRunDifferential'])
+            }
+            maxLength={2}
             error={errors.mercyRunDifferential}
             {...numberField}
           />
           <TextField
             label="Mercy after inning"
             value={form.mercyAfterInning}
-            onChangeText={(mercyAfterInning) => edit({ mercyAfterInning })}
+            onChangeText={(mercyAfterInning) => edit({ mercyAfterInning }, ['mercyAfterInning'])}
             maxLength={2}
             error={errors.mercyAfterInning}
             {...numberField}
@@ -211,7 +239,7 @@ export default function RulesScreen() {
       <TextField
         label="Max pitches per outing"
         value={form.maxPitchesPerOuting}
-        onChangeText={(maxPitchesPerOuting) => edit({ maxPitchesPerOuting })}
+        onChangeText={(maxPitchesPerOuting) => edit({ maxPitchesPerOuting }, ['maxPitchesPerOuting'])}
         placeholder="No limit"
         maxLength={3}
         error={errors.maxPitchesPerOuting}
@@ -250,14 +278,14 @@ export default function RulesScreen() {
               label="Remove"
               accessibilityLabel={`Remove tier ${n}`}
               destructive
-              onPress={() => edit({ restTiers: form.restTiers.filter((_, j) => j !== i) })}
+              onPress={() => setTiers(form.restTiers.filter((_, j) => j !== i))}
             />
           </Card>
         );
       })}
       <SecondaryButton
         label="Add tier"
-        onPress={() => edit({ restTiers: [...form.restTiers, { minPitches: '', restDays: '' }] })}
+        onPress={() => setTiers([...form.restTiers, { minPitches: '', restDays: '' }])}
       />
 
       {saveError ? <ErrorText>{saveError}</ErrorText> : null}

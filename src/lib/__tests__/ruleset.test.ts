@@ -78,6 +78,9 @@ describe('rulesFormFromRow / rulesRowFromForm', () => {
     expect(row.regulation_innings).toBe(7);
     expect(row.mercy_run_differential).toBeNull();
     expect(row.mercy_after_inning).toBeNull();
+    // The database caps the run difference at 99 whether mercy is on or off.
+    expect(rulesRowFromForm(form({ mercyEnabled: false, mercyRunDifferential: '99' })).mercy_run_differential).toBe(99);
+    expect(rulesRowFromForm(form({ mercyEnabled: false, mercyRunDifferential: '100' })).mercy_run_differential).toBeNull();
   });
 
   it('matches the defaults create_league gives a new ruleset', () => {
@@ -130,9 +133,13 @@ describe('validateRules', () => {
     );
   });
 
-  it('needs a run difference of at least 1 when mercy is on', () => {
+  it('needs a run difference from 1 to 99 when mercy is on', () => {
     expect(validateRules(form({ mercyRunDifferential: '0' })).mercyRunDifferential).toBe(
-      'Enter a run difference of at least 1.'
+      'Enter a run difference from 1 to 99.'
+    );
+    expect(validateRules(form({ mercyRunDifferential: '99' }))).toEqual({});
+    expect(validateRules(form({ mercyRunDifferential: '100' })).mercyRunDifferential).toBe(
+      'Enter a run difference from 1 to 99.'
     );
     expect(validateRules(form({ mercyRunDifferential: '' }))).toHaveProperty('mercyRunDifferential');
     expect(validateRules(form({ mercyRunDifferential: 'ten' }))).toHaveProperty('mercyRunDifferential');
@@ -249,6 +256,9 @@ describe('rulesErrorMessage', () => {
     );
     expect(rulesErrorMessage(check('rulesets_mercy_valid'))).toBe(
       'The mercy rule needs a run difference of at least 1 and an inning within regulation.'
+    );
+    expect(rulesErrorMessage(check('rulesets_mercy_run_differential_range'))).toBe(
+      'The mercy run difference must be from 1 to 99.'
     );
     expect(rulesErrorMessage(check('rulesets_max_pitches_range'))).toBe(
       'The pitch limit must be from 1 to 200, or blank for no limit.'

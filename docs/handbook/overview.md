@@ -1,6 +1,6 @@
 # Overview and glossary
 
-Last verified: 2026-10-24 against 464f657
+Last verified: 2026-10-24 against b3e085c
 
 This page explains what MLLB is, who it is for, what is built today, and what the words used in the app and the code mean. It is the place to start if you are new to the project.
 
@@ -123,7 +123,7 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Membership.** A person's role in a league (`league_memberships`: commissioner, league admin or viewer) or on a team (`team_memberships`: manager, team admin or viewer). The app loads all of a user's memberships with the `my_memberships` function.
 
-**Mercy rule.** A rule that ends a game early when one team leads by a set number of runs after a set inning. A ruleset can store it (`mercy_rule_enabled`, `mercy_run_differential`, `mercy_after_inning`; set in Settings > Rules, where the inning must be within regulation), but the app does not apply it yet (Phase 4).
+**Mercy rule.** A rule that ends a game early when one team leads by a set number of runs after a set inning. A ruleset can store it (`mercy_rule_enabled`, `mercy_run_differential`, `mercy_after_inning`; set in Settings > Rules, where the run difference is 1 to 99 and the inning must be within regulation), but the app does not apply it yet (Phase 4).
 
 **On deck, in the hole.** The batter after the current one, and the one after that. Shown on the game overview.
 
@@ -147,7 +147,7 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Roster entry (`roster_entries`).** A player's place on one team for one season, with a jersey number and position. Players belong to the league; roster entries put them on a team.
 
-**Ruleset (`rulesets`).** A league's game rules: regulation innings, mercy rule, DH, courtesy runners, continuous batting order, pitch limits and rest rules. Each game carries a copy (`ruleset_snapshot`), which the database takes from the league's current rules when the game is created; editing the rules later changes only new games. League staff edit the current ruleset in Settings > Rules; every member can read it there. A league with no ruleset plays by the defaults until its first save creates one.
+**Ruleset (`rulesets`).** A league's game rules: regulation innings, mercy rule, DH, courtesy runners, continuous batting order, pitch limits and rest rules. Each game carries a copy (`ruleset_snapshot`), which the database takes from the league's current rules when the game is created; editing the rules later changes only new games. League staff edit the current ruleset in Settings > Rules; every member can read it there. A league with no current ruleset (`leagues.ruleset_id` is null, which only leagues made outside the app can have): the Rules screen shows the defaults, and new games get an empty snapshot until the first save creates one.
 
 **Runner advance (`runner_advances`).** One row per runner on a play: the base they started from (0 is the batter), the base they reached (4 is home, a run), or out. The app suggests these rows and the scorer corrects them.
 

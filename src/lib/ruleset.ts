@@ -55,6 +55,8 @@ export type RulesErrors = Partial<Record<RulesField, string>>;
 export const MAX_REGULATION_INNINGS = 15;
 export const MAX_PITCHES = 200;
 export const MAX_REST_DAYS = 7;
+/** `rulesets_mercy_run_differential_range`: the run difference is 1 to 99, mercy on or off. */
+export const MAX_MERCY_RUNS = 99;
 
 /** The column defaults: what `create_league` gives a new league, and what a league with no ruleset plays by. */
 export const DEFAULT_RULES: RulesValues = {
@@ -114,17 +116,18 @@ export function rulesFormFromRow(row: RulesValues): RulesForm {
 
 /**
  * The row to save for a form that `validateRules` passed. While mercy is off its two numbers
- * are kept when they are usable (so turning it back on restores them), else saved as null.
+ * are kept when the database would accept them (so turning it back on restores them), else
+ * saved as null.
  */
 export function rulesRowFromForm(form: RulesForm): RulesValues {
-  const positiveOrNull = (text: string) => {
+  const positiveOrNull = (text: string, max = Infinity) => {
     const n = wholeNumber(text);
-    return n !== null && n >= 1 ? n : null;
+    return n !== null && n >= 1 && n <= max ? n : null;
   };
   return {
     regulation_innings: wholeNumber(form.regulationInnings) ?? DEFAULT_RULES.regulation_innings,
     mercy_rule_enabled: form.mercyEnabled,
-    mercy_run_differential: positiveOrNull(form.mercyRunDifferential),
+    mercy_run_differential: positiveOrNull(form.mercyRunDifferential, MAX_MERCY_RUNS),
     mercy_after_inning: positiveOrNull(form.mercyAfterInning),
     dh_allowed: form.dhAllowed,
     courtesy_runner_allowed: form.courtesyRunnerAllowed,
@@ -148,9 +151,8 @@ export function validateRules(form: RulesForm): RulesErrors {
   }
 
   if (form.mercyEnabled) {
-    const differential = wholeNumber(form.mercyRunDifferential);
-    if (differential === null || differential < 1) {
-      errors.mercyRunDifferential = 'Enter a run difference of at least 1.';
+    if (!inRange(wholeNumber(form.mercyRunDifferential), 1, MAX_MERCY_RUNS)) {
+      errors.mercyRunDifferential = `Enter a run difference from 1 to ${MAX_MERCY_RUNS}.`;
     }
     const lastInning = inningsOk ? innings : MAX_REGULATION_INNINGS;
     if (!inRange(wholeNumber(form.mercyAfterInning), 1, lastInning)) {
@@ -222,6 +224,9 @@ export function rulesErrorMessage(error: unknown): string {
   if (code === '23514') {
     if (message.includes('rulesets_regulation_innings_check')) {
       return `Regulation innings must be from 1 to ${MAX_REGULATION_INNINGS}.`;
+    }
+    if (message.includes('rulesets_mercy_run_differential_range')) {
+      return `The mercy run difference must be from 1 to ${MAX_MERCY_RUNS}.`;
     }
     if (message.includes('rulesets_mercy_valid')) {
       return 'The mercy rule needs a run difference of at least 1 and an inning within regulation.';

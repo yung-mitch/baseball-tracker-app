@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-24 against 464f657
+Last verified: 2026-10-24 against b3e085c
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -254,7 +254,7 @@ Phase 3's seasons work must design for this.
 
 ### D-31 · Rules are edited in place, checked by the database, with rest tiers highest first
 *2026-10-24 · Active*
-**Decision:** the Rules screen (`src/app/(tabs)/settings/rules.tsx`) edits the league's current ruleset (`leagues.ruleset_id`) in place with a direct UPDATE (`rulesets_update`, league staff). A league with no current ruleset shows the defaults, and its first save inserts a ruleset and points `ruleset_id` at it. `20261025000400_ruleset_rules.sql` makes the database enforce the same rules as the app's `validateRules`: CHECKs `rulesets_mercy_valid` and `rulesets_max_pitches_range`, and the `rulesets_rest_rules_guard` trigger for the rest ladder, all `23514`. Rest-day tiers are stored, shown and edited highest pitch count first. Down the list `min_pitches` strictly decreases (1 to 200) and `rest_days` never increases (0 to 7). The screen maps every refusal to plain text (`rulesErrorMessage`).
+**Decision:** the Rules screen (`src/app/(tabs)/settings/rules.tsx`) edits the league's current ruleset (`leagues.ruleset_id`) in place with a direct UPDATE (`rulesets_update`, league staff). A league with no current ruleset shows the defaults, and its first save inserts a ruleset and points `ruleset_id` at it. `20261025000400_ruleset_rules.sql` makes the database enforce the same rules as the app's `validateRules`: CHECKs `rulesets_mercy_valid`, `rulesets_mercy_run_differential_range` (1 to 99, the app's two-digit field) and `rulesets_max_pitches_range`, and the `rulesets_rest_rules_guard` trigger for the rest ladder, all `23514`. The trigger fires on insert and on any update that writes the ladder; the migration swept every existing row through it. Rest-day tiers are stored, shown and edited highest pitch count first. Down the list `min_pitches` strictly decreases (1 to 200) and `rest_days` never increases (0 to 7). The screen maps every refusal to plain text (`rulesErrorMessage`).
 **Why:**
 - Each game copies the rules when it is created (`games_snapshot_ruleset`), so editing in place can't change a game already created. A new ruleset per save would only pile up rows nobody can choose between, because there is no ruleset picker.
 - The database is the authority (D-30 does the same for league settings): a client or the service role that skips the app must not be able to store a mercy inning past regulation or a ladder `v_pitcher_workload` misreads.
@@ -262,9 +262,13 @@ Phase 3's seasons work must design for this.
 - The ladder is a trigger, not a CHECK, because comparing neighbouring array elements needs a loop. A CHECK calling a helper function would need EXECUTE (and, in `private`, schema USAGE) for every role that writes rulesets, the service role included.
 
 **Trade-off:**
-- With mercy off, the run difference and inning are not checked beyond the old "more than 0" column rule. The app keeps usable values so turning mercy back on restores them.
-- A league with no ruleset is saved in two writes (insert, then point `ruleset_id`). If the second is refused, an unused ruleset row is left behind. Only staff can get that far, and both writes pass the same staff policy.
-- The trigger checks every update, like a CHECK, so a legacy row with a bad ladder can't be edited at all until its ladder is fixed. There were no such rows: the seed and `create_league`'s `[]` pass.
+- With mercy off, the inning is not checked beyond the old "more than 0" column rule (the run difference keeps its 1 to 99 cap). The app keeps usable values so turning mercy back on restores them.
+- A league with no ruleset is saved in two writes (insert, then point `ruleset_id`), not atomically. Only leagues made outside the app reach this path: `create_league` and the seed always set `ruleset_id`. Only staff get that far, and both writes pass the same staff policy, so in practice only a network or session failure between them breaks it. When it does:
+  - the inserted ruleset is left unused, and each retry adds another, because `ruleset_id` is still null when the retry reads it;
+  - two first saves at the same time create two rulesets. The last pointer wins, and the other save's edit is silently lost.
+
+  The orphans are invisible and harmless. No reuse logic was added for a legacy-only path; an RPC doing both writes in one transaction would close it if it ever matters.
+- The trigger fires only when the ladder is written, not on every update. A legacy row with a bad ladder can still be renamed or soft deleted, but not saved with that ladder. The migration's sweep found no such rows: the seed and `create_league`'s `[]` pass.
 
 ## Sources
 

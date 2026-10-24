@@ -13,6 +13,9 @@
 --     mercy_run_differential is at least 1 and mercy_after_inning is from 1
 --     to regulation_innings. With it off the two are free (null or > 0, the
 --     existing column checks), so the app can keep them for later.
+--   * rulesets_mercy_run_differential_range (CHECK, 23514):
+--     mercy_run_differential is null or 1 to 99, mercy on or off (the app's
+--     field takes two digits).
 --   * rulesets_max_pitches_range (CHECK, 23514): max_pitches_per_outing is
 --     null (no limit) or 1 to 200.
 --   * rulesets_rest_rules_guard (trigger, 23514 'rest tiers: ...'):
@@ -27,10 +30,13 @@
 --
 -- A trigger, not a CHECK, for the ladder: comparing one array element with
 -- the next needs a loop, and a CHECK calling a helper function would need
--- EXECUTE (and schema USAGE) for every writing role. It runs on every insert
--- and update, so like the CHECKs a row always satisfies it. Existing rows
--- (the seed, create_league's '[]' default) pass; the CHECKs below verify
--- theirs when added, and the pgTAP test re-checks every row's ladder.
+-- EXECUTE (and schema USAGE) for every writing role. It fires on every insert
+-- and on every update that sets pitch_count_rest_rules (the app always sends
+-- it), so a legacy row with a bad ladder can still be renamed or soft
+-- deleted, but not saved with that ladder. Existing rows must pass: the
+-- CHECKs verify theirs when added, and the sweep at the end runs every row's
+-- ladder through the trigger and fails the migration, naming the ruleset, if
+-- one does not (the seed and create_league's '[]' default pass).
 -- ============================================================
 
 alter table public.rulesets
@@ -40,6 +46,8 @@ alter table public.rulesets
         and mercy_after_inning is not null
         and mercy_run_differential >= 1
         and mercy_after_inning between 1 and regulation_innings)),
+  add constraint rulesets_mercy_run_differential_range check (
+    mercy_run_differential is null or mercy_run_differential between 1 and 99),
   add constraint rulesets_max_pitches_range check (
     max_pitches_per_outing is null or max_pitches_per_outing between 1 and 200);
 
@@ -96,6 +104,26 @@ $$;
 revoke all on function public.rulesets_rest_rules_guard() from public, anon, authenticated;
 
 create trigger rulesets_rest_rules_guard
-  before insert or update on public.rulesets
+  before insert or update of pitch_count_rest_rules on public.rulesets
   for each row
   execute function public.rulesets_rest_rules_guard();
+
+-- Sweep: a no-op update of the column fires the guard for each existing row,
+-- with set_updated_at off so updated_at is not touched. A bad ladder fails the
+-- whole migration, like a CHECK added over a bad row.
+do $$
+declare
+  v_id uuid;
+begin
+  alter table public.rulesets disable trigger rulesets_set_updated_at;
+  for v_id in select id from public.rulesets loop
+    begin
+      update public.rulesets set pitch_count_rest_rules = pitch_count_rest_rules where id = v_id;
+    exception when check_violation then
+      raise exception 'ruleset % has an invalid pitch_count_rest_rules (%)', v_id, sqlerrm
+        using errcode = '23514';
+    end;
+  end loop;
+  alter table public.rulesets enable trigger rulesets_set_updated_at;
+end;
+$$;

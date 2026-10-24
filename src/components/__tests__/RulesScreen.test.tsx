@@ -34,6 +34,16 @@ const ruleset: RulesetRow = {
   ],
 };
 
+type Node = { children?: (Node | string)[] | null } | string | null;
+
+/** Every text string in the rendered tree, in tree order. */
+function textsInOrder(node: Node | Node[]): string[] {
+  if (node === null) return [];
+  if (Array.isArray(node)) return node.flatMap(textsInOrder);
+  if (typeof node === 'string') return [node];
+  return textsInOrder(node.children ?? []);
+}
+
 function as(persona: PersonaName) {
   (useLeague as jest.Mock).mockReturnValue(leagueContext(persona));
 }
@@ -111,9 +121,12 @@ describe.each(['leagueAdmin', 'commissioner'] as const)('as %s', (persona) => {
   });
 });
 
-it('renders the note under the save button', async () => {
+it('renders the note directly under the save button', async () => {
   const ui = await render(<RulesScreen />);
-  expect(ui.getByText(NOTE)).toBeTruthy();
+  const texts = textsInOrder(ui.toJSON() as Node);
+  const save = texts.indexOf('Save');
+  expect(save).toBeGreaterThan(-1);
+  expect(texts[save + 1]).toBe(NOTE);
 });
 
 it('keeps Save disabled until something changes', async () => {
@@ -129,6 +142,39 @@ it('blocks saving an invalid value and shows the field error', async () => {
 
   expect(ui.getByText('Enter a whole number of innings from 1 to 15.')).toBeTruthy();
   expect(save).not.toHaveBeenCalled();
+});
+
+it('clears a field error and the save error when that field is edited', async () => {
+  const ui = await render(<RulesScreen />);
+
+  await fireEvent.changeText(ui.getByLabelText('Regulation innings'), '16');
+  await fireEvent.changeText(ui.getByLabelText('Max pitches per outing'), '0');
+  await fireEvent.press(ui.getByLabelText('Save'));
+  expect(ui.getByText('Fix the highlighted values to save.')).toBeTruthy();
+
+  await fireEvent.changeText(ui.getByLabelText('Regulation innings'), '7');
+  expect(ui.queryByText('Enter a whole number of innings from 1 to 15.')).toBeNull();
+  expect(ui.queryByText('Fix the highlighted values to save.')).toBeNull();
+  // The other field keeps its error until it is edited too.
+  expect(ui.getByText('Enter a pitch limit from 1 to 200, or leave it blank for no limit.')).toBeTruthy();
+
+  await fireEvent.changeText(ui.getByLabelText('Tier 2 minimum pitches'), '70');
+  await fireEvent.press(ui.getByLabelText('Save'));
+  expect(ui.getByText('Use fewer pitches than the tier above.')).toBeTruthy();
+  await fireEvent.changeText(ui.getByLabelText('Tier 2 minimum pitches'), '40');
+  expect(ui.queryByText('Use fewer pitches than the tier above.')).toBeNull();
+});
+
+it('clears a refused save message when the user edits', async () => {
+  save.mockRejectedValue({ code: '42501', message: 'raw' });
+  const ui = await render(<RulesScreen />);
+
+  await fireEvent.changeText(ui.getByLabelText('Regulation innings'), '7');
+  await fireEvent.press(ui.getByLabelText('Save'));
+  expect(await ui.findByText("You don't have permission to do that.")).toBeTruthy();
+
+  await fireEvent.press(ui.getByLabelText('Designated hitter On'));
+  expect(ui.queryByText("You don't have permission to do that.")).toBeNull();
 });
 
 it('blocks a tier with more pitches than the one above it', async () => {
