@@ -249,6 +249,45 @@ describe('Team screen', () => {
       params: { teamId: 'home' },
     });
   });
+
+  it.each(STAFF)(
+    'shows a %s "Team not found", with no roster or Add player, for a team outside the active league',
+    async (persona) => {
+      as(persona);
+      mockParams = { id: 'team-of-another-league' };
+      const { getByText, queryByText, queryByLabelText } = await show(<TeamScreen />);
+
+      expect(getByText('Team not found')).toBeTruthy();
+      expect(queryByText('#7 Ann Ace · SS')).toBeNull();
+      expect(queryByLabelText('Add player')).toBeNull();
+    }
+  );
+
+  it('waits for the teams before showing the roster', async () => {
+    as('commissioner');
+    (useTeams as jest.Mock).mockReturnValue({ isPending: true, isError: false, data: undefined });
+    const { getByLabelText, queryByLabelText } = await show(<TeamScreen />);
+
+    expect(getByLabelText('Loading')).toBeTruthy();
+    expect(queryByLabelText('Add player')).toBeNull();
+  });
+
+  it('offers a retry when the teams cannot be loaded', async () => {
+    as('commissioner');
+    const refetch = jest.fn();
+    (useTeams as jest.Mock).mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error('Could not load the teams. offline'),
+      data: undefined,
+      refetch,
+    });
+    const { getByText, getByLabelText } = await show(<TeamScreen />);
+
+    expect(getByText('Could not load the teams. offline')).toBeTruthy();
+    await fireEvent.press(getByLabelText('Try again'));
+    expect(refetch).toHaveBeenCalled();
+  });
 });
 
 describe('New team and new player forms (deep links)', () => {

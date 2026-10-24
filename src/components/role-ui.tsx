@@ -7,6 +7,7 @@ import { ListError, LoadingState, PrimaryButton } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useGameTeams } from '@/lib/game-api';
+import { useLeague } from '@/lib/league-context';
 import { usePermissions } from '@/lib/permissions';
 
 /**
@@ -15,6 +16,9 @@ import { usePermissions } from '@/lib/permissions';
  */
 
 export const VIEW_ONLY_LABEL = 'View only';
+export const OTHER_LEAGUE_TITLE = 'This game belongs to another league';
+export const OTHER_LEAGUE_BODY =
+  "Your roles apply in the league you are working in. If you are a member of this game's league, switch to it in Settings to score the game.";
 
 /** Small pill that marks a screen the user can look at but not change. */
 export function ViewOnlyBadge() {
@@ -78,15 +82,32 @@ export function NoScoringAccess({ gameId }: { gameId: string }) {
 }
 
 /**
+ * Replaces the scoring controls of a game outside the active league (a deep link, a bookmark,
+ * or a screen left open across a league switch): the user's roles here say nothing about it.
+ */
+export function OtherLeagueGame({ gameId }: { gameId: string }) {
+  return (
+    <NoAccess
+      title={OTHER_LEAGUE_TITLE}
+      body={OTHER_LEAGUE_BODY}
+      backLabel="Back to game"
+      fallbackHref={`/game/${gameId}` as Href}
+    />
+  );
+}
+
+/**
  * Renders `children` (a scoring screen) only for someone who may score the game. While the game
  * is loading nothing shows but a spinner, so the controls never flash up for a viewer. Without
- * scoring rights (including no active league yet) the read-only notice shows instead. A failed
+ * scoring rights (including no active league yet) the read-only notice shows instead, and a
+ * game of another league than the active one gets the other-league notice. A failed
  * background refetch with the game's teams still in hand keeps the screen, so a network blip
  * never unmounts a form in progress; only a query with nothing to show is an error page.
  */
 export function ScoringGuard({ gameId, children }: PropsWithChildren<{ gameId: string }>) {
   const teams = useGameTeams(gameId);
   const { canScoreGame } = usePermissions();
+  const { activeLeague } = useLeague();
 
   if (teams.isPending) return <LoadingState />;
   if (!teams.data) {
@@ -96,6 +117,9 @@ export function ScoringGuard({ gameId, children }: PropsWithChildren<{ gameId: s
         onRetry={() => void teams.refetch()}
       />
     );
+  }
+  if (activeLeague && teams.data.leagueId !== activeLeague.id) {
+    return <OtherLeagueGame gameId={gameId} />;
   }
   if (!canScoreGame(teams.data)) return <NoScoringAccess gameId={gameId} />;
   return <>{children}</>;

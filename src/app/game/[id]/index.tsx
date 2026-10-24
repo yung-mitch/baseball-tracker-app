@@ -5,7 +5,7 @@ import { BattingOrderList } from '@/components/BattingOrderList';
 import { CountBadge } from '@/components/CountBadge';
 import { Diamond } from '@/components/Diamond';
 import { Scoreboard } from '@/components/Scoreboard';
-import { ViewOnlyBadge } from '@/components/role-ui';
+import { OTHER_LEAGUE_BODY, OTHER_LEAGUE_TITLE, ViewOnlyBadge } from '@/components/role-ui';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import {
@@ -29,6 +29,7 @@ import {
 } from '@/lib/game-api';
 import { formatHalfInning, isMidAtBat, type GameState } from '@/lib/game-state';
 import { STATUS_LABELS } from '@/lib/games-api';
+import { useLeague } from '@/lib/league-context';
 import { usePermissions } from '@/lib/permissions';
 
 const END_GAME_BLOCKED = 'Finish or undo the current at-bat first.';
@@ -96,7 +97,11 @@ function Overview({
   const theme = useTheme();
   const endGame = useEndGame();
   // Scoring controls are for league staff and the scoring team's staff; the DB enforces it too.
+  // A game of another league (a deep link, or a screen left open across a league switch) is
+  // read-only: canScoreGame refuses it, and a note says why.
   const canScore = usePermissions().canScoreGame(teams);
+  const { activeLeague } = useLeague();
+  const otherLeague = activeLeague !== null && teams.leagueId !== activeLeague.id;
 
   if (state.status === 'scheduled') {
     return (
@@ -134,6 +139,16 @@ function Overview({
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.content}>
       {!canScore ? <ViewOnlyBadge /> : null}
+      {otherLeague ? (
+        <View style={styles.otherLeague}>
+          <ThemedText type="smallBold" style={styles.centered}>
+            {OTHER_LEAGUE_TITLE}
+          </ThemedText>
+          <ThemedText type="small" themeColor="textSecondary" style={styles.centered}>
+            {OTHER_LEAGUE_BODY}
+          </ThemedText>
+        </View>
+      ) : null}
 
       {!live ? (
         <View
@@ -237,6 +252,7 @@ const styles = StyleSheet.create({
     padding: Spacing.four,
   },
   centered: { textAlign: 'center' },
+  otherLeague: { gap: Spacing.one },
   banner: { borderRadius: Spacing.two, padding: Spacing.two },
   panel: {
     flexDirection: 'row',

@@ -1,9 +1,12 @@
 import { NativeTabs } from 'expo-router/unstable-native-tabs';
 
+import { useResetTabsOnLeagueSwitch } from '@/hooks/use-reset-tabs-on-league-switch';
 import { useTheme } from '@/hooks/use-theme';
 
 export default function TabsLayout() {
   const theme = useTheme();
+  // After a league switch, no tab keeps a screen of the old league open.
+  useResetTabsOnLeagueSwitch();
 
   return (
     <NativeTabs

@@ -14,8 +14,17 @@ import type { LeagueMembership, LeagueRole, TeamRole } from '@/lib/memberships';
  * season).
  */
 
-/** The teams and scorer of a game, as the app's game types carry them. */
-export type GameRef = { scorerTeamId: string; homeTeamId: string; awayTeamId: string };
+/**
+ * The teams and scorer of a game, as the app's game types carry them. With `leagueId` (a game
+ * opened by id, e.g. from a deep link), a game of another league than the active one grants
+ * nothing: the roles are the active league's.
+ */
+export type GameRef = {
+  scorerTeamId: string;
+  homeTeamId: string;
+  awayTeamId: string;
+  leagueId?: string;
+};
 
 /** What an invite would grant: a league role, or a team role on one team. */
 export type InviteScope =
@@ -32,7 +41,7 @@ export type Permissions = {
   /** Team roster: players, jerseys, positions. */
   canManageRoster(teamId: string): boolean;
   /** Pitches, plays, undo and substitutions for both teams: league staff or staff of the scorer team. */
-  canScoreGame(game: Pick<GameRef, 'scorerTeamId'>): boolean;
+  canScoreGame(game: Pick<GameRef, 'scorerTeamId' | 'leagueId'>): boolean;
   /** A team's lineup in a game: whoever can score it, or that team's own staff. */
   canEditLineup(game: GameRef, teamId: string): boolean;
   canInviteTo(scope: InviteScope): boolean;
@@ -57,6 +66,7 @@ const NONE: Permissions = {
  * where even a super admin has no rights in a league that does not exist.
  *
  * Team ids are assumed to belong to `league`: the screens only show the active league's teams.
+ * A game that carries its `leagueId` is checked against `league` (see GameRef).
  */
 export function computePermissions(
   league: LeagueMembership | null,
@@ -77,8 +87,10 @@ export function computePermissions(
     const role = teamRole(teamId);
     return isLeagueStaff || role === 'manager' || role === 'team_admin';
   };
-  const canScoreGame = (game: Pick<GameRef, 'scorerTeamId'>) =>
-    isLeagueStaff || isTeamStaff(game.scorerTeamId);
+  const inThisLeague = (game: Pick<GameRef, 'leagueId'>) =>
+    game.leagueId === undefined || game.leagueId === league.id;
+  const canScoreGame = (game: Pick<GameRef, 'scorerTeamId' | 'leagueId'>) =>
+    inThisLeague(game) && (isLeagueStaff || isTeamStaff(game.scorerTeamId));
 
   return {
     canManageLeague: isLeagueStaff,
@@ -89,7 +101,9 @@ export function computePermissions(
     // private.can_edit_lineup
     canEditLineup: (game, teamId) =>
       canScoreGame(game) ||
-      ((teamId === game.homeTeamId || teamId === game.awayTeamId) && isTeamStaff(teamId)),
+      (inThisLeague(game) &&
+        (teamId === game.homeTeamId || teamId === game.awayTeamId) &&
+        isTeamStaff(teamId)),
     // private.can_issue_invite
     canInviteTo: (scope) => {
       if (isSuperAdmin) return true;

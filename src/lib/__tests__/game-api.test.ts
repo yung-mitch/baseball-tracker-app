@@ -292,13 +292,14 @@ describe('useStartGame', () => {
 });
 
 describe('fetchGameTeams', () => {
-  it('returns both teams and the scorer team', async () => {
+  it('returns the league, both teams and the scorer team', async () => {
     const c: Record<string, jest.Mock> = {
       select: jest.fn(() => c),
       eq: jest.fn(() => c),
       is: jest.fn(() => c),
       maybeSingle: jest.fn(async () => ({
         data: {
+          league_id: 'L',
           home_team_id: 'h',
           away_team_id: 'a',
           scorer_team_id: 'h',
@@ -311,6 +312,7 @@ describe('fetchGameTeams', () => {
     client.from.mockReturnValue(c);
 
     await expect(fetchGameTeams('g1')).resolves.toEqual({
+      leagueId: 'L',
       homeTeamId: 'h',
       awayTeamId: 'a',
       scorerTeamId: 'h',
@@ -318,6 +320,7 @@ describe('fetchGameTeams', () => {
       awayName: 'Away',
     });
     expect(c.select).toHaveBeenCalledWith(expect.stringContaining('scorer_team_id'));
+    expect(c.select).toHaveBeenCalledWith(expect.stringContaining('league_id'));
   });
 });
 

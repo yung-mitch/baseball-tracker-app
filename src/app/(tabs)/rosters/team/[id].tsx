@@ -25,13 +25,30 @@ export default function TeamScreen() {
   // League staff and the team's manager edit the roster; everyone else reads it.
   const canAddPlayers = usePermissions().canManageRoster(id);
 
-  const teamName = teams.data?.find((t) => t.id === id)?.name ?? 'Team';
+  // Only a team of the active league is shown: a link to another league's team, or a screen
+  // left open across a league switch, reads as not found rather than as an empty roster.
+  const team = teams.data?.find((t) => t.id === id);
+  const teamName = team?.name ?? 'Team';
   const addPlayer = () =>
     router.push({ pathname: '/rosters/new-player', params: { teamId: id } });
 
   let body;
-  if (isPending) {
+  if (teams.isPending || isPending) {
     body = <LoadingState />;
+  } else if (!teams.data) {
+    body = (
+      <ListError
+        message={teams.error?.message ?? 'Could not load the teams.'}
+        onRetry={() => void teams.refetch()}
+      />
+    );
+  } else if (!team) {
+    body = (
+      <EmptyState
+        title="Team not found"
+        body="This team is not in the league you are working in. It may belong to another league, or it was removed."
+      />
+    );
   } else if (isError) {
     body = <ListError message={error.message} onRetry={() => void refetch()} />;
   } else if (data.length === 0) {

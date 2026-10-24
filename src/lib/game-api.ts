@@ -158,6 +158,8 @@ export function useGameState(gameId: string): UseQueryResult<GameState> {
 }
 
 export type GameTeams = {
+  /** The game's league. Permissions only hold for a game of the active league. */
+  leagueId: string;
   homeTeamId: string;
   awayTeamId: string;
   /** The team whose staff may score the game (see `canScoreGame` in src/lib/permissions.ts). */
@@ -170,7 +172,7 @@ export async function fetchGameTeams(gameId: string): Promise<GameTeams> {
   const { data, error } = await supabase
     .from('games')
     .select(
-      'home_team_id, away_team_id, scorer_team_id, home:teams!games_home_team_id_fkey(name), away:teams!games_away_team_id_fkey(name)'
+      'league_id, home_team_id, away_team_id, scorer_team_id, home:teams!games_home_team_id_fkey(name), away:teams!games_away_team_id_fkey(name)'
     )
     .eq('id', gameId)
     .is('deleted_at', null)
@@ -178,6 +180,7 @@ export async function fetchGameTeams(gameId: string): Promise<GameTeams> {
   if (error) throw new Error(`Could not load the teams. ${messageOf(error)}`);
   if (!data) throw new Error('This game was not found.');
   return {
+    leagueId: data.league_id,
     homeTeamId: data.home_team_id,
     awayTeamId: data.away_team_id,
     scorerTeamId: data.scorer_team_id,

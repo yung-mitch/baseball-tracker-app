@@ -76,6 +76,7 @@ function setup(
     isPending: false,
     isError: false,
     data: {
+      leagueId: 'L',
       homeTeamId: 'home',
       awayTeamId: 'away',
       scorerTeamId: 'home',

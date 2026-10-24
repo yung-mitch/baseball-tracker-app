@@ -142,6 +142,22 @@ describe('computePermissions: edge cases', () => {
     expect(p.canEditLineup(UNRELATED, THIRD)).toBe(true);
     expect(p.canEditLineup(UNRELATED, OTHER)).toBe(false);
   });
+
+  it('grants nothing on a game of another league, whatever the role here', () => {
+    const elsewhere = { ...OWN_SCORES, leagueId: 'league-2' };
+    for (const name of ['superAdmin', 'commissioner', 'teamManager', 'teamAdmin'] as const) {
+      const p = computePermissions(PERSONAS[name].league, PERSONAS[name].isSuperAdmin);
+      expect(p.canScoreGame(elsewhere)).toBe(false);
+      expect(p.canEditLineup(elsewhere, OWN)).toBe(false);
+    }
+  });
+
+  it('checks a game of the same league as usual', () => {
+    const here = { ...OWN_SCORES, leagueId: 'league-1' };
+    const p = computePermissions(PERSONAS.teamAdmin.league, false);
+    expect(p.canScoreGame(here)).toBe(true);
+    expect(p.canEditLineup(here, OWN)).toBe(true);
+  });
 });
 
 describe('usePermissions', () => {

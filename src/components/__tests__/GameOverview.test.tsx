@@ -4,6 +4,7 @@ import GameOverviewScreen from '@/app/game/[id]';
 import { confirmDestructive } from '@/lib/confirm';
 import { useEndGame, useGameState, useGameTeams, usePlayerMap } from '@/lib/game-api';
 import type { GameState } from '@/lib/game-state';
+import { OTHER_LEAGUE_TITLE } from '@/components/role-ui';
 import { useLeague } from '@/lib/league-context';
 import { leagueContext, type PersonaName } from '@/test/personas';
 
@@ -62,13 +63,18 @@ const LIVE: GameState = {
 
 const mutate = jest.fn();
 
-function setup(state: Partial<GameState>, persona: PersonaName = 'commissioner') {
+function setup(
+  state: Partial<GameState>,
+  persona: PersonaName = 'commissioner',
+  gameLeagueId = 'L'
+) {
   (useLeague as jest.Mock).mockReturnValue(leagueContext(persona));
   mocked.state.mockReturnValue({ isPending: false, isError: false, data: { ...LIVE, ...state } });
   mocked.teams.mockReturnValue({
     isPending: false,
     isError: false,
     data: {
+      leagueId: gameLeagueId,
       homeTeamId: 'home',
       awayTeamId: 'away',
       scorerTeamId: 'home',
@@ -286,5 +292,35 @@ describe('GameOverviewScreen role gate', () => {
     expect(getByLabelText('View only')).toBeTruthy();
     expect(queryByLabelText('Score at-bat')).toBeNull();
     expect(queryByLabelText('End game')).toBeNull();
+  });
+
+  it.each(['commissioner', 'leagueAdmin', 'homeTeamAdmin'] as const)(
+    'gives a %s of the active league no controls on a game of another league',
+    async (persona) => {
+      setup({}, persona, 'other-league');
+      const { getByText, getByLabelText, queryByLabelText } = await render(<GameOverviewScreen />);
+
+      expect(getByLabelText('View only')).toBeTruthy();
+      expect(getByText(OTHER_LEAGUE_TITLE)).toBeTruthy();
+      expect(getByText('▼ Bottom 3rd')).toBeTruthy();
+      expect(getByLabelText('Box score')).toBeTruthy();
+      expect(queryByLabelText('Score at-bat')).toBeNull();
+      expect(queryByLabelText('Substitutions')).toBeNull();
+      expect(queryByLabelText('End game')).toBeNull();
+    }
+  );
+
+  it('explains a game of another league to a viewer instead of only saying view only', async () => {
+    setup({}, 'viewer', 'other-league');
+    const { getByText } = await render(<GameOverviewScreen />);
+
+    expect(getByText(OTHER_LEAGUE_TITLE)).toBeTruthy();
+  });
+
+  it('shows no other-league note on a game of the active league', async () => {
+    setup({}, 'viewer');
+    const { queryByText } = await render(<GameOverviewScreen />);
+
+    expect(queryByText(OTHER_LEAGUE_TITLE)).toBeNull();
   });
 });

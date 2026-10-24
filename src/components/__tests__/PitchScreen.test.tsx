@@ -90,6 +90,7 @@ function setup(
     isPending: false,
     isError: false,
     data: {
+      leagueId: 'L',
       homeTeamId: 'home',
       awayTeamId: 'away',
       scorerTeamId: 'home',
@@ -506,6 +507,7 @@ describe('PitchScreen role gate', () => {
       error: new Error('Could not load the teams. offline'),
       refetch: jest.fn(),
       data: {
+        leagueId: 'L',
         homeTeamId: 'home',
         awayTeamId: 'away',
         scorerTeamId: 'home',
@@ -527,6 +529,7 @@ describe('PitchScreen role gate', () => {
       error: new Error('offline'),
       refetch: jest.fn(),
       data: {
+        leagueId: 'L',
         homeTeamId: 'home',
         awayTeamId: 'away',
         scorerTeamId: 'home',
@@ -552,4 +555,27 @@ describe('PitchScreen role gate', () => {
     expect(getByText("You can't score this game")).toBeTruthy();
     expect(queryByLabelText('Ball')).toBeNull();
   });
+
+  it.each(['commissioner', 'leagueAdmin', 'homeTeamAdmin'] as const)(
+    'gives a %s of the active league no controls on a game of another league',
+    async (persona) => {
+      setup({}, {}, persona);
+      mocked.teams.mockReturnValue({
+        isPending: false,
+        isError: false,
+        data: {
+          leagueId: 'other-league',
+          homeTeamId: 'home',
+          awayTeamId: 'away',
+          scorerTeamId: 'home',
+          homeName: 'Bears',
+          awayName: 'Tigers',
+        },
+      });
+      const { getByText, queryByLabelText } = await render(<PitchScreen />);
+
+      expect(getByText('This game belongs to another league')).toBeTruthy();
+      expect(queryByLabelText('Ball')).toBeNull();
+    }
+  );
 });

@@ -64,6 +64,7 @@ function setup(sub: Record<string, unknown> = {}, persona: PersonaName = 'commis
     isPending: false,
     isError: false,
     data: {
+      leagueId: 'L',
       homeTeamId: 'home',
       awayTeamId: 'away',
       scorerTeamId: 'home',
