@@ -117,24 +117,42 @@ Verification at `3a5dc5a`:
 - `tsc` is clean, lint is clean, and Jest passes 785 of 785.
 - DB tests passed 1053 of 1053 at `2b41cdf`. They have not been re-run since, because Docker was down; the fix wave touched only `supabase/config.toml`.
 
-**Reset deep-link security fix: done.** The user approved it. It landed in two commits, `6661546` and `3a918c1`, and both re-reviews came back clean (`security-rereview.md`, `security-rereview-2.md`).
-- Links are accepted only on the `/reset-password` path with `type=recovery`.
-- An existing session for a different user is never replaced, and an error from `getSession()` fails closed.
-- Link and server error text is never shown.
-- Handled links are remembered across launches, as a hash of the URL. A link is marked only right before it is used.
-- The redirect allow-list holds only exact `exp://127.0.0.1:8081/--/reset-password` and `exp://localhost:8081/--/reset-password`. Developers add their exact LAN URL locally.
-- Verification at `3a918c1`: `tsc` and lint are clean, Jest passes 813 of 813. DB tests have not been re-run because Docker is down.
+**Password reset uses PKCE.** The user chose this: "get it right the first time so it's maintainable". It landed in `f5ae591` and `dbdb581`, reviewed clean. The details are in `pkce-brief.md`, `pkce-report.md`, `pkce-review.md` and `pkce-rereview-1.md`. It replaces the implicit-flow hardening from `6661546` and `3a918c1`, which has been deleted.
+- **Client:** `flowType: 'pkce'` is set on every platform, with `detectSessionInUrl: false`. The app handles every link itself, so there is one code path.
+- **Link format:** a reset link carries only `?code=` on `/reset-password`. Only the device that requested the reset holds the verifier, so a code opened anywhere else fails. Login CSRF is closed.
+- **No sessions from URLs:** nothing builds a session from tokens in a URL. Implicit-style links are ignored.
+- **Order of checks:**
+  1. A handled link (a hash of the code, persisted) is ignored. If the user is signed out it shows the expired message.
+  2. A `getSession()` error fails closed.
+  3. If already signed in, the exchange is refused and the user is told to sign out and request a new link.
+  4. Otherwise the link is marked as handled, then exchanged, with a 30 s timeout (`EXCHANGE_TIMEOUT_MS`) and a "Back to sign in" button.
+- **Wording:** error wording is fixed; no text from the link or the server is shown. `bad_code_verifier` or a missing verifier tells the user to request a new link and open the most recent email on the device where they asked.
+- **Allow-list** (`supabase/config.toml`), exact entries only:
+  - `baseballscoringapp://reset-password`
+  - `exp://127.0.0.1:8081/--/reset-password`
+  - `exp://localhost:8081/--/reset-password`
+  - `http://localhost:8081/reset-password`
 
-**Known leftovers, not blocking:**
-- **Minor:** if an already-used link is delivered again while the new-password form is showing, the reset is wiped and the user lands in the app on the recovery session (`auth.tsx:191-194` with `:90`). Fix: restore the state from before `verifying` on a null result.
-- **Residual, rated Low-Medium:** a SIGNED-OUT user who opens a crafted recovery link is signed into the attacker's account on the reset screen. PKCE closes it. A cheaper option is to accept a link only on a device that recently requested a reset, and to show the masked email.
+  Developers add their exact LAN or tunnel URL locally and don't commit it. A hosted project must have no `exp://` entries.
+- **End-to-end script** (run from the scratchpad, never committed) against the local stack, all assertions passed:
+  - the link carries a code only, with no tokens;
+  - a second client can't exchange it;
+  - the requesting client gets `PASSWORD_RECOVERY`, and the new password signs in;
+  - replaying the code fails.
+- **Verification at `dbdb581`:** `tsc` and lint are clean, Jest passes 829 of 829, and `supabase test db` passes 1053 of 1053. Docker was restarted and the stack was reloaded with the new config.
+
+**Known PKCE limits.** These are inherent to auth-js 2.116.0 sending no flow id, which it only does behind an experimental flag (by ruling, not enabled).
+- Only a device's most recent reset request can work. Opening an older email burns the verifier, so the newest one fails too. A failed second reset request also kills the first email's link.
+- **Denial of service only:** an attacker's code opened on a signed-out device that has a pending reset deletes that device's verifier, and the real link then fails. The user requests a new link.
+- **Minor, deferred:** a new reset request made during a hung exchange of more than 30 s can be spent when the old exchange settles. There is also no test for a late success after leaving the spinner (`auth.test.tsx:518`).
+- If email confirmations are turned on, sign-up links will also carry `?code=` and need a handler. None exists yet.
 
 **Waiting on the user:** the branch decision (merge locally or keep as-is). There is no remote.
 
-**Before merge:**
-- Restart the stack (`npx supabase stop && npx supabase start`) so the new redirect URLs apply.
-- Re-run `npx supabase test db`.
-- The reset round trip, the NativeTabs reset on a league switch, and the AppState refetch have not been checked on a device.
+**Not yet tried on a device or in a browser:**
+- the email → app reset round trip (verifier surviving a cold start in LargeSecureStore, Android re-delivery, Expo Go, the web build);
+- the NativeTabs reset when switching league;
+- the AppState refetch.
 
 ## 5. Still to do
 - **Phase 2:** the user's branch decision. After that, delete the workspace at `.superpowers/sdd/2026-10-23-phase2-league-app/`. Every ruling has already been surfaced to the user.
