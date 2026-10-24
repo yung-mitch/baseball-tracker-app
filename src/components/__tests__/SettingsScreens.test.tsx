@@ -273,6 +273,11 @@ describe('SettingsScreen', () => {
     expect(await ui.findByText('Name saved.')).toBeTruthy();
   });
 
+  it('caps the display name at the shared 60-character rule', async () => {
+    const ui = await render(<SettingsScreen />);
+    expect(ui.getByLabelText('Display name').props.maxLength).toBe(60);
+  });
+
   it('signs out, and shows a sign-out error', async () => {
     signOut.mockRejectedValueOnce(new Error('offline'));
     const ui = await render(<SettingsScreen />);
@@ -317,6 +322,42 @@ describe('MembersScreen', () => {
       teamId: 't2',
       userId: 'bm',
       role: 'team_admin',
+    });
+  });
+
+  it('asks before granting the commissioner role, and grants only on confirm', async () => {
+    const confirm = confirmDestructive as jest.Mock;
+    confirm.mockImplementationOnce(() => {}); // Cancel.
+    const ui = await render(<MembersScreen />);
+
+    await fireEvent.press(ui.getByLabelText('Role for Vic Viewer Commissioner'));
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Make Vic Viewer a commissioner?',
+        confirmLabel: 'Make commissioner',
+      }),
+      expect.any(Function)
+    );
+    expect(changeMutate).not.toHaveBeenCalled();
+
+    // Confirmed (the default mock runs onConfirm).
+    await fireEvent.press(ui.getByLabelText('Role for Vic Viewer Commissioner'));
+    expect(changeMutate).toHaveBeenCalledWith({
+      kind: 'league-role',
+      userId: 'v1',
+      role: 'commissioner',
+    });
+  });
+
+  it('does not ask before a lower league role', async () => {
+    const ui = await render(<MembersScreen />);
+
+    await fireEvent.press(ui.getByLabelText('Role for Vic Viewer League admin'));
+    expect(confirmDestructive).not.toHaveBeenCalled();
+    expect(changeMutate).toHaveBeenCalledWith({
+      kind: 'league-role',
+      userId: 'v1',
+      role: 'league_admin',
     });
   });
 

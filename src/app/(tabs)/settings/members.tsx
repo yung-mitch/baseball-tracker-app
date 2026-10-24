@@ -72,7 +72,19 @@ export default function MembersScreen() {
         busy={busy}
         removeLabel={self ? 'Leave league' : 'Remove from league'}
         onSetRole={(role) =>
-          apply({ kind: 'league-role', userId: member.user_id, role }, self ? selfWarning : undefined)
+          apply(
+            { kind: 'league-role', userId: member.user_id, role },
+            // Commissioner is the highest-impact grant: always confirm it.
+            role === 'commissioner'
+              ? {
+                  title: self ? 'Make yourself a commissioner?' : `Make ${name} a commissioner?`,
+                  message: `${self ? 'You' : name} will control billing, can delete ${activeLeague.name} and can change anyone's role, including yours.`,
+                  confirmLabel: 'Make commissioner',
+                }
+              : self
+                ? selfWarning
+                : undefined
+          )
         }
         onRemove={() =>
           apply(

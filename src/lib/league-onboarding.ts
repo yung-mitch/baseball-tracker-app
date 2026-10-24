@@ -68,6 +68,13 @@ export function createLeagueErrorMessage(error: ErrorLike): string {
   return message ?? 'Could not create the league.';
 }
 
+/**
+ * Shown when a league was created or joined but the memberships could not be reloaded, so it
+ * cannot be opened yet. Trying again only reloads; it never creates or redeems a second time.
+ */
+export const LEAGUE_RELOAD_FAILED_MESSAGE =
+  'You are in the league, but your leagues could not be reloaded. Check your connection and try again.';
+
 export type RedeemResult = { leagueId: string; teamId: string | null; role: string | null };
 
 /** Reads the jsonb returned by redeem_invite. */

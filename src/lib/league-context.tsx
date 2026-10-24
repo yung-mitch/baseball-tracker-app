@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type PropsWithChildren,
 } from 'react';
@@ -30,11 +31,15 @@ type LeagueContextValue = {
   isSuperAdmin: boolean;
   /**
    * Makes a league active and remembers it for this user. Queries of the previous league are
-   * removed from the cache. An id that is not (yet) in `memberships` is remembered anyway and
-   * takes effect once it is, so `await refresh(); setActiveLeague(newId)` works after a join.
+   * removed from the cache once the switch takes effect. An id that is not (yet) in
+   * `memberships` is remembered anyway and takes effect once it is; until then the current
+   * league stays active. So `await refresh(); setActiveLeague(newId)` works after a join.
    */
   setActiveLeague(leagueId: string): Promise<void>;
-  /** Refetches the memberships, e.g. after creating or joining a league. */
+  /**
+   * Refetches the memberships, e.g. after creating or joining a league. Rejects when the
+   * refetch fails, so a caller never goes on with the old list.
+   */
   refresh(): Promise<void>;
   /**
    * True while a signed-in user's memberships (or stored active league) are still loading.
@@ -74,7 +79,11 @@ async function writeStoredLeague(userId: string, leagueId: string): Promise<void
   }
 }
 
-type Selection = { userId: string; leagueId: string | null };
+/**
+ * The picked league of a user. `fallbackId` is the league that was active when it was picked;
+ * it stays active while `leagueId` is not in the memberships yet.
+ */
+type Selection = { userId: string; leagueId: string | null; fallbackId: string | null };
 
 /**
  * The active-league context. Mount inside the AuthProvider and the QueryClientProvider.
@@ -101,7 +110,9 @@ export function LeagueProvider({ children }: PropsWithChildren) {
     void readStoredLeague(userId).then((leagueId) => {
       if (!active) return;
       // A league picked while storage was being read wins over the stored one.
-      setSelection((current) => (current?.userId === userId ? current : { userId, leagueId }));
+      setSelection((current) =>
+        current?.userId === userId ? current : { userId, leagueId, fallbackId: null }
+      );
     });
     return () => {
       active = false;
@@ -112,28 +123,39 @@ export function LeagueProvider({ children }: PropsWithChildren) {
   const leagues = useMemo(() => (userId ? (query.data?.leagues ?? []) : []), [userId, query.data]);
   const isSuperAdmin = userId !== null && (query.data?.isSuperAdmin ?? false);
   const activeLeague = useMemo(
-    () => pickActiveLeague(leagues, storageReady ? selection.leagueId : null),
+    () =>
+      storageReady
+        ? pickActiveLeague(leagues, selection.leagueId, selection.fallbackId)
+        : pickActiveLeague(leagues, null),
     [leagues, storageReady, selection]
   );
   const activeLeagueId = activeLeague?.id ?? null;
 
+  // When the active league changes (a switch, or the league dropping out of the memberships),
+  // drop the previous league's queries. League-scoped query keys are ['<name>', leagueId, ...];
+  // keys without a league (memberships, per-game keys) do not depend on the active league.
+  const previousLeagueId = useRef(activeLeagueId);
+  useEffect(() => {
+    const previous = previousLeagueId.current;
+    previousLeagueId.current = activeLeagueId;
+    if (previous && previous !== activeLeagueId) {
+      queryClient.removeQueries({ predicate: (q) => q.queryKey[1] === previous });
+    }
+  }, [activeLeagueId, queryClient]);
+
   const setActiveLeague = useCallback(
     async (leagueId: string) => {
       if (!userId || leagueId === activeLeagueId) return;
-      setSelection({ userId, leagueId });
-      // League-scoped query keys are ['<name>', leagueId, ...]: drop the previous league's.
-      // Keys without a league (memberships, per-game keys) do not depend on the active league.
-      if (activeLeagueId) {
-        queryClient.removeQueries({ predicate: (q) => q.queryKey[1] === activeLeagueId });
-      }
+      setSelection({ userId, leagueId, fallbackId: activeLeagueId });
       await writeStoredLeague(userId, leagueId);
     },
-    [userId, activeLeagueId, queryClient]
+    [userId, activeLeagueId]
   );
 
   const refresh = useCallback(async () => {
     if (!userId) return;
-    await refetch();
+    const result = await refetch();
+    if (result.error) throw result.error;
   }, [userId, refetch]);
 
   const loading = userId !== null && (query.isPending || !storageReady);

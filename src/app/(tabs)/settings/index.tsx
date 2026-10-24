@@ -19,6 +19,7 @@ import { useMyProfile, useUpdateMyProfile } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
 import {
   adminErrorMessage,
+  MAX_DISPLAY_NAME_LENGTH,
   membershipRoleSummary,
   settingsSections,
   validateDisplayName,
@@ -74,7 +75,7 @@ export default function SettingsScreen() {
         }}
         autoCapitalize="words"
         autoComplete="name"
-        maxLength={80}
+        maxLength={MAX_DISPLAY_NAME_LENGTH}
         error={nameError}
       />
       {profile.isError ? <ErrorText>Could not load your profile.</ErrorText> : null}

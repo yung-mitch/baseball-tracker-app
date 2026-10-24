@@ -66,12 +66,22 @@ export function parseMemberships(json: unknown): Memberships {
   };
 }
 
-/** The stored league when the user is still in it, otherwise the first league (or null). */
+/**
+ * The stored league when the user is still in it, otherwise `fallbackId`'s league (the one that
+ * was active while a just-picked league is not in the memberships yet), otherwise the first
+ * league (or null).
+ */
 export function pickActiveLeague(
   leagues: readonly LeagueMembership[],
-  storedId: string | null
+  storedId: string | null,
+  fallbackId: string | null = null
 ): LeagueMembership | null {
-  return leagues.find((l) => l.id === storedId) ?? leagues[0] ?? null;
+  return (
+    leagues.find((l) => l.id === storedId) ??
+    leagues.find((l) => l.id === fallbackId) ??
+    leagues[0] ??
+    null
+  );
 }
 
 /** AsyncStorage key of the user's active league. */

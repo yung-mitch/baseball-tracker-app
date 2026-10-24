@@ -167,6 +167,30 @@ describe('members', () => {
       await runError(() => result.current.mutateAsync({ kind: 'league-role', userId: 'u', role: 'viewer' }))
     ).toMatchObject({ code: '55000' });
   });
+
+  it('resyncs the lists and the memberships after a refused change', async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: '42501', message: 'denied' } });
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+    const { result } = await renderHook(() => useChangeMember(), { wrapper: Wrapper });
+
+    expect(
+      await runError(() => result.current.mutateAsync({ kind: 'remove-league', userId: 'u' }))
+    ).toMatchObject({ code: '42501' });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['members', 'L1'] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['invites', 'L1'] });
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it('still succeeds when refreshing the memberships afterwards fails', async () => {
+    rpc.mockResolvedValue({ data: null, error: null });
+    refresh.mockRejectedValue(new Error('offline'));
+    const { result } = await renderHook(() => useChangeMember(), { wrapper: Wrapper });
+
+    await run(() => result.current.mutateAsync({ kind: 'remove-league', userId: 'me' }));
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(result.current.isSuccess).toBe(true);
+  });
 });
 
 describe('invites', () => {

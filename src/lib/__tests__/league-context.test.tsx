@@ -193,6 +193,64 @@ describe('LeagueProvider', () => {
     expect(result.current.activeLeague?.id).toBe('l3');
   });
 
+  it('refresh rejects when the refetch fails, so callers can stop', async () => {
+    const { result } = await renderHook(() => useLeague(), { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    rpc.mockResolvedValue({ data: null, error: { message: 'offline' } });
+    let caught: unknown;
+    await act(async () => {
+      await result.current.refresh().catch((e: unknown) => (caught = e));
+    });
+
+    expect((caught as Error).message).toContain('offline');
+    // The last good list stays in place.
+    expect(result.current.activeLeague?.id).toBe('l1');
+  });
+
+  it('keeps the current league (and its cache) while a picked league is not in the list yet', async () => {
+    const { result } = await renderHook(() => useLeague(), { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await act(async () => {
+      await result.current.setActiveLeague('l2');
+    });
+    queryClient.setQueryData(['teams', 'l2'], ['l2 teams']);
+
+    await act(async () => {
+      await result.current.setActiveLeague('l3');
+    });
+
+    // l3 is unknown: l2 stays active (not the first league) and keeps its data.
+    expect(result.current.activeLeague?.id).toBe('l2');
+    expect(queryClient.getQueryData(['teams', 'l2'])).toEqual(['l2 teams']);
+
+    rpc.mockResolvedValue({
+      data: { ...PAYLOAD, leagues: [...PAYLOAD.leagues, { id: 'l3', name: 'Gamma', role: 'viewer', teams: [] }] },
+      error: null,
+    });
+    await act(async () => {
+      await result.current.refresh();
+    });
+
+    await waitFor(() => expect(result.current.activeLeague?.id).toBe('l3'));
+    expect(queryClient.getQueryData(['teams', 'l2'])).toBeUndefined();
+  });
+
+  it('drops the queries of the active league when a refetch removes it', async () => {
+    await AsyncStorage.setItem('mllb.activeLeague.user-1', 'l2');
+    const { result } = await renderHook(() => useLeague(), { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.activeLeague?.id).toBe('l2'));
+    queryClient.setQueryData(['teams', 'l2'], ['gone']);
+
+    rpc.mockResolvedValue({ data: { ...PAYLOAD, leagues: [PAYLOAD.leagues[0]] }, error: null });
+    await act(async () => {
+      await result.current.refresh();
+    });
+
+    await waitFor(() => expect(result.current.activeLeague?.id).toBe('l1'));
+    expect(queryClient.getQueryData(['teams', 'l2'])).toBeUndefined();
+  });
+
   it('reads the super admin flag', async () => {
     rpc.mockResolvedValue({ data: { is_super_admin: true, leagues: PAYLOAD.leagues }, error: null });
     const { result } = await renderHook(() => useLeague(), { wrapper: Wrapper });

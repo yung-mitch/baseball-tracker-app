@@ -130,9 +130,11 @@ async function applyMemberChange(leagueId: string, change: MemberChange): Promis
 }
 
 /**
- * Changes or removes a member's league or team role in the active league. Refetches the member
- * and invite lists (which invites are visible follows the caller's roles), and the caller's own
- * memberships when the change was to themselves.
+ * Changes or removes a member's league or team role in the active league. Whether it worked or
+ * not, refetches the member and invite lists (which invites are visible follows the caller's
+ * roles): a refused change (42501, P0002) usually means the lists were stale. The caller's own
+ * memberships are refetched after a change to themselves, and after any failure, since a
+ * refusal can mean someone else changed the caller's roles.
  */
 export function useChangeMember() {
   const queryClient = useQueryClient();
@@ -141,12 +143,15 @@ export function useChangeMember() {
   const userId = useSession().session?.user.id ?? null;
   return useMutation({
     mutationFn: (change: MemberChange) => applyMemberChange(requireLeague(leagueId), change),
-    onSuccess: async (_data, change) => {
+    onSettled: async (_data, error, change) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: membersKey(leagueId ?? '') }),
         queryClient.invalidateQueries({ queryKey: invitesKey(leagueId ?? '') }),
       ]);
-      if (change.userId === userId) await refresh();
+      if (error || change.userId === userId) {
+        // A failed refetch shows up as the memberships error; it must not fail this change.
+        await refresh().catch(() => undefined);
+      }
     },
   });
 }
@@ -199,7 +204,8 @@ export function useCreateInvite() {
       if (!row) throw new Error('Unexpected response from the server.');
       return { id: row.id, code: row.code };
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: invitesKey(leagueId ?? '') }),
+    // Also after a failure: a refused invite change usually means the list was stale.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: invitesKey(leagueId ?? '') }),
   });
 }
 
@@ -211,7 +217,8 @@ export function useRevokeInvite() {
       const { error } = await supabase.rpc('revoke_invite', { p_invite: inviteId });
       if (error) throw error;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: invitesKey(leagueId ?? '') }),
+    // Also after a failure: a refused invite change usually means the list was stale.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: invitesKey(leagueId ?? '') }),
   });
 }
 

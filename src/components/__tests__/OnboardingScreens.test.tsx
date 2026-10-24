@@ -114,6 +114,23 @@ describe('create league form', () => {
     expect(await ui.findByText(/timezone was not recognised/i)).toBeTruthy();
     expect(setActiveLeague).not.toHaveBeenCalled();
   });
+
+  it('stops when the leagues cannot be reloaded, and a retry only reloads', async () => {
+    refresh.mockRejectedValueOnce(new Error('offline'));
+    const ui = await render(<CreateLeagueScreen />);
+    await fireEvent.changeText(ui.getByLabelText('League name'), 'Sunday League');
+    await fireEvent.press(ui.getByLabelText('Create league'));
+
+    expect(await ui.findByText(/your leagues could not be reloaded/)).toBeTruthy();
+    expect(setActiveLeague).not.toHaveBeenCalled();
+    expect(mockDismissTo).not.toHaveBeenCalled();
+
+    await fireEvent.press(ui.getByLabelText('Try again'));
+    await waitFor(() => expect(setActiveLeague).toHaveBeenCalledWith('new-league'));
+    expect(createLeague).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/games'));
+  });
 });
 
 describe('join league form', () => {
@@ -160,6 +177,22 @@ describe('join league form', () => {
 
     expect(await ui.findByText('network down')).toBeTruthy();
   });
+
+  it('stops when the leagues cannot be reloaded, and a retry does not redeem again', async () => {
+    refresh.mockRejectedValueOnce(new Error('offline'));
+    const ui = await render(<JoinLeagueScreen />);
+    await fireEvent.changeText(ui.getByLabelText('Invite code'), 'ab12cd');
+    await fireEvent.press(ui.getByLabelText('Join league'));
+
+    expect(await ui.findByText(/your leagues could not be reloaded/)).toBeTruthy();
+    expect(setActiveLeague).not.toHaveBeenCalled();
+    expect(mockDismissTo).not.toHaveBeenCalled();
+
+    await fireEvent.press(ui.getByLabelText('Try again'));
+    await waitFor(() => expect(setActiveLeague).toHaveBeenCalledWith('joined-league'));
+    expect(redeemInvite).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/games'));
+  });
 });
 
 describe('MembershipsError', () => {
@@ -177,5 +210,18 @@ describe('MembershipsError', () => {
 
     await fireEvent.press(ui.getByLabelText('Sign out'));
     await waitFor(() => expect(signOut).toHaveBeenCalled());
+  });
+});
+
+describe('MembershipsError retry', () => {
+  it('stays usable when the retry fails again', async () => {
+    refresh.mockRejectedValue(new Error('still offline'));
+    (useLeague as jest.Mock).mockReturnValue({ refresh, error: new Error('offline') });
+    const ui = await render(<MembershipsError />);
+
+    await fireEvent.press(ui.getByLabelText('Retry'));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    // No unhandled rejection; the button is ready for another try.
+    await waitFor(() => expect(ui.getByLabelText('Retry')).toBeEnabled());
   });
 });

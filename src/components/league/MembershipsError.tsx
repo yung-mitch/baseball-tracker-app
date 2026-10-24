@@ -19,6 +19,8 @@ export function MembershipsError() {
     setRetrying(true);
     try {
       await refresh();
+    } catch {
+      // The new error is shown from the league context.
     } finally {
       setRetrying(false);
     }

@@ -80,6 +80,18 @@ describe('pickActiveLeague', () => {
   it('returns null when the user has no leagues', () => {
     expect(pickActiveLeague([], 'l1')).toBeNull();
   });
+
+  it('keeps the fallback league while the stored one is not in the list yet', () => {
+    expect(pickActiveLeague(leagues, 'new', 'l2')?.id).toBe('l2');
+  });
+
+  it('prefers the stored league over the fallback', () => {
+    expect(pickActiveLeague(leagues, 'l1', 'l2')?.id).toBe('l1');
+  });
+
+  it('falls back to the first league when neither is in the list', () => {
+    expect(pickActiveLeague(leagues, 'new', 'gone')?.id).toBe('l1');
+  });
 });
 
 describe('activeLeagueStorageKey', () => {
