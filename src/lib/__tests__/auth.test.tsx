@@ -1,9 +1,30 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, render, waitFor } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
 import { AuthProvider, useSession } from '@/lib/auth';
 import { queryClient } from '@/lib/query-client';
 import { supabase } from '@/lib/supabase';
+
+// A plain in-memory AsyncStorage: the shared jest mock is built from jest.fn()s, which the
+// jest.resetAllMocks() below would wipe.
+jest.mock('@react-native-async-storage/async-storage', () => {
+  const store = new Map<string, string>();
+  return {
+    __esModule: true,
+    default: {
+      getItem: async (key: string) => store.get(key) ?? null,
+      setItem: async (key: string, value: string) => {
+        store.set(key, value);
+      },
+      removeItem: async (key: string) => {
+        store.delete(key);
+      },
+      clear: async () => store.clear(),
+      getAllKeys: async () => [...store.keys()],
+    },
+  };
+});
 
 // The URL the app was opened with; set before rendering.
 let mockLinkingUrl: string | null = null;
@@ -21,7 +42,6 @@ jest.mock('@/lib/supabase', () => ({
       signUp: jest.fn(),
       resetPasswordForEmail: jest.fn(),
       setSession: jest.fn(),
-      exchangeCodeForSession: jest.fn(),
       updateUser: jest.fn(),
       signOut: jest.fn(),
     },
@@ -35,7 +55,6 @@ const auth = supabase.auth as unknown as {
   signUp: jest.Mock;
   resetPasswordForEmail: jest.Mock;
   setSession: jest.Mock;
-  exchangeCodeForSession: jest.Mock;
   updateUser: jest.Mock;
   signOut: jest.Mock;
 };
@@ -55,7 +74,7 @@ function setup() {
   return { ref, ui: <AuthProvider><Probe /></AuthProvider> };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   jest.resetAllMocks();
   auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
   auth.onAuthStateChange.mockReturnValue({
@@ -66,9 +85,10 @@ beforeEach(() => {
   auth.resetPasswordForEmail.mockResolvedValue({ data: {}, error: null });
   auth.signOut.mockResolvedValue({ error: null });
   auth.setSession.mockResolvedValue({ data: {}, error: null });
-  auth.exchangeCodeForSession.mockResolvedValue({ data: {}, error: null });
   auth.updateUser.mockResolvedValue({ data: {}, error: null });
   mockLinkingUrl = null;
+  // The handled-reset-link memory lives in AsyncStorage (the in-memory mock).
+  await AsyncStorage.clear();
 });
 
 describe('AuthProvider', () => {
@@ -261,10 +281,29 @@ describe('switching users clears cached data', () => {
   });
 });
 
-describe('password recovery links', () => {
-  const RECOVERY =
-    'baseballscoringapp://reset-password#access_token=at&refresh_token=rt&token_type=bearer&type=recovery';
+/** Base64url without padding, as in a JWT (ASCII input only). */
+function base64url(text: string): string {
+  return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
 
+/** An unsigned JWT-shaped access token for `sub` (the app reads, never verifies, it). */
+function accessToken(sub: string): string {
+  const payload = base64url(JSON.stringify({ sub, role: 'authenticated' }));
+  return `eyJhbGciOiJIUzI1NiJ9.${payload}.sig`;
+}
+
+function recoveryUrl(sub = 'u1', refresh = 'rt') {
+  return `baseballscoringapp://reset-password#access_token=${accessToken(sub)}&refresh_token=${refresh}&token_type=bearer&type=recovery`;
+}
+
+function signedInAs(userId: string | null) {
+  auth.getSession.mockResolvedValue({
+    data: { session: userId ? { user: { id: userId } } : null },
+    error: null,
+  });
+}
+
+describe('password recovery links', () => {
   it('has no recovery in progress without a link', async () => {
     const { ref, ui } = setup();
     const { getByText } = await render(ui);
@@ -274,39 +313,94 @@ describe('password recovery links', () => {
     expect(auth.setSession).not.toHaveBeenCalled();
   });
 
-  it('sets up the session from a recovery link, then is ready for a new password', async () => {
+  it('signed out: sets up the session from a recovery link, then is ready for a new password', async () => {
     let resolve!: (v: unknown) => void;
     auth.setSession.mockReturnValue(new Promise((r) => (resolve = r)));
-    mockLinkingUrl = RECOVERY;
+    mockLinkingUrl = recoveryUrl('u1');
     const { ref, ui } = setup();
     await render(ui);
 
     expect(ref.current?.passwordRecovery).toEqual({ status: 'verifying' });
-    expect(auth.setSession).toHaveBeenCalledWith({ access_token: 'at', refresh_token: 'rt' });
+    await waitFor(() =>
+      expect(auth.setSession).toHaveBeenCalledWith({
+        access_token: accessToken('u1'),
+        refresh_token: 'rt',
+      })
+    );
 
     await act(async () => resolve({ data: {}, error: null }));
     expect(ref.current?.passwordRecovery).toEqual({ status: 'ready' });
   });
 
-  it('exchanges a PKCE code', async () => {
-    mockLinkingUrl = 'baseballscoringapp://reset-password?code=c1';
+  it('signed in as the same user: uses the link', async () => {
+    signedInAs('u1');
+    mockLinkingUrl = recoveryUrl('u1');
     const { ref, ui } = setup();
     await render(ui);
 
     await waitFor(() => expect(ref.current?.passwordRecovery).toEqual({ status: 'ready' }));
-    expect(auth.exchangeCodeForSession).toHaveBeenCalledWith('c1');
+    expect(auth.setSession).toHaveBeenCalledTimes(1);
   });
 
-  it('reports a link the server refuses', async () => {
-    auth.setSession.mockResolvedValue({ data: {}, error: { message: 'Invalid Refresh Token' } });
-    mockLinkingUrl = RECOVERY;
+  it('signed in as someone else: never replaces that session', async () => {
+    signedInAs('victim');
+    mockLinkingUrl = recoveryUrl('attacker');
+    const { ref, ui } = setup();
+    await render(ui);
+
+    await waitFor(() =>
+      expect(ref.current?.passwordRecovery).toEqual({
+        status: 'failed',
+        message: "You're signed in as someone else. Sign out first, then open the reset link again.",
+      })
+    );
+    expect(auth.setSession).not.toHaveBeenCalled();
+  });
+
+  it('signed in, with a link whose user cannot be read: refuses it', async () => {
+    signedInAs('victim');
+    mockLinkingUrl =
+      'baseballscoringapp://reset-password#access_token=opaque&refresh_token=rt&type=recovery';
     const { ref, ui } = setup();
     await render(ui);
 
     await waitFor(() => expect(ref.current?.passwordRecovery?.status).toBe('failed'));
-    expect(ref.current?.passwordRecovery).toMatchObject({
-      message: expect.stringMatching(/invalid or has expired/),
+    expect(auth.setSession).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'off the reset path',
+      `baseballscoringapp://game/g1#access_token=${accessToken('x')}&refresh_token=rt&type=recovery`,
+    ],
+    [
+      'without type=recovery',
+      `baseballscoringapp://reset-password#access_token=${accessToken('x')}&refresh_token=rt`,
+    ],
+    ['that is an ordinary deep link', 'baseballscoringapp://game/g1'],
+  ])('ignores a link %s', async (_name, url) => {
+    mockLinkingUrl = url;
+    const { ref, ui } = setup();
+    const { getByText } = await render(ui);
+    await waitFor(() => getByText('ready'));
+
+    expect(ref.current?.passwordRecovery).toBeNull();
+    expect(auth.setSession).not.toHaveBeenCalled();
+  });
+
+  it('reports a link the server refuses, in fixed wording', async () => {
+    auth.setSession.mockResolvedValue({
+      data: {},
+      error: { message: 'Invalid Refresh Token: Already Used' },
     });
+    mockLinkingUrl = recoveryUrl();
+    const { ref, ui } = setup();
+    await render(ui);
+
+    await waitFor(() => expect(ref.current?.passwordRecovery?.status).toBe('failed'));
+    const message = (ref.current?.passwordRecovery as { message: string }).message;
+    expect(message).toMatch(/invalid or has expired/);
+    expect(message).not.toContain('Already Used');
   });
 
   it('reports an expired link without calling the server', async () => {
@@ -319,13 +413,54 @@ describe('password recovery links', () => {
     expect(auth.setSession).not.toHaveBeenCalled();
   });
 
-  it('ignores ordinary deep links', async () => {
-    mockLinkingUrl = 'baseballscoringapp://game/g1';
+  it('never shows text taken from the link', async () => {
+    mockLinkingUrl = 'baseballscoringapp://reset-password#error_description=Call+555-0100+now';
     const { ref, ui } = setup();
-    const { getByText } = await render(ui);
-    await waitFor(() => getByText('ready'));
+    await render(ui);
 
-    expect(ref.current?.passwordRecovery).toBeNull();
+    await waitFor(() => expect(ref.current?.passwordRecovery?.status).toBe('failed'));
+    expect(JSON.stringify(ref.current?.passwordRecovery)).not.toContain('555');
+  });
+
+  it('does not use a link again after a cold start (the OS re-delivers it)', async () => {
+    mockLinkingUrl = recoveryUrl();
+    const first = setup();
+    const firstUi = await render(first.ui);
+    await waitFor(() => expect(first.ref.current?.passwordRecovery).toEqual({ status: 'ready' }));
+    await firstUi.unmount();
+    expect(auth.setSession).toHaveBeenCalledTimes(1);
+
+    // A new launch: fresh in-memory state, same persisted storage, same launch URL.
+    const second = setup();
+    await render(second.ui);
+    await waitFor(() => expect(second.ref.current?.passwordRecovery).toBeNull());
+    expect(auth.setSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('still uses a different, new link', async () => {
+    mockLinkingUrl = recoveryUrl('u1', 'first');
+    const first = setup();
+    const firstUi = await render(first.ui);
+    await waitFor(() => expect(first.ref.current?.passwordRecovery).toEqual({ status: 'ready' }));
+    await firstUi.unmount();
+
+    mockLinkingUrl = recoveryUrl('u1', 'second');
+    const second = setup();
+    await render(second.ui);
+    await waitFor(() => expect(second.ref.current?.passwordRecovery).toEqual({ status: 'ready' }));
+    expect(auth.setSession).toHaveBeenCalledTimes(2);
+  });
+
+  it('stores no token for the handled-link memory', async () => {
+    mockLinkingUrl = recoveryUrl('u1', 'refresh-secret');
+    const { ref, ui } = setup();
+    await render(ui);
+    await waitFor(() => expect(ref.current?.passwordRecovery).toEqual({ status: 'ready' }));
+
+    const keys = await AsyncStorage.getAllKeys();
+    const values = await Promise.all(keys.map((k) => AsyncStorage.getItem(k)));
+    expect(values.join('')).not.toContain('refresh-secret');
+    expect(values.join('')).not.toContain(accessToken('u1'));
   });
 
   it('becomes ready on the PASSWORD_RECOVERY event, and a sign-out ends it', async () => {
@@ -345,7 +480,7 @@ describe('password recovery links', () => {
   });
 
   it('updatePassword saves the password and ends the recovery', async () => {
-    mockLinkingUrl = RECOVERY;
+    mockLinkingUrl = recoveryUrl();
     const { ref, ui } = setup();
     await render(ui);
     await waitFor(() => expect(ref.current?.passwordRecovery).toEqual({ status: 'ready' }));
@@ -360,7 +495,7 @@ describe('password recovery links', () => {
 
   it('updatePassword throws and keeps the recovery when the server refuses', async () => {
     auth.updateUser.mockResolvedValue({ data: null, error: new Error('Password is too weak') });
-    mockLinkingUrl = RECOVERY;
+    mockLinkingUrl = recoveryUrl();
     const { ref, ui } = setup();
     await render(ui);
     await waitFor(() => expect(ref.current?.passwordRecovery).toEqual({ status: 'ready' }));
@@ -370,7 +505,7 @@ describe('password recovery links', () => {
   });
 
   it('endPasswordRecovery leaves the reset', async () => {
-    mockLinkingUrl = 'baseballscoringapp://reset-password#error_description=expired';
+    mockLinkingUrl = 'baseballscoringapp://reset-password#error=access_denied';
     const { ref, ui } = setup();
     await render(ui);
     await waitFor(() => expect(ref.current?.passwordRecovery?.status).toBe('failed'));

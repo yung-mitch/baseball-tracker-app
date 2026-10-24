@@ -12,19 +12,28 @@ import {
 import { Platform } from 'react-native';
 
 import {
+  failureOfError,
+  jwtSubject,
   parseAuthRedirect,
-  recoveryErrorMessage,
+  recoveryFailureMessage,
   RESET_PASSWORD_PATH,
-  type AuthRedirect,
+  type AuthRedirectLink,
+  type RecoveryFailure,
 } from '@/lib/auth-redirect';
 import { queryClient } from '@/lib/query-client';
+import {
+  markRecoveryLinkHandled,
+  recoveryLinkFingerprint,
+  wasRecoveryLinkHandled,
+} from '@/lib/recovery-links';
 import { supabase } from '@/lib/supabase';
 
 /**
  * A password reset in progress, from opening the emailed link until the new password is saved:
  * - `verifying`: the link's session is being set up,
  * - `ready`: signed in with the recovery session; the user can choose a new password,
- * - `failed`: the link could not be used (expired, already used, offline).
+ * - `failed`: the link could not be used (expired, already used, another user is signed in);
+ *   `message` is fixed app wording, never text from the link.
  */
 export type PasswordRecovery =
   | { status: 'verifying' }
@@ -62,16 +71,36 @@ export function passwordResetRedirectUrl(): string {
   return Linking.createURL(RESET_PASSWORD_PATH);
 }
 
-async function startRecoverySession(link: AuthRedirect): Promise<void> {
-  if (link.kind === 'error') throw new Error(link.message);
-  const { error } =
-    link.kind === 'session'
-      ? await supabase.auth.setSession({
-          access_token: link.accessToken,
-          refresh_token: link.refreshToken,
-        })
-      : await supabase.auth.exchangeCodeForSession(link.code);
-  if (error) throw error;
+const failed = (failure: RecoveryFailure): PasswordRecovery => ({
+  status: 'failed',
+  message: recoveryFailureMessage(failure),
+});
+
+/**
+ * Uses a reset link, and returns the state of the reset (null: nothing to do).
+ * - A link handled before, even in an earlier launch, is ignored.
+ * - A link for another user than the signed-in one never replaces that session.
+ * Tokens and claims are never logged or stored.
+ */
+async function applyRecoveryLink(url: string, link: AuthRedirectLink): Promise<PasswordRecovery | null> {
+  const fingerprint = recoveryLinkFingerprint(url);
+  if (await wasRecoveryLinkHandled(fingerprint)) return null;
+  // Marked before use, so a crash or a kill half-way never lets the link be used again.
+  await markRecoveryLinkHandled(fingerprint);
+
+  if (link.kind === 'error') return failed(link.failure);
+
+  // The stored session, read through supabase-js so it is known even on a cold start.
+  const { data } = await supabase.auth.getSession();
+  const current = data.session?.user.id ?? null;
+  if (current !== null && current !== jwtSubject(link.accessToken)) return failed('other-user');
+
+  const { error } = await supabase.auth.setSession({
+    access_token: link.accessToken,
+    refresh_token: link.refreshToken,
+  });
+  if (error) return failed(failureOfError(error));
+  return { status: 'ready' };
 }
 
 /** On web the tokens stay in the address bar; drop them once read. */
@@ -100,7 +129,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       cacheUserId = nextUserId;
       setSession(next);
       setLoading(false);
-      // supabase-js reports a recovery session itself when it reads the link (PKCE exchange).
+      // supabase-js reports a recovery session itself when it reads a link (detectSessionInUrl).
       if (event === 'PASSWORD_RECOVERY') setPasswordRecovery({ status: 'ready' });
       if (event === 'SIGNED_OUT') setPasswordRecovery(null);
     });
@@ -127,7 +156,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, []);
 
   // The reset email's link opens the app (detectSessionInUrl is off, so supabase-js does not
-  // read it). Each link is handled once: the hook returns the launch URL again on a reload.
+  // read it). Only a link to /reset-password with type=recovery is used (see auth-redirect.ts).
+  // Each link is handled once, across launches: the OS can deliver the launch URL again.
   const url = Linking.useLinkingURL();
   const [recoveryUrl, setRecoveryUrl] = useState<string | null>(null);
   if (url && url !== recoveryUrl && parseAuthRedirect(url)?.recovery) {
@@ -137,16 +167,11 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }
   useEffect(() => {
     const link = recoveryUrl ? parseAuthRedirect(recoveryUrl) : null;
-    if (!link) return;
+    if (!recoveryUrl || !link?.recovery) return;
     clearAuthParamsFromAddressBar();
     // Not cancelled when the URL changes again: the reset must not be left half-way.
-    startRecoverySession(link).then(
-      () => setPasswordRecovery({ status: 'ready' }),
-      (e: unknown) =>
-        setPasswordRecovery({
-          status: 'failed',
-          message: recoveryErrorMessage(e as { message?: unknown; code?: unknown }),
-        })
+    applyRecoveryLink(recoveryUrl, link).then(setPasswordRecovery, (e: unknown) =>
+      setPasswordRecovery(failed(failureOfError(e as { message?: unknown; code?: unknown })))
     );
   }, [recoveryUrl]);
 

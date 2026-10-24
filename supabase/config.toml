@@ -160,12 +160,26 @@ site_url = "http://127.0.0.1:3000"
 # external_url = ""
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
 # The app's password-reset screen (see passwordResetRedirectUrl in src/lib/auth.tsx): the app
-# scheme for dev/production builds, Expo Go (exp://<host>:8081/--/reset-password) and the web
-# dev server. Restart Supabase (npx supabase stop && npx supabase start) after changing this.
+# scheme for dev/production builds, Expo Go and the web dev server. Restart Supabase
+# (npx supabase stop && npx supabase start) after changing this.
+#
+# Expo Go's URL names the Metro dev server: exp://<host>:8081/--/reset-password. Auth matches
+# these entries as globs where `*` never crosses a "." or "/", so each `*` below is one octet of
+# a private address only, on Metro's port 8081:
+# - 127.0.0.1 / localhost: iOS simulator on this machine;
+# - 10.*.*.*: the Android emulator (10.0.2.2) and 10.x LANs;
+# - 192.168.*.*: a phone on the usual home/office LAN.
+# Any other host (another 172.16/12 LAN, `npx expo start --tunnel`'s *.exp.direct) is left out
+# on purpose: add its exact URL locally if needed. Never use a bare `exp://**`: it would send a
+# recovery session to anyone's dev server. A hosted project's allow-list must not contain any
+# exp:// entry at all, only the app scheme and the real web origin.
 additional_redirect_urls = [
   "https://127.0.0.1:3000",
   "baseballscoringapp://reset-password",
-  "exp://**/--/reset-password",
+  "exp://127.0.0.1:8081/--/reset-password",
+  "exp://localhost:8081/--/reset-password",
+  "exp://10.*.*.*:8081/--/reset-password",
+  "exp://192.168.*.*:8081/--/reset-password",
   "http://localhost:8081/reset-password",
 ]
 # How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
