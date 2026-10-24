@@ -109,25 +109,33 @@ The user asked Claude to own the design and build end to end, using best judgmen
   - DB tests at 1053
 
 ## 4. Running right now
-**Phase 2, Task 1: scoped re-review of fix round 1.**
+**Phase 2 is done except one decision the user has to make.** Updated 2026-10-23 (evening).
 
-The fix is committed as `ba307f7`. It closes "I4 across seasons": non-staff managers may roster only into the league's CURRENT season, and `can_edit_player` counts only current-season, active entries. DB tests are at 1053; Jest is at 274.
+All six tasks are complete and reviewed (commits `9397d63..2b41cdf`). The final review's fix wave is done too (`6ff7040`, `19ac7ea`, `3a5dc5a`), and its re-review found all 8 findings addressed.
 
-A re-reviewer subagent is checking the diff `.superpowers/sdd/2026-10-23-phase2-league-app/review-782539d..ba307f7.diff`. It writes `task-1-rereview-1.md` in that folder.
+Verification at `3a5dc5a`:
+- `tsc` is clean, lint is clean, and Jest passes 785 of 785.
+- DB tests passed 1053 of 1053 at `2b41cdf`. They have not been re-run since, because Docker was down; the fix wave touched only `supabase/config.toml`.
 
-**When it reports:**
-- **If ADDRESSED:** log `Task 1: fix round 1/5 (1 addressed, 0 open; 782539d..ba307f7)` and `Task 1: complete (9397d63..ba307f7)` in the Phase 2 ledger, then dispatch Phase 2 Task 3. Task 2 (sign-up) is independent; do it either before or after.
-  - Task 3 brief note: `league_members` columns `email`, `league_role` and `display_name` are nullable even though the generated types say otherwise, so add a local type override.
-- **If NOT ADDRESSED:** resume a fix round with a fresh implementer, giving it the brief, the report and the finding.
+**Blocked on the user.** The fix-wave re-review found one NEW Important security issue (`final-rereview.md`):
+- `src/lib/auth-redirect.ts` `parseAuthRedirect` treats a link as a recovery when it has `type=recovery` OR points at the `/reset-password` path.
+- So a crafted deep link carrying tokens calls `setSession` and silently replaces the current session. That is login CSRF into an account the attacker controls.
+- The process allows no second fix wave, so this was surfaced to the user rather than parked.
+- Proposed fix:
+  - require both the path and `type=recovery`;
+  - refuse to replace a signed-in different user's session;
+  - narrow the `exp://**` redirect glob;
+  - don't echo `error_description` verbatim;
+  - persist the handled-once guard.
+- PKCE (`flowType: 'pkce'`) is the stronger option.
+
+**Before merge:**
+- Restart the stack (`npx supabase stop && npx supabase start`) so the new redirect URLs apply.
+- Re-run `npx supabase test db`.
+- The reset round trip, the NativeTabs reset on a league switch, and the AppState refetch have not been checked on a device.
 
 ## 5. Still to do
-- **Phase 2**, tasks 2–6. Full text is in the Phase 2 plan; briefs are already extracted in `.superpowers/sdd/2026-10-23-phase2-league-app/`.
-  - Task 2: sign-up and forgot-password screens.
-  - Task 3: `LeagueProvider` / `useLeague`, `useCurrentSeason` (replaces `getCurrentSeason` and its cache), a pure `computePermissions` plus `usePermissions`, and league-scoped query keys.
-  - Task 4: onboarding gate and screens (create a league, join with a code).
-  - Task 5: Settings stack with profile, league switcher, Members, Invites (copy and share codes) and Account (commissioner only).
-  - Task 6: role-gate the existing screens (new game, scoring controls, rosters), with a read-only "View only" mode.
-  - Then the Phase 2 final whole-branch review and its single fix wave.
+- **Phase 2:** resolve the security residual above, then run finishing-a-development-branch. That includes surfacing every `Ruling:` line in the ledger to the user.
 - **Phase 3, league operations:**
   - team colors and coaching staff UI
   - league-level players with per-season rosters and transfers (staff)
