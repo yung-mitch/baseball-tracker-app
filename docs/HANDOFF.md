@@ -117,17 +117,19 @@ Verification at `3a5dc5a`:
 - `tsc` is clean, lint is clean, and Jest passes 785 of 785.
 - DB tests passed 1053 of 1053 at `2b41cdf`. They have not been re-run since, because Docker was down; the fix wave touched only `supabase/config.toml`.
 
-**Blocked on the user.** The fix-wave re-review found one NEW Important security issue (`final-rereview.md`):
-- `src/lib/auth-redirect.ts` `parseAuthRedirect` treats a link as a recovery when it has `type=recovery` OR points at the `/reset-password` path.
-- So a crafted deep link carrying tokens calls `setSession` and silently replaces the current session. That is login CSRF into an account the attacker controls.
-- The process allows no second fix wave, so this was surfaced to the user rather than parked.
-- Proposed fix:
-  - require both the path and `type=recovery`;
-  - refuse to replace a signed-in different user's session;
-  - narrow the `exp://**` redirect glob;
-  - don't echo `error_description` verbatim;
-  - persist the handled-once guard.
-- PKCE (`flowType: 'pkce'`) is the stronger option.
+**Reset deep-link security fix: done.** The user approved it. It landed in two commits, `6661546` and `3a918c1`, and both re-reviews came back clean (`security-rereview.md`, `security-rereview-2.md`).
+- Links are accepted only on the `/reset-password` path with `type=recovery`.
+- An existing session for a different user is never replaced, and an error from `getSession()` fails closed.
+- Link and server error text is never shown.
+- Handled links are remembered across launches, as a hash of the URL. A link is marked only right before it is used.
+- The redirect allow-list holds only exact `exp://127.0.0.1:8081/--/reset-password` and `exp://localhost:8081/--/reset-password`. Developers add their exact LAN URL locally.
+- Verification at `3a918c1`: `tsc` and lint are clean, Jest passes 813 of 813. DB tests have not been re-run because Docker is down.
+
+**Known leftovers, not blocking:**
+- **Minor:** if an already-used link is delivered again while the new-password form is showing, the reset is wiped and the user lands in the app on the recovery session (`auth.tsx:191-194` with `:90`). Fix: restore the state from before `verifying` on a null result.
+- **Residual, rated Low-Medium:** a SIGNED-OUT user who opens a crafted recovery link is signed into the attacker's account on the reset screen. PKCE closes it. A cheaper option is to accept a link only on a device that recently requested a reset, and to show the masked email.
+
+**Waiting on the user:** the branch decision (merge locally or keep as-is). There is no remote.
 
 **Before merge:**
 - Restart the stack (`npx supabase stop && npx supabase start`) so the new redirect URLs apply.
@@ -135,7 +137,12 @@ Verification at `3a5dc5a`:
 - The reset round trip, the NativeTabs reset on a league switch, and the AppState refetch have not been checked on a device.
 
 ## 5. Still to do
-- **Phase 2:** resolve the security residual above, then run finishing-a-development-branch. That includes surfacing every `Ruling:` line in the ledger to the user.
+- **Phase 2:** the user's branch decision. After that, delete the workspace at `.superpowers/sdd/2026-10-23-phase2-league-app/`. Every ruling has already been surfaced to the user.
+- **Phase 3 must also cover** (rulings from the Phase 2 ledger):
+  - invalidate `['season',L]` and `['players',L]` when the current season changes;
+  - substitutions use the game's own roster;
+  - managers lose rights when they deactivate an entry or when a new season becomes current;
+  - deferred minors M3–M6, M8 and M9 from `final-review.md` (for example, viewers see the member directory without emails).
 - **Phase 3, league operations:**
   - team colors and coaching staff UI
   - league-level players with per-season rosters and transfers (staff)
