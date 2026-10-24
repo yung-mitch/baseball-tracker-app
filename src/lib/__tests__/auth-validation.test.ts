@@ -1,6 +1,7 @@
 import {
   MIN_PASSWORD_LENGTH,
   validateEmail,
+  validateNewPassword,
   validateSignUp,
 } from '@/lib/auth-validation';
 
@@ -50,5 +51,23 @@ describe('validateEmail', () => {
     expect(validateEmail('')).toBe('Enter your email.');
     expect(validateEmail('   ')).toBe('Enter your email.');
     expect(validateEmail('pat@example.test')).toBeNull();
+  });
+});
+
+describe('validateNewPassword', () => {
+  it('needs at least the minimum length', () => {
+    expect(
+      validateNewPassword({ password: 'a'.repeat(MIN_PASSWORD_LENGTH - 1), confirmPassword: 'x' })
+    ).toBe(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
+  });
+
+  it('needs a matching confirmation', () => {
+    expect(validateNewPassword({ password: 'secret1', confirmPassword: 'secret2' })).toBe(
+      'Passwords do not match.'
+    );
+  });
+
+  it('accepts a long enough, confirmed password', () => {
+    expect(validateNewPassword({ password: 'secret1', confirmPassword: 'secret1' })).toBeNull();
   });
 });

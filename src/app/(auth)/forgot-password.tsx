@@ -12,9 +12,8 @@ import { validateEmail } from '@/lib/auth-validation';
 
 const SIGN_IN = '/sign-in' as Href;
 
-// NOTE: there is no in-app screen for choosing a new password yet. The reset email links to the
-// Supabase site URL, so completing a reset needs a deep-link handler (a `reset-password` route
-// that exchanges the recovery token and calls `supabase.auth.updateUser`) added later.
+// The emailed link opens the app's reset-password screen (see requestPasswordReset and the
+// recovery-link handling in src/lib/auth.tsx).
 export default function ForgotPasswordScreen() {
   const { requestPasswordReset } = useSession();
   const router = useRouter();

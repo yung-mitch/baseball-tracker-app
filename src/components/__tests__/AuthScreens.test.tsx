@@ -3,6 +3,7 @@ import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import ForgotPasswordScreen from '@/app/(auth)/forgot-password';
 import SignInScreen from '@/app/(auth)/sign-in';
 import SignUpScreen from '@/app/(auth)/sign-up';
+import ResetPasswordScreen from '@/app/reset-password';
 import { useSession } from '@/lib/auth';
 
 const mockPush = jest.fn();
@@ -24,6 +25,19 @@ jest.mock('@/lib/auth', () => ({ useSession: jest.fn() }));
 const signIn = jest.fn();
 const signUp = jest.fn();
 const requestPasswordReset = jest.fn();
+const updatePassword = jest.fn();
+const endPasswordRecovery = jest.fn();
+const signOut = jest.fn();
+
+function recovering(passwordRecovery: unknown, session: unknown = { user: { id: 'u1' } }) {
+  (useSession as jest.Mock).mockReturnValue({
+    passwordRecovery,
+    session,
+    updatePassword,
+    endPasswordRecovery,
+    signOut,
+  });
+}
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -33,6 +47,10 @@ beforeEach(() => {
   requestPasswordReset.mockReset();
   signUp.mockResolvedValue({ needsEmailConfirmation: false });
   requestPasswordReset.mockResolvedValue(undefined);
+  updatePassword.mockReset();
+  updatePassword.mockResolvedValue(undefined);
+  signOut.mockReset();
+  signOut.mockResolvedValue(undefined);
 });
 
 describe('SignInScreen links', () => {
@@ -147,5 +165,82 @@ describe('ForgotPasswordScreen', () => {
     await fireEvent.press(ui.getByLabelText('Send reset link'));
 
     expect(await ui.findByText('rate limited')).toBeTruthy();
+  });
+});
+
+describe('ResetPasswordScreen', () => {
+  async function fill(ui: Awaited<ReturnType<typeof render>>, password: string, confirm = password) {
+    await fireEvent.changeText(ui.getByLabelText('New password'), password);
+    await fireEvent.changeText(ui.getByLabelText('Confirm new password'), confirm);
+  }
+
+  it('shows a spinner while the link is checked', async () => {
+    recovering({ status: 'verifying' }, null);
+    const ui = await render(<ResetPasswordScreen />);
+
+    expect(ui.getByLabelText('Loading')).toBeTruthy();
+    expect(ui.queryByLabelText('New password')).toBeNull();
+  });
+
+  it('saves a valid, confirmed new password', async () => {
+    recovering({ status: 'ready' });
+    const ui = await render(<ResetPasswordScreen />);
+    await fill(ui, 'newpass1');
+    await fireEvent.press(ui.getByLabelText('Save password'));
+
+    await waitFor(() => expect(updatePassword).toHaveBeenCalledWith('newpass1'));
+  });
+
+  it('checks the length and the confirmation like sign-up', async () => {
+    recovering({ status: 'ready' });
+    const ui = await render(<ResetPasswordScreen />);
+
+    await fill(ui, 'abc');
+    await fireEvent.press(ui.getByLabelText('Save password'));
+    expect(ui.getByText('Password must be at least 6 characters.')).toBeTruthy();
+
+    await fill(ui, 'secret1', 'secret2');
+    await fireEvent.press(ui.getByLabelText('Save password'));
+    expect(ui.getByText('Passwords do not match.')).toBeTruthy();
+    expect(updatePassword).not.toHaveBeenCalled();
+  });
+
+  it('shows the server error and lets the user try again', async () => {
+    updatePassword.mockRejectedValueOnce(new Error('New password should be different from the old password.'));
+    recovering({ status: 'ready' });
+    const ui = await render(<ResetPasswordScreen />);
+    await fill(ui, 'secret1');
+    await fireEvent.press(ui.getByLabelText('Save password'));
+
+    expect(await ui.findByText('New password should be different from the old password.')).toBeTruthy();
+    await fireEvent.press(ui.getByLabelText('Save password'));
+    await waitFor(() => expect(updatePassword).toHaveBeenCalledTimes(2));
+  });
+
+  it('can cancel by signing out', async () => {
+    recovering({ status: 'ready' });
+    const ui = await render(<ResetPasswordScreen />);
+    await fireEvent.press(ui.getByLabelText('Cancel and sign out'));
+
+    await waitFor(() => expect(signOut).toHaveBeenCalled());
+    expect(updatePassword).not.toHaveBeenCalled();
+  });
+
+  it('explains a link that did not work and goes back to sign in', async () => {
+    recovering({ status: 'failed', message: 'This reset link is invalid or has expired.' }, null);
+    const ui = await render(<ResetPasswordScreen />);
+
+    expect(ui.getByText('This reset link is invalid or has expired.')).toBeTruthy();
+    expect(ui.queryByLabelText('New password')).toBeNull();
+    await fireEvent.press(ui.getByLabelText('Back to sign in'));
+    expect(endPasswordRecovery).toHaveBeenCalled();
+  });
+
+  it('offers Continue instead when the user is still signed in', async () => {
+    recovering({ status: 'failed', message: 'nope' });
+    const ui = await render(<ResetPasswordScreen />);
+
+    await fireEvent.press(ui.getByLabelText('Continue'));
+    expect(endPasswordRecovery).toHaveBeenCalled();
   });
 });

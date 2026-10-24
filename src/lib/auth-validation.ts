@@ -14,6 +14,18 @@ export function validateEmail(email: string): string | null {
   return email.trim() ? null : 'Enter your email.';
 }
 
+/** The first problem with a new password and its confirmation (sign-up, password reset). */
+export function validateNewPassword(fields: {
+  password: string;
+  confirmPassword: string;
+}): string | null {
+  if (fields.password.length < MIN_PASSWORD_LENGTH) {
+    return `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
+  }
+  if (fields.password !== fields.confirmPassword) return 'Passwords do not match.';
+  return null;
+}
+
 /** The first problem with the sign-up form, or null when it can be submitted. */
 export function validateSignUp(fields: SignUpFields): string | null {
   const name = fields.displayName.trim();
@@ -23,9 +35,5 @@ export function validateSignUp(fields: SignUpFields): string | null {
   }
   const emailProblem = validateEmail(fields.email);
   if (emailProblem) return emailProblem;
-  if (fields.password.length < MIN_PASSWORD_LENGTH) {
-    return `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
-  }
-  if (fields.password !== fields.confirmPassword) return 'Passwords do not match.';
-  return null;
+  return validateNewPassword(fields);
 }

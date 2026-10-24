@@ -1,9 +1,11 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
-import { useColorScheme } from 'react-native';
+import { useEffect, useState } from 'react';
+import { StyleSheet, useColorScheme } from 'react-native';
 
 import { MembershipsError } from '@/components/league/MembershipsError';
+import { ThemedView } from '@/components/themed-view';
+import { LoadingState } from '@/components/ui';
 import { AuthProvider, useSession } from '@/lib/auth';
 import { LeagueProvider, useLeague } from '@/lib/league-context';
 import { AppQueryClientProvider } from '@/lib/query-client';
@@ -28,16 +30,21 @@ export default function RootLayout() {
 }
 
 function RootNavigator() {
-  const { session, loading: authLoading } = useSession();
+  const { session, loading: authLoading, passwordRecovery } = useSession();
   const { activeLeague, loading: membershipsLoading, error } = useLeague();
 
   const gate = routeGate({
     authLoading,
     signedIn: !!session,
+    passwordRecovery: !!passwordRecovery,
     membershipsLoading,
     membershipsError: !!error,
     hasActiveLeague: !!activeLeague,
   });
+
+  // Once something other than 'loading' has shown, the splash screen is gone for good.
+  const [splashGone, setSplashGone] = useState(false);
+  if (gate !== 'loading' && !splashGone) setSplashGone(true);
 
   useEffect(() => {
     if (gate !== 'loading') {
@@ -46,8 +53,15 @@ function RootNavigator() {
   }, [gate]);
 
   // Keep the splash screen up until the stored session and the user's leagues are resolved, so
-  // nobody sees a flash of the wrong screen (or of tabs that have no league to show).
-  if (gate === 'loading') return null;
+  // nobody sees a flash of the wrong screen (or of tabs that have no league to show). Loading
+  // again later (a Retry on the memberships error, a sign-in) shows a spinner, never a blank.
+  if (gate === 'loading') {
+    return splashGone ? (
+      <ThemedView style={styles.fill}>
+        <LoadingState />
+      </ThemedView>
+    ) : null;
+  }
 
   // Never route silently when the leagues could not be loaded.
   if (gate === 'error') return <MembershipsError />;
@@ -64,6 +78,9 @@ function RootNavigator() {
       <Stack.Protected guard={gate === 'onboarding'}>
         <Stack.Screen name="onboarding" />
       </Stack.Protected>
+      <Stack.Protected guard={gate === 'recovery'}>
+        <Stack.Screen name="reset-password" />
+      </Stack.Protected>
       <Stack.Protected guard={gate === 'signed-out'}>
         <Stack.Screen name="(auth)/sign-in" />
         <Stack.Screen name="(auth)/sign-up" />
@@ -72,3 +89,5 @@ function RootNavigator() {
     </Stack>
   );
 }
+
+const styles = StyleSheet.create({ fill: { flex: 1 } });

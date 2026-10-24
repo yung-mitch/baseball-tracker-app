@@ -1,13 +1,18 @@
 /** Which part of the app the root layout shows. Pure so it can be tested without a navigator. */
-export type RouteGate = 'loading' | 'signed-out' | 'error' | 'onboarding' | 'app';
+export type RouteGate = 'loading' | 'signed-out' | 'recovery' | 'error' | 'onboarding' | 'app';
 
 export function routeGate(state: {
   authLoading: boolean;
   signedIn: boolean;
+  /** A password-reset link is being handled (see PasswordRecovery in src/lib/auth.tsx). */
+  passwordRecovery: boolean;
   membershipsLoading: boolean;
   membershipsError: boolean;
   hasActiveLeague: boolean;
 }): RouteGate {
+  // A reset link wins over everything else: it signs the user in with a recovery session, and
+  // neither onboarding nor the tabs may take over before the new password is chosen.
+  if (state.passwordRecovery) return 'recovery';
   if (state.authLoading) return 'loading';
   if (!state.signedIn) return 'signed-out';
   if (state.membershipsLoading) return 'loading';

@@ -53,10 +53,10 @@ const league = { id: 'L1', name: 'League', role: 'viewer', teams: [] };
 const signedIn = { session: { user: { id: 'u1' } }, loading: false };
 
 function setState(
-  session: { session: unknown; loading: boolean },
+  session: { session: unknown; loading: boolean; passwordRecovery?: unknown },
   leagueState: { activeLeague?: unknown; loading?: boolean; error?: Error | null }
 ) {
-  (useSession as jest.Mock).mockReturnValue(session);
+  (useSession as jest.Mock).mockReturnValue({ passwordRecovery: null, ...session });
   (useLeague as jest.Mock).mockReturnValue({
     activeLeague: null,
     loading: false,
@@ -122,5 +122,38 @@ describe('root layout gate', () => {
     expect(texts(ui)).toEqual(['memberships-error']);
     expect(mockHide).toHaveBeenCalled();
   });
-});
 
+  it('shows only the reset-password screen while a reset link is handled', async () => {
+    for (const session of [signedIn, { session: null, loading: false }, { session: null, loading: true }]) {
+      setState({ ...session, passwordRecovery: { status: 'verifying' } }, { activeLeague: league });
+      const ui = await render(<RootLayout />);
+      expect(texts(ui)).toEqual(['screen:reset-password']);
+      await ui.unmount();
+    }
+    expect(mockHide).toHaveBeenCalled();
+  });
+
+  it('does not let onboarding swallow a reset of a user with no league', async () => {
+    setState({ ...signedIn, passwordRecovery: { status: 'ready' } }, {});
+    const ui = await render(<RootLayout />);
+    expect(texts(ui)).toEqual(['screen:reset-password']);
+  });
+
+  it('shows a spinner, not a blank screen, when loading again after the splash is gone', async () => {
+    setState(signedIn, { error: new Error('boom') });
+    const ui = await render(<RootLayout />);
+    expect(texts(ui)).toEqual(['memberships-error']);
+
+    // Retry puts the memberships query back to pending.
+    setState(signedIn, { loading: true });
+    await ui.rerender(<RootLayout />);
+    expect(texts(ui)).toEqual([]);
+    expect(ui.getByLabelText('Loading')).toBeTruthy();
+  });
+
+  it('keeps the first load blank (the splash screen covers it)', async () => {
+    setState(signedIn, { loading: true });
+    const ui = await render(<RootLayout />);
+    expect(ui.queryByLabelText('Loading')).toBeNull();
+  });
+});

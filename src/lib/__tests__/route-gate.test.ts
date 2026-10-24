@@ -3,6 +3,7 @@ import { routeGate } from '@/lib/route-gate';
 const base = {
   authLoading: false,
   signedIn: true,
+  passwordRecovery: false,
   membershipsLoading: false,
   membershipsError: false,
   hasActiveLeague: true,
@@ -29,5 +30,12 @@ describe('routeGate', () => {
   });
   it('keeps the app up when a refresh fails but a league is already loaded', () => {
     expect(routeGate({ ...base, membershipsError: true })).toBe('app');
+  });
+  it('shows the reset screen while a reset link is handled, signed in or not', () => {
+    expect(routeGate({ ...base, passwordRecovery: true })).toBe('recovery');
+    expect(routeGate({ ...base, passwordRecovery: true, signedIn: false })).toBe('recovery');
+    expect(routeGate({ ...base, passwordRecovery: true, authLoading: true })).toBe('recovery');
+    expect(routeGate({ ...base, passwordRecovery: true, hasActiveLeague: false })).toBe('recovery');
+    expect(routeGate({ ...base, passwordRecovery: true, membershipsLoading: true })).toBe('recovery');
   });
 });
