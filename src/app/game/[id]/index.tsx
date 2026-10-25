@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { BattingOrderList } from '@/components/BattingOrderList';
 import { CountBadge } from '@/components/CountBadge';
 import { Diamond } from '@/components/Diamond';
+import { GameScheduleActions } from '@/components/GameScheduleActions';
 import { Scoreboard } from '@/components/Scoreboard';
 import { OTHER_LEAGUE_BODY, OTHER_LEAGUE_TITLE, ViewOnlyBadge } from '@/components/role-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -99,9 +100,14 @@ function Overview({
   // Scoring controls are for league staff and the scoring team's staff; the DB enforces it too.
   // A game of another league (a deep link, or a screen left open across a league switch) is
   // read-only: canScoreGame refuses it, and a note says why.
-  const canScore = usePermissions().canScoreGame(teams);
+  const { canScoreGame, canManageLeague } = usePermissions();
+  const canScore = canScoreGame(teams);
   const { activeLeague } = useLeague();
   const otherLeague = activeLeague !== null && teams.leagueId !== activeLeague.id;
+  // The schedule and status actions are league staff's, and only for a game of the active league.
+  const schedule = (
+    <GameScheduleActions gameId={gameId} game={teams} canManage={canManageLeague && !otherLeague} />
+  );
 
   if (state.status === 'scheduled') {
     return (
@@ -113,6 +119,7 @@ function Overview({
           {teams.awayName} at {teams.homeName} was set up but has not been started, so there is
           nothing to score yet.
         </ThemedText>
+        {schedule}
       </View>
     );
   }
@@ -206,6 +213,8 @@ function Overview({
           <SecondaryButton label="Substitutions" onPress={() => open('substitutions')} />
         ) : null}
       </View>
+
+      {schedule}
 
       {live && canScore ? (
         <View style={styles.endGame}>

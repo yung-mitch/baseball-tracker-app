@@ -1,11 +1,13 @@
-import { fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 
 import GameOverviewScreen from '@/app/game/[id]';
-import { confirmDestructive } from '@/lib/confirm';
+import { confirmAction, confirmDestructive } from '@/lib/confirm';
 import { useEndGame, useGameState, useGameTeams, usePlayerMap } from '@/lib/game-api';
 import type { GameState } from '@/lib/game-state';
 import { OTHER_LEAGUE_TITLE } from '@/components/role-ui';
+import { useLeagueDetails } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
+import { useSetGameStatus } from '@/lib/schedule-api';
 import { leagueContext, type PersonaName } from '@/test/personas';
 
 const mockPush = jest.fn();
@@ -18,7 +20,9 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
-jest.mock('@/lib/confirm', () => ({ confirmDestructive: jest.fn() }));
+jest.mock('@/lib/confirm', () => ({ confirmDestructive: jest.fn(), confirmAction: jest.fn() }));
+jest.mock('@/lib/league-api', () => ({ useLeagueDetails: jest.fn() }));
+jest.mock('@/lib/schedule-api', () => ({ useSetGameStatus: jest.fn() }));
 jest.mock('@/lib/game-api', () => ({
   useGameState: jest.fn(),
   useGameTeams: jest.fn(),
@@ -32,6 +36,8 @@ const mocked = {
   players: usePlayerMap as jest.Mock,
   endGame: useEndGame as jest.Mock,
   confirm: confirmDestructive as jest.Mock,
+  confirmAction: confirmAction as jest.Mock,
+  setStatus: useSetGameStatus as jest.Mock,
 };
 
 const LIVE: GameState = {
@@ -62,11 +68,13 @@ const LIVE: GameState = {
 };
 
 const mutate = jest.fn();
+const setStatus = jest.fn();
 
 function setup(
   state: Partial<GameState>,
   persona: PersonaName = 'commissioner',
-  gameLeagueId = 'L'
+  gameLeagueId = 'L',
+  game: Record<string, unknown> = {}
 ) {
   (useLeague as jest.Mock).mockReturnValue(leagueContext(persona));
   mocked.state.mockReturnValue({ isPending: false, isError: false, data: { ...LIVE, ...state } });
@@ -82,6 +90,12 @@ function setup(
       awayName: 'Tigers',
       homeTeam: { name: 'Bears', abbreviation: 'BEA', primaryColor: '#6B4423', secondaryColor: null },
       awayTeam: { name: 'Tigers', abbreviation: null, primaryColor: null, secondaryColor: null },
+      seasonId: 's1',
+      status: state.status ?? LIVE.status,
+      scheduledAt: '2026-03-09T00:00:00+00:00',
+      venue: 'Memorial Field',
+      forfeitWinnerTeamId: null,
+      ...game,
     },
   });
   mocked.players.mockReturnValue({
@@ -93,6 +107,12 @@ function setup(
     ]),
   });
   mocked.endGame.mockReturnValue({ mutate, isPending: false, isError: false, error: null });
+  mocked.setStatus.mockReturnValue({ mutate: setStatus, isPending: false, isError: false, error: null });
+  (useLeagueDetails as jest.Mock).mockReturnValue({
+    isPending: false,
+    isError: false,
+    data: { id: 'L', name: 'Sunday League', timezone: 'America/Chicago' },
+  });
 }
 
 beforeEach(() => {
@@ -325,4 +345,172 @@ describe('GameOverviewScreen role gate', () => {
 
     expect(queryByText(OTHER_LEAGUE_TITLE)).toBeNull();
   });
+});
+
+describe('GameOverviewScreen schedule and status actions', () => {
+  const NOT_STARTED: Partial<GameState> = {
+    status: 'scheduled',
+    inning: null,
+    half: null,
+    outs: 0,
+    balls: 0,
+    strikes: 0,
+    linescore: [],
+    score: { home: 0, away: 0 },
+    runners: { first: null, second: null, third: null },
+    batting_team_id: null,
+    fielding_team_id: null,
+    batter: null,
+    on_deck: null,
+    in_hole: null,
+  };
+  const ACTION_LABELS = ['Edit schedule', 'Postpone', 'Cancel game', 'Forfeit', 'Restore', 'Reschedule', 'Reopen game'];
+  const shown = (ui: Awaited<ReturnType<typeof render>>) => ACTION_LABELS.filter((l) => ui.queryByLabelText(l));
+
+  it("shows everyone when and where, in the league's time zone", async () => {
+    setup(NOT_STARTED, 'viewer');
+    const ui = await render(<GameOverviewScreen />);
+    expect(ui.getByText('Sun, Mar 8, 2026 · 7:00 PM · Memorial Field')).toBeTruthy();
+  });
+
+  it.each([
+    ['scheduled', ['Edit schedule', 'Postpone', 'Cancel game', 'Forfeit']],
+    ['postponed', ['Edit schedule', 'Cancel game', 'Reschedule']],
+    ['cancelled', ['Edit schedule', 'Restore']],
+    ['forfeited', ['Edit schedule']],
+    ['final', ['Edit schedule', 'Reopen game']],
+    ['in_progress', ['Edit schedule']],
+  ])('offers league staff the actions for a %s game', async (status, labels) => {
+    setup(
+      status === 'in_progress' ? {} : { ...NOT_STARTED, status: status as GameState['status'] },
+      'leagueAdmin',
+      'L',
+      status === 'forfeited' ? { forfeitWinnerTeamId: 'away' } : {}
+    );
+    const ui = await render(<GameOverviewScreen />);
+    expect(shown(ui)).toEqual(labels);
+  });
+
+  const NON_STAFF_CASES = (['viewer', 'homeTeamAdmin', 'awayManager'] as const).flatMap((persona) =>
+    (['scheduled', 'postponed', 'cancelled', 'final'] as const).map((status) => [persona, status] as const)
+  );
+  it.each(NON_STAFF_CASES)('offers a %s no status actions on a %s game', async (persona, status) => {
+    setup({ ...NOT_STARTED, status }, persona);
+    const ui = await render(<GameOverviewScreen />);
+    expect(shown(ui)).toEqual([]);
+  });
+
+  it('offers no actions on a game of another league', async () => {
+    setup(NOT_STARTED, 'commissioner', 'other-league');
+    const ui = await render(<GameOverviewScreen />);
+    expect(shown(ui)).toEqual([]);
+  });
+
+  it('opens the edit screen inside the game, and the reschedule one', async () => {
+    setup({ ...NOT_STARTED, status: 'postponed' });
+    const ui = await render(<GameOverviewScreen />);
+    await fireEvent.press(ui.getByLabelText('Edit schedule'));
+    expect(mockPush).toHaveBeenCalledWith('/game/g1/schedule');
+    await fireEvent.press(ui.getByLabelText('Reschedule'));
+    expect(mockPush).toHaveBeenCalledWith('/game/g1/schedule?reschedule=1');
+  });
+
+  it('postpones after a confirmation', async () => {
+    setup(NOT_STARTED);
+    const ui = await render(<GameOverviewScreen />);
+    await fireEvent.press(ui.getByLabelText('Postpone'));
+    expect(setStatus).not.toHaveBeenCalled();
+    (mocked.confirmAction.mock.calls[0][1] as () => void)();
+    expect(setStatus).toHaveBeenCalledWith({ gameId: 'g1', status: 'postponed', from: 'scheduled' });
+  });
+
+  it('cancels after a destructive confirmation', async () => {
+    setup(NOT_STARTED);
+    const ui = await render(<GameOverviewScreen />);
+    await fireEvent.press(ui.getByLabelText('Cancel game'));
+    expect(mocked.confirm.mock.calls[0][0]).toMatchObject({ title: 'Cancel this game?' });
+    (mocked.confirm.mock.calls[0][1] as () => void)();
+    expect(setStatus).toHaveBeenCalledWith({ gameId: 'g1', status: 'cancelled', from: 'scheduled' });
+  });
+
+  it('requires picking the winner before a forfeit', async () => {
+    setup(NOT_STARTED);
+    const ui = await render(<GameOverviewScreen />);
+
+    await fireEvent.press(ui.getByLabelText('Forfeit'));
+    expect(mocked.confirm).not.toHaveBeenCalled();
+    expect(ui.getByText('Who wins by forfeit?')).toBeTruthy();
+    await fireEvent.press(ui.getByLabelText('Tigers win'));
+    expect(mocked.confirm.mock.calls[0][0]).toMatchObject({ title: 'Forfeit this game?' });
+    expect(mocked.confirm.mock.calls[0][0].message).toMatch(/Tigers win by forfeit/);
+    // The confirmation closes the winner picker (a state update), so run it inside act().
+    await act(async () => (mocked.confirm.mock.calls[0][1] as () => void)());
+    expect(setStatus).toHaveBeenCalledWith({
+      gameId: 'g1',
+      status: 'forfeited',
+      forfeitWinnerTeamId: 'away',
+      from: 'scheduled',
+    });
+  });
+
+  it('lets the forfeit picker be closed without forfeiting', async () => {
+    setup(NOT_STARTED);
+    const ui = await render(<GameOverviewScreen />);
+    await fireEvent.press(ui.getByLabelText('Forfeit'));
+    await fireEvent.press(ui.getByLabelText('Keep the game'));
+    expect(ui.queryByText('Who wins by forfeit?')).toBeNull();
+    expect(setStatus).not.toHaveBeenCalled();
+  });
+
+  it('restores a cancelled game after a confirmation', async () => {
+    setup({ ...NOT_STARTED, status: 'cancelled' });
+    const ui = await render(<GameOverviewScreen />);
+    await fireEvent.press(ui.getByLabelText('Restore'));
+    (mocked.confirmAction.mock.calls[0][1] as () => void)();
+    expect(setStatus).toHaveBeenCalledWith({ gameId: 'g1', status: 'scheduled', from: 'cancelled' });
+  });
+
+  it('reopens a final game only after a confirmation', async () => {
+    setup({ status: 'final' });
+    const ui = await render(<GameOverviewScreen />);
+    await fireEvent.press(ui.getByLabelText('Reopen game'));
+    expect(mocked.confirmAction.mock.calls[0][0]).toMatchObject({ title: 'Reopen this game?' });
+    expect(setStatus).not.toHaveBeenCalled();
+    (mocked.confirmAction.mock.calls[0][1] as () => void)();
+    expect(setStatus).toHaveBeenCalledWith({ gameId: 'g1', status: 'in_progress', from: 'final' });
+  });
+
+  it('names the winner of a forfeited game', async () => {
+    setup({ ...NOT_STARTED, status: 'forfeited' }, 'viewer', 'L', { forfeitWinnerTeamId: 'away' });
+    const ui = await render(<GameOverviewScreen />);
+    expect(ui.getByText('Tigers win by forfeit.')).toBeTruthy();
+  });
+
+  it('shows a refused status change as friendly text', async () => {
+    setup(NOT_STARTED);
+    mocked.setStatus.mockReturnValue({
+      mutate: setStatus,
+      isPending: false,
+      isError: true,
+      error: { code: '23514', message: 'a game cannot move from cancelled to postponed' },
+    });
+    const ui = await render(<GameOverviewScreen />);
+    expect(
+      ui.getByText("That change isn't possible any more: the game's status has changed. Refresh and try again.")
+    ).toBeTruthy();
+    expect(ui.queryByText(/cannot move from/)).toBeNull();
+  });
+});
+
+it("leaves out the time, not the actions, when this device can't use the league's zone", async () => {
+  setup({ status: 'final' }, 'commissioner');
+  (useLeagueDetails as jest.Mock).mockReturnValue({
+    isPending: false,
+    isError: false,
+    data: { id: 'L', name: 'Sunday League', timezone: 'Mars/Olympus' },
+  });
+  const ui = await render(<GameOverviewScreen />);
+  expect(ui.queryByText(/7:00 PM/)).toBeNull();
+  expect(ui.getByText('Memorial Field')).toBeTruthy();
+  expect(ui.getByLabelText('Reopen game')).toBeTruthy();
 });

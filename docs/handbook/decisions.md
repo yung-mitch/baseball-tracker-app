@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-24 against 946b50d
+Last verified: 2026-10-24 against 8fb87fa
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -348,6 +348,56 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 - With no active entry there is nothing to transfer; `useAddToRoster` already covers putting a player on a team. A season-by-season button also lets staff correct a past season, which a current-season-only action could not.
 
 **Trade-off:** the error mapper reads the RPC's English wording, so rewording a message in the migration would drop that case back to the generic text. Both sides are pinned: `roster.test.ts` pins the phrases the app matches, and `supabase/tests/16_phase3_league_ops_test.sql` asserts the exact message of each `transfer_player` refusal with `throws_ok`, so a reworded migration fails a database test. Changing a message means changing both. A player with only an inactive entry in a season cannot be transferred from the app: staff reactivate the entry on the team screen or add them to the new team.
+
+### D-37 · Game dates and times are typed as text, in the league's time zone
+*2026-10-24 · Active (native pickers: Revisit in Phase 6)*
+**Decision:**
+- The schedule form takes the date as `YYYY-MM-DD` and the time as `HH:MM` on a 24-hour clock, in plain text fields with inline checks (`validateScheduleInput`). A one-digit hour (`7:05`) is accepted and stored as `07:05`. There is no native date or time picker yet; that is a later polish item.
+- Both are read in the league's time zone (`leagues.timezone`, from `useLeagueDetails`), never the device's, and stored as one UTC instant in `games.scheduled_at`. The form says which zone it means.
+- The zone comes from the league row (`['league', L]`), not from `my_memberships`, which stays as it is.
+
+**Why:**
+- A text field behaves the same on iOS, Android and the web, and needs no new dependency. The pickers differ per platform (the web has none built in), and every one of them works in the device's zone, which is the wrong zone for a league scheduled from elsewhere.
+- The league row is already loaded and cached by the League settings screen; adding the zone to `my_memberships` would change an RPC every screen depends on for one field.
+
+**Trade-off:** typing a date is slower than picking one, and a 12-hour habit ("7pm") is refused with a message rather than understood. The form opens on today's date in the league's zone to save typing.
+
+### D-38 · Daylight-saving gaps move forward; overlaps take the earlier time
+*2026-10-24 · Active*
+**Decision:**
+- `toUtcIso(date, time, zone)` and `fromUtcIso(iso, zone)` (`src/lib/schedule.ts`) convert with `Intl.DateTimeFormat` and an explicit `timeZone`, with no date library.
+- A local time that does not exist (the spring-forward gap, 02:30 in Chicago on 2026-03-08) moves forward to the first valid minute, the moment the clocks change (03:00). A local time that happens twice (the fall-back overlap, 01:30 in Chicago on 2026-11-01) takes the earlier instant (01:30 daylight time).
+- The functions use `formatToParts` where the engine has it and otherwise read the digits of `format` in the `en-US` layout, so they work on engines with partial `Intl` support. They read only the zone they are given.
+- The tests run with the process zone set to `Asia/Tokyo` (`jest.timezone-env.js`), so a conversion that leaned on the device's zone would fail them.
+
+**Why:**
+- Youth games are not scheduled at 2 a.m., so either rule only matters for a typo; these two are what most calendar software does. Neither refuses a time, and in the overlap the game keeps the first of the two moments the clock shows that time.
+- A date library would add weight to the bundle for two functions; `Intl.DateTimeFormat` ships with Hermes, browsers and Node (whether Hermes honours every zone is a device check, below).
+- Hermes documents `format` and `resolvedOptions` for `Intl.DateTimeFormat` but does not list `formatToParts`, so the fallback keeps the conversion working if a build lacks it.
+
+**Trade-off:**
+- A gap time is saved as a different time than was typed (03:00 for 02:30), without a warning; the overview then shows 03:00.
+- The fallback relies on the `en-US` digit order (month, day, year, hour, minute). A device whose `Intl` data formats `en-US` differently would break it; the manual checklist on the [Testing](testing.md) page checks a real device.
+- Whether Hermes on each platform honours `timeZone` for every IANA name is checked by hand, not in CI.
+
+### D-39 · Status actions mirror the transition table; Edit is offered on every status
+*2026-10-24 · Active*
+**Decision:**
+- `allowedStatusActions(game, perms)` offers league staff, per status: scheduled: edit, postpone, cancel, forfeit; postponed: edit, reschedule, cancel; cancelled: edit, restore; final: edit, reopen (with a confirmation); in progress, suspended and forfeited: edit. Everyone else gets nothing. A unit test walks every status for staff and non-staff and checks every offered move against a hand copy of the table in `games_update_guard`.
+- Suspend and resume (in progress ↔ suspended) are not offered: they belong with the Phase 4 scoring tools. Starting and ending stay with the scoring RPCs.
+- Edit is on every status, because `games_update_guard` lets staff change any column while the status stays the same. Before a game is under way (scheduled, postponed: `canChangeTeams`) the form changes the teams, scoring team and season too; afterwards it corrects only the date, time and venue.
+- A forfeit opens a "Who wins by forfeit?" choice of the two teams before its confirmation, and sends the winner in the same update as the status. Cancel and forfeit use the destructive confirmation; postpone, restore and reopen the ordinary one.
+- Every status update and edit is filtered on the status the screen showed (`.eq('status', from)`), so a game changed on another device matches no row and the app says so instead of writing over it.
+- The edit screen lives at `/game/<id>/schedule` (in the game's own stack, so Back returns to the overview) and at `/games/schedule-game?gameId=`. Both routes render one component, `ScheduleGameScreen`.
+
+**Why:**
+- The UI never offers a move the database refuses (Review focus 5), and the test fails if either side changes alone.
+- Once a game has events, lineups or a forfeit winner, they belong to its teams; changing the teams afterwards would orphan them, so the form doesn't offer it, although the database would allow it.
+- Pushing a route of the Games tab's stack from the game's stack would leave Back somewhere unexpected.
+
+**Trade-off:**
+- Changing the teams of a scheduled game whose lineups are already saved leaves those lineup rows on the old teams; the lineup screens (Task 9) must handle or prevent it.
+- Staff cannot suspend a game from the app yet.
 
 ## Sources
 

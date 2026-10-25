@@ -1,6 +1,6 @@
 # Data model
 
-Last verified: 2026-10-24 against 946b50d
+Last verified: 2026-10-24 against 8fb87fa
 
 This page explains the MLLB database as it is **now**, after every migration in `supabase/migrations/` has run. Later migrations often redefine objects from earlier ones (for example, Phase 1 removed the `owner_id` column everywhere and recreated the stats views). This page describes the end result, not the history. For the history, see [Migration history](#migration-history).
 
@@ -111,7 +111,7 @@ erDiagram
 
 | Table | Purpose | Key columns | Relationships | Notable rules |
 |---|---|---|---|---|
-| `games` | One scheduled or played game. | `league_id`, `season_id` (required), `home_team_id`, `away_team_id`, `scorer_team_id`, `scheduled_at`, `venue`, `status` (`scheduled`, `in_progress`, `final`, `suspended`, `forfeited`, `postponed`, `cancelled`), `forfeit_winner_team_id`, `ruleset_snapshot` (JSON copy of the rules at creation; default `{}`), `created_by`, `deleted_at` | Season and both teams via composite FKs to the same league; parent of every game table | Home and away must differ. `scorer_team_id` must be the home or away team; trigger `games_default_scorer_team` fills it with the home team when not given. `forfeit_winner_team_id` is set exactly when the status is `forfeited` (`games_forfeit_winner_iff_forfeited`) and must be the home or away team (`games_forfeit_winner_in_game`). Trigger `games_snapshot_ruleset` fills an empty or missing `ruleset_snapshot` from the league's current ruleset on insert. `games_update_guard` enforces the [status transitions](#game-status-transitions); a scorer who is not league staff may change only `status`, and only `scheduled` to `in_progress` or `in_progress` to `final`. `archived_season_guard`: no game may be added to, or moved into, an archived season. |
+| `games` | One scheduled or played game. | `league_id`, `season_id` (required), `home_team_id`, `away_team_id`, `scorer_team_id`, `scheduled_at`, `venue`, `status` (`scheduled`, `in_progress`, `final`, `suspended`, `forfeited`, `postponed`, `cancelled`), `forfeit_winner_team_id`, `ruleset_snapshot` (JSON copy of the rules at creation; default `{}`), `created_by`, `deleted_at` | Season and both teams via composite FKs to the same league; parent of every game table | Home and away must differ. `scorer_team_id` must be the home or away team; trigger `games_default_scorer_team` fills it with the home team when not given. `forfeit_winner_team_id` is set exactly when the status is `forfeited` (`games_forfeit_winner_iff_forfeited`) and must be the home or away team (`games_forfeit_winner_in_game`). Trigger `games_snapshot_ruleset` fills an empty or missing `ruleset_snapshot` from the league's current ruleset on insert. `games_update_guard` enforces the [status transitions](#game-status-transitions); a scorer who is not league staff may change only `status`, and only `scheduled` to `in_progress` or `in_progress` to `final`. `archived_season_guard`: no game may be added to, or moved into, an archived season. CHECK `games_venue_length` (`23514`, every writer): `venue` null or 1 to 80 characters after trimming spaces, tabs and line breaks; the app stores a blank venue as null, so `''` is refused. League staff schedule and edit games on the app's schedule screen, and move them with the status actions on the game's page (postpone, cancel, forfeit, restore, reschedule, reopen). |
 | `lineup_slots` | The **starting** lineup of each team. The lineup later in the game is this replayed through `substitutions` (see `_lineup`). | `game_id`, `team_id`, `batting_order` (no upper bound, for continuous batting orders), `player_id`, `fielding_position` | `games`, `teams`, `players` | Unique `(game_id, team_id, batting_order)`. `lineup_slots_team_in_game`: the team must be the game's home or away team. `lineup_slots_player_same_league`: the player must be in the game's league. The only table with a client DELETE grant. Writable only while the game is `scheduled` (so never for a postponed, cancelled or forfeited game). `save_lineup` replaces one team's lineup in one call. |
 | `half_innings` | The top or bottom of one inning. | `game_id`, `inning_number`, `half` (`top`, `bottom`), `batting_team_id`, `fielding_team_id` | `games`; events, plate appearances | Unique `(game_id, inning_number, half)`. `half_innings_teams_in_game`: batting and fielding teams must be the game's two teams, one each. Created by `start_game` and when three outs are made; never deleted (an undone inning's row stays and is reused). |
 
@@ -198,7 +198,7 @@ All views are `security_invoker = true`, so the reader's row-level security appl
 | `P0002` | Not found. A scoring RPC also returns this to a league member who may read the game but not score it. |
 | `55000` | Wrong state (game not started or already final, no pitcher or batter, a lineup for a game that is not scheduled, an archived season, or "a league must keep at least one commissioner"). |
 | `02000` | `undo_last` with nothing to undo. |
-| `23514` | A check or integrity trigger refused the row (same league, team in game, append-only, forfeit winner, a ruleset, team or coaching staff value), or league staff tried a status move outside the [transition table](#game-status-transitions). |
+| `23514` | A check or integrity trigger refused the row (same league, team in game, append-only, forfeit winner, a game venue, a ruleset, team or coaching staff value), or league staff tried a status move outside the [transition table](#game-status-transitions). |
 
 ### Scoring
 
@@ -416,6 +416,7 @@ Migrations run in file-name order. Each file is applied once; later files change
 | `20261025000400_ruleset_rules.sql` | The rules editor's checks on `rulesets`: CHECKs `rulesets_mercy_valid`, `rulesets_mercy_run_differential_range` and `rulesets_max_pitches_range`, and the `rulesets_rest_rules_guard` trigger for the rest-day ladder (all `23514`), with a sweep that fails the migration if an existing row has a bad ladder. |
 | `20261025000500_team_details_checks.sql` | The team editor's and coaching staff editor's checks (all `23514`): `teams_name_length`, `teams_short_name_length`, `teams_abbreviation_format`; `team_staff_name_length`, `team_staff_title_length`, `team_staff_email_format`, `team_staff_phone_format`. |
 | `20261025000600_player_roster_checks.sql` | The player and roster entry editors' checks (all `23514`): `players_first_name_length`, `players_last_name_length` (1 to 40 after trimming) and `roster_entries_jersey_number_format` (null or 1 to 3 digits). The existing position, bats and throws checks are kept; no rights change. |
+| `20261025000700_game_venue_check.sql` | The schedule form's check on `games`: `games_venue_length` (null or 1 to 80 characters after trimming, `23514`). No rights change. |
 
 ## How to change the schema
 
@@ -428,7 +429,7 @@ Migrations run in file-name order. Each file is applied once; later files change
 
 ## Sources
 
-- `supabase/migrations/` (all 22 files listed above): the authority for everything on this page
+- `supabase/migrations/` (all 23 files listed above): the authority for everything on this page
 - `supabase/seed.sql`: demo data and logins
 - `supabase/tests/`: pgTAP tests for each migration
 - `src/lib/database.types.ts`: generated types

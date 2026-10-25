@@ -315,6 +315,11 @@ describe('fetchGameTeams', () => {
           home_team_id: 'h',
           away_team_id: 'a',
           scorer_team_id: 'h',
+          season_id: 's1',
+          status: 'forfeited',
+          scheduled_at: '2026-03-09T00:00:00+00:00',
+          venue: 'Memorial Field',
+          forfeit_winner_team_id: 'a',
           home: { name: 'Home', abbreviation: 'HOM', primary_color: '#8B1E3F', secondary_color: '#F2C14E' },
           away: { name: 'Away', abbreviation: null, primary_color: null, secondary_color: null },
         },
@@ -332,8 +337,15 @@ describe('fetchGameTeams', () => {
       awayName: 'Away',
       homeTeam: { name: 'Home', abbreviation: 'HOM', primaryColor: '#8B1E3F', secondaryColor: '#F2C14E' },
       awayTeam: { name: 'Away', abbreviation: null, primaryColor: null, secondaryColor: null },
+      seasonId: 's1',
+      status: 'forfeited',
+      scheduledAt: '2026-03-09T00:00:00+00:00',
+      venue: 'Memorial Field',
+      forfeitWinnerTeamId: 'a',
     });
-    expect(c.select).toHaveBeenCalledWith(expect.stringContaining('scorer_team_id'));
+    expect(c.select).toHaveBeenCalledWith(
+      expect.stringContaining('scorer_team_id, season_id, status, scheduled_at, venue, forfeit_winner_team_id')
+    );
     expect(c.select).toHaveBeenCalledWith(
       expect.stringContaining('away:teams!games_away_team_id_fkey(name, abbreviation, primary_color, secondary_color)')
     );

@@ -23,6 +23,11 @@ export type GameListItem = {
   /** Names, abbreviations and colours, for the team badges. */
   homeTeam: TeamLook;
   awayTeam: TeamLook;
+  /** Where it is played; null when not set. */
+  venue: string | null;
+  /** The team that wins a forfeited game; null for every other status. */
+  forfeitWinnerTeamId: string | null;
+  seasonId: string;
 };
 
 export const STATUS_LABELS: Record<string, string> = {
@@ -58,7 +63,7 @@ export function useGames() {
       const { data, error } = await supabase
         .from('games')
         .select(
-          'id, status, scheduled_at, created_at, home_team_id, away_team_id, scorer_team_id, home:teams!games_home_team_id_fkey(name, abbreviation, primary_color, secondary_color), away:teams!games_away_team_id_fkey(name, abbreviation, primary_color, secondary_color)'
+          'id, status, scheduled_at, created_at, home_team_id, away_team_id, scorer_team_id, venue, forfeit_winner_team_id, season_id, home:teams!games_home_team_id_fkey(name, abbreviation, primary_color, secondary_color), away:teams!games_away_team_id_fkey(name, abbreviation, primary_color, secondary_color)'
         )
         .eq('league_id', leagueId ?? '')
         .is('deleted_at', null);
@@ -76,6 +81,9 @@ export function useGames() {
           awayName: g.away.name,
           homeTeam: teamLook(g.home),
           awayTeam: teamLook(g.away),
+          venue: g.venue,
+          forfeitWinnerTeamId: g.forfeit_winner_team_id,
+          seasonId: g.season_id,
         }))
       );
     },

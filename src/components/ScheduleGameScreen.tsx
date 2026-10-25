@@ -1,0 +1,359 @@
+import { Stack, useRouter, type Href } from 'expo-router';
+import { useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+
+import { NoAccess, OTHER_LEAGUE_BODY, OTHER_LEAGUE_TITLE } from '@/components/role-ui';
+import { TeamBadge } from '@/components/TeamBadge';
+import { ThemedText } from '@/components/themed-text';
+import {
+  ChipGroup,
+  EmptyState,
+  ErrorText,
+  FormScreen,
+  HeaderButton,
+  ListError,
+  LoadingState,
+  MIN_TOUCH,
+  PrimaryButton,
+  TextField,
+} from '@/components/ui';
+import { Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { useGameTeams, type GameTeams } from '@/lib/game-api';
+import { newId } from '@/lib/ids';
+import { useLeagueDetails } from '@/lib/league-api';
+import { useLeague } from '@/lib/league-context';
+import { usePermissions } from '@/lib/permissions';
+import { useTeams, type Team } from '@/lib/roster-api';
+import {
+  canChangeTeams,
+  fromUtcIso,
+  isUsableTimeZone,
+  MAX_VENUE_LENGTH,
+  scheduleErrorMessage,
+  unusableTimeZoneMessage,
+  validateScheduleInput,
+  type ScheduleInput,
+  type ScheduleInputErrors,
+} from '@/lib/schedule';
+import { useScheduleGame, useUpdateScheduledGame } from '@/lib/schedule-api';
+import { useSeasons } from '@/lib/seasons-api';
+
+/** The modal's Cancel button, on every state of the screen (a modal has no other way out on web). */
+function CancelHeader() {
+  const router = useRouter();
+  return (
+    <Stack.Screen options={{ headerLeft: () => <HeaderButton label="Cancel" onPress={() => router.back()} /> }} />
+  );
+}
+
+/** One team per chip, with its badge. Each chip is announced as "<label>: <team>". */
+function TeamPicker({
+  label,
+  teams,
+  value,
+  onChange,
+  error,
+}: {
+  label: string;
+  teams: readonly Pick<Team, 'id' | 'name' | 'abbreviation' | 'primaryColor'>[];
+  value: string;
+  onChange: (teamId: string) => void;
+  error?: string;
+}) {
+  const theme = useTheme();
+  return (
+    <View style={styles.field}>
+      <ThemedText type="smallBold">{label}</ThemedText>
+      <View style={styles.chips} accessibilityRole="radiogroup">
+        {teams.map((team) => {
+          const selected = team.id === value;
+          return (
+            <Pressable
+              key={team.id}
+              accessibilityRole="radio"
+              accessibilityLabel={`${label}: ${team.name}`}
+              accessibilityState={{ selected }}
+              onPress={() => onChange(team.id)}
+              style={({ pressed }) => [
+                styles.teamChip,
+                { backgroundColor: selected ? theme.backgroundSelected : theme.backgroundElement },
+                { borderColor: selected ? theme.accent : 'transparent' },
+                pressed && styles.pressed,
+              ]}>
+              <TeamBadge team={team} />
+              <ThemedText style={styles.teamName}>{team.name}</ThemedText>
+            </Pressable>
+          );
+        })}
+      </View>
+      {error ? <ErrorText>{error}</ErrorText> : null}
+    </View>
+  );
+}
+
+type Mode =
+  | { kind: 'create' }
+  | { kind: 'edit'; game: GameTeams & { id: string } }
+  | { kind: 'reschedule'; game: GameTeams & { id: string } };
+
+/** The form for a new game, an edit, or rescheduling a postponed game. */
+function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string; teams: Team[] }) {
+  const router = useRouter();
+  const seasons = useSeasons();
+  const schedule = useScheduleGame();
+  const update = useUpdateScheduledGame();
+  // One id per form, so pressing "Schedule game" again after a lost response cannot add a second game.
+  const [gameId] = useState(newId);
+
+  const game = mode.kind === 'create' ? null : mode.game;
+  const teamsEditable = game === null || canChangeTeams(game.status);
+  const local = game?.scheduledAt ? fromUtcIso(game.scheduledAt, timeZone) : null;
+
+  const [form, setForm] = useState<ScheduleInput>(() => ({
+    date: local?.date ?? fromUtcIso(new Date().toISOString(), timeZone).date,
+    time: local?.time ?? '',
+    homeTeamId: game?.homeTeamId ?? '',
+    awayTeamId: game?.awayTeamId ?? '',
+    scorerTeamId: game?.scorerTeamId ?? null,
+    venue: game?.venue ?? '',
+  }));
+  /** null: the game's season (an edit) or the league's current season (a new game). */
+  const [seasonPick, setSeasonPick] = useState<string | null>(null);
+  const [checked, setChecked] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const errors: ScheduleInputErrors = checked ? (validateScheduleInput(form).errors ?? {}) : {};
+  const edit = (patch: Partial<ScheduleInput>) => {
+    setSaveError(null);
+    setForm((f) => {
+      const next = { ...f, ...patch };
+      // The scorer must stay one of the two teams; otherwise it falls back to home.
+      if (next.scorerTeamId && next.scorerTeamId !== next.homeTeamId && next.scorerTeamId !== next.awayTeamId) {
+        next.scorerTeamId = null;
+      }
+      return next;
+    });
+  };
+
+  const liveSeasons = (seasons.data ?? []).filter((s) => !s.archivedAt);
+  const currentSeasonId = liveSeasons.find((s) => s.isCurrent)?.id ?? null;
+  const shownSeason = seasonPick ?? game?.seasonId ?? currentSeasonId;
+  const seasonNames = new Map(
+    (seasons.data ?? []).map((s) => [s.id, s.archivedAt ? `${s.name} (archived)` : s.name])
+  );
+  const seasonOptions = liveSeasons.map((s) => s.id);
+  // An edited game keeps its own season on offer even if it was archived since (leaving it there
+  // is allowed; moving a game into an archived season is not).
+  if (game && !seasonOptions.includes(game.seasonId)) seasonOptions.push(game.seasonId);
+
+  const scorerTeams = teams.filter((t) => t.id === form.homeTeamId || t.id === form.awayTeamId);
+  const pending = schedule.isPending || update.isPending;
+
+  async function onSave() {
+    setChecked(true);
+    setSaveError(null);
+    if (validateScheduleInput(form).errors || pending) return;
+    try {
+      if (game === null) {
+        await schedule.mutateAsync({ id: gameId, ...form, timeZone, seasonId: seasonPick });
+      } else {
+        await update.mutateAsync({
+          ...form,
+          gameId: game.id,
+          status: game.status,
+          timeZone,
+          seasonId: seasonPick ?? game.seasonId,
+          reschedule: mode.kind === 'reschedule',
+        });
+      }
+      router.back();
+    } catch (e) {
+      setSaveError(scheduleErrorMessage(e, 'Could not save the game.'));
+    }
+  }
+
+  const label = mode.kind === 'create' ? 'Schedule game' : mode.kind === 'reschedule' ? 'Reschedule' : 'Save';
+  const title = mode.kind === 'create' ? 'Schedule a game' : mode.kind === 'reschedule' ? 'Reschedule game' : 'Edit game';
+
+  return (
+    <FormScreen>
+      <Stack.Screen options={{ title }} />
+      {mode.kind === 'reschedule' ? (
+        <ThemedText themeColor="textSecondary">
+          Pick the new date and time. The game goes back on the schedule as Scheduled.
+        </ThemedText>
+      ) : null}
+      {teamsEditable ? (
+        <>
+          {seasonOptions.length > 0 ? (
+            <ChipGroup
+              label="Season"
+              options={seasonOptions}
+              value={shownSeason}
+              onChange={(id) => id && setSeasonPick(id)}
+              allowClear={false}
+              formatLabel={(id) => seasonNames.get(id) ?? 'This season'}
+            />
+          ) : null}
+          <TeamPicker
+            label="Home team"
+            teams={teams}
+            value={form.homeTeamId}
+            onChange={(homeTeamId) => edit({ homeTeamId })}
+            error={errors.homeTeamId}
+          />
+          <TeamPicker
+            label="Away team"
+            teams={teams}
+            value={form.awayTeamId}
+            onChange={(awayTeamId) => edit({ awayTeamId })}
+            error={errors.awayTeamId}
+          />
+          {scorerTeams.length === 2 ? (
+            <TeamPicker
+              label="Scoring team"
+              teams={scorerTeams}
+              value={form.scorerTeamId || form.homeTeamId}
+              onChange={(scorerTeamId) => edit({ scorerTeamId })}
+              error={errors.scorerTeamId}
+            />
+          ) : null}
+        </>
+      ) : game ? (
+        <View style={styles.field}>
+          <ThemedText type="smallBold">
+            {game.awayName} at {game.homeName}
+          </ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            The game is under way or over, so only its date, time and venue can be corrected.
+          </ThemedText>
+        </View>
+      ) : null}
+      <TextField
+        label="Date (YYYY-MM-DD)"
+        value={form.date}
+        onChangeText={(date) => edit({ date })}
+        placeholder="2027-04-01"
+        autoCorrect={false}
+        keyboardType="numbers-and-punctuation"
+        maxLength={10}
+        error={errors.date}
+      />
+      <TextField
+        label="Time (HH:MM, 24-hour)"
+        value={form.time}
+        onChangeText={(time) => edit({ time })}
+        placeholder="19:00"
+        autoCorrect={false}
+        keyboardType="numbers-and-punctuation"
+        maxLength={5}
+        error={errors.time}
+      />
+      <ThemedText type="small" themeColor="textSecondary">
+        In the league&apos;s time zone, {timeZone}.
+      </ThemedText>
+      <TextField
+        label="Venue (optional)"
+        value={form.venue}
+        onChangeText={(venue) => edit({ venue })}
+        placeholder="Memorial Field"
+        maxLength={MAX_VENUE_LENGTH}
+        error={errors.venue}
+      />
+      {saveError ? <ErrorText>{saveError}</ErrorText> : null}
+      <PrimaryButton label={label} loading={pending} onPress={() => void onSave()} />
+    </FormScreen>
+  );
+}
+
+/** Loads the game to edit or reschedule, and refuses one that this screen can't change. */
+function EditGame({ gameId, reschedule, timeZone, teams }: { gameId: string; reschedule: boolean; timeZone: string; teams: Team[] }) {
+  const game = useGameTeams(gameId);
+  const { activeLeague } = useLeague();
+  if (game.isPending) return <LoadingState />;
+  if (!game.data) return <ListError message="Couldn't load the game." onRetry={() => void game.refetch()} />;
+  if (activeLeague && game.data.leagueId !== activeLeague.id) {
+    return <EmptyState title={OTHER_LEAGUE_TITLE} body={OTHER_LEAGUE_BODY} />;
+  }
+  if (reschedule && game.data.status !== 'postponed') {
+    return (
+      <EmptyState
+        title="This game is no longer postponed"
+        body="Someone has changed it since. Go back to the game to see where it stands."
+      />
+    );
+  }
+  const data = { ...game.data, id: gameId };
+  return (
+    <ScheduleForm
+      mode={reschedule ? { kind: 'reschedule', game: data } : { kind: 'edit', game: data }}
+      timeZone={timeZone}
+      teams={teams}
+    />
+  );
+}
+
+/**
+ * Schedules a game, edits one (`gameId`), or reschedules a postponed one (`reschedule`). League
+ * staff only (`canManageLeague`, mirroring `games_insert` and `games_update_guard`); anyone else
+ * who lands here (a deep link) gets a notice. Dates and times are typed in the league's time zone
+ * as `YYYY-MM-DD` and `HH:MM` (D-37) and stored as UTC.
+ */
+export function ScheduleGameScreen({ gameId, reschedule = false }: { gameId?: string; reschedule?: boolean }) {
+  const { canManageLeague } = usePermissions();
+  const league = useLeagueDetails();
+  const teams = useTeams();
+
+  if (!canManageLeague) {
+    return (
+      <>
+        <CancelHeader />
+        <NoAccess
+          title="You can't schedule games"
+          body="Only league staff can schedule games and change their dates, times and venues."
+          backLabel="Back to games"
+          fallbackHref={'/games' as Href}
+        />
+      </>
+    );
+  }
+  let body;
+  if (league.isPending || teams.isPending) {
+    body = <LoadingState />;
+  } else if (!league.data) {
+    body = <ListError message="Couldn't load the league's time zone." onRetry={() => void league.refetch()} />;
+  } else if (!teams.data) {
+    body = <ListError message="Couldn't load the teams." onRetry={() => void teams.refetch()} />;
+  } else if (!isUsableTimeZone(league.data.timezone)) {
+    body = <EmptyState title="Times can't be shown" body={unusableTimeZoneMessage(league.data.timezone)} />;
+  } else if (gameId) {
+    body = <EditGame gameId={gameId} reschedule={reschedule} timeZone={league.data.timezone} teams={teams.data} />;
+  } else if (teams.data.length < 2) {
+    body = <EmptyState title="Add teams first" body="A game needs two teams. Add them on the Rosters tab." />;
+  } else {
+    body = <ScheduleForm mode={{ kind: 'create' }} timeZone={league.data.timezone} teams={teams.data} />;
+  }
+  return (
+    <>
+      <CancelHeader />
+      {body}
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  field: { gap: Spacing.two },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  teamChip: {
+    minHeight: MIN_TOUCH,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    borderRadius: Spacing.two,
+    borderWidth: 2,
+    paddingHorizontal: Spacing.two,
+  },
+  teamName: { fontWeight: '600' },
+  pressed: { opacity: 0.6 },
+});

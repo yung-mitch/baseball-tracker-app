@@ -8,6 +8,7 @@ import NewTeamScreen from '@/app/(tabs)/rosters/new-team';
 import TeamScreen from '@/app/(tabs)/rosters/team/[id]';
 import { LineupEditor } from '@/components/lineup-editor';
 import { useGames } from '@/lib/games-api';
+import { useLeagueDetails } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
 import { emptyDraft } from '@/lib/lineup';
 import { useNewGame } from '@/lib/new-game-store';
@@ -51,6 +52,7 @@ jest.mock('@/lib/roster-api', () => ({
   useCreateTeam: jest.fn(),
   useCreatePlayer: jest.fn(),
 }));
+jest.mock('@/lib/league-api', () => ({ useLeagueDetails: jest.fn() }));
 jest.mock('@/lib/new-game-store', () => ({ useNewGame: jest.fn() }));
 jest.mock('@/lib/season', () => ({ ...jest.requireActual('@/lib/season'), useCurrentSeason: jest.fn() }));
 jest.mock('@/lib/seasons-api', () => ({ useSeasons: jest.fn() }));
@@ -71,6 +73,9 @@ const GAME = {
   homeTeamId: 'home',
   awayTeamId: 'away',
   scorerTeamId: 'home',
+  venue: null,
+  forfeitWinnerTeamId: null,
+  seasonId: 'cur',
   homeName: 'Bears',
   awayName: 'Tigers',
   homeTeam: { name: 'Bears', abbreviation: 'BEA', primaryColor: '#6B4423', secondaryColor: null },
@@ -94,6 +99,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockParams = { id: 'home', teamId: 'home' };
   (useGames as jest.Mock).mockReturnValue(ok([GAME]));
+  (useLeagueDetails as jest.Mock).mockReturnValue(ok({ id: 'L', name: 'Sunday League', timezone: 'America/Chicago' }));
   (useTeams as jest.Mock).mockReturnValue(ok(TEAMS));
   const roster = [
     {
@@ -135,6 +141,7 @@ describe('Games tab', () => {
     const { getByLabelText } = await show(<GamesScreen />);
 
     await fireEvent.press(getByLabelText('New game'));
+    await fireEvent.press(getByLabelText('Start an ad-hoc game'));
     expect(mockPush).toHaveBeenCalledWith('/new-game/teams');
   });
 
@@ -160,17 +167,19 @@ describe('Games tab', () => {
     const { getByText, queryByLabelText, queryByText } = await show(<GamesScreen />);
 
     expect(getByText('No games yet')).toBeTruthy();
-    expect(queryByText('Start your first game')).toBeNull();
+    expect(queryByText('Schedule your first game')).toBeNull();
     expect(queryByLabelText('New game')).toBeNull();
   });
 
-  it('invites a commissioner to start the first game', async () => {
+  it('invites a commissioner to schedule or start the first game', async () => {
     as('commissioner');
     (useGames as jest.Mock).mockReturnValue(ok([]));
-    const { getByText } = await show(<GamesScreen />);
+    const { getByText, getByLabelText } = await show(<GamesScreen />);
 
+    expect(getByText('Schedule your first game')).toBeTruthy();
     await fireEvent.press(getByText('New game'));
-    expect(mockPush).toHaveBeenCalledWith('/new-game/teams');
+    await fireEvent.press(getByLabelText('Schedule a game'));
+    expect(mockPush).toHaveBeenCalledWith('/games/schedule-game');
   });
 });
 
