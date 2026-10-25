@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 import type { PropsWithChildren } from 'react';
 
 import { useLeague } from '@/lib/league-context';
-import { FIRST_NAME_MESSAGE, JERSEY_MESSAGE } from '@/lib/roster';
+import { FIRST_NAME_MESSAGE, JERSEY_MESSAGE, PlayerNotRosteredError, SEASON_CHANGED_MESSAGE } from '@/lib/roster';
 import {
   leaguePlayersKey,
   playerKey,
@@ -208,6 +208,10 @@ describe('usePlayers', () => {
     // The default season comes from useCurrentSeason, and is part of the key.
     expect(queryClient.getQueryData(playersKey('league-1', 'team-1', 'season-1'))).toBeDefined();
 
+    // React Query re-renders only for result fields that were read; read the ones checked below.
+    expect(result.current.isFetching).toBe(false);
+    expect(result.current.isPlaceholderData).toBe(false);
+
     // The current season changes: a different key, fetched for the new season.
     await act(async () => {
       setCurrentSeason(SEASON_2);
@@ -217,6 +221,7 @@ describe('usePlayers', () => {
       expect(queryClient.getQueryData(playersKey('league-1', 'team-1', 'season-2'))).toBeDefined()
     );
     await waitFor(() => expect(result.current.isFetching).toBe(false));
+    expect(result.current.isPlaceholderData).toBe(false);
     expect(t.roster_entries.eq).toHaveBeenCalledWith('season_id', 'season-2');
     expect(playersKey('league-1', 'team-1', 'season-1')).not.toEqual(playersKey('league-1', 'team-1', 'season-2'));
   });
@@ -261,6 +266,62 @@ describe('usePlayers', () => {
   });
 });
 
+describe('roster placeholder while another season loads', () => {
+  /** A chain whose result arrives only when `release` is called. */
+  function deferredChain(result: Result) {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const c = chain(result);
+    const then: PromiseLike<Result>['then'] = (onFulfilled, onRejected) =>
+      gate.then(() => result).then(onFulfilled, onRejected);
+    Object.assign(c, { then });
+    return { chain: c, release };
+  }
+
+  it("keeps the same team's previous season on screen, never another team's", async () => {
+    setCurrentSeason(SEASON_1);
+    const first = chain({ data: [entryRow('e1')], error: null });
+    const second = deferredChain({ data: [entryRow('e2', { seasonId: 'season-old' })], error: null });
+    const third = deferredChain({ data: [], error: null });
+    tables({ roster_entries: [first, second.chain, third.chain] });
+
+    const { result, rerender } = await renderHook(
+      ({ teamId, seasonId }: { teamId: string; seasonId?: string }) => useTeamRoster(teamId, seasonId),
+      { wrapper: Wrapper, initialProps: { teamId: 'team-1', seasonId: undefined as string | undefined } }
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.isPlaceholderData).toBe(false);
+
+    // Same team, another season: the first season's rows stay while the new one loads.
+    await act(async () => {
+      await rerender({ teamId: 'team-1', seasonId: 'season-old' });
+      await flush();
+    });
+    expect(result.current.isPending).toBe(false);
+    expect(result.current.isPlaceholderData).toBe(true);
+    expect(result.current.data?.map((r) => r.entryId)).toEqual(['e1']);
+    await act(async () => {
+      second.release();
+      await flush();
+    });
+    await waitFor(() => expect(result.current.isPlaceholderData).toBe(false));
+    expect(result.current.data?.map((r) => r.entryId)).toEqual(['e2']);
+
+    // Another team: no placeholder, so nobody picks the wrong team's player.
+    await act(async () => {
+      await rerender({ teamId: 'team-2', seasonId: 'season-old' });
+      await flush();
+    });
+    expect(result.current.isPending).toBe(true);
+    expect(result.current.data).toBeUndefined();
+    await act(async () => {
+      third.release();
+      await flush();
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  });
+});
+
 describe('useTeamRoster', () => {
   it('lists inactive entries too, with their season and whether the player is active elsewhere', async () => {
     setCurrentSeason(SEASON_1);
@@ -298,6 +359,8 @@ describe('useLeaguePlayers', () => {
               { team_id: 't1', season_id: 'season-1', jersey_number: '7', active: true, deleted_at: null, team: { name: 'Tigers', deleted_at: null } },
               { team_id: 't2', season_id: 'season-0', jersey_number: '9', active: true, deleted_at: null, team: { name: 'Hawks', deleted_at: null } },
               { team_id: 't3', season_id: 'season-1', jersey_number: '1', active: true, deleted_at: '2026-01-01', team: { name: 'Bears', deleted_at: null } },
+              // On a soft-deleted team: roster_entries_no_poach still counts it, so the directory does too.
+              { team_id: 't4', season_id: 'season-1', jersey_number: '4', active: true, deleted_at: null, team: { name: 'Owls', deleted_at: '2026-02-01' } },
             ],
           },
         ],
@@ -316,7 +379,10 @@ describe('useLeaguePlayers', () => {
         bats: 'R',
         throws: null,
         birthdate: '2014-05-09',
-        currentTeams: [{ teamId: 't1', teamName: 'Tigers', jerseyNumber: '7', active: true }],
+        currentTeams: [
+          { teamId: 't1', teamName: 'Tigers', jerseyNumber: '7', active: true },
+          { teamId: 't4', teamName: 'Owls', jerseyNumber: '4', active: true },
+        ],
       },
     ]);
     expect(t.players.eq).toHaveBeenCalledWith('league_id', 'league-1');
@@ -496,8 +562,10 @@ describe('useCreatePlayer', () => {
     });
 
     expect(cleanup.update).toHaveBeenCalled();
+    expect(error).toBeInstanceOf(PlayerNotRosteredError);
+    expect((error as PlayerNotRosteredError).playerId).toEqual(expect.any(String));
     expect(error?.message).toMatch(/^Ann Lee was added to the league's players, but not to this roster\./);
-    expect(error?.message).toContain('use "Add existing player"');
+    expect(error?.message).toContain('on the team\'s roster, choose "Add existing player" and pick Ann Lee');
     expect(error?.message).not.toContain('nothing was saved');
     expect(error?.message).not.toContain(RAW);
     expect(error?.message).not.toContain('delete or restore');
@@ -594,6 +662,7 @@ describe('useUpdateRosterEntry', () => {
 
 describe('useAddToRoster', () => {
   it('puts an existing player on the roster for the season', async () => {
+    setCurrentSeason(SEASON_1);
     const t = tables({ roster_entries: chain({ data: null, error: null }) });
     const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
 
@@ -615,7 +684,46 @@ describe('useAddToRoster', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: playersPrefix('league-1') });
   });
 
+  it('refetches a stale current season, and writes nothing when it has changed', async () => {
+    // The cached season is stale (another device made season-2 current).
+    queryClient.setQueryData(currentSeasonKey('league-1'), SEASON_1, { updatedAt: 0 });
+    const t = tables({
+      seasons: chain({ data: { id: 'season-2', name: 'S2', league_id: 'league-1' }, error: null }),
+      roster_entries: chain({ data: null, error: null }),
+    });
+
+    const { result } = await renderHook(() => useAddToRoster(), { wrapper: Wrapper });
+    await act(async () => {
+      await expect(
+        result.current.mutateAsync({ playerId: 'p1', teamId: 'team-1', seasonId: 'season-1' })
+      ).rejects.toThrow(SEASON_CHANGED_MESSAGE);
+      await flush();
+    });
+
+    expect((t.seasons as Chain).maybeSingle).toHaveBeenCalled();
+    expect((t.roster_entries as Chain).insert).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(currentSeasonKey('league-1'))).toEqual(SEASON_2);
+  });
+
+  it('writes into the refetched season when it still matches', async () => {
+    queryClient.setQueryData(currentSeasonKey('league-1'), SEASON_1, { updatedAt: 0 });
+    const t = tables({
+      seasons: chain({ data: { id: 'season-1', name: 'S1', league_id: 'league-1' }, error: null }),
+      roster_entries: chain({ data: null, error: null }),
+    });
+
+    const { result } = await renderHook(() => useAddToRoster(), { wrapper: Wrapper });
+    await act(async () => {
+      await result.current.mutateAsync({ playerId: 'p1', teamId: 'team-1', seasonId: 'season-1' });
+      await flush();
+    });
+
+    expect((t.seasons as Chain).maybeSingle).toHaveBeenCalled();
+    expect((t.roster_entries as Chain).insert).toHaveBeenCalledWith(expect.objectContaining({ season_id: 'season-1' }));
+  });
+
   it('passes a database refusal on, without refreshing', async () => {
+    setCurrentSeason({ id: 's', name: 'S', leagueId: 'league-1' });
     tables({ roster_entries: chain({ data: null, error: { code: '55000', message: 'season s is archived' } }) });
     const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
     const { result } = await renderHook(() => useAddToRoster(), { wrapper: Wrapper });

@@ -53,46 +53,9 @@ const activeFirst = (entries: RosterEntry[]) => [
   ...entries.filter((e) => !e.active),
 ];
 
-const seasonChipLabel = (s: SeasonRow) =>
-  `Season ${s.name}${s.isCurrent ? ', current' : s.archivedAt ? ', archived' : ''}`;
-
-/** League staff pick which season's roster to see: every live season, archived ones included. */
-function SeasonPicker({
-  seasons,
-  selectedId,
-  onSelect,
-}: {
-  seasons: SeasonRow[];
-  selectedId: string | null;
-  onSelect: (id: string) => void;
-}) {
-  const theme = useTheme();
-  return (
-    <View style={styles.chips} accessibilityRole="radiogroup">
-      {seasons.map((s) => {
-        const selected = s.id === selectedId;
-        return (
-          <Pressable
-            key={s.id}
-            accessibilityRole="radio"
-            accessibilityLabel={seasonChipLabel(s)}
-            accessibilityState={{ selected }}
-            onPress={() => onSelect(s.id)}
-            style={({ pressed }) => [
-              styles.chip,
-              { backgroundColor: selected ? theme.accent : theme.background },
-              pressed && styles.pressed,
-            ]}>
-            <ThemedText type="small" style={{ color: selected ? '#ffffff' : theme.text, fontWeight: '600' }}>
-              {s.name}
-              {s.archivedAt ? ' (archived)' : ''}
-            </ThemedText>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
+/** A season chip's text: its name, and whether it is the current or an archived one. */
+const seasonChipText = (s: SeasonRow) =>
+  `${s.name}${s.isCurrent ? ' (current)' : s.archivedAt ? ' (archived)' : ''}`;
 
 /**
  * Edits one roster entry: jersey, position and active. Who may do what is `canEditRosterEntry`;
@@ -207,7 +170,9 @@ export default function TeamScreen() {
 
   // The team's badge and name, with Edit and Edit staff for its manager and league staff. Every
   // member can open the coaching staff list. Staff get the season picker; others the current season.
-  const header = team ? (
+  const seasonList = seasons.data ?? [];
+  const showPicker = isStaff && seasonList.length > 0;
+  const headerCard = team ? (
     <View style={[styles.header, { backgroundColor: theme.backgroundElement }]}>
       <View style={styles.identity}>
         <TeamBadge team={team} size="md" />
@@ -235,14 +200,31 @@ export default function TeamScreen() {
           <SecondaryButton label="Coaching staff" onPress={openStaff} />
         )}
       </View>
-      {isStaff && seasons.data && seasons.data.length > 0 ? (
-        <SeasonPicker seasons={seasons.data} selectedId={shownSeasonId} onSelect={setPickedSeasonId} />
-      ) : seasonLabel ? (
+      {showPicker ? null : seasonLabel ? (
         <ThemedText type="small" themeColor="textSecondary">
           {seasonLabel}
         </ThemedText>
       ) : null}
     </View>
+  ) : null;
+  // Staff pick any live season, archived ones included; the roster below follows the pick.
+  const header = team ? (
+    <>
+      {headerCard}
+      {showPicker ? (
+        <ChipGroup
+          label="Season"
+          options={seasonList.map((s) => s.id)}
+          value={shownSeasonId}
+          onChange={(next) => next && setPickedSeasonId(next)}
+          allowClear={false}
+          formatLabel={(seasonId) => {
+            const season = seasonList.find((s) => s.id === seasonId);
+            return season ? seasonChipText(season) : seasonId;
+          }}
+        />
+      ) : null}
+    </>
   ) : null;
 
   const addButtons = canAddHere ? (
@@ -376,12 +358,4 @@ const styles = StyleSheet.create({
   header: { borderRadius: Spacing.two, padding: Spacing.three, gap: Spacing.three, marginBottom: Spacing.two },
   identity: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  chip: {
-    minHeight: MIN_TOUCH,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.two,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
 });

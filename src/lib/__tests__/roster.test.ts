@@ -1,6 +1,7 @@
 import { NOT_ALLOWED_MESSAGE, NOT_FOUND_MESSAGE } from '@/lib/league-settings';
 import type { LeagueMembership } from '@/lib/memberships';
 import { computePermissions } from '@/lib/permissions';
+import { FriendlyError } from '@/lib/friendly-error';
 import {
   addToRosterCandidates,
   ALREADY_ON_ROSTER_MESSAGE,
@@ -8,6 +9,7 @@ import {
   BIRTHDATE_MESSAGE,
   canEditPlayer,
   canEditRosterEntry,
+  codePointLength,
   currentTeamsLabel,
   filterPlayers,
   historyEntryLabel,
@@ -22,6 +24,7 @@ import {
   PAST_SEASON_MESSAGE,
   POACH_MESSAGE,
   POSITION_MESSAGE,
+  PlayerNotRosteredError,
   POSITIONS,
   rosterErrorMessage,
   validatePlayerInput,
@@ -75,6 +78,18 @@ describe('validatePlayerInput', () => {
       validatePlayerInput({ firstName: 'Ann', lastName: 'Lee', birthdate: '2014-02-28', bats: 'S', throws: 'L' })
     ).toEqual({
       values: { first_name: 'Ann', last_name: 'Lee', birthdate: '2014-02-28', bats: 'S', throws: 'L' },
+    });
+  });
+
+  it('counts name length in code points, as char_length does', () => {
+    const astral = '𝒜'; // one code point, two UTF-16 units
+    expect(codePointLength(astral.repeat(40))).toBe(40);
+    expect(astral.repeat(40).length).toBe(80);
+    expect(validatePlayerInput({ firstName: astral.repeat(40), lastName: 'Lee' }).values?.first_name).toBe(
+      astral.repeat(40)
+    );
+    expect(validatePlayerInput({ firstName: astral.repeat(41), lastName: 'Lee' }).errors).toEqual({
+      firstName: FIRST_NAME_MESSAGE,
     });
   });
 
@@ -197,6 +212,8 @@ describe('canEditPlayer (mirrors private.can_edit_player)', () => {
 
   it('lets a manager edit a player active on their team in the current season only', () => {
     expect(canEditPlayer(PERMS.ownManager, [entry()], CURRENT)).toBe(true);
+    // Only where the entry is and whether it is active matter (a history row has no activeElsewhere).
+    expect(canEditPlayer(PERMS.ownManager, [{ teamId: OWN, seasonId: CURRENT, active: true }], CURRENT)).toBe(true);
     expect(canEditPlayer(PERMS.ownManager, [entry({ active: false })], CURRENT)).toBe(false);
     expect(canEditPlayer(PERMS.ownManager, [entry({ seasonId: PAST })], CURRENT)).toBe(false);
     expect(canEditPlayer(PERMS.ownManager, [entry({ teamId: OTHER })], CURRENT)).toBe(false);
@@ -243,6 +260,13 @@ describe('rosterErrorMessage', () => {
     );
     expect(rosterErrorMessage(pg('P0002'), 'x')).toBe(NOT_FOUND_MESSAGE);
     expect(rosterErrorMessage(pg('22007', 'invalid input syntax for type date'), 'x')).toBe(INVALID_DETAILS_MESSAGE);
+    expect(rosterErrorMessage(pg('22001', 'value too long for type character varying(3)'), 'x')).toBe(
+      INVALID_DETAILS_MESSAGE
+    );
+    expect(rosterErrorMessage(pg('22008', 'date/time field value out of range: "2014-02-30"'), 'x')).toBe(
+      INVALID_DETAILS_MESSAGE
+    );
+    expect(rosterErrorMessage(pg('22023', 'invalid parameter value'), 'x')).toBe(INVALID_DETAILS_MESSAGE);
   });
 
   it('never shows raw database text for other codes', () => {
@@ -252,8 +276,15 @@ describe('rosterErrorMessage', () => {
     expect(rosterErrorMessage(pg('42P01', 'relation "x" does not exist'), 'Could not load.')).toBe('Could not load.');
   });
 
-  it("shows an error without a code (the hooks' own friendly text, or a network failure)", () => {
-    expect(rosterErrorMessage(new Error('Network request failed'), 'x')).toBe('Network request failed');
+  it('shows an error without a code only when it is marked friendly', () => {
+    expect(rosterErrorMessage(new FriendlyError('Enter a first name.'), 'x')).toBe('Enter a first name.');
+    expect(rosterErrorMessage(new PlayerNotRosteredError('Ann Lee was added…', 'p1'), 'x')).toBe('Ann Lee was added…');
+    // A network failure or a bug carries technical text: the screen's fallback instead.
+    expect(rosterErrorMessage(new Error('Network request failed'), 'Could not save.')).toBe('Could not save.');
+    expect(rosterErrorMessage(new TypeError("Cannot read properties of undefined (reading 'id')"), 'Could not load.')).toBe(
+      'Could not load.'
+    );
+    expect(rosterErrorMessage(new FriendlyError(''), 'Could not save.')).toBe('Could not save.');
     expect(rosterErrorMessage(null, 'Could not save.')).toBe('Could not save.');
   });
 });

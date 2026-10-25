@@ -16,6 +16,12 @@
 --   * players_first_name_length: first_name is 1 to 40 characters after
 --     trimming spaces, tabs and line breaks.
 --   * players_last_name_length: last_name, the same.
+--   char_length counts code points; validatePlayerInput counts the same way
+--   ([...name].length), not in UTF-16 units. The trims differ: btrim here
+--   strips only spaces, tabs and line breaks, String.trim in the app strips
+--   any Unicode white space. The app saves the trimmed name, so for its writes
+--   the two counts agree; another writer's name padded with, say, a
+--   no-break space is counted with that padding here.
 --
 --   roster_entries
 --   * roster_entries_jersey_number_format: jersey_number is null or 1 to 3

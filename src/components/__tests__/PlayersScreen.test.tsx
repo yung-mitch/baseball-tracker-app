@@ -319,6 +319,32 @@ describe('Add to roster', () => {
     expect(mockBack).not.toHaveBeenCalled();
   });
 
+  it("tells the team's manager when every player is on a team", async () => {
+    as('awayManager');
+    (useLeaguePlayers as jest.Mock).mockReturnValue(ok([PLAYERS[0], PLAYERS[1]]));
+    const ui = await render(<AddToRosterScreen />);
+
+    expect(ui.getByText('Every league player is already on a team this season. Use Add player to create a new one.')).toBeTruthy();
+  });
+
+  it('tells league staff when every player is on this roster already', async () => {
+    as('leagueAdmin');
+    (useLeaguePlayers as jest.Mock).mockReturnValue(ok([PLAYERS[0]]));
+    const ui = await render(<AddToRosterScreen />);
+
+    expect(
+      ui.getByText('Every league player is already on the Tigers roster this season. Use Add player to create a new one.')
+    ).toBeTruthy();
+  });
+
+  it.each(['awayManager', 'leagueAdmin'] as const)('tells a %s when the league has no players yet', async (persona) => {
+    as(persona);
+    (useLeaguePlayers as jest.Mock).mockReturnValue(ok([]));
+    const ui = await render(<AddToRosterScreen />);
+
+    expect(ui.getByText('The league has no players yet. Use Add player to create one.')).toBeTruthy();
+  });
+
   it('needs a current season', async () => {
     as('awayManager');
     (useCurrentSeason as jest.Mock).mockReturnValue(ok(null));

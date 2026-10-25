@@ -1,5 +1,6 @@
 import { queryOptions, useQuery, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 
+import { FriendlyError } from '@/lib/friendly-error';
 import { useLeague } from '@/lib/league-context';
 import { supabase } from '@/lib/supabase';
 
@@ -44,11 +45,11 @@ export async function requireSeasonScope(
   queryClient: QueryClient,
   leagueId: string | null
 ): Promise<SeasonScope> {
-  if (!leagueId) throw new Error(NO_LEAGUE_MESSAGE);
+  if (!leagueId) throw new FriendlyError(NO_LEAGUE_MESSAGE);
   // `query` (not `ensureQueryData` with `revalidateIfStale`, which returns the stale value and
   // refetches in the background) waits for the refetch.
   const season = await queryClient.query(currentSeasonQuery(leagueId));
-  if (!season) throw new Error(NO_SEASON_MESSAGE);
+  if (!season) throw new FriendlyError(NO_SEASON_MESSAGE);
   return { leagueId, seasonId: season.id };
 }
 

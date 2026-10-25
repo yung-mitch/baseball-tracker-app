@@ -230,19 +230,25 @@ export function TextField({
   );
 }
 
-/** Single-choice chips. Tapping the selected chip clears it when `allowClear` is set. */
+/**
+ * Single-choice chips. Tapping the selected chip clears it when `allowClear` is set. Options are
+ * shown as they are, or through `formatLabel` when they are ids (a season id shown by its name); a
+ * formatted chip is announced by its text alone.
+ */
 export function ChipGroup<T extends string>({
   label,
   options,
   value,
   onChange,
   allowClear = true,
+  formatLabel,
 }: {
   label: string;
   options: readonly T[];
   value: T | null;
   onChange: (next: T | null) => void;
   allowClear?: boolean;
+  formatLabel?: (option: T) => string;
 }) {
   const theme = useTheme();
   return (
@@ -251,11 +257,12 @@ export function ChipGroup<T extends string>({
       <View style={styles.chips} accessibilityRole="radiogroup">
         {options.map((option) => {
           const selected = option === value;
+          const text = formatLabel ? formatLabel(option) : option;
           return (
             <Pressable
               key={option}
               accessibilityRole="radio"
-              accessibilityLabel={`${label} ${option}`}
+              accessibilityLabel={formatLabel ? text : `${label} ${option}`}
               accessibilityState={{ selected }}
               onPress={() => onChange(selected && allowClear ? null : option)}
               style={({ pressed }) => [
@@ -264,7 +271,7 @@ export function ChipGroup<T extends string>({
                 pressed && styles.dim,
               ]}>
               <ThemedText style={{ color: selected ? '#ffffff' : theme.text, fontWeight: '600' }}>
-                {option}
+                {text}
               </ThemedText>
             </Pressable>
           );

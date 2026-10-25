@@ -1,9 +1,18 @@
-import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type Query,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 
 import { newId } from '@/lib/ids';
 import { useLeague } from '@/lib/league-context';
+import { FriendlyError } from '@/lib/friendly-error';
 import {
+  PlayerNotRosteredError,
   rosterErrorMessage,
+  SEASON_CHANGED_MESSAGE,
   validatePlayerInput,
   validateRosterEntry,
   type Bats,
@@ -49,7 +58,7 @@ function useActiveLeagueId(): string | null {
 }
 
 function requireLeague(leagueId: string | null): string {
-  if (!leagueId) throw new Error(NO_LEAGUE_MESSAGE);
+  if (!leagueId) throw new FriendlyError(NO_LEAGUE_MESSAGE);
   return leagueId;
 }
 
@@ -57,7 +66,7 @@ const notAllowed = (message: string) => Object.assign(new Error(message), { code
 
 /** The first message of a failed form check, as a plain error (no code: the text is already friendly). */
 function invalid(errors: Record<string, string | undefined>): Error {
-  return new Error(Object.values(errors).find(Boolean) ?? "Those details aren't valid.");
+  return new FriendlyError(Object.values(errors).find(Boolean) ?? "Those details aren't valid.");
 }
 
 export type Team = {
@@ -207,6 +216,18 @@ async function fetchRoster(teamId: string, seasonId: string): Promise<RosterEntr
 const activeOnly = (rows: RosterEntry[]) => rows.filter((r) => r.active);
 const everyEntry = (rows: RosterEntry[]) => rows;
 
+/**
+ * While another season of the same team loads, keep showing the season already on screen (the
+ * team screen's season picker), so the screen doesn't flash. Never across teams: a lineup must
+ * not offer another team's players, even for a moment.
+ */
+function sameTeamPlaceholder(teamId: string) {
+  return (
+    previous: RosterEntry[] | undefined,
+    previousQuery: Query<RosterEntry[], Error, RosterEntry[], readonly unknown[]> | undefined
+  ) => (previousQuery?.queryKey[2] === teamId ? previous : undefined);
+}
+
 function useRoster(
   teamId: string,
   seasonId: string | undefined,
@@ -218,6 +239,7 @@ function useRoster(
     queryKey: playersKey(leagueId ?? '', teamId, season.seasonId ?? ''),
     enabled: leagueId !== null && season.ready,
     queryFn: () => (season.seasonId ? fetchRoster(teamId, season.seasonId) : Promise.resolve([])),
+    placeholderData: sameTeamPlaceholder(teamId),
     select,
   });
   return withSeasonError(query, season);
@@ -242,7 +264,10 @@ export function useTeamRoster(teamId: string, seasonId?: string): UseQueryResult
 
 /**
  * The live players of the active league, by last then first name, each with their live entries
- * in the current season (`currentTeams`). Every member reads it (RLS `players_select`).
+ * in the current season (`currentTeams`). Every member reads it (RLS `players_select`). Entries
+ * on a soft-deleted team count too, as they do for `roster_entries_no_poach` and for
+ * `fetchRoster`'s `activeElsewhere`, so `addToRosterCandidates` never offers a player the
+ * database would refuse as a poach.
  */
 export function useLeaguePlayers(): UseQueryResult<LeaguePlayer[]> {
   const leagueId = useActiveLeagueId();
@@ -254,7 +279,7 @@ export function useLeaguePlayers(): UseQueryResult<LeaguePlayer[]> {
       const { data, error } = await supabase
         .from('players')
         .select(
-          'id, first_name, last_name, bats, throws, birthdate, entries:roster_entries!roster_entries_player_id_fkey(team_id, season_id, jersey_number, active, deleted_at, team:teams!roster_entries_team_id_fkey(name, deleted_at))'
+          'id, first_name, last_name, bats, throws, birthdate, entries:roster_entries!roster_entries_player_id_fkey(team_id, season_id, jersey_number, active, deleted_at, team:teams!roster_entries_team_id_fkey(name))'
         )
         .eq('league_id', leagueId ?? '')
         .is('deleted_at', null)
@@ -269,13 +294,7 @@ export function useLeaguePlayers(): UseQueryResult<LeaguePlayer[]> {
         throws: p.throws as Throws | null,
         birthdate: p.birthdate,
         currentTeams: p.entries
-          .filter(
-            (e) =>
-              season.seasonId !== null &&
-              e.season_id === season.seasonId &&
-              e.deleted_at === null &&
-              e.team.deleted_at === null
-          )
+          .filter((e) => season.seasonId !== null && e.season_id === season.seasonId && e.deleted_at === null)
           .map((e) => ({
             teamId: e.team_id,
             teamName: e.team.name,
@@ -375,8 +394,9 @@ export type CreatePlayerInput = {
  * inserts with no transaction: when the roster entry fails, the new player is soft deleted so a
  * retry does not leave a duplicate. That cleanup is checked: a manager can never do it
  * (`players_soft_delete_guard` is league staff only, and `can_edit_player` needs the entry that
- * just failed, so the update matches no row), and then the error says the player was created
- * but not rostered, and how to roster them, instead of "nothing was saved".
+ * just failed, so the update matches no row), and then it throws `PlayerNotRosteredError`: the
+ * player was created but not rostered, and how to roster them, instead of "nothing was saved".
+ * The form must then stop offering Save, which would create a second player.
  */
 export function useCreatePlayer() {
   const queryClient = useQueryClient();
@@ -412,11 +432,12 @@ export function useCreatePlayer() {
       if (entryError) {
         const reason = rosterErrorMessage(entryError, 'The roster entry could not be saved.');
         if (await hideOrphanedPlayer(playerId)) {
-          throw new Error(`Could not add ${fullName} to the roster, so nothing was saved. ${reason}`);
+          throw new FriendlyError(`Could not add ${fullName} to the roster, so nothing was saved. ${reason}`);
         }
-        throw new Error(
+        throw new PlayerNotRosteredError(
           `${fullName} was added to the league's players, but not to this roster. ${reason} ` +
-            `Don't create them again: use "Add existing player" to put ${fullName} on the roster.`
+            `Don't create them again: on the team's roster, choose "Add existing player" and pick ${fullName}.`,
+          playerId
         );
       }
       return playerId;
@@ -509,30 +530,35 @@ export function useUpdateRosterEntry() {
 export type AddToRosterInput = {
   playerId: string;
   teamId: string;
+  /** The season the screen showed; it must still be the league's current season. */
   seasonId: string;
   jerseyNumber?: string;
   primaryPosition?: Position | null;
 };
 
 /**
- * Puts an existing league player on a team's roster for a season. A second live entry for the
- * same player, team and season is refused (`23505`, `roster_entries_unique_active`). The database
- * decides who may: league staff anywhere but an archived season; the team's manager only in the
- * current season and only for a player not active on another team then
- * (`roster_entries_no_poach`).
+ * Puts an existing league player on a team's roster in the current season. The season is checked
+ * with `requireSeasonScope` first, which refetches a stale cached season: when the current season
+ * has changed since the screen showed `seasonId`, nothing is written and the error says so
+ * (`SEASON_CHANGED_MESSAGE`), rather than rostering into a season the user didn't pick. A second
+ * live entry for the same player, team and season is refused (`23505`,
+ * `roster_entries_unique_active`). The database decides who may: league staff, or the team's
+ * manager for a player not active on another team this season (`roster_entries_no_poach`).
  */
 export function useAddToRoster() {
+  const queryClient = useQueryClient();
   const leagueId = useActiveLeagueId();
   const invalidatePlayers = useInvalidatePlayers();
   return useMutation({
     mutationFn: async ({ playerId, teamId, seasonId, ...input }: AddToRosterInput) => {
-      requireLeague(leagueId);
       const checked = validateRosterEntry(input);
       if (checked.errors) throw invalid(checked.errors);
+      const scope = await requireSeasonScope(queryClient, leagueId);
+      if (scope.seasonId !== seasonId) throw new FriendlyError(SEASON_CHANGED_MESSAGE);
       const { error } = await supabase.from('roster_entries').insert({
         id: newId(),
         team_id: teamId,
-        season_id: seasonId,
+        season_id: scope.seasonId,
         player_id: playerId,
         ...checked.values,
       });

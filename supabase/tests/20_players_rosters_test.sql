@@ -45,7 +45,7 @@
 -- ============================================================
 
 begin;
-select plan(89);
+select plan(90);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
@@ -242,6 +242,12 @@ select throws_ok($$select pg_temp.add_player('Ann', repeat('x', 41))$$,
   '23514', null, 'INS: adding a player with a 41-character last name is refused');
 select throws_ok($$select pg_temp.add_entry(3, 1, 1, 'AB')$$,
   '23514', null, 'INS: rostering a player with a bad jersey number is refused');
+select throws_ok(
+  $$insert into public.roster_entries (team_id, season_id, player_id, primary_position)
+    values ('20d00000-0000-0000-0000-000000000001', '20b00000-0000-0000-0000-000000000001',
+            '20c00000-0000-0000-0000-000000000003', 'XX')$$,
+  '23514', 'new row for relation "roster_entries" violates check constraint "roster_entries_primary_position_check"',
+  'INS: rostering a player with a position outside POSITIONS is refused');
 
 -- ============================================================
 -- OK: the team's manager, in the current season, on their own team

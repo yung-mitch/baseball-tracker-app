@@ -23,7 +23,6 @@ import {
   canEditPlayer,
   historyBySeason,
   historyEntryLabel,
-  MAX_PLAYER_NAME_LENGTH,
   playerFactsLabel,
   rosterErrorMessage,
   THROWS,
@@ -68,7 +67,6 @@ function PlayerEditor({ player, onDone }: { player: PlayerDetails; onDone: () =>
         onChangeText={setFirstName}
         error={errors.firstName}
         autoCapitalize="words"
-        maxLength={MAX_PLAYER_NAME_LENGTH}
       />
       <TextField
         label="Last name"
@@ -76,7 +74,6 @@ function PlayerEditor({ player, onDone }: { player: PlayerDetails; onDone: () =>
         onChangeText={setLastName}
         error={errors.lastName}
         autoCapitalize="words"
-        maxLength={MAX_PLAYER_NAME_LENGTH}
       />
       <TextField
         label="Birthdate (optional)"
@@ -132,7 +129,7 @@ export default function PlayerScreen() {
   const data = player.data;
   const canEdit = canEditPlayer(
     permissions,
-    data.history.map((h) => ({ teamId: h.teamId, seasonId: h.seasonId, active: h.active, activeElsewhere: false })),
+    data.history,
     currentSeason.data?.id ?? null
   );
   const facts = playerFactsLabel(data);

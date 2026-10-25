@@ -4,8 +4,9 @@
  * or a player (the client mirror of the roster policies and triggers), the player directory's
  * search, the add-to-roster candidates, a player's roster history, and friendly error text.
  */
-import { adminErrorMessage, NOT_ALLOWED_MESSAGE, NOT_FOUND_MESSAGE } from '@/lib/league-settings';
+import { NOT_ALLOWED_MESSAGE, NOT_FOUND_MESSAGE } from '@/lib/league-settings';
 import type { Permissions } from '@/lib/permissions';
+import { FriendlyError } from '@/lib/friendly-error';
 import { isIsoDate, sortSeasons, type SeasonRow } from '@/lib/seasons';
 
 /** The positions `roster_entries_primary_position_check` allows, in scorebook order. */
@@ -30,6 +31,27 @@ export const POACH_MESSAGE =
 export const PAST_SEASON_MESSAGE = 'Only league staff can change rosters outside the current season.';
 export const ARCHIVED_SEASON_MESSAGE = 'This season is archived. A league admin must unarchive it first.';
 export const ALREADY_ON_ROSTER_MESSAGE = "That player is already on this team's roster for the season.";
+export const SEASON_CHANGED_MESSAGE =
+  'The current season changed since this screen opened. Check the season shown and try again.';
+
+export { FriendlyError };
+
+/**
+ * `useCreatePlayer` saved the player but could not put them on the roster, and could not take the
+ * player back out either (a manager never can). Saving again would create a second player, so the
+ * form must not offer it.
+ */
+export class PlayerNotRosteredError extends FriendlyError {
+  constructor(
+    message: string,
+    readonly playerId: string
+  ) {
+    super(message);
+  }
+}
+
+/** Length in Unicode code points, as Postgres `char_length` counts (not UTF-16 units). */
+export const codePointLength = (text: string): number => [...text].length;
 
 const JERSEY = /^[0-9]{1,3}$/;
 
@@ -55,7 +77,10 @@ export type PlayerValues = {
 
 export type PlayerInputErrors = Partial<Record<'firstName' | 'lastName' | 'birthdate', string>>;
 
-/** Checks a player: first and last name 1–40 after trimming; birthdate a real `YYYY-MM-DD` or blank. */
+/**
+ * Checks a player: first and last name 1–40 code points after trimming (the database's
+ * `char_length`); birthdate a real `YYYY-MM-DD` or blank. The trimmed names are what is saved.
+ */
 export function validatePlayerInput(
   input: PlayerInput
 ): { values: PlayerValues; errors?: undefined } | { errors: PlayerInputErrors; values?: undefined } {
@@ -63,8 +88,9 @@ export function validatePlayerInput(
   const firstName = input.firstName.trim();
   const lastName = input.lastName.trim();
   const birthdate = input.birthdate?.trim() ?? '';
-  if (firstName.length < 1 || firstName.length > MAX_PLAYER_NAME_LENGTH) errors.firstName = FIRST_NAME_MESSAGE;
-  if (lastName.length < 1 || lastName.length > MAX_PLAYER_NAME_LENGTH) errors.lastName = LAST_NAME_MESSAGE;
+  const nameOk = (name: string) => name.length > 0 && codePointLength(name) <= MAX_PLAYER_NAME_LENGTH;
+  if (!nameOk(firstName)) errors.firstName = FIRST_NAME_MESSAGE;
+  if (!nameOk(lastName)) errors.lastName = LAST_NAME_MESSAGE;
   if (birthdate && !isIsoDate(birthdate)) errors.birthdate = BIRTHDATE_MESSAGE;
   if (Object.keys(errors).length > 0) return { errors };
   return {
@@ -103,11 +129,11 @@ export function validateRosterEntry(
   };
 }
 
+/** Where an entry is and whether it is active: what `canEditPlayer` needs. */
+export type RosterEntrySpot = { teamId: string; seasonId: string; active: boolean };
+
 /** What `canEditRosterEntry` needs to know about an entry. */
-export type RosterEntryRef = {
-  teamId: string;
-  seasonId: string;
-  active: boolean;
+export type RosterEntryRef = RosterEntrySpot & {
   /** The player has a live, active entry on another team in the same season. */
   activeElsewhere: boolean;
 };
@@ -158,10 +184,17 @@ export function canEditRosterEntry(
   currentSeasonId: string | null
 ): RosterEntryRights {
   if (perms.canManageLeague) return ALL_RIGHTS;
-  const ownTeamThisSeason =
-    perms.canManageRoster(entry.teamId) && currentSeasonId !== null && entry.seasonId === currentSeasonId;
-  if (!ownTeamThisSeason) return NO_RIGHTS;
+  if (!managesInCurrentSeason(perms, entry, currentSeasonId)) return NO_RIGHTS;
   return { edit: true, activate: entry.active || !entry.activeElsewhere, editPlayer: entry.active };
+}
+
+/** A non-staff manager's rights: their own team (`is_team_manager`), current season only. */
+function managesInCurrentSeason(
+  perms: RosterPerms,
+  entry: RosterEntrySpot,
+  currentSeasonId: string | null
+): boolean {
+  return perms.canManageRoster(entry.teamId) && currentSeasonId !== null && entry.seasonId === currentSeasonId;
 }
 
 /**
@@ -171,12 +204,11 @@ export function canEditRosterEntry(
  */
 export function canEditPlayer(
   perms: RosterPerms,
-  entries: readonly RosterEntryRef[],
+  entries: readonly RosterEntrySpot[],
   currentSeasonId: string | null
 ): boolean {
-  return (
-    perms.canManageLeague || entries.some((e) => canEditRosterEntry(perms, e, currentSeasonId).editPlayer)
-  );
+  // The same rule as canEditRosterEntry's editPlayer: an active entry the user manages this season.
+  return perms.canManageLeague || entries.some((e) => e.active && managesInCurrentSeason(perms, e, currentSeasonId));
 }
 
 type ErrorLike = { code?: unknown; message?: unknown } | null | undefined;
@@ -193,8 +225,10 @@ const CHECK_MESSAGES: [constraint: string, message: string][] = [
  * CHECK that refused; the no-poach and current-season refusals (`42501`, told apart by the
  * trigger's wording) and an archived season (`55000`) get their own lines; a second live entry
  * for the same player (`23505`) says so. Other database codes get `fallback`, so no raw database
- * text is shown. An error without a code (the hooks' own checks, which carry friendly text, or a
- * network failure) shows its message.
+ * text is shown. An error without a code shows its message only when it was written for people
+ * (a `FriendlyError`, such as the hooks' own checks and `requireSeasonScope`'s no-league and
+ * no-season errors); anything else (a network
+ * failure, a bug) gets `fallback` too.
  */
 export function rosterErrorMessage(error: unknown, fallback: string): string {
   const e = error as ErrorLike;
@@ -202,7 +236,7 @@ export function rosterErrorMessage(error: unknown, fallback: string): string {
   const message = e && typeof e.message === 'string' ? e.message : '';
   switch (code) {
     case null:
-      return adminErrorMessage(error, fallback);
+      return error instanceof FriendlyError && message ? message : fallback;
     case '23514':
       return CHECK_MESSAGES.find(([name]) => message.includes(name))?.[1] ?? INVALID_DETAILS_MESSAGE;
     case '42501':

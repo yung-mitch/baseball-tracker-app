@@ -4,7 +4,7 @@ import NewPlayerScreen from '@/app/(tabs)/rosters/new-player';
 import TeamScreen from '@/app/(tabs)/rosters/team/[id]';
 import { useLeague } from '@/lib/league-context';
 import { NOT_ALLOWED_MESSAGE } from '@/lib/league-settings';
-import { JERSEY_MESSAGE, POACH_MESSAGE } from '@/lib/roster';
+import { JERSEY_MESSAGE, PlayerNotRosteredError, POACH_MESSAGE } from '@/lib/roster';
 import {
   useCreatePlayer,
   useTeamRoster,
@@ -107,7 +107,8 @@ describe.each(['viewer', 'awayTeamAdmin'] as const)('as %s', (persona) => {
     expect(ui.queryByLabelText('Add player')).toBeNull();
     expect(ui.queryByLabelText('Add existing player')).toBeNull();
     // Only staff choose the season.
-    expect(ui.queryByLabelText(/^Season /)).toBeNull();
+    expect(ui.queryByLabelText('2026 Season (current)')).toBeNull();
+    expect(ui.queryByLabelText('2025 Season (archived)')).toBeNull();
   });
 
   it('opens the player page from a row, not an edit sheet', async () => {
@@ -202,14 +203,16 @@ describe.each(['leagueAdmin', 'commissioner'] as const)('as %s', (persona) => {
     const ui = await render(<TeamScreen />);
 
     expect(useTeamRoster).toHaveBeenLastCalledWith('away', undefined);
-    expect(ui.getByLabelText('Season 2026 Season, current').props.accessibilityState).toMatchObject({ selected: true });
-    expect(ui.getByLabelText('Season 2027 Season')).toBeTruthy();
+    // Each chip is named by the season alone (names already say "Season").
+    expect(ui.getByLabelText('2026 Season (current)').props.accessibilityState).toMatchObject({ selected: true });
+    expect(ui.getByLabelText('2027 Season')).toBeTruthy();
+    expect(ui.queryByText(/Season 20\d\d Season/)).toBeNull();
 
     roster([entry('Old', { seasonId: 'old' })]);
-    await fireEvent.press(ui.getByLabelText('Season 2025 Season, archived'));
+    await fireEvent.press(ui.getByLabelText('2025 Season (archived)'));
 
     expect(useTeamRoster).toHaveBeenLastCalledWith('away', 'old');
-    expect(ui.getByLabelText('Season 2025 Season, archived').props.accessibilityState).toMatchObject({ selected: true });
+    expect(ui.getByLabelText('2025 Season (archived)').props.accessibilityState).toMatchObject({ selected: true });
     // Staff may still correct an archived season's entries, but both add flows write into the
     // current season, so they are hidden.
     expect(ui.getByLabelText('Edit #7 Ann Old · SS')).toBeTruthy();
@@ -263,10 +266,10 @@ describe('New player form', () => {
     expect(createPlayer).not.toHaveBeenCalled();
   });
 
-  it('shows a half-saved player (created, not rostered) and stays open', async () => {
+  it('shows a half-saved player (created, not rostered), stays open and turns Save off', async () => {
     const message =
       'Ann Lee was added to the league\'s players, but not to this roster. You don\'t have permission to do that. Don\'t create them again: use "Add existing player" to put Ann Lee on the roster.';
-    createPlayer.mockRejectedValue(new Error(message));
+    createPlayer.mockRejectedValue(new PlayerNotRosteredError(message, 'p-1'));
     const ui = await render(<NewPlayerScreen />);
 
     await fireEvent.changeText(ui.getByLabelText('First name'), 'Ann');
@@ -275,6 +278,25 @@ describe('New player form', () => {
 
     expect(await ui.findByText(message)).toBeTruthy();
     expect(mockBack).not.toHaveBeenCalled();
+
+    // Saving again would create the same player twice: Save is off and the fields are locked.
+    expect(ui.getByLabelText('Save').props.accessibilityState).toMatchObject({ disabled: true });
+    expect(ui.getByLabelText('First name').props.editable).toBe(false);
+    await fireEvent.press(ui.getByLabelText('Save'));
+    expect(createPlayer).toHaveBeenCalledTimes(1);
+    expect(ui.getByLabelText('Close')).toBeTruthy();
+  });
+
+  it('keeps Save on after an ordinary failure, so the user can retry', async () => {
+    createPlayer.mockRejectedValue(new Error('Network request failed'));
+    const ui = await render(<NewPlayerScreen />);
+
+    await fireEvent.changeText(ui.getByLabelText('First name'), 'Ann');
+    await fireEvent.changeText(ui.getByLabelText('Last name'), 'Lee');
+    await fireEvent.press(ui.getByLabelText('Save'));
+
+    expect(await ui.findByText('Could not save the player.')).toBeTruthy();
+    expect(ui.getByLabelText('Save').props.accessibilityState).toMatchObject({ disabled: false });
   });
 
   it('shows a database refusal as plain text', async () => {

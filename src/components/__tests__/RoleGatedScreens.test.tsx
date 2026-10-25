@@ -313,9 +313,11 @@ describe('Team screen', () => {
       data: undefined,
       refetch,
     });
-    const { getByText, getByLabelText } = await show(<TeamScreen />);
+    const { getByText, getByLabelText, queryByText } = await show(<TeamScreen />);
 
-    expect(getByText('Could not load the teams. offline')).toBeTruthy();
+    // A code-less error that isn't marked friendly shows the screen's own text, not its message.
+    expect(getByText('Could not load the teams.')).toBeTruthy();
+    expect(queryByText(/offline/)).toBeNull();
     await fireEvent.press(getByLabelText('Try again'));
     expect(refetch).toHaveBeenCalled();
   });
