@@ -1,6 +1,6 @@
 # Tech stack
 
-Last verified: 2026-10-24 against 8fb87fa
+Last verified: 2026-10-25 against bc943ed
 
 MLLB is one TypeScript codebase. It runs on iOS, Android and the web, and talks to a Supabase backend. This page lists what we are built on and what each piece is for. The reasons behind the bigger choices are in the [Decision log](decisions.md).
 
@@ -60,7 +60,7 @@ Local ports: API 54321, DB 54322, Studio 54323, Mailpit 54324.
 |---|---|
 | TypeScript 6 (strict) | Type checking: `npx tsc --noEmit`. Path alias `@/` → `src/`. |
 | ESLint 9 + `eslint-config-expo` | Linting: `npm run lint`. |
-| Jest 29 + `jest-expo` + React Native Testing Library | Unit tests for pure logic and render tests for screens: `npm test`. `jest.setup.js` swaps in the AsyncStorage mock. `jest.timezone-env.js` is a test environment a file can pick in its docblock to run with the process time zone set elsewhere (the schedule tests use `Asia/Tokyo`). |
+| Jest 29 + `jest-expo` + React Native Testing Library | Unit tests for pure logic and render tests for screens: `npm test`. `jest.setup.js` swaps in the AsyncStorage mock. `jest.timezone-env.js` is a test environment a file can pick in its docblock to run with the process time zone set elsewhere (the schedule tests use `Asia/Tokyo`); it extends `@react-native/jest-preset`'s environment, which is declared as a dev dependency at the version `jest-expo` uses (0.86.3). |
 | pgTAP (via `npx supabase test db`) | Database tests in `supabase/tests/`, including the permission matrix for every persona. |
 | Node.js | v24. On Windows, if an MSI upgrade fails (error 1603), install the ZIP build instead. |
 

@@ -1,6 +1,6 @@
 # Overview and glossary
 
-Last verified: 2026-10-24 against 8fb87fa
+Last verified: 2026-10-25 against bc943ed
 
 This page explains what MLLB is, who it is for, what is built today, and what the words used in the app and the code mean. It is the place to start if you are new to the project.
 
@@ -52,7 +52,7 @@ The work is delivered in phases. The scoring core came first, then Phases 1 and 
 - Every screen is gated by role: controls you cannot use are hidden, screens you may not use show a "no access" notice, and the game overview shows a "View only" badge when you can look but not score.
 
 **Not built yet** (from the platform spec and the build handoff)
-- **Phase 3, league operations** (in progress on `feat/league-ops`): the League settings, Seasons and Rules screens, team details and coaching staff, and league-level players with per-season rosters (the player directory, player pages, "Add existing player" and the roster edit sheet) transfers between teams, and the league schedule (scheduling and editing games, postponing, cancelling, forfeiting, restoring and reopening them) are built. Still to come: lineups for a scheduled game and starting it from the schedule.
+- **Phase 3, league operations** (in progress on `feat/league-ops`): the League settings, Seasons and Rules screens, team details and coaching staff, and league-level players with per-season rosters (the player directory, player pages, "Add existing player" and the roster edit sheet), transfers between teams, and the league schedule (scheduling and editing games, postponing, cancelling, forfeiting, restoring and reopening them) are built. Still to come: lineups for a scheduled game and starting it from the schedule.
 - **Phase 4, scoring depth:** baserunning events between pitches (stolen bases, wild pitches and so on), sac-fly detection, pitch-count and rest-day enforcement, and automatic game end for regulation innings and the mercy rule.
 - **Phase 5, stats and viewers:** season and career stats, standings, leaderboards, a pitcher eligibility board, a live game view, and a Home tab. The Stats tab is a placeholder today.
 - **Phase 6, quality:** automated CI, a README rewrite, and web layout fixes.
@@ -155,7 +155,7 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Regulation innings.** How many innings a full game lasts in this league (`regulation_innings` on the ruleset, 1 to 15, default 6). Stored but not used to end games yet (Phase 4).
 
-**Reopen.** League staff putting a final game back in progress, for a game ended by mistake. Asked for confirmation; nobody else can do it.
+**Reopen.** League staff putting a final game back in progress, for a game ended by mistake. Asked for confirmation; nobody else can do it. The game's end is taken back in the log (the `game_end` event is marked undone, as Undo would), so scoring carries on and the next Undo takes back the last real play.
 
 **Reschedule, restore.** Putting a game back on the schedule as scheduled: **reschedule** a postponed game (with a new date and time), **restore** a cancelled one. League staff only.
 
@@ -167,7 +167,7 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Runner advance (`runner_advances`).** One row per runner on a play: the base they started from (0 is the batter), the base they reached (4 is home, a run), or out. The app suggests these rows and the scorer corrects them.
 
-**Schedule.** A league's games over its seasons, each with a date and time (shown in the league's time zone, whatever the device's) and an optional venue. The Games tab lists them by date with a team filter. League staff schedule a game with "+" then "Schedule a game" (two teams, the scoring team, the season, date, time and venue), and edit, postpone, cancel, forfeit, restore, reschedule or reopen it from its page. A game with no time is listed under "Unscheduled".
+**Schedule.** A league's games over its seasons, each with a date and time (shown in the league's time zone, whatever the device's) and an optional venue. The Games tab lists games in progress or suspended first, under "Live now", then the rest by date, opens at today's games, and has a team filter. League staff schedule a game with "+" then "Schedule a game" (two teams, the scoring team, the season, date, time and venue), and edit, postpone, cancel, forfeit, restore, reschedule or reopen it from its page. A game with no time is listed under "Unscheduled".
 
 **Scorer team (`scorer_team_id`).** The team whose staff may score a game, for both sides. It defaults to the home team. League staff may always score.
 

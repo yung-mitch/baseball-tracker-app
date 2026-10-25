@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-24 against 8fb87fa
+Last verified: 2026-10-25 against bc943ed
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -213,7 +213,7 @@ Phase 3's seasons work must design for this.
 
 **Trade-off:**
 - League staff can still reopen a final game (`final` to `in_progress`), so a mistaken "End game" never strands a game; correction tooling comes in Phase 4. A final game can't be moved back to `scheduled`, and a forfeit can't be turned back into a game by anyone but the service role.
-- Reopening changes only the status. The `game_end` event already in the log is left as it is, and Phase 4's correction tooling must decide how to treat it.
+- Reopening is still a plain status update, but since `20261025000800_reopen_and_lineup_team_guard.sql` the same transaction marks the game's latest live `game_end` undone (`games_reopen_undo_game_end`, the marker Undo uses), so the next Undo takes back the last real play and ending the game again writes a fresh `game_end`. Before that, the stale `game_end` sat in the undo stack and one Undo press appeared to do nothing.
 - Adding a status means changing the trigger, the CHECK and the app's mirror together.
 
 ## App, continued (Phase 3)
@@ -368,7 +368,8 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 - `toUtcIso(date, time, zone)` and `fromUtcIso(iso, zone)` (`src/lib/schedule.ts`) convert with `Intl.DateTimeFormat` and an explicit `timeZone`, with no date library.
 - A local time that does not exist (the spring-forward gap, 02:30 in Chicago on 2026-03-08) moves forward to the first valid minute, the moment the clocks change (03:00). A local time that happens twice (the fall-back overlap, 01:30 in Chicago on 2026-11-01) takes the earlier instant (01:30 daylight time).
 - The functions use `formatToParts` where the engine has it and otherwise read the digits of `format` in the `en-US` layout, so they work on engines with partial `Intl` support. They read only the zone they are given.
-- The tests run with the process zone set to `Asia/Tokyo` (`jest.timezone-env.js`), so a conversion that leaned on the device's zone would fail them.
+- The tests run with the process zone set to `Asia/Tokyo` (`jest.timezone-env.js`), so a conversion that leaned on the device's zone would fail them. The schedule form's screen test runs the same way.
+- `isUsableTimeZone` also reads a known instant back (2026-01-02 13:05 UTC) and calls the zone unusable if the engine gets it wrong, so an engine whose `format` fallback would misread the clock (a 12-hour layout, the year first) is refused rather than storing a wrong time. Where a zone is unusable the games list still shows every game, without times, under a banner; only the schedule form is blocked, because entering a time needs the conversion.
 
 **Why:**
 - Youth games are not scheduled at 2 a.m., so either rule only matters for a typo; these two are what most calendar software does. Neither refuses a time, and in the overlap the game keeps the first of the two moments the clock shows that time.
@@ -396,8 +397,22 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 - Pushing a route of the Games tab's stack from the game's stack would leave Back somewhere unexpected.
 
 **Trade-off:**
-- Changing the teams of a scheduled game whose lineups are already saved leaves those lineup rows on the old teams; the lineup screens (Task 9) must handle or prevent it.
+- A scheduled game whose lineups are already saved cannot change teams: `games_team_change_guard` (`20261025000800`) refuses it with `55000` and the form says to clear both lineups first. The guard is an AFTER trigger, so a caller who may not edit the game at all still gets their `42501`. A team edit refetches the game's lineups and roster.
 - Staff cannot suspend a game from the app yet.
+
+### D-40 · The games list pins live games and opens at today
+*2026-10-25 · Active*
+**Decision:**
+- The Games tab shows games in progress or suspended first, in a "Live now" section, then every other game by its local date, earliest first, with "Unscheduled" last (`scheduleSections`).
+- On first show it scrolls once to the first section dated today or later in the league's zone, or to the last dated section when every game is past (`firstUpcomingSectionIndex`). It stays at the top while a game is live. Refetches and filter changes don't move it again.
+- Editing a game may leave the date and time both blank: the game stays, or becomes, unscheduled. Scheduling and rescheduling still need both.
+
+**Why:**
+- The list covers every season, so a plain ascending list would open on last season's first game, and a live game would sit mid-list. The previous list put live games first (`sortGames`); the schedule keeps that.
+- Older games (and seed games made outside the app) can have no time, and a venue correction should not force one.
+
+**Trade-off:**
+- The opening scroll relies on `scrollToLocation` and a few retries while rows are measured; on a very long list it can land near rather than exactly at today. There is no season filter yet.
 
 ## Sources
 

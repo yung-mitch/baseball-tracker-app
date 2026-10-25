@@ -1,3 +1,9 @@
+/**
+ * @jest-environment ./jest.timezone-env.js
+ * @jest-environment-options {"timeZone": "Asia/Tokyo"}
+ */
+// The device is in Asia/Tokyo and the league in America/Chicago, so the form is proven to read and
+// write times in the league's zone, not the device's.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
@@ -8,7 +14,7 @@ import { useGameTeams } from '@/lib/game-api';
 import { useLeagueDetails } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
 import { useTeams } from '@/lib/roster-api';
-import { DATE_MESSAGE, SAME_TEAMS_MESSAGE, TIME_MESSAGE, toUtcIso } from '@/lib/schedule';
+import { DATE_MESSAGE, LINEUPS_TEAM_CHANGE_MESSAGE, SAME_TEAMS_MESSAGE, TIME_MESSAGE, toUtcIso } from '@/lib/schedule';
 import { requireSeasonScope } from '@/lib/season';
 import { useSeasons } from '@/lib/seasons-api';
 import { supabase } from '@/lib/supabase';
@@ -102,6 +108,10 @@ async function fill(ui: Awaited<ReturnType<typeof show>>, values: { date?: strin
   if (values.time !== undefined) await fireEvent.changeText(ui.getByLabelText('Time (HH:MM, 24-hour)'), values.time);
   if (values.venue !== undefined) await fireEvent.changeText(ui.getByLabelText('Venue (optional)'), values.venue);
 }
+
+it('runs with the device in another zone than the league', () => {
+  expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe('Asia/Tokyo');
+});
 
 describe.each(['viewer', 'homeTeamAdmin', 'awayManager'] as const)('as %s', (persona) => {
   it('shows a notice instead of the form', async () => {
@@ -233,6 +243,49 @@ describe('editing (?gameId=)', () => {
       season_id: 'cur',
     });
     expect(update.eq).toHaveBeenCalledWith('status', 'scheduled');
+  });
+
+  it('keeps a game without a time unscheduled when its date and time stay blank', async () => {
+    mockParams = { gameId: 'g1' };
+    (useGameTeams as jest.Mock).mockReturnValue(ok({ ...GAME, scheduledAt: null }));
+    const update = chain({ data: [{ id: 'g1' }], error: null });
+    from.mockReturnValue(update);
+    const ui = await show(<ScheduleGameRoute />);
+
+    expect(ui.getByLabelText('Date (YYYY-MM-DD)').props.value).toBe('');
+    expect(ui.getByLabelText('Time (HH:MM, 24-hour)').props.value).toBe('');
+    expect(ui.getByText(/Leave both blank to keep the game unscheduled/)).toBeTruthy();
+    await fill(ui, { venue: 'Riverside Park' });
+    await fireEvent.press(ui.getByLabelText('Save'));
+
+    await waitFor(() =>
+      expect(update.update).toHaveBeenCalledWith(expect.objectContaining({ scheduled_at: null, venue: 'Riverside Park' }))
+    );
+    expect(ui.queryByText(DATE_MESSAGE)).toBeNull();
+  });
+
+  it('still needs both a date and a time once one of them is filled in', async () => {
+    mockParams = { gameId: 'g1' };
+    (useGameTeams as jest.Mock).mockReturnValue(ok({ ...GAME, scheduledAt: null }));
+    const ui = await show(<ScheduleGameRoute />);
+    await fill(ui, { time: '19:00' });
+    await fireEvent.press(ui.getByLabelText('Save'));
+    expect(ui.getByText(DATE_MESSAGE)).toBeTruthy();
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it('says in plain words that a game with lineups cannot change teams', async () => {
+    mockParams = { gameId: 'g1' };
+    from.mockReturnValue(
+      chain({ data: null, error: { code: '55000', message: 'game g1 has lineups; clear them before changing its teams' } })
+    );
+    const ui = await show(<ScheduleGameRoute />);
+    await fireEvent.press(ui.getByLabelText('Away team: Hawks'));
+    await fireEvent.press(ui.getByLabelText('Save'));
+
+    expect(await ui.findByText(LINEUPS_TEAM_CHANGE_MESSAGE)).toBeTruthy();
+    expect(ui.queryByText(/clear them before/)).toBeNull();
+    expect(mockBack).not.toHaveBeenCalled();
   });
 
   it('only corrects the time and venue of a final game', async () => {

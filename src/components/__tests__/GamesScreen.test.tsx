@@ -1,4 +1,5 @@
 import { fireEvent, render, within } from '@testing-library/react-native';
+import { SectionList } from 'react-native';
 
 import GamesScreen from '@/app/(tabs)/games/index';
 import type { GameListItem } from '@/lib/games-api';
@@ -79,14 +80,14 @@ const headers = (ui: Awaited<ReturnType<typeof render>>) => ui.getAllByRole('hea
 const rows = (ui: Awaited<ReturnType<typeof render>>) =>
   ui.getAllByLabelText(/ at /).map((r) => r.props.accessibilityLabel as string);
 
-it("groups the games by the league's local date, earliest first, unscheduled last", async () => {
+it('pins live games under "Live now", then groups the rest by local date, unscheduled last', async () => {
   const ui = await render(<GamesScreen />);
 
-  expect(headers(ui)).toEqual(['Sun, Mar 8, 2026', 'Mon, Mar 9, 2026', 'Unscheduled']);
+  expect(headers(ui)).toEqual(['Live now', 'Sun, Mar 8, 2026', 'Unscheduled']);
   expect(rows(ui)).toEqual([
+    'Bears at Hawks, In progress, 8:00 PM',
     'Hawks at Tigers, Postponed, 10:00 AM',
     'Tigers at Bears, Scheduled, 7:00 PM, Memorial Field',
-    'Bears at Hawks, In progress, 8:00 PM',
     'Tigers at Hawks, Cancelled, Unscheduled',
   ]);
   expect(ui.getByText('7:00 PM · Memorial Field')).toBeTruthy();
@@ -96,8 +97,8 @@ it("shows a league in another zone its own dates and times, whatever the device'
   zone('Asia/Tokyo');
   const ui = await render(<GamesScreen />);
 
-  expect(headers(ui)).toEqual(['Mon, Mar 9, 2026', 'Tue, Mar 10, 2026', 'Unscheduled']);
-  expect(rows(ui)[1]).toBe('Tigers at Bears, Scheduled, 9:00 AM, Memorial Field');
+  expect(headers(ui)).toEqual(['Live now', 'Mon, Mar 9, 2026', 'Unscheduled']);
+  expect(rows(ui)[2]).toBe('Tigers at Bears, Scheduled, 9:00 AM, Memorial Field');
 });
 
 it('shows each game with both badges and a status chip', async () => {
@@ -114,10 +115,10 @@ it('filters by team, and clears the filter', async () => {
 
   await fireEvent.press(ui.getByLabelText('Bears'));
   expect(rows(ui)).toEqual([
-    'Tigers at Bears, Scheduled, 7:00 PM, Memorial Field',
     'Bears at Hawks, In progress, 8:00 PM',
+    'Tigers at Bears, Scheduled, 7:00 PM, Memorial Field',
   ]);
-  expect(headers(ui)).toEqual(['Sun, Mar 8, 2026', 'Mon, Mar 9, 2026']);
+  expect(headers(ui)).toEqual(['Live now', 'Sun, Mar 8, 2026']);
 
   await fireEvent.press(ui.getByLabelText('Bears'));
   expect(rows(ui)).toHaveLength(4);
@@ -198,9 +199,62 @@ it("offers a retry when the league's time zone cannot be loaded", async () => {
   expect(refetch).toHaveBeenCalled();
 });
 
-it("explains a league zone this device can't use instead of failing to draw", async () => {
+it("still lists every game, without times, under a banner when this device can't use the league's zone", async () => {
   zone('Mars/Olympus');
   const ui = await render(<GamesScreen />);
+
   expect(ui.getByText(/can't show times in the league's time zone \(Mars\/Olympus\)/)).toBeTruthy();
-  expect(ui.queryByLabelText(/ at /)).toBeNull();
+  expect(headers(ui)).toEqual(['Live now', 'All games']);
+  expect(rows(ui)).toEqual([
+    'Bears at Hawks, In progress',
+    'Hawks at Tigers, Postponed',
+    'Tigers at Bears, Scheduled, Memorial Field',
+    'Tigers at Hawks, Cancelled, Unscheduled',
+  ]);
+  expect(ui.queryByText(/PM|AM/)).toBeNull();
+
+  // The live game can still be opened, so it can still be scored.
+  await fireEvent.press(ui.getByLabelText(/^Bears at Hawks/));
+  expect(mockPush).toHaveBeenCalledWith('/game/g3');
+});
+
+describe('where the list opens', () => {
+  const NOT_LIVE = [
+    game('past', 'tigers', 'bears', '2026-03-08T01:00:00Z'), // Sat Mar 7 in Chicago
+    game('next', 'hawks', 'tigers', '2026-03-10T01:00:00Z'), // Mon Mar 9
+    game('later', 'bears', 'hawks', '2026-03-12T01:00:00Z'), // Wed Mar 11
+  ];
+  let scroll: jest.SpyInstance;
+
+  beforeEach(() => {
+    // Only Date is faked, so "today" is 2026-03-09 in Chicago; timers stay real.
+    jest.useFakeTimers({
+      now: new Date('2026-03-09T18:00:00Z'),
+      doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate',
+        'queueMicrotask', 'nextTick', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback',
+        'cancelIdleCallback', 'performance', 'hrtime'],
+    });
+    scroll = jest.spyOn(SectionList.prototype, 'scrollToLocation').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    scroll.mockRestore();
+  });
+
+  it("opens at the first section dated today or later in the league's zone", async () => {
+    (useGames as jest.Mock).mockReturnValue(ok(NOT_LIVE));
+    const ui = await render(<GamesScreen />);
+    expect(headers(ui)).toEqual(['Sat, Mar 7, 2026', 'Mon, Mar 9, 2026', 'Wed, Mar 11, 2026']);
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ sectionIndex: 1, itemIndex: 0 }));
+
+    // A filter change later does not jump the list again.
+    await fireEvent.press(ui.getByLabelText('Hawks'));
+    expect(scroll).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays at the top while a game is live', async () => {
+    await render(<GamesScreen />);
+    expect(scroll).not.toHaveBeenCalled();
+  });
 });

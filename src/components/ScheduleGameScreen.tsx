@@ -109,9 +109,12 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
   const game = mode.kind === 'create' ? null : mode.game;
   const teamsEditable = game === null || canChangeTeams(game.status);
   const local = game?.scheduledAt ? fromUtcIso(game.scheduledAt, timeZone) : null;
+  // Only an edit may leave the date and time blank: the game then stays (or becomes) unscheduled.
+  const allowUnscheduled = mode.kind === 'edit';
 
   const [form, setForm] = useState<ScheduleInput>(() => ({
-    date: local?.date ?? fromUtcIso(new Date().toISOString(), timeZone).date,
+    // A new game opens on today's date in the league's zone; an unscheduled game opens blank.
+    date: local?.date ?? (game ? '' : fromUtcIso(new Date().toISOString(), timeZone).date),
     time: local?.time ?? '',
     homeTeamId: game?.homeTeamId ?? '',
     awayTeamId: game?.awayTeamId ?? '',
@@ -123,7 +126,7 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
   const [checked, setChecked] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const errors: ScheduleInputErrors = checked ? (validateScheduleInput(form).errors ?? {}) : {};
+  const errors: ScheduleInputErrors = checked ? (validateScheduleInput(form, { allowUnscheduled }).errors ?? {}) : {};
   const edit = (patch: Partial<ScheduleInput>) => {
     setSaveError(null);
     setForm((f) => {
@@ -153,7 +156,7 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
   async function onSave() {
     setChecked(true);
     setSaveError(null);
-    if (validateScheduleInput(form).errors || pending) return;
+    if (validateScheduleInput(form, { allowUnscheduled }).errors || pending) return;
     try {
       if (game === null) {
         await schedule.mutateAsync({ id: gameId, ...form, timeZone, seasonId: seasonPick });
@@ -252,6 +255,7 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
       />
       <ThemedText type="small" themeColor="textSecondary">
         In the league&apos;s time zone, {timeZone}.
+        {allowUnscheduled ? ' Leave both blank to keep the game unscheduled.' : ''}
       </ThemedText>
       <TextField
         label="Venue (optional)"

@@ -69,11 +69,29 @@ function wallClock(ms: number, timeZone: string): WallClock {
 }
 
 /**
+ * Whether this engine reads wall clocks the way `wallClock` expects: 2026-01-02 13:05 UTC must come
+ * back as exactly that. It catches an engine whose `format` fallback would be misread (one that
+ * ignores `hourCycle` and writes "01:05 PM", or puts the year first), which would otherwise store
+ * a wrong time without any error.
+ */
+function engineReadsClocks(): boolean {
+  try {
+    const w = wallClock(Date.UTC(2026, 0, 2, 13, 5), 'UTC');
+    return w.year === 2026 && w.month === 1 && w.day === 2 && w.hour === 13 && w.minute === 5;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Whether this device's `Intl` can convert times in `timeZone`. The database only stores exact
- * IANA names, but a device's time zone data may lack one; screens check first and explain,
- * rather than fail while drawing.
+ * IANA names, but a device's time zone data may lack one, or its engine may format times in a way
+ * the conversion can't read (`engineReadsClocks`); screens check first and explain, rather than
+ * fail while drawing or store a wrong time. Checked on every call, as it is cheap (the formatters
+ * are cached).
  */
 export function isUsableTimeZone(timeZone: string): boolean {
+  if (!engineReadsClocks()) return false;
   try {
     wallClock(Date.UTC(2026, 0, 1), timeZone);
     return true;
@@ -187,7 +205,17 @@ export function gameWhenLabel(scheduledAt: string | null, timeZone: string): str
   return `${localDateTitle(date)} · ${timeLabel(time)}`;
 }
 
-export type GameSection = { date: string; title: string; games: GameListItem[] };
+export type GameSection = {
+  /** `YYYY-MM-DD` for a dated section, `''` otherwise. */
+  date: string;
+  title: string;
+  games: GameListItem[];
+  /** `live`: "Live now"; `date`: one local date; `unscheduled`: no time; `all`: every game, when times can't be shown. */
+  kind: 'live' | 'date' | 'unscheduled' | 'all';
+};
+
+export const LIVE_NOW_TITLE = 'Live now';
+export const ALL_GAMES_TITLE = 'All games';
 
 /**
  * The games in sections by their local date in `timeZone`, earliest first, each section's games
@@ -203,11 +231,53 @@ export function groupGamesByLocalDate(games: readonly GameListItem[], timeZone: 
     const { date } = fromUtcIso(game.scheduledAt as string, timeZone);
     const last = sections[sections.length - 1];
     if (last?.date === date) last.games.push(game);
-    else sections.push({ date, title: localDateTitle(date), games: [game] });
+    else sections.push({ date, title: localDateTitle(date), games: [game], kind: 'date' });
   }
   const unscheduled = games.filter((g) => g.scheduledAt === null);
-  if (unscheduled.length > 0) sections.push({ date: '', title: UNSCHEDULED_TITLE, games: unscheduled });
+  if (unscheduled.length > 0) {
+    sections.push({ date: '', title: UNSCHEDULED_TITLE, games: unscheduled, kind: 'unscheduled' });
+  }
   return sections;
+}
+
+const isLive = (g: GameListItem) => g.status === 'in_progress' || g.status === 'suspended';
+
+/** By scheduled time, earliest first; games with no time last. */
+const byTime = (a: GameListItem, b: GameListItem) =>
+  (a.scheduledAt === null ? Infinity : Date.parse(a.scheduledAt)) -
+  (b.scheduledAt === null ? Infinity : Date.parse(b.scheduledAt));
+
+/**
+ * The games list's sections: games in progress or suspended first, under "Live now", then every
+ * other game by its local date (`groupGamesByLocalDate`). With `timeZone` null (this device can't
+ * use the league's zone) the other games form one "All games" section in time order instead, so
+ * the list never goes empty for want of dates.
+ */
+export function scheduleSections(games: readonly GameListItem[], timeZone: string | null): GameSection[] {
+  const live = games.filter(isLive).sort(byTime);
+  const rest = games.filter((g) => !isLive(g));
+  const sections: GameSection[] = live.length > 0 ? [{ date: '', title: LIVE_NOW_TITLE, games: live, kind: 'live' }] : [];
+  if (timeZone === null) {
+    if (rest.length > 0) sections.push({ date: '', title: ALL_GAMES_TITLE, games: [...rest].sort(byTime), kind: 'all' });
+    return sections;
+  }
+  return [...sections, ...groupGamesByLocalDate(rest, timeZone)];
+}
+
+/**
+ * Where the list opens: the first dated section on or after `today` (`YYYY-MM-DD` in the league's
+ * zone), or the last dated one once every game is past. The top (0) while a game is live, so
+ * "Live now" is what shows, and when nothing is dated.
+ */
+export function firstUpcomingSectionIndex(sections: readonly GameSection[], today: string): number {
+  if (sections[0]?.kind === 'live') return 0;
+  let last = -1;
+  for (let i = 0; i < sections.length; i += 1) {
+    if (sections[i].kind !== 'date') continue;
+    if (sections[i].date >= today) return i;
+    last = i;
+  }
+  return Math.max(last, 0);
 }
 
 /** The games `teamId` plays in, home or away; every game when no team is picked. */
@@ -313,9 +383,10 @@ export type ScheduleInput = {
 };
 
 export type ScheduleValues = {
-  date: string;
-  /** `HH:MM`. */
-  time: string;
+  /** null with `time`: leave the game unscheduled (only with `allowUnscheduled`). */
+  date: string | null;
+  /** `HH:MM`, or null with `date`. */
+  time: string | null;
   homeTeamId: string;
   awayTeamId: string;
   scorerTeamId: string;
@@ -335,16 +406,19 @@ export const VENUE_MESSAGE = `Use ${MAX_VENUE_LENGTH} characters or fewer.`;
  * The schedule form's checks, the same rules the database enforces (`games_check`: two different
  * teams; `scorer_team_id` home or away; `games_venue_length`: a venue of at most 80 characters
  * after trimming, counted in characters). A blank venue is stored as null and a blank scorer
- * means the home team.
+ * means the home team. With `allowUnscheduled` (editing a game), a blank date and a blank time
+ * together mean "no time": the game stays, or becomes, unscheduled.
  */
 export function validateScheduleInput(
-  input: ScheduleInput
+  input: ScheduleInput,
+  { allowUnscheduled = false }: { allowUnscheduled?: boolean } = {}
 ): { values: ScheduleValues; errors?: undefined } | { values?: undefined; errors: ScheduleInputErrors } {
   const errors: ScheduleInputErrors = {};
   const date = input.date.trim();
-  if (!isIsoDate(date)) errors.date = DATE_MESSAGE;
-  const time = normalizeTime(input.time);
-  if (time === null) errors.time = TIME_MESSAGE;
+  const unscheduled = allowUnscheduled && date === '' && input.time.trim() === '';
+  if (!unscheduled && !isIsoDate(date)) errors.date = DATE_MESSAGE;
+  const time = unscheduled ? null : normalizeTime(input.time);
+  if (!unscheduled && time === null) errors.time = TIME_MESSAGE;
   if (!input.homeTeamId) errors.homeTeamId = 'Pick the home team.';
   if (!input.awayTeamId) errors.awayTeamId = 'Pick the away team.';
   else if (input.awayTeamId === input.homeTeamId) errors.awayTeamId = SAME_TEAMS_MESSAGE;
@@ -357,8 +431,8 @@ export function validateScheduleInput(
   if (Object.keys(errors).length > 0) return { errors };
   return {
     values: {
-      date,
-      time: time as string,
+      date: unscheduled ? null : date,
+      time,
       homeTeamId: input.homeTeamId,
       awayTeamId: input.awayTeamId,
       scorerTeamId,
@@ -373,14 +447,17 @@ export const STATUS_CHANGED_MESSAGE =
 export const SCHEDULE_NOT_ALLOWED_MESSAGE = 'Only league staff can change the schedule.';
 export const SEASON_ARCHIVED_MESSAGE = 'That season is archived. Pick another season.';
 export const FORFEIT_WINNER_MESSAGE = 'A forfeit needs a winner: the home or away team.';
+export const LINEUPS_TEAM_CHANGE_MESSAGE =
+  "This game already has lineups, so its teams can't be changed. Clear both lineups first.";
 
 type ErrorLike = { code?: unknown; message?: unknown } | null | undefined;
 
 /**
  * Friendly text for a failed schedule write or status change. `23514` is told apart by the
  * constraint or the guard's wording ("a game cannot move from …", pinned in
- * supabase/tests/21_game_schedule_test.sql); `42501` is a caller who is not league staff, `55000`
- * an archived season. An error without a code shows its message only when it is a
+ * supabase/tests/21_game_schedule_test.sql); `42501` is a caller who is not league staff; `55000`
+ * is a team change on a game with lineups ("… has lineups …", pinned in
+ * supabase/tests/22_reopen_lineup_guard_test.sql) or otherwise an archived season. An error without a code shows its message only when it is a
  * `FriendlyError` (the hooks' own checks); the raw database text is never shown.
  */
 export function scheduleErrorMessage(error: unknown, fallback: string): string {
@@ -399,7 +476,7 @@ export function scheduleErrorMessage(error: unknown, fallback: string): string {
     case '42501':
       return SCHEDULE_NOT_ALLOWED_MESSAGE;
     case '55000':
-      return SEASON_ARCHIVED_MESSAGE;
+      return message.includes('has lineups') ? LINEUPS_TEAM_CHANGE_MESSAGE : SEASON_ARCHIVED_MESSAGE;
     case 'P0002':
       return NOT_FOUND_MESSAGE;
     case '22007':

@@ -1,5 +1,5 @@
 import { Stack, useRouter, type Href } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, SectionList, StyleSheet, View } from 'react-native';
 
 import { TeamBadge } from '@/components/TeamBadge';
@@ -22,13 +22,15 @@ import { useLeagueDetails } from '@/lib/league-api';
 import { usePermissions } from '@/lib/permissions';
 import {
   filterGamesByTeam,
+  firstUpcomingSectionIndex,
   fromUtcIso,
-  groupGamesByLocalDate,
   isUsableTimeZone,
+  scheduleSections,
   teamFilterOptions,
   timeLabel,
   UNSCHEDULED_TITLE,
   unusableTimeZoneMessage,
+  type GameSection,
 } from '@/lib/schedule';
 
 /** The status as a small pill: a live game in the success colour, every other status muted. */
@@ -47,14 +49,14 @@ function StatusChip({ status }: { status: string }) {
   );
 }
 
-function GameRow({ game, timeZone, onPress }: { game: GameListItem; timeZone: string; onPress: () => void }) {
+/** One game. With `timeZone` null (this device can't use the league's zone) it shows no time. */
+function GameRow({ game, timeZone, onPress }: { game: GameListItem; timeZone: string | null; onPress: () => void }) {
   const theme = useTheme();
   const status = STATUS_LABELS[game.status] ?? game.status;
-  const time = game.scheduledAt ? timeLabel(fromUtcIso(game.scheduledAt, timeZone).time) : null;
+  const time = game.scheduledAt && timeZone ? timeLabel(fromUtcIso(game.scheduledAt, timeZone).time) : null;
   const detail = [time, game.venue].filter(Boolean).join(' · ');
-  const label = [`${game.awayName} at ${game.homeName}`, status, time ?? UNSCHEDULED_TITLE, game.venue]
-    .filter(Boolean)
-    .join(', ');
+  const when = time ?? (game.scheduledAt ? null : UNSCHEDULED_TITLE);
+  const label = [`${game.awayName} at ${game.homeName}`, status, when, game.venue].filter(Boolean).join(', ');
   return (
     <Pressable
       accessibilityRole="button"
@@ -77,6 +79,120 @@ function GameRow({ game, timeZone, onPress }: { game: GameListItem; timeZone: st
         ) : null}
       </View>
     </Pressable>
+  );
+}
+
+type Section = GameSection & { data: GameListItem[] };
+
+/** How many times a scroll to the opening section is retried while the rows are still being measured. */
+const MAX_SCROLL_RETRIES = 3;
+
+/**
+ * The games in sections (`scheduleSections`: "Live now" first, then by local date), with the team
+ * filter. It opens once at the first section dated today or later (`firstUpcomingSectionIndex`),
+ * unless a game is live. When this device can't use the league's zone it still lists every game,
+ * without times, under a banner that says why.
+ */
+function GamesList({
+  games,
+  leagueZone,
+  teamId,
+  onPickTeam,
+  refreshing,
+  onRefresh,
+  onOpen,
+}: {
+  games: GameListItem[];
+  leagueZone: string;
+  teamId: string | null;
+  onPickTeam: (teamId: string | null) => void;
+  refreshing: boolean;
+  onRefresh: () => void;
+  onOpen: (gameId: string) => void;
+}) {
+  const theme = useTheme();
+  const listRef = useRef<SectionList<GameListItem, Section>>(null);
+  const opened = useRef(false);
+  const retries = useRef(0);
+
+  const timeZone = isUsableTimeZone(leagueZone) ? leagueZone : null;
+  const teams = teamFilterOptions(games);
+  const picked = teams.some((t) => t.id === teamId) ? teamId : null;
+  const names = new Map(teams.map((t) => [t.id, t.name]));
+  const sections: Section[] = scheduleSections(filterGamesByTeam(games, picked), timeZone).map((s) => ({
+    ...s,
+    data: s.games,
+  }));
+  const openAt = timeZone ? firstUpcomingSectionIndex(sections, fromUtcIso(new Date().toISOString(), timeZone).date) : 0;
+
+  const scrollToOpening = () =>
+    listRef.current?.scrollToLocation({ sectionIndex: openAt, itemIndex: 0, viewPosition: 0, animated: false });
+
+  // Once, on first show: later refetches and filter changes leave the scroll where the user put it.
+  useEffect(() => {
+    if (opened.current) return;
+    opened.current = true;
+    if (openAt > 0) scrollToOpening();
+  });
+
+  return (
+    <SectionList
+      ref={listRef}
+      sections={sections}
+      keyExtractor={(game) => game.id}
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={styles.list}
+      onRefresh={onRefresh}
+      refreshing={refreshing}
+      stickySectionHeadersEnabled={false}
+      onScrollToIndexFailed={() => {
+        // Rows far down are not measured yet; try again once more of the list has rendered.
+        if (retries.current >= MAX_SCROLL_RETRIES) return;
+        retries.current += 1;
+        setTimeout(scrollToOpening, 100);
+      }}
+      ListHeaderComponent={
+        <View style={styles.header}>
+          {timeZone === null ? (
+            <View
+              accessible
+              accessibilityRole="alert"
+              style={[styles.banner, { backgroundColor: theme.backgroundSelected }]}>
+              <ThemedText type="smallBold">Times can&apos;t be shown</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                {unusableTimeZoneMessage(leagueZone)}
+              </ThemedText>
+            </View>
+          ) : null}
+          {teams.length > 1 ? (
+            <ChipGroup
+              label="Team"
+              options={teams.map((t) => t.id)}
+              value={picked}
+              onChange={onPickTeam}
+              formatLabel={(id) => names.get(id) ?? id}
+            />
+          ) : null}
+        </View>
+      }
+      ListEmptyComponent={
+        <EmptyState
+          title="No games for this team"
+          body={`${names.get(picked ?? '') ?? 'This team'} has no games yet. Tap the team again to see every game.`}
+        />
+      }
+      renderSectionHeader={({ section }) => (
+        <View accessible accessibilityRole="header" style={styles.sectionHeader}>
+          <ThemedText
+            type="smallBold"
+            style={section.kind === 'live' ? { color: theme.success } : undefined}
+            themeColor={section.kind === 'live' ? undefined : 'textSecondary'}>
+            {section.title}
+          </ThemedText>
+        </View>
+      )}
+      renderItem={({ item }) => <GameRow game={item} timeZone={timeZone} onPress={() => onOpen(item.id)} />}
+    />
   );
 }
 
@@ -115,8 +231,6 @@ export default function GamesScreen() {
     body = <ListError message="Couldn't load the games." onRetry={() => void games.refetch()} />;
   } else if (league.isError || !league.data) {
     body = <ListError message="Couldn't load the league's time zone." onRetry={() => void league.refetch()} />;
-  } else if (!isUsableTimeZone(league.data.timezone)) {
-    body = <EmptyState title="Times can't be shown" body={unusableTimeZoneMessage(league.data.timezone)} />;
   } else if (games.data.length === 0) {
     body = canManageLeague ? (
       <EmptyState
@@ -129,50 +243,15 @@ export default function GamesScreen() {
       <EmptyState title="No games yet" body="Games show up here once league staff set them up." />
     );
   } else {
-    const timeZone = league.data.timezone;
-    const teams = teamFilterOptions(games.data);
-    const picked = teams.some((t) => t.id === teamId) ? teamId : null;
-    const sections = groupGamesByLocalDate(filterGamesByTeam(games.data, picked), timeZone).map((s) => ({
-      ...s,
-      data: s.games,
-    }));
-    const names = new Map(teams.map((t) => [t.id, t.name]));
     body = (
-      <SectionList
-        sections={sections}
-        keyExtractor={(game) => game.id}
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={styles.list}
-        onRefresh={() => void games.refetch()}
+      <GamesList
+        games={games.data}
+        leagueZone={league.data.timezone}
+        teamId={teamId}
+        onPickTeam={setTeamId}
         refreshing={games.isRefetching}
-        stickySectionHeadersEnabled={false}
-        ListHeaderComponent={
-          teams.length > 1 ? (
-            <ChipGroup
-              label="Team"
-              options={teams.map((t) => t.id)}
-              value={picked}
-              onChange={setTeamId}
-              formatLabel={(id) => names.get(id) ?? id}
-            />
-          ) : null
-        }
-        ListEmptyComponent={
-          <EmptyState
-            title="No games for this team"
-            body={`${names.get(picked ?? '') ?? 'This team'} has no games yet. Tap the team again to see every game.`}
-          />
-        }
-        renderSectionHeader={({ section }) => (
-          <View accessible accessibilityRole="header" style={styles.sectionHeader}>
-            <ThemedText type="smallBold" themeColor="textSecondary">
-              {section.title}
-            </ThemedText>
-          </View>
-        )}
-        renderItem={({ item }) => (
-          <GameRow game={item} timeZone={timeZone} onPress={() => router.push(`/game/${item.id}` as Href)} />
-        )}
+        onRefresh={() => void games.refetch()}
+        onOpen={(id) => router.push(`/game/${id}` as Href)}
       />
     );
   }
@@ -210,6 +289,8 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   sectionHeader: { paddingTop: Spacing.three, paddingBottom: Spacing.one },
+  header: { gap: Spacing.two },
+  banner: { borderRadius: Spacing.two, padding: Spacing.three, gap: Spacing.one },
   row: {
     minHeight: MIN_TOUCH,
     borderRadius: Spacing.two,

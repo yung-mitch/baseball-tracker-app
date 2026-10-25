@@ -188,6 +188,49 @@ describe('useUpdateScheduledGame', () => {
     expect(c.eq).toHaveBeenCalledWith('status', 'final');
   });
 
+  it("refreshes the game's players and lineups when its teams may have changed", async () => {
+    from.mockReturnValueOnce(chain({ data: [{ id: 'g1' }], error: null }));
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+    const { result } = await renderHook(() => useUpdateScheduledGame(), { wrapper: Wrapper });
+    await run(() => result.current.mutateAsync({ ...EDIT, awayTeamId: 'hawks' }));
+
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['game-players', 'g1'] }));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['lineup', 'g1'] });
+  });
+
+  it('leaves the lineups alone for a time-only correction', async () => {
+    from.mockReturnValueOnce(chain({ data: [{ id: 'g1' }], error: null }));
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+    const { result } = await renderHook(() => useUpdateScheduledGame(), { wrapper: Wrapper });
+    await run(() => result.current.mutateAsync({ ...EDIT, status: 'final' }));
+
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['games', 'L1'] }));
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['lineup', 'g1'] });
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['game-players', 'g1'] });
+  });
+
+  it('keeps a game unscheduled when its date and time are left blank', async () => {
+    const c = chain({ data: [{ id: 'g1' }], error: null });
+    from.mockReturnValueOnce(c);
+    const { result } = await renderHook(() => useUpdateScheduledGame(), { wrapper: Wrapper });
+    const out = await run(() => result.current.mutateAsync({ ...EDIT, date: '', time: '' }));
+
+    expect(out.error).toBeUndefined();
+    expect(c.update).toHaveBeenCalledWith(expect.objectContaining({ scheduled_at: null }));
+  });
+
+  it('needs a date and time to reschedule, and to schedule a new game', async () => {
+    const { result } = await renderHook(() => useUpdateScheduledGame(), { wrapper: Wrapper });
+    const out = await run(() =>
+      result.current.mutateAsync({ ...EDIT, status: 'postponed', reschedule: true, date: '', time: '' })
+    );
+    expect(out.error).toBeInstanceOf(FriendlyError);
+    const create = await renderHook(() => useScheduleGame(), { wrapper: Wrapper });
+    const created = await run(() => create.result.current.mutateAsync({ id: 'gx', ...FORM, date: '', time: '' }));
+    expect(created.error).toBeInstanceOf(FriendlyError);
+    expect(from).not.toHaveBeenCalled();
+  });
+
   it('reschedules a postponed game, status and time in one update', async () => {
     const c = chain({ data: [{ id: 'g1' }], error: null });
     from.mockReturnValueOnce(c);

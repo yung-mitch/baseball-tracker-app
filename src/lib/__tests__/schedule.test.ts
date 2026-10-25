@@ -10,14 +10,18 @@ import {
   allowedStatusActions,
   canChangeTeams,
   filterGamesByTeam,
+  firstUpcomingSectionIndex,
   fromUtcIso,
   GAME_STATUSES,
   gameWhenLabel,
   groupGamesByLocalDate,
   isUsableTimeZone,
+  LINEUPS_TEAM_CHANGE_MESSAGE,
+  LIVE_NOW_TITLE,
   localDateTitle,
   MAX_VENUE_LENGTH,
   scheduleErrorMessage,
+  scheduleSections,
   STATUS_ACTION_TARGET,
   teamFilterOptions,
   timeLabel,
@@ -116,6 +120,31 @@ describe('toUtcIso and fromUtcIso', () => {
     expect(isUsableTimeZone('')).toBe(false);
   });
 
+  it('says a zone is unusable when the engine misreads a known instant', () => {
+    const proto = Intl.DateTimeFormat.prototype as { formatToParts?: unknown };
+    const original = proto.formatToParts;
+    // `format` is an accessor on the prototype; every formatter (cached ones too) reads it there.
+    const formatDescriptor = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, 'format')!;
+    let output = '';
+    delete proto.formatToParts;
+    Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', { configurable: true, get: () => () => output });
+    try {
+      // An engine without formatToParts that also ignores hourCycle.
+      output = '01/02/2026, 01:05 PM';
+      expect(isUsableTimeZone(CHICAGO)).toBe(false);
+      // An engine that writes the year first.
+      output = '2026/01/02 13:05';
+      expect(isUsableTimeZone(CHICAGO)).toBe(false);
+      // The layout the fallback expects.
+      output = '01/02/2026, 13:05';
+      expect(isUsableTimeZone(CHICAGO)).toBe(true);
+    } finally {
+      Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', formatDescriptor);
+      proto.formatToParts = original;
+    }
+    expect(isUsableTimeZone(CHICAGO)).toBe(true);
+  });
+
   it('refuses an impossible date or time, an unknown zone and an unreadable instant', () => {
     expect(() => toUtcIso('2026-02-30', '19:00', CHICAGO)).toThrow(RangeError);
     expect(() => toUtcIso('2026-03-08', '24:00', CHICAGO)).toThrow(RangeError);
@@ -198,6 +227,56 @@ describe('groupGamesByLocalDate', () => {
       'Sun, Mar 8, 2026',
     ]);
     expect(groupGamesByLocalDate([], CHICAGO)).toEqual([]);
+  });
+});
+
+describe('scheduleSections', () => {
+  const live = { ...game('live', '2026-03-08T20:00:00Z'), status: 'in_progress' };
+  const suspended = { ...game('susp', '2026-03-01T20:00:00Z'), status: 'suspended' };
+  const games = [game('later', '2026-03-10T01:00:00Z'), live, game('none', null), suspended, game('early', '2026-03-08T15:00:00Z')];
+
+  it('pins in-progress and suspended games in "Live now" at the top, the rest by local date', () => {
+    expect(scheduleSections(games, CHICAGO).map((s) => [s.kind, s.title, s.games.map((g) => g.id)])).toEqual([
+      ['live', LIVE_NOW_TITLE, ['susp', 'live']],
+      ['date', 'Sun, Mar 8, 2026', ['early']],
+      ['date', 'Mon, Mar 9, 2026', ['later']],
+      ['unscheduled', UNSCHEDULED_TITLE, ['none']],
+    ]);
+  });
+
+  it('has no "Live now" section when nothing is live', () => {
+    expect(scheduleSections([game('a', '2026-03-08T15:00:00Z')], CHICAGO).map((s) => s.kind)).toEqual(['date']);
+  });
+
+  it('lists every game in one section, in time order, when the zone is unusable', () => {
+    expect(scheduleSections(games, null).map((s) => [s.kind, s.games.map((g) => g.id)])).toEqual([
+      ['live', ['susp', 'live']],
+      ['all', ['early', 'later', 'none']],
+    ]);
+  });
+});
+
+describe('firstUpcomingSectionIndex', () => {
+  const sections = scheduleSections(
+    [game('a', '2026-03-08T15:00:00Z'), game('b', '2026-03-10T01:00:00Z'), game('c', '2026-03-20T01:00:00Z'), game('n', null)],
+    CHICAGO
+  );
+
+  it("opens at today's section, or the next one with games", () => {
+    expect(firstUpcomingSectionIndex(sections, '2026-03-08')).toBe(0);
+    expect(firstUpcomingSectionIndex(sections, '2026-03-09')).toBe(1);
+    expect(firstUpcomingSectionIndex(sections, '2026-03-10')).toBe(2);
+  });
+
+  it('opens at the last dated section once every game is past', () => {
+    expect(firstUpcomingSectionIndex(sections, '2026-04-01')).toBe(2);
+  });
+
+  it('stays at the top when games are live, or nothing is dated', () => {
+    const withLive = scheduleSections([{ ...game('l', '2026-03-08T15:00:00Z'), status: 'in_progress' }, game('b', '2026-03-10T01:00:00Z')], CHICAGO);
+    expect(firstUpcomingSectionIndex(withLive, '2026-03-09')).toBe(0);
+    expect(firstUpcomingSectionIndex(scheduleSections([game('n', null)], CHICAGO), '2026-03-09')).toBe(0);
+    expect(firstUpcomingSectionIndex([], '2026-03-09')).toBe(0);
   });
 });
 
@@ -337,6 +416,22 @@ describe('validateScheduleInput', () => {
     );
   });
 
+  it('leaves a game unscheduled when both date and time are blank, if allowed', () => {
+    expect(validateScheduleInput({ ...OK, date: ' ', time: '' }, { allowUnscheduled: true }).values).toMatchObject({
+      date: null,
+      time: null,
+    });
+    expect(validateScheduleInput({ ...OK, date: '', time: '19:00' }, { allowUnscheduled: true }).errors?.date).toMatch(
+      /YYYY-MM-DD/
+    );
+    expect(validateScheduleInput({ ...OK, date: '2026-03-08', time: '' }, { allowUnscheduled: true }).errors?.time).toMatch(
+      /HH:MM/
+    );
+    const strict = validateScheduleInput({ ...OK, date: '', time: '' }).errors;
+    expect(strict?.date).toMatch(/YYYY-MM-DD/);
+    expect(strict?.time).toMatch(/HH:MM/);
+  });
+
   it(`allows a venue of up to ${MAX_VENUE_LENGTH} characters, and none`, () => {
     expect(validateScheduleInput({ ...OK, venue: 'v'.repeat(80) }).values?.venue).toBe('v'.repeat(80));
     expect(validateScheduleInput({ ...OK, venue: ` ${'v'.repeat(80)} ` }).values?.venue).toBe('v'.repeat(80));
@@ -360,6 +455,7 @@ describe('scheduleErrorMessage', () => {
     [{ code: '23514', message: 'something else' }, "Those details aren't valid."],
     [{ code: '42501', message: 'only league staff may …' }, 'Only league staff can change the schedule.'],
     [{ code: '55000', message: 'season … is archived' }, 'That season is archived. Pick another season.'],
+    [{ code: '55000', message: 'game 1 has lineups; clear them before changing its teams' }, LINEUPS_TEAM_CHANGE_MESSAGE],
     [{ code: 'P0002', message: 'x' }, 'That no longer exists. Refresh and try again.'],
     [{ code: '22007', message: 'invalid input syntax' }, "Those details aren't valid."],
     [{ code: '23503', message: 'fk' }, "Those details aren't valid."],

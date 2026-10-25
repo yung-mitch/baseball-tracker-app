@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
 import { FriendlyError } from '@/lib/friendly-error';
-import { gameStateKey, gameTeamsKey } from '@/lib/game-api';
+import { gamePlayersKey, gameStateKey, gameTeamsKey, lineupsKey } from '@/lib/game-api';
 import { gamesKey } from '@/lib/games-api';
 import { useLeague } from '@/lib/league-context';
 import {
@@ -33,15 +33,23 @@ function requireLeague(leagueId: string | null): string {
   return leagueId;
 }
 
-/** The checked form, with its UTC instant. Throws a `FriendlyError` before anything is written. */
-function checkedSchedule(input: ScheduleInput & { timeZone: string }): ScheduleValues & { scheduledAt: string } {
-  const checked = validateScheduleInput(input);
+/**
+ * The checked form, with its UTC instant (null for a game left unscheduled, which only
+ * `allowUnscheduled` allows). Throws a `FriendlyError` before anything is written.
+ */
+function checkedSchedule(
+  input: ScheduleInput & { timeZone: string },
+  allowUnscheduled = false
+): ScheduleValues & { scheduledAt: string | null } {
+  const checked = validateScheduleInput(input, { allowUnscheduled });
   if (checked.errors) {
     throw new FriendlyError(Object.values(checked.errors).find(Boolean) ?? "Those details aren't valid.");
   }
+  const { date, time } = checked.values;
+  if (date === null || time === null) return { ...checked.values, scheduledAt: null };
   let scheduledAt: string;
   try {
-    scheduledAt = toUtcIso(checked.values.date, checked.values.time, input.timeZone);
+    scheduledAt = toUtcIso(date, time, input.timeZone);
   } catch {
     throw new FriendlyError(TIME_ZONE_MESSAGE);
   }
@@ -119,27 +127,42 @@ export type UpdateScheduledGameInput = ScheduleInput & {
   reschedule?: boolean;
 };
 
+/** What an edit wrote: the game, and whether it sent the teams (so its lineups and roster may have changed). */
+type UpdateResult = { gameId: string; teamsSent: boolean };
+
 /**
  * Edits a game's schedule (league staff; `games_update_guard` refuses anyone else). Checked like
- * a new game first. Before the game is under way (`canChangeTeams`) the teams, scorer and season
- * change too; afterwards only the time and venue. `reschedule` also moves a postponed game back to
- * `scheduled`. The update is filtered on the status the screen showed, so a game changed on
- * another device matches no row, which is reported (`GAME_CHANGED_MESSAGE`) rather than written.
+ * a new game first, except that a blank date and time leave the game unscheduled (not when
+ * rescheduling). Before the game is under way (`canChangeTeams`) the teams, scorer and season
+ * change too, and the game's lineups and roster (`['lineup', gameId]`, `['game-players', gameId]`)
+ * are refetched as well; `games_team_change_guard` refuses a team change while lineups exist
+ * (`55000`, `LINEUPS_TEAM_CHANGE_MESSAGE`). Afterwards only the time and venue change.
+ * `reschedule` also moves a postponed game back to `scheduled`. The update is filtered on the
+ * status the screen showed, so a game changed on another device matches no row, which is reported
+ * (`GAME_CHANGED_MESSAGE`) rather than written.
  */
 export function useUpdateScheduledGame() {
   const queryClient = useQueryClient();
   const leagueId = useActiveLeagueId();
   return useMutation({
-    mutationFn: async ({ gameId, status, timeZone, seasonId, reschedule, ...form }: UpdateScheduledGameInput) => {
+    mutationFn: async ({
+      gameId,
+      status,
+      timeZone,
+      seasonId,
+      reschedule,
+      ...form
+    }: UpdateScheduledGameInput): Promise<UpdateResult> => {
       const league = requireLeague(leagueId);
       if (reschedule && status !== 'postponed') throw new FriendlyError(GAME_CHANGED_MESSAGE);
-      const values = checkedSchedule({ ...form, timeZone });
+      const values = checkedSchedule({ ...form, timeZone }, !reschedule);
+      const teamsSent = canChangeTeams(status);
       const { data, error } = await supabase
         .from('games')
         .update({
           scheduled_at: values.scheduledAt,
           venue: values.venue,
-          ...(canChangeTeams(status)
+          ...(teamsSent
             ? {
                 home_team_id: values.homeTeamId,
                 away_team_id: values.awayTeamId,
@@ -155,9 +178,15 @@ export function useUpdateScheduledGame() {
         .select('id');
       if (error) throw error;
       if (!data || data.length === 0) throw new FriendlyError(GAME_CHANGED_MESSAGE);
-      return gameId;
+      return { gameId, teamsSent };
     },
-    onSuccess: (gameId) => invalidateGame(queryClient, leagueId ?? '', gameId),
+    onSuccess: ({ gameId, teamsSent }) =>
+      Promise.all([
+        invalidateGame(queryClient, leagueId ?? '', gameId),
+        ...(teamsSent
+          ? [gamePlayersKey(gameId), lineupsKey(gameId)].map((queryKey) => queryClient.invalidateQueries({ queryKey }))
+          : []),
+      ]),
   });
 }
 
