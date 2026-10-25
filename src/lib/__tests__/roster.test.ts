@@ -13,6 +13,7 @@ import {
   currentTeamsLabel,
   filterPlayers,
   historyEntryLabel,
+  joinNames,
   playerFactsLabel,
   UNROSTERED_LABEL,
   ALREADY_ON_TEAM_MESSAGE,
@@ -401,10 +402,21 @@ describe('transferTargets', () => {
 describe('transferConfirmation', () => {
   it('asks the question the brief words', () => {
     expect(
+      transferConfirmation({ playerName: 'Ann Ace', fromTeams: ['Hawk'], toTeam: 'Bears', seasonName: '2026 Season' })
+    ).toBe(
+      "Move Ann Ace from Hawk to Bears for 2026 Season? They leave Hawk's active roster now. Games already started are not changed."
+    );
+  });
+
+  it("puts the apostrophe after the s of a name that ends in s: Tigers'", () => {
+    expect(
       transferConfirmation({ playerName: 'Ann Ace', fromTeams: ['Tigers'], toTeam: 'Bears', seasonName: '2026 Season' })
     ).toBe(
-      "Move Ann Ace from Tigers to Bears for 2026 Season? They leave Tigers's active roster now. Games already started are not changed."
+      "Move Ann Ace from Tigers to Bears for 2026 Season? They leave Tigers' active roster now. Games already started are not changed."
     );
+    expect(
+      transferConfirmation({ playerName: 'Ann Ace', fromTeams: ['Chas'], toTeam: 'Bears', seasonName: 'S' })
+    ).toContain("They leave Chas' active roster now.");
   });
 
   it('names every roster the player leaves when they are active on several teams', () => {
@@ -417,6 +429,23 @@ describe('transferConfirmation', () => {
       })
     ).toBe(
       'Move Ann Ace from Tigers and Hawks to Bears for 2026 Season? They leave the active rosters of Tigers and Hawks now. Games already started are not changed.'
+    );
+  });
+});
+
+describe('joinNames', () => {
+  it('reads "A", "A and B" and "A, B and C"', () => {
+    expect(joinNames(['A'])).toBe('A');
+    expect(joinNames(['A', 'B'])).toBe('A and B');
+    expect(joinNames(['A', 'B', 'C'])).toBe('A, B and C');
+    expect(joinNames(['A', 'B', 'C', 'D'])).toBe('A, B, C and D');
+  });
+
+  it('is used for three or more source teams in the confirmation', () => {
+    expect(
+      transferConfirmation({ playerName: 'Ann', fromTeams: ['A', 'B', 'C'], toTeam: 'D', seasonName: 'S' })
+    ).toBe(
+      'Move Ann from A, B and C to D for S? They leave the active rosters of A, B and C now. Games already started are not changed.'
     );
   });
 });

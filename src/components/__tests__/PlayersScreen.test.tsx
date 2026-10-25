@@ -252,7 +252,7 @@ describe('Player details', () => {
       as(persona);
       const ui = await render(<PlayerScreen />);
 
-      expect(ui.queryByLabelText('Transfer')).toBeNull();
+      expect(ui.queryByLabelText(/^Transfer/)).toBeNull();
     });
 
     it.each(['leagueAdmin', 'commissioner'] as const)(
@@ -262,8 +262,8 @@ describe('Player details', () => {
         const ui = await render(<PlayerScreen />);
 
         // DETAILS: active in the current season, active in an archived one.
-        expect(ui.getAllByLabelText('Transfer')).toHaveLength(1);
-        await fireEvent.press(ui.getByLabelText('Transfer'));
+        expect(ui.getAllByLabelText(/^Transfer/)).toHaveLength(1);
+        await fireEvent.press(ui.getByLabelText('Transfer Ann Ace for 2026 Season'));
         expect(mockPush).toHaveBeenCalledWith({
           pathname: '/rosters/transfer',
           params: { playerId: 'p1', seasonId: 'cur' },
@@ -271,12 +271,37 @@ describe('Player details', () => {
       }
     );
 
+    it('tells the buttons apart by season when more than one season qualifies', async () => {
+      as('leagueAdmin');
+      details({
+        history: [
+          DETAILS.history[0],
+          {
+            ...DETAILS.history[0],
+            entryId: 'e2',
+            seasonId: 'next',
+            seasonName: '2027 Season',
+            isCurrent: false,
+            seasonStartsOn: '2027-04-01',
+          },
+        ],
+      });
+      const ui = await render(<PlayerScreen />);
+
+      expect(ui.getByLabelText('Transfer Ann Ace for 2026 Season')).toBeTruthy();
+      await fireEvent.press(ui.getByLabelText('Transfer Ann Ace for 2027 Season'));
+      expect(mockPush).toHaveBeenCalledWith({
+        pathname: '/rosters/transfer',
+        params: { playerId: 'p1', seasonId: 'next' },
+      });
+    });
+
     it('is not offered for a season where the player has no active entry', async () => {
       as('leagueAdmin');
       details({ history: [{ ...DETAILS.history[0], active: false }, DETAILS.history[1]] });
       const ui = await render(<PlayerScreen />);
 
-      expect(ui.queryByLabelText('Transfer')).toBeNull();
+      expect(ui.queryByLabelText(/^Transfer/)).toBeNull();
     });
 
     it('is not offered to staff for a player who was never rostered', async () => {
@@ -284,7 +309,7 @@ describe('Player details', () => {
       details({ history: [] });
       const ui = await render(<PlayerScreen />);
 
-      expect(ui.queryByLabelText('Transfer')).toBeNull();
+      expect(ui.queryByLabelText(/^Transfer/)).toBeNull();
     });
   });
 });

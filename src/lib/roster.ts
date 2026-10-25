@@ -300,7 +300,14 @@ export function transferTargets<T extends { id: string; deletedAt?: string | nul
   return teams.filter((t) => !t.deletedAt && !leaving.includes(t.id));
 }
 
-const joinNames = (names: readonly string[]) => names.join(' and ');
+/** "A", "A and B", "A, B and C". */
+export function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) return names.join('');
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** "Hawk's", but "Tigers'" for a name that ends in s. */
+const possessive = (name: string) => (/s$/i.test(name) ? `${name}'` : `${name}'s`);
 
 /** The question the transfer screen asks before it moves a player. */
 export function transferConfirmation(input: {
@@ -313,7 +320,7 @@ export function transferConfirmation(input: {
   const { playerName, fromTeams, toTeam, seasonName } = input;
   const leaves =
     fromTeams.length === 1
-      ? `They leave ${fromTeams[0]}'s active roster now.`
+      ? `They leave ${possessive(fromTeams[0])} active roster now.`
       : `They leave the active rosters of ${joinNames(fromTeams)} now.`;
   return `Move ${playerName} from ${joinNames(fromTeams)} to ${toTeam} for ${seasonName}? ${leaves} Games already started are not changed.`;
 }

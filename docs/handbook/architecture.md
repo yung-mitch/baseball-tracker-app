@@ -1,6 +1,6 @@
 # Architecture
 
-Last verified: 2026-10-24 against 7602764
+Last verified: 2026-10-24 against 946b50d
 
 This page explains how the MLLB app is put together: the parts of the system, where code lives, how screens are routed, how state flows, and how the main features work end to end. Terms such as "plate appearance" or "scorer team" are defined on the [Overview and glossary](overview.md) page. Tables and database functions are described on the [Data model](data-model.md) page, and who may do what on the [Permissions](permissions.md) page.
 
@@ -352,7 +352,7 @@ Hit by pitch and intentional walk use `useRecordFreeBase` (`record_free_base`) t
 2. `transfer?playerId=&seasonId=` reads the player (`usePlayer`) and the teams (`useTeams`). The season comes from the route, so a past season can be corrected as well as the current one; it is passed on as given, not re-resolved.
 3. The screen lists the live teams other than the one(s) the player is active on (`transferTargets`). Staff pick a team, may type a jersey and pick a position (blank keeps the old entry's), and read the question `transferConfirmation` builds: "Move <player> from <team> to <team> for <season>? They leave <team>'s active roster now. Games already started are not changed."
 4. "Transfer" calls `useTransferPlayer`, which runs the `transfer_player` RPC: one transaction that ends the player's active entries on other teams that season and reactivates or creates the entry on the new team. Lineups and games already started are not touched.
-5. On success the sheet closes, and the rosters, directory, player pages, game rosters and teams list refresh. On failure it stays open and `transferErrorMessage` explains. `22023` is told apart by the RPC's wording (already on that team, deleted team, player not in the league, season not in the league), `55000` is "That season is archived." and `42501` is "Only league staff can transfer players." The raw database text is never shown.
+5. On success the sheet closes, and the rosters, directory, player pages, game rosters and teams list refresh. From the moment "Transfer" is pressed the sheet keeps the question it asked (the refetch makes the new team the player's team, which would otherwise redraw the form), and a failure restores it. On failure it stays open and `transferErrorMessage` explains. Every state of the sheet, including loading, errors and `NoAccess`, has a Cancel button in the header. `22023` is told apart by the RPC's wording (already on that team, deleted team, player not in the league, season not in the league), `55000` is "That season is archived." and `42501` is "Only league staff can transfer players." The raw database text is never shown.
 
 ### A role-gated screen in "View only"
 

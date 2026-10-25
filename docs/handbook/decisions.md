@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-24 against 7602764
+Last verified: 2026-10-24 against 946b50d
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -347,7 +347,7 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 - Mapping every `22023` to "already on that team" would tell staff the wrong thing for a team deleted on another device.
 - With no active entry there is nothing to transfer; `useAddToRoster` already covers putting a player on a team. A season-by-season button also lets staff correct a past season, which a current-season-only action could not.
 
-**Trade-off:** the error mapper reads the RPC's English wording, so rewording a message in the migration silently drops that case back to the generic text (a test pins each phrase). A player with only an inactive entry in a season cannot be transferred from the app: staff reactivate the entry on the team screen or add them to the new team.
+**Trade-off:** the error mapper reads the RPC's English wording, so rewording a message in the migration would drop that case back to the generic text. Both sides are pinned: `roster.test.ts` pins the phrases the app matches, and `supabase/tests/16_phase3_league_ops_test.sql` asserts the exact message of each `transfer_player` refusal with `throws_ok`, so a reworded migration fails a database test. Changing a message means changing both. A player with only an inactive entry in a season cannot be transferred from the app: staff reactivate the entry on the team screen or add them to the new team.
 
 ## Sources
 

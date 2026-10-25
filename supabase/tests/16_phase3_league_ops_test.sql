@@ -550,7 +550,7 @@ set local role authenticated;
 set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000005","role":"authenticated"}';
 select throws_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000001', '16d00000-0000-0000-0000-000000000002',
                                                 '16c00000-0000-0000-0000-000000000001')$$,
-  '42501', null, 'XFR mgr: a manager cannot transfer');
+  '42501', 'only league staff may transfer players', 'XFR mgr: a manager cannot transfer');
 set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000006","role":"authenticated"}';
 select throws_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000001', '16d00000-0000-0000-0000-000000000002',
                                                 '16c00000-0000-0000-0000-000000000001')$$,
@@ -585,19 +585,24 @@ select is((select count(*)::int from public.roster_entries
   'XFR comm: P1 is active on exactly one team this season');
 select throws_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000001', '16d00000-0000-0000-0000-000000000002',
                                                 '16c00000-0000-0000-0000-000000000001')$$,
-  '22023', null, 'XFR comm: transferring to the team the player is already on is refused');
+  '22023', 'player 16e00000-0000-0000-0000-000000000001 is already active on that team',
+  'XFR comm: transferring to the team the player is already on is refused (message pinned: transferErrorMessage matches it)');
 select throws_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000003', '16d00000-0000-0000-0000-000000000002',
                                                 '16c00000-0000-0000-0000-000000000003')$$,
-  '55000', null, 'XFR comm: no transfer into an archived season');
+  '55000', 'season 16c00000-0000-0000-0000-000000000003 is archived or deleted',
+  'XFR comm: no transfer into an archived season (message pinned)');
 select throws_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000003', '16d00000-0000-0000-0000-000000000002',
                                                 '16c00000-0000-0000-0000-000000000009')$$,
-  '22023', null, 'XFR comm: the season must be in the team''s league');
+  '22023', 'season 16c00000-0000-0000-0000-000000000009 is not in this league',
+  'XFR comm: the season must be in the team''s league (message pinned: transferErrorMessage matches it)');
 select throws_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000007', '16d00000-0000-0000-0000-000000000002',
                                                 '16c00000-0000-0000-0000-000000000001')$$,
-  '22023', null, 'XFR comm: a soft-deleted player cannot be transferred');
+  '22023', 'player 16e00000-0000-0000-0000-000000000007 is not a live player of this league',
+  'XFR comm: a soft-deleted player cannot be transferred (message pinned: transferErrorMessage matches it)');
 select throws_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000003', '16d00000-0000-0000-0000-000000000004',
                                                 '16c00000-0000-0000-0000-000000000001')$$,
-  '22023', null, 'XFR comm: no transfer to a soft-deleted team');
+  '22023', 'team 16d00000-0000-0000-0000-000000000004 is deleted',
+  'XFR comm: no transfer to a soft-deleted team (message pinned: transferErrorMessage matches it)');
 select is(pg_temp.lineup('16f00000-0000-0000-0000-000000000010', '16d00000-0000-0000-0000-000000000001'), '1:01:SS',
   'XFR comm: the in-progress game that started with P1 for T1 is unchanged');
 

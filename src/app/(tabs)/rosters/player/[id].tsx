@@ -171,6 +171,7 @@ export default function PlayerScreen() {
             {permissions.canManageLeague && !season.archived && season.entries.some((e) => e.active) ? (
               <SecondaryButton
                 label="Transfer"
+                accessibilityLabel={`Transfer ${data.firstName} ${data.lastName} for ${season.seasonName}`}
                 onPress={() =>
                   router.push({
                     pathname: '/rosters/transfer',
