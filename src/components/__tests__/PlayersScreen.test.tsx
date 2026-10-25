@@ -246,6 +246,47 @@ describe('Player details', () => {
 
     expect(ui.getByText('Player not found')).toBeTruthy();
   });
+
+  describe('Transfer', () => {
+    it.each(['viewer', 'awayTeamAdmin', 'awayManager'] as const)('is not offered to a %s', async (persona) => {
+      as(persona);
+      const ui = await render(<PlayerScreen />);
+
+      expect(ui.queryByLabelText('Transfer')).toBeNull();
+    });
+
+    it.each(['leagueAdmin', 'commissioner'] as const)(
+      'opens for a %s on a season where the player is active, and not on an archived one',
+      async (persona) => {
+        as(persona);
+        const ui = await render(<PlayerScreen />);
+
+        // DETAILS: active in the current season, active in an archived one.
+        expect(ui.getAllByLabelText('Transfer')).toHaveLength(1);
+        await fireEvent.press(ui.getByLabelText('Transfer'));
+        expect(mockPush).toHaveBeenCalledWith({
+          pathname: '/rosters/transfer',
+          params: { playerId: 'p1', seasonId: 'cur' },
+        });
+      }
+    );
+
+    it('is not offered for a season where the player has no active entry', async () => {
+      as('leagueAdmin');
+      details({ history: [{ ...DETAILS.history[0], active: false }, DETAILS.history[1]] });
+      const ui = await render(<PlayerScreen />);
+
+      expect(ui.queryByLabelText('Transfer')).toBeNull();
+    });
+
+    it('is not offered to staff for a player who was never rostered', async () => {
+      as('leagueAdmin');
+      details({ history: [] });
+      const ui = await render(<PlayerScreen />);
+
+      expect(ui.queryByLabelText('Transfer')).toBeNull();
+    });
+  });
 });
 
 describe('Add to roster', () => {

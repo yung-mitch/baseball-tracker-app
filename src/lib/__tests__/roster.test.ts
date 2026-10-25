@@ -15,6 +15,7 @@ import {
   historyEntryLabel,
   playerFactsLabel,
   UNROSTERED_LABEL,
+  ALREADY_ON_TEAM_MESSAGE,
   FIRST_NAME_MESSAGE,
   historyBySeason,
   INVALID_DETAILS_MESSAGE,
@@ -27,6 +28,11 @@ import {
   PlayerNotRosteredError,
   POSITIONS,
   rosterErrorMessage,
+  transferConfirmation,
+  transferErrorMessage,
+  transferTargets,
+  TRANSFER_NOT_ALLOWED_MESSAGE,
+  TRANSFER_SEASON_ARCHIVED_MESSAGE,
   validatePlayerInput,
   validateRosterEntry,
   type LeaguePlayer,
@@ -372,6 +378,93 @@ describe('addToRosterCandidates', () => {
 
   it('offers league staff players active elsewhere too', () => {
     expect(addToRosterCandidates(PLAYERS, OWN, true).map((p) => p.id)).toEqual(['free', 'theirs', 'left']);
+  });
+});
+
+describe('transferTargets', () => {
+  const team = (id: string, deletedAt?: string | null) => ({ id, name: id, deletedAt });
+  const TEAMS = [team('a'), team('b'), team('gone', '2026-10-01T00:00:00Z'), team('c', null)];
+
+  it('lists the live teams other than the one the player leaves', () => {
+    expect(transferTargets(TEAMS, 'a').map((t) => t.id)).toEqual(['b', 'c']);
+  });
+
+  it('leaves out every team the player is active on, when there are several', () => {
+    expect(transferTargets(TEAMS, ['a', 'b']).map((t) => t.id)).toEqual(['c']);
+  });
+
+  it('keeps teams that carry no deletion mark (the app only loads live teams)', () => {
+    expect(transferTargets([{ id: 'a' }, { id: 'b' }], 'a')).toEqual([{ id: 'b' }]);
+  });
+});
+
+describe('transferConfirmation', () => {
+  it('asks the question the brief words', () => {
+    expect(
+      transferConfirmation({ playerName: 'Ann Ace', fromTeams: ['Tigers'], toTeam: 'Bears', seasonName: '2026 Season' })
+    ).toBe(
+      "Move Ann Ace from Tigers to Bears for 2026 Season? They leave Tigers's active roster now. Games already started are not changed."
+    );
+  });
+
+  it('names every roster the player leaves when they are active on several teams', () => {
+    expect(
+      transferConfirmation({
+        playerName: 'Ann Ace',
+        fromTeams: ['Tigers', 'Hawks'],
+        toTeam: 'Bears',
+        seasonName: '2026 Season',
+      })
+    ).toBe(
+      'Move Ann Ace from Tigers and Hawks to Bears for 2026 Season? They leave the active rosters of Tigers and Hawks now. Games already started are not changed.'
+    );
+  });
+});
+
+describe('transferErrorMessage', () => {
+  const pg = (code: string, message = '') => ({ code, message });
+
+  it('says "already on that team" only for that refusal', () => {
+    expect(transferErrorMessage(pg('22023', 'player 1 is already active on that team'), 'x')).toBe(
+      ALREADY_ON_TEAM_MESSAGE
+    );
+    expect(ALREADY_ON_TEAM_MESSAGE).toBe("They're already on that team.");
+  });
+
+  it('gives each other 22023 refusal its own plain text', () => {
+    const deletedTeam = transferErrorMessage(pg('22023', 'team 9 is deleted'), 'x');
+    const notPlayer = transferErrorMessage(pg('22023', 'player 1 is not a live player of this league'), 'x');
+    const foreignSeason = transferErrorMessage(pg('22023', 'season 2 is not in this league'), 'x');
+    expect(deletedTeam).toBe('That team has been deleted. Pick another team.');
+    expect(notPlayer).toBe('This player is no longer in the league.');
+    expect(foreignSeason).toBe("That season isn't in this league.");
+    expect(new Set([deletedTeam, notPlayer, foreignSeason, ALREADY_ON_TEAM_MESSAGE]).size).toBe(4);
+  });
+
+  it('does not call an unknown 22023 "already on that team"', () => {
+    expect(transferErrorMessage(pg('22023', 'invalid parameter value'), 'x')).toBe(INVALID_DETAILS_MESSAGE);
+  });
+
+  it('maps an archived season and a non-staff caller', () => {
+    expect(transferErrorMessage(pg('55000', 'season 1 is archived or deleted'), 'x')).toBe(
+      TRANSFER_SEASON_ARCHIVED_MESSAGE
+    );
+    expect(TRANSFER_SEASON_ARCHIVED_MESSAGE).toBe('That season is archived.');
+    expect(transferErrorMessage(pg('42501', 'only league staff may transfer players'), 'x')).toBe(
+      TRANSFER_NOT_ALLOWED_MESSAGE
+    );
+    expect(TRANSFER_NOT_ALLOWED_MESSAGE).toBe('Only league staff can transfer players.');
+  });
+
+  it('leaves everything else to rosterErrorMessage', () => {
+    expect(transferErrorMessage(pg('23514', 'violates check constraint "roster_entries_jersey_number_format"'), 'x')).toBe(
+      JERSEY_MESSAGE
+    );
+    expect(transferErrorMessage(pg('42P01', 'relation "x" does not exist'), 'Could not transfer.')).toBe(
+      'Could not transfer.'
+    );
+    expect(transferErrorMessage(new FriendlyError('Enter a first name.'), 'x')).toBe('Enter a first name.');
+    expect(transferErrorMessage(new Error('Network request failed'), 'Could not transfer.')).toBe('Could not transfer.');
   });
 });
 

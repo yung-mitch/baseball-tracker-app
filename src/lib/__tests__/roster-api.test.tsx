@@ -18,16 +18,18 @@ import {
   usePlayers,
   useTeamRoster,
   useTeams,
+  useTransferPlayer,
   useUpdatePlayer,
   useUpdateRosterEntry,
 } from '@/lib/roster-api';
 import { currentSeasonKey, NO_LEAGUE_MESSAGE, NO_SEASON_MESSAGE } from '@/lib/season';
 import { supabase } from '@/lib/supabase';
 
-jest.mock('@/lib/supabase', () => ({ supabase: { from: jest.fn() } }));
+jest.mock('@/lib/supabase', () => ({ supabase: { from: jest.fn(), rpc: jest.fn() } }));
 jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
 
 const from = supabase.from as jest.Mock;
+const rpc = supabase.rpc as jest.Mock;
 const league = useLeague as jest.Mock;
 
 type Result = { data: unknown; error: { message: string; code?: string } | null };
@@ -319,6 +321,41 @@ describe('roster placeholder while another season loads', () => {
       await flush();
     });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  });
+});
+
+describe('usePlayers across a season change', () => {
+  it('shows no placeholder: lineups never offer the old season players while the new one loads', async () => {
+    setCurrentSeason(SEASON_1);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const first = chain({ data: [entryRow('e1')], error: null });
+    const second = chain({ data: [entryRow('e2', { seasonId: 'season-2' })], error: null });
+    Object.assign(second, {
+      then: ((onFulfilled, onRejected) =>
+        gate.then(() => ({ data: [entryRow('e2', { seasonId: 'season-2' })], error: null })).then(onFulfilled, onRejected)) as PromiseLike<Result>['then'],
+    });
+    tables({ roster_entries: [first, second] });
+
+    const { result } = await renderHook(() => usePlayers('team-1'), { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data?.map((p) => p.playerId)).toEqual(['p-e1']);
+
+    // The current season changes; the new season's roster has not arrived yet.
+    await act(async () => {
+      setCurrentSeason(SEASON_2);
+      await flush();
+    });
+    expect(result.current.isPending).toBe(true);
+    expect(result.current.isPlaceholderData).toBe(false);
+    expect(result.current.data).toBeUndefined();
+
+    await act(async () => {
+      release();
+      await flush();
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data?.map((p) => p.playerId)).toEqual(['p-e2']);
   });
 });
 
@@ -731,6 +768,89 @@ describe('useAddToRoster', () => {
       await expect(
         result.current.mutateAsync({ playerId: 'p1', teamId: 'team-1', seasonId: 's' })
       ).rejects.toMatchObject({ code: '55000' });
+      await flush();
+    });
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+});
+
+describe('useTransferPlayer', () => {
+  it('calls transfer_player and refreshes rosters, the directory, teams and game rosters', async () => {
+    rpc.mockResolvedValue({ data: 'entry-9', error: null });
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+
+    const { result } = await renderHook(() => useTransferPlayer(), { wrapper: Wrapper });
+    let entryId: string | undefined;
+    await act(async () => {
+      entryId = await result.current.mutateAsync({
+        playerId: 'p1',
+        toTeamId: 'team-2',
+        seasonId: 'season-1',
+        jerseyNumber: ' 00 ',
+        primaryPosition: 'SS',
+      });
+      await flush();
+    });
+
+    expect(rpc).toHaveBeenCalledWith('transfer_player', {
+      p_player: 'p1',
+      p_to_team: 'team-2',
+      p_season: 'season-1',
+      p_jersey_number: '00',
+      p_primary_position: 'SS',
+    });
+    expect(entryId).toBe('entry-9');
+    // ['players', L] covers every roster and the directory (['players', L, 'directory', …]).
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: playersPrefix('league-1') });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: teamsKey('league-1') });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['game-players'] });
+  });
+
+  it('leaves a blank jersey and position out, so the database keeps the old values', async () => {
+    rpc.mockResolvedValue({ data: 'entry-9', error: null });
+    const { result } = await renderHook(() => useTransferPlayer(), { wrapper: Wrapper });
+    await act(async () => {
+      await result.current.mutateAsync({ playerId: 'p1', toTeamId: 'team-2', seasonId: 'season-1', jerseyNumber: '  ' });
+      await flush();
+    });
+
+    const args = rpc.mock.calls[0][1];
+    expect(args).toEqual({ p_player: 'p1', p_to_team: 'team-2', p_season: 'season-1' });
+    expect(args).not.toHaveProperty('p_jersey_number');
+    expect(args).not.toHaveProperty('p_primary_position');
+  });
+
+  it('refuses a bad jersey before calling the database', async () => {
+    const { result } = await renderHook(() => useTransferPlayer(), { wrapper: Wrapper });
+    await act(async () => {
+      await expect(
+        result.current.mutateAsync({ playerId: 'p1', toTeamId: 'team-2', seasonId: 'season-1', jerseyNumber: '1234' })
+      ).rejects.toThrow(JERSEY_MESSAGE);
+      await flush();
+    });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('fails without an active league', async () => {
+    league.mockReturnValue({ activeLeague: null });
+    const { result } = await renderHook(() => useTransferPlayer(), { wrapper: Wrapper });
+    await act(async () => {
+      await expect(
+        result.current.mutateAsync({ playerId: 'p1', toTeamId: 'team-2', seasonId: 'season-1' })
+      ).rejects.toThrow(NO_LEAGUE_MESSAGE);
+      await flush();
+    });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('passes a database refusal on, without refreshing', async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: '22023', message: 'player p1 is already active on that team' } });
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+    const { result } = await renderHook(() => useTransferPlayer(), { wrapper: Wrapper });
+    await act(async () => {
+      await expect(
+        result.current.mutateAsync({ playerId: 'p1', toTeamId: 'team-2', seasonId: 'season-1' })
+      ).rejects.toMatchObject({ code: '22023' });
       await flush();
     });
     expect(invalidate).not.toHaveBeenCalled();

@@ -217,9 +217,10 @@ const activeOnly = (rows: RosterEntry[]) => rows.filter((r) => r.active);
 const everyEntry = (rows: RosterEntry[]) => rows;
 
 /**
- * While another season of the same team loads, keep showing the season already on screen (the
- * team screen's season picker), so the screen doesn't flash. Never across teams: a lineup must
- * not offer another team's players, even for a moment.
+ * While another season of the same team loads, keep showing the season already on screen, so the
+ * team screen's season picker doesn't flash. Never across teams, and used only by
+ * `useTeamRoster`: a lineup, substitution or new-game picker (`usePlayers`) must never offer
+ * another team's players, or last season's, even for a moment.
  */
 function sameTeamPlaceholder(teamId: string) {
   return (
@@ -231,7 +232,8 @@ function sameTeamPlaceholder(teamId: string) {
 function useRoster(
   teamId: string,
   seasonId: string | undefined,
-  select: (rows: RosterEntry[]) => RosterEntry[]
+  select: (rows: RosterEntry[]) => RosterEntry[],
+  keepPreviousSeason: boolean
 ): UseQueryResult<RosterEntry[]> {
   const leagueId = useActiveLeagueId();
   const season = useSeasonChoice(seasonId);
@@ -239,7 +241,7 @@ function useRoster(
     queryKey: playersKey(leagueId ?? '', teamId, season.seasonId ?? ''),
     enabled: leagueId !== null && season.ready,
     queryFn: () => (season.seasonId ? fetchRoster(teamId, season.seasonId) : Promise.resolve([])),
-    placeholderData: sameTeamPlaceholder(teamId),
+    placeholderData: keepPreviousSeason ? sameTeamPlaceholder(teamId) : undefined,
     select,
   });
   return withSeasonError(query, season);
@@ -251,15 +253,16 @@ function useRoster(
  * current season. Idle while there is no active league.
  */
 export function usePlayers(teamId: string, seasonId?: string): UseQueryResult<RosterEntry[]> {
-  return useRoster(teamId, seasonId, activeOnly);
+  return useRoster(teamId, seasonId, activeOnly, false);
 }
 
 /**
  * Every live entry of a team's roster in a season, inactive ones included, for the team screen.
- * The same query (and cache entry) as `usePlayers`.
+ * The same query (and cache entry) as `usePlayers`, but while another season of the team loads it
+ * keeps showing the previous one (`sameTeamPlaceholder`).
  */
 export function useTeamRoster(teamId: string, seasonId?: string): UseQueryResult<RosterEntry[]> {
-  return useRoster(teamId, seasonId, everyEntry);
+  return useRoster(teamId, seasonId, everyEntry, true);
 }
 
 /**
@@ -565,5 +568,50 @@ export function useAddToRoster() {
       if (error) throw error;
     },
     onSuccess: invalidatePlayers,
+  });
+}
+
+export type TransferPlayerInput = {
+  playerId: string;
+  toTeamId: string;
+  /** The season to transfer in, as the screen was opened with it (not necessarily the current one). */
+  seasonId: string;
+  /** Blank or absent: the database keeps the jersey of the entry they leave. */
+  jerseyNumber?: string;
+  /** Absent: the database keeps the position of the entry they leave. */
+  primaryPosition?: Position | null;
+};
+
+/**
+ * Moves a player to another team for a season with `transfer_player` (league staff only): their
+ * active entries on other teams that season end, and one on `toTeamId` starts, in one
+ * transaction. Games already started are never changed. The jersey and position are checked with
+ * `validateRosterEntry` first, and a blank one is not sent, so the database keeps the old
+ * entry's. Resolves to the new entry's id. The database decides everything else (`42501`,
+ * `22023`, `55000`: see `transferErrorMessage`). Refreshes every roster, the directory, player
+ * pages, game rosters and the teams list.
+ */
+export function useTransferPlayer() {
+  const queryClient = useQueryClient();
+  const leagueId = useActiveLeagueId();
+  const invalidatePlayers = useInvalidatePlayers();
+  return useMutation({
+    mutationFn: async ({ playerId, toTeamId, seasonId, jerseyNumber, primaryPosition }: TransferPlayerInput) => {
+      requireLeague(leagueId);
+      const checked = validateRosterEntry({ jerseyNumber, primaryPosition });
+      if (checked.errors) throw invalid(checked.errors);
+      const { jersey_number, primary_position } = checked.values;
+      const { data, error } = await supabase.rpc('transfer_player', {
+        p_player: playerId,
+        p_to_team: toTeamId,
+        p_season: seasonId,
+        ...(jersey_number ? { p_jersey_number: jersey_number } : {}),
+        ...(primary_position ? { p_primary_position: primary_position } : {}),
+      });
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: () =>
+      Promise.all([invalidatePlayers(), queryClient.invalidateQueries({ queryKey: teamsKey(leagueId ?? '') })]),
   });
 }

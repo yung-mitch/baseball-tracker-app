@@ -1,4 +1,4 @@
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -99,10 +99,13 @@ function PlayerEditor({ player, onDone }: { player: PlayerDetails; onDone: () =>
 /**
  * A player's details and roster history by season. Every member reads it; league staff, and the
  * manager of a team the player is active on this season, edit the details (`canEditPlayer`, the
- * mirror of `private.can_edit_player`). Roster entries are edited from the team screen.
+ * mirror of `private.can_edit_player`). Roster entries are edited from the team screen. League
+ * staff also get "Transfer" on each season where the player is active and which is not archived
+ * (`transfer_player` refuses archived seasons and non-staff).
  */
 export default function PlayerScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
   const player = usePlayer(id);
   const currentSeason = useCurrentSeason();
   const permissions = usePermissions();
@@ -165,6 +168,17 @@ export default function PlayerScreen() {
                 {historyEntryLabel(entry)}
               </ThemedText>
             ))}
+            {permissions.canManageLeague && !season.archived && season.entries.some((e) => e.active) ? (
+              <SecondaryButton
+                label="Transfer"
+                onPress={() =>
+                  router.push({
+                    pathname: '/rosters/transfer',
+                    params: { playerId: data.id, seasonId: season.seasonId },
+                  })
+                }
+              />
+            ) : null}
           </Card>
         ))
       )}

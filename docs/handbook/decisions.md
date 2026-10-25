@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-24 against 86fcfec
+Last verified: 2026-10-24 against 7602764
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -308,7 +308,7 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 **Decision:**
 - A player is a row of the league (`players`), not of a team or a season. A roster entry (`roster_entries`) puts that player on one team for one season, with that season's jersey, position and active flag. The league's player directory (`/rosters/players`) lists every live player; a player's page (`/rosters/player/[id]`) shows their roster history by season.
 - Every roster query names its season: `['players', L, teamId, seasonId]`. `usePlayers(teamId, seasonId?)` defaults to the current season from `useCurrentSeason`, so the key changes the moment the current season does. The directory (`['players', L, 'directory', seasonId]`) and a player's page (`['players', L, 'player', playerId]`) share the `['players', L]` prefix, so a season change or any roster write refetches all of them at once.
-- League staff pick any season on the team screen, archived ones included; everyone else sees the current season only. Picking another season keeps the season already shown on screen until the new one arrives (`placeholderData`, same team only, so a lineup never shows another team's players). Both ways to add a player (create one, or "Add existing player") write into the current season, so they show only there. "Add existing player" re-checks the current season with `requireSeasonScope` before it writes, and writes nothing if the season changed since the screen opened.
+- League staff pick any season on the team screen, archived ones included; everyone else sees the current season only. Picking another season keeps the season already shown on screen until the new one arrives (`placeholderData`, same team only, and only for the team screen's `useTeamRoster`, so a lineup, substitution or new-game picker never shows another team's players or last season's, even for a moment). Both ways to add a player (create one, or "Add existing player") write into the current season, so they show only there. "Add existing player" re-checks the current season with `requireSeasonScope` before it writes, and writes nothing if the season changed since the screen opened.
 - The team screen lists inactive entries too, marked "Inactive", so a manager can turn a player back on. `usePlayers` (lineups, substitutions, new game) still returns active entries only; it shares its cache entry with the team screen's `useTeamRoster`.
 - `canEditRosterEntry` mirrors the database exactly (`roster_entries_update`, `roster_entries_no_poach`, `can_edit_player`) and returns three rights: edit the entry, turn it active, and edit the player. A unit test pins each branch.
 - Names are 1 to 40 characters and jerseys 1 to 3 digits, enforced by CHECKs (`20261025000600_player_roster_checks.sql`) as well as by `validatePlayerInput` and `validateRosterEntry`. Both sides count code points (`char_length`, `[...name].length`), not UTF-16 units.
@@ -333,6 +333,21 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 - The directory and "Add existing player" now exist, so the half-saved player is recoverable from the app. An atomic RPC would be a new `security definer` write path with its own permission tests, for a failure that needs a network drop or a race (the current season changing) between two calls.
 
 **Trade-off:** a manager's failed add can still leave an unrostered player in the directory. It is visible and reusable, never silent. The app has no way to delete a player: league staff can soft delete one only directly in the database (`players_soft_delete_guard`), so in practice the extra player stays until it is rostered.
+
+### D-36 · A transfer is one RPC; its errors are told apart by wording; the button sits on the player's page
+*2026-10-24 · Active*
+**Decision:**
+- The app moves a player with the `transfer_player` RPC (`useTransferPlayer`), never with separate writes to `roster_entries`. League staff only, as the RPC is.
+- `transferErrorMessage` maps the RPC's refusals one by one. The RPC raises `22023` for four different reasons (already active on that team, deleted team, player not in the league, season not in the league), so the wording picks the line, and only "already active on that team" says "They're already on that team." `55000` is "That season is archived." and `42501` is "Only league staff can transfer players." Unknown codes go to `rosterErrorMessage`.
+- "Transfer" is on the player's page, once per non-archived season in which the player has an active entry, and opens `/rosters/transfer?playerId=&seasonId=`. The screen takes its season from the route and does not re-resolve it. A blank jersey or position is not sent, so the database keeps the old entry's.
+- A player active on two teams (staff may roster one that way) is transferred off both: the screen names both and leaves both out of the targets.
+
+**Why:**
+- One RPC is atomic and serialises two transfers of one player; two client writes could leave a player on two teams or none.
+- Mapping every `22023` to "already on that team" would tell staff the wrong thing for a team deleted on another device.
+- With no active entry there is nothing to transfer; `useAddToRoster` already covers putting a player on a team. A season-by-season button also lets staff correct a past season, which a current-season-only action could not.
+
+**Trade-off:** the error mapper reads the RPC's English wording, so rewording a message in the migration silently drops that case back to the generic text (a test pins each phrase). A player with only an inactive entry in a season cannot be transferred from the app: staff reactivate the entry on the team screen or add them to the new team.
 
 ## Sources
 

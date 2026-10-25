@@ -1,6 +1,6 @@
 # Overview and glossary
 
-Last verified: 2026-10-24 against 943ea83
+Last verified: 2026-10-24 against 7602764
 
 This page explains what MLLB is, who it is for, what is built today, and what the words used in the app and the code mean. It is the place to start if you are new to the project.
 
@@ -52,7 +52,7 @@ The work is delivered in phases. The scoring core came first, then Phases 1 and 
 - Every screen is gated by role: controls you cannot use are hidden, screens you may not use show a "no access" notice, and the game overview shows a "View only" badge when you can look but not score.
 
 **Not built yet** (from the platform spec and the build handoff)
-- **Phase 3, league operations** (in progress on `feat/league-ops`): the League settings, Seasons and Rules screens, team details and coaching staff, and league-level players with per-season rosters (the player directory, player pages, "Add existing player" and the roster edit sheet) are built. Still to come: transfers, and a schedule (postpone, cancel, forfeit), with new games started from the schedule.
+- **Phase 3, league operations** (in progress on `feat/league-ops`): the League settings, Seasons and Rules screens, team details and coaching staff, and league-level players with per-season rosters (the player directory, player pages, "Add existing player" and the roster edit sheet) and transfers between teams are built. Still to come: a schedule (postpone, cancel, forfeit), with new games started from the schedule.
 - **Phase 4, scoring depth:** baserunning events between pitches (stolen bases, wild pitches and so on), sac-fly detection, pitch-count and rest-day enforcement, and automatic game end for regulation innings and the mercy rule.
 - **Phase 5, stats and viewers:** season and career stats, standings, leaderboards, a pitcher eligibility board, a live game view, and a Home tab. The Stats tab is a placeholder today.
 - **Phase 6, quality:** automated CI, a README rewrite, and web layout fixes.

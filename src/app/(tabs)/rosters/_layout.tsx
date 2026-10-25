@@ -13,6 +13,7 @@ export default function RostersLayout() {
       <Stack.Screen name="new-team" options={{ title: 'New team', presentation: 'modal' }} />
       <Stack.Screen name="new-player" options={{ title: 'New player', presentation: 'modal' }} />
       <Stack.Screen name="add-to-roster" options={{ title: 'Add existing player', presentation: 'modal' }} />
+      <Stack.Screen name="transfer" options={{ title: 'Transfer player', presentation: 'modal' }} />
     </Stack>
   );
 }

@@ -259,6 +259,65 @@ export function rosterErrorMessage(error: unknown, fallback: string): string {
   }
 }
 
+export const ALREADY_ON_TEAM_MESSAGE = "They're already on that team.";
+export const TRANSFER_SEASON_ARCHIVED_MESSAGE = 'That season is archived.';
+export const TRANSFER_NOT_ALLOWED_MESSAGE = 'Only league staff can transfer players.';
+export const TRANSFER_TEAM_DELETED_MESSAGE = 'That team has been deleted. Pick another team.';
+export const TRANSFER_PLAYER_GONE_MESSAGE = 'This player is no longer in the league.';
+export const TRANSFER_FOREIGN_SEASON_MESSAGE = "That season isn't in this league.";
+
+/**
+ * Friendly text for a failed `transfer_player`. The RPC raises `22023` for four different reasons,
+ * told apart by its wording, each with its own line (only "already active on that team" says the
+ * player is already there); `55000` is an archived season and `42501` a caller who is not league
+ * staff. Anything else (the jersey and position CHECKs, a network failure) is `rosterErrorMessage`.
+ */
+export function transferErrorMessage(error: unknown, fallback: string): string {
+  const e = error as ErrorLike;
+  const code = e && typeof e.code === 'string' ? e.code : null;
+  const message = e && typeof e.message === 'string' ? e.message : '';
+  if (code === '42501') return TRANSFER_NOT_ALLOWED_MESSAGE;
+  if (code === '55000') return TRANSFER_SEASON_ARCHIVED_MESSAGE;
+  if (code === '22023') {
+    if (message.includes('already active on that team')) return ALREADY_ON_TEAM_MESSAGE;
+    if (message.includes('is deleted')) return TRANSFER_TEAM_DELETED_MESSAGE;
+    if (message.includes('not a live player')) return TRANSFER_PLAYER_GONE_MESSAGE;
+    if (message.includes('is not in this league')) return TRANSFER_FOREIGN_SEASON_MESSAGE;
+  }
+  return rosterErrorMessage(error, fallback);
+}
+
+/**
+ * The teams a player can be transferred to: the live ones other than the team(s) they leave. A
+ * player staff rostered on two teams is active on both, and the transfer ends both entries.
+ * `deletedAt` is optional because `useTeams` only loads live teams.
+ */
+export function transferTargets<T extends { id: string; deletedAt?: string | null }>(
+  teams: readonly T[],
+  fromTeamId: string | readonly string[]
+): T[] {
+  const leaving = typeof fromTeamId === 'string' ? [fromTeamId] : fromTeamId;
+  return teams.filter((t) => !t.deletedAt && !leaving.includes(t.id));
+}
+
+const joinNames = (names: readonly string[]) => names.join(' and ');
+
+/** The question the transfer screen asks before it moves a player. */
+export function transferConfirmation(input: {
+  playerName: string;
+  /** The teams the player is active on in the season. */
+  fromTeams: readonly string[];
+  toTeam: string;
+  seasonName: string;
+}): string {
+  const { playerName, fromTeams, toTeam, seasonName } = input;
+  const leaves =
+    fromTeams.length === 1
+      ? `They leave ${fromTeams[0]}'s active roster now.`
+      : `They leave the active rosters of ${joinNames(fromTeams)} now.`;
+  return `Move ${playerName} from ${joinNames(fromTeams)} to ${toTeam} for ${seasonName}? ${leaves} Games already started are not changed.`;
+}
+
 /** A player's live entry in the league's current season. */
 export type CurrentTeam = { teamId: string; teamName: string; jerseyNumber: string | null; active: boolean };
 
