@@ -204,6 +204,8 @@ describe('LeagueProvider', () => {
     });
 
     expect((caught as Error).message).toContain('offline');
+    // The failed refetch reaches the provider on a timer; wait for it inside the test's act scope.
+    await waitFor(() => expect(result.current.error).not.toBeNull());
     // The last good list stays in place.
     expect(result.current.activeLeague?.id).toBe('l1');
   });

@@ -55,7 +55,9 @@ function Wrapper({ children }: PropsWithChildren) {
 beforeEach(() => {
   jest.resetAllMocks();
   queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } },
+    // gcTime Infinity everywhere: a mutation's default 5-minute cache timer would keep the Jest
+    // worker alive after the file finishes ("worker process has failed to exit gracefully").
+    defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false, gcTime: Infinity } },
   });
   refresh.mockResolvedValue(undefined);
   (useLeague as jest.Mock).mockReturnValue({ activeLeague: { id: 'L1' }, refresh });

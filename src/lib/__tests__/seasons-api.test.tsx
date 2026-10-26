@@ -42,7 +42,7 @@ function Wrapper({ children }: PropsWithChildren) {
 beforeEach(() => {
   jest.resetAllMocks();
   queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } },
+    defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false, gcTime: Infinity } },
   });
   (useLeague as jest.Mock).mockReturnValue({ activeLeague: { id: 'L1' } });
 });

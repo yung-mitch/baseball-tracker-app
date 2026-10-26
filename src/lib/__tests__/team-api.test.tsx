@@ -56,6 +56,10 @@ async function run<T>(fn: () => Promise<T>): Promise<{ value?: T; error?: unknow
       out = { error };
     }
   });
+  // React Query tells observers about the result on a zero-delay timer; let it fire inside act.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
   return out;
 }
 
