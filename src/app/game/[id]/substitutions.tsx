@@ -23,6 +23,7 @@ import {
   useLineup,
   useSubstitute,
 } from '@/lib/game-api';
+import { lineupCandidates } from '@/lib/lineup-candidates';
 import { POSITIONS, usePlayers, type RosterPlayer } from '@/lib/roster-api';
 import {
   canSubmitSubstitution,
@@ -188,6 +189,7 @@ function SubstitutionForm({ gameId, teams, roster }: { gameId: string; teams: Te
           key={teamId}
           gameId={gameId}
           teamId={teamId}
+          seasonId={teams.seasonId}
           roster={roster}
           substitution={substitution}
         />
@@ -199,11 +201,14 @@ function SubstitutionForm({ gameId, teams, roster }: { gameId: string; teams: Te
 function TeamSubstitution({
   gameId,
   teamId,
+  seasonId,
   roster,
   substitution,
 }: {
   gameId: string;
   teamId: string;
+  /** The game's season: who may come in is the team's roster in that season. */
+  seasonId: string;
   roster: Roster;
   substitution: ReturnType<typeof useSubstitute>;
 }) {
@@ -225,8 +230,13 @@ function TeamSubstitution({
   const currentPitcherId = pitcher.data ?? null;
   const outgoing = pitchingChange ? currentPitcherId : playerOut;
 
-  const teamRoster = usePlayers(teamId);
-  const candidates = incomingCandidates(teamRoster.data ?? [], subType, lineupIds, outgoing);
+  // The team's active roster in the game's own season (never the current season by default),
+  // less anyone who plays for the other team in this game (a player transferred mid-game).
+  const teamRoster = usePlayers(teamId, seasonId);
+  const eligible = lineupCandidates(teamRoster.data, seasonId).filter(
+    (p) => (roster.teamOf.get(p.playerId) ?? teamId) === teamId
+  );
+  const candidates = incomingCandidates(eligible, subType, lineupIds, outgoing);
   // A pick the current type no longer offers (a lineup player chosen to pitch, then the type
   // changed) does not count.
   const incoming = candidates.some((p) => p.playerId === playerIn) ? playerIn : null;

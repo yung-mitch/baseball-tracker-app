@@ -5,6 +5,7 @@ import { BattingOrderList } from '@/components/BattingOrderList';
 import { CountBadge } from '@/components/CountBadge';
 import { Diamond } from '@/components/Diamond';
 import { GameScheduleActions } from '@/components/GameScheduleActions';
+import { ScheduledGameLineups } from '@/components/ScheduledGameLineups';
 import { Scoreboard } from '@/components/Scoreboard';
 import { OTHER_LEAGUE_BODY, OTHER_LEAGUE_TITLE, ViewOnlyBadge } from '@/components/role-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -111,7 +112,9 @@ function Overview({
 
   if (state.status === 'scheduled') {
     return (
-      <View style={styles.message}>
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={[styles.content, styles.notStarted]}>
         <ThemedText type="subtitle" style={styles.centered}>
           Not started yet
         </ThemedText>
@@ -119,8 +122,10 @@ function Overview({
           {teams.awayName} at {teams.homeName} was set up but has not been started, so there is
           nothing to score yet.
         </ThemedText>
+        {/* Lineups and Start game, beside (not inside) the schedule and status actions. */}
+        <ScheduledGameLineups gameId={gameId} game={teams} />
         {schedule}
-      </View>
+      </ScrollView>
     );
   }
 
@@ -253,13 +258,7 @@ const styles = StyleSheet.create({
     padding: Spacing.three,
     gap: Spacing.three,
   },
-  message: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.three,
-    padding: Spacing.four,
-  },
+  notStarted: { paddingTop: Spacing.four },
   centered: { textAlign: 'center' },
   otherLeague: { gap: Spacing.one },
   banner: { borderRadius: Spacing.two, padding: Spacing.two },

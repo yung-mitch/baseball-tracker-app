@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-25 against bc943ed
+Last verified: 2026-10-26 against 0689e2f
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -413,6 +413,23 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 
 **Trade-off:**
 - The opening scroll relies on `scrollToLocation` and a few retries while rows are measured; on a very long list it can land near rather than exactly at today. There is no season filter yet.
+
+### D-41 · Team staff save whole lineups from the game's own season; the scorer starts the game
+*2026-10-26 · Active*
+**Decision:**
+- On a scheduled game, "Edit lineup" is offered to exactly the callers `save_lineup` accepts (`canEditLineup`, the mirror of `private.can_edit_lineup`): each team's own manager or team admin for its lineup, and the scorer (league staff, or the scorer team's manager or team admin) for both. "Start game" is the scorer's (`canScoreGame`) and stays disabled until both saved lineups pass the `lineup.ts` rules.
+- The lineup screen saves a whole lineup at once with `save_lineup`, and only once it passes those rules; "Clear lineup" sends `[]` after a confirmation, which is how staff act on the "clear both lineups first" advice before changing a game's teams (D-39).
+- Every lineup and substitution candidate list is the team's active entries in the game's own season (`lineupCandidates`), never the current season by default. Substitutions also leave out anyone who plays for the other team in this game. A saved player who is no longer offered leaves their slot empty for the editor to fill.
+- The ad-hoc flow stays for league staff. It sends no `ruleset_snapshot` (the database takes it), re-reads the current season with `requireSeasonScope` when it writes, and refuses ("The current season changed…") if that is not the season the lineups were checked against.
+- Every `save_lineup` and `start_game` refusal is shown as plain text (`saveLineupErrorMessage`, `startGameErrorMessage`); the database's own words never reach the screen.
+
+**Why:**
+- The database is the authority; offering a button the RPC refuses, or hiding one it allows, would mislead. The brief's "the home manager, whose team scores, edits both" holds because the scorer team's staff pass `can_score_game`.
+- A partial lineup would make the overview's status lie ("Lineup set" means ready to start), and `start_game` checks only for a pitcher.
+- A game outside the current season must not be offered this season's roster (review carry-over M12); a game's jerseys likewise come from its own season (M7).
+
+**Trade-off:**
+- A lineup saved some other way that breaks the rules shows "Lineup incomplete" and blocks Start game until an editor fixes it. Lineups have no draft state between sessions: leaving the screen without saving discards the edits.
 
 ## Sources
 

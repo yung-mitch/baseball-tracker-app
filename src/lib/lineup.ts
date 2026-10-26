@@ -1,3 +1,5 @@
+import { FriendlyError } from '@/lib/friendly-error';
+
 export type LineupSlot = {
   batting_order: number;
   player_id: string;
@@ -89,4 +91,66 @@ export function validateDraft(draft: DraftSlot[]): { slots: LineupSlot[]; errors
   const result = validateLineup(slots);
   if (!result.ok) errors.push(...result.errors);
   return { slots, errors };
+}
+
+type ErrorLike = { code?: unknown; message?: unknown } | null | undefined;
+
+function codeAndMessage(error: unknown): { code: string | null; message: string } {
+  const e = error as ErrorLike;
+  return {
+    code: e && typeof e.code === 'string' ? e.code : null,
+    message: e && typeof e.message === 'string' ? e.message : '',
+  };
+}
+
+export const SAVE_LINEUP_FALLBACK = "Couldn't save the lineup. Check your connection and try again.";
+export const START_GAME_FALLBACK = "Couldn't start the game. Check your connection and try again.";
+
+/**
+ * Plain text for a failed `save_lineup`, never the database's own words: `42501` the caller may
+ * not edit that lineup, `55000` the game is no longer `scheduled`, `22023` a slot problem (a
+ * repeated player gets its own line), `23514` an integrity trigger (a player of another league, a
+ * team not in the game). A code-less error is shown only when it is a `FriendlyError`.
+ */
+export function saveLineupErrorMessage(error: unknown): string {
+  const { code, message } = codeAndMessage(error);
+  switch (code) {
+    case null:
+      return error instanceof FriendlyError && message ? message : SAVE_LINEUP_FALLBACK;
+    case '42501':
+      return "You can't edit this lineup.";
+    case '55000':
+      return 'Lineups can be changed only while the game is scheduled. This game has started or been moved.';
+    case '22023':
+      return /listed twice/.test(message)
+        ? 'A player is in the lineup more than once.'
+        : "That lineup isn't valid. Check every slot has one player and one position.";
+    case '23514':
+      return "That lineup doesn't fit this game. Refresh and pick the players again.";
+    default:
+      return SAVE_LINEUP_FALLBACK;
+  }
+}
+
+/**
+ * Plain text for a failed `start_game`: `P0002` the game is gone or hidden from a caller who may
+ * not score it (the RPC's `for update` skips rows the caller cannot update), `42501` a refused
+ * write, `55000` the game is no longer `scheduled`, `22023` a lineup without a pitcher.
+ */
+export function startGameErrorMessage(error: unknown): string {
+  const { code, message } = codeAndMessage(error);
+  switch (code) {
+    case null:
+      return error instanceof FriendlyError && message ? message : START_GAME_FALLBACK;
+    case 'P0002':
+      return "You can't start this game, or it no longer exists.";
+    case '42501':
+      return "You can't start this game.";
+    case '55000':
+      return "This game can't be started: it isn't scheduled any more. Refresh to see its status.";
+    case '22023':
+      return 'Both lineups need a pitcher (P) before the game can start.';
+    default:
+      return START_GAME_FALLBACK;
+  }
 }

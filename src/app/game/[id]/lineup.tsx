@@ -1,0 +1,247 @@
+import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { useRef, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+
+import { LineupBuilder } from '@/components/lineup-editor';
+import { OTHER_LEAGUE_BODY, OTHER_LEAGUE_TITLE, ViewOnlyBadge } from '@/components/role-ui';
+import { ThemedText } from '@/components/themed-text';
+import {
+  EmptyState,
+  ErrorText,
+  FormScreen,
+  ListError,
+  LoadingState,
+  PrimaryButton,
+  SecondaryButton,
+} from '@/components/ui';
+import { Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { confirmDestructive } from '@/lib/confirm';
+import {
+  useGameRoster,
+  useGameTeams,
+  useLineupSlots,
+  useSaveLineup,
+  type GameTeams,
+} from '@/lib/game-api';
+import { saveLineupErrorMessage, validateDraft, type LineupSlot } from '@/lib/lineup';
+import { draftFromSlots, lineupCandidates } from '@/lib/lineup-candidates';
+import { useLeague } from '@/lib/league-context';
+import { usePermissions } from '@/lib/permissions';
+import { usePlayers, type RosterPlayer } from '@/lib/roster-api';
+
+const NO_SLOTS: LineupSlot[] = [];
+const LINEUP_LOCKED_TEXT = 'Lineups can be changed only while the game is scheduled.';
+
+/**
+ * One team's starting lineup for a game (`?teamId=`). Whoever `canEditLineup` allows edits it
+ * while the game is `scheduled`, from the team's roster in the game's own season, and saves it
+ * with `save_lineup`; everyone else, and everyone once the game is under way, sees the saved
+ * lineup read-only. The database decides in the end.
+ */
+export default function LineupScreen() {
+  const { id, teamId } = useLocalSearchParams<{ id: string; teamId?: string }>();
+  const game = useGameTeams(id);
+  const saved = useLineupSlots(id);
+  const { canEditLineup } = usePermissions();
+
+  let title = 'Lineup';
+  let body;
+  if (game.isPending || saved.isPending) {
+    body = <LoadingState />;
+  } else if (!game.data || !saved.data) {
+    const failed = [game, saved].filter((q) => q.isError);
+    body = (
+      <ListError
+        message="Could not load the lineup."
+        onRetry={() => failed.forEach((q) => void q.refetch())}
+      />
+    );
+  } else if (!teamId || (teamId !== game.data.homeTeamId && teamId !== game.data.awayTeamId)) {
+    body = <EmptyState title="Team not in this game" body="Open the lineup from the game's page." />;
+  } else {
+    const teamName = teamId === game.data.homeTeamId ? game.data.homeName : game.data.awayName;
+    title = `${teamName} lineup`;
+    const slots = saved.data[teamId] ?? NO_SLOTS;
+    const mayEdit = canEditLineup(game.data, teamId);
+    body =
+      mayEdit && game.data.status === 'scheduled' ? (
+        <EditLineup gameId={id} game={game.data} teamId={teamId} saved={slots} />
+      ) : (
+        <ReadOnlyLineup gameId={id} game={game.data} saved={slots} mayEdit={mayEdit} />
+      );
+  }
+
+  return (
+    <>
+      <Stack.Screen options={{ title }} />
+      {body}
+    </>
+  );
+}
+
+function EditLineup({
+  gameId,
+  game,
+  teamId,
+  saved,
+}: {
+  gameId: string;
+  game: GameTeams;
+  teamId: string;
+  saved: LineupSlot[];
+}) {
+  // The game's own season, never the current one: a game of another season picks from the
+  // roster it is played with.
+  const players = usePlayers(teamId, game.seasonId);
+  if (players.isPending) return <LoadingState />;
+  if (players.isError) {
+    return <ListError message="Could not load the roster." onRetry={() => void players.refetch()} />;
+  }
+  return (
+    <LineupForm
+      gameId={gameId}
+      teamId={teamId}
+      saved={saved}
+      candidates={lineupCandidates(players.data, game.seasonId)}
+    />
+  );
+}
+
+function LineupForm({
+  gameId,
+  teamId,
+  saved,
+  candidates,
+}: {
+  gameId: string;
+  teamId: string;
+  saved: LineupSlot[];
+  candidates: RosterPlayer[];
+}) {
+  const router = useRouter();
+  const save = useSaveLineup(gameId, teamId);
+  const inFlight = useRef(false);
+  // The draft starts from the saved lineup once; players no longer offered leave their slot empty.
+  const [start] = useState(() =>
+    draftFromSlots(saved, new Set(candidates.map((p) => p.playerId)))
+  );
+  const [draft, setDraft] = useState(start.draft);
+  const { slots, errors } = validateDraft(draft);
+
+  const done = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace(`/game/${gameId}` as Href);
+  };
+  const send = (next: LineupSlot[]) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    save.mutate(next, {
+      onSuccess: done,
+      onSettled: () => {
+        inFlight.current = false;
+      },
+    });
+  };
+  const clear = () =>
+    confirmDestructive(
+      {
+        title: 'Clear this lineup?',
+        message: 'Every batting slot is removed. You can set the lineup again until the game starts.',
+        confirmLabel: 'Clear lineup',
+      },
+      () => send([])
+    );
+
+  return (
+    <FormScreen>
+      {candidates.length === 0 ? (
+        <ThemedText themeColor="textSecondary">
+          This team has no active players this season. Add some in the Rosters tab first.
+        </ThemedText>
+      ) : null}
+      {start.dropped > 0 ? (
+        <ThemedText themeColor="textSecondary">
+          {start.dropped === 1
+            ? "1 saved player is no longer on this team's roster. Pick someone for that slot."
+            : `${start.dropped} saved players are no longer on this team's roster. Pick someone for those slots.`}
+        </ThemedText>
+      ) : null}
+
+      <LineupBuilder candidates={candidates} value={draft} onChange={setDraft} />
+
+      {save.isError ? <ErrorText>{saveLineupErrorMessage(save.error)}</ErrorText> : null}
+      <PrimaryButton
+        label="Save lineup"
+        disabled={errors.length > 0}
+        loading={save.isPending}
+        onPress={() => send(slots)}
+      />
+      {saved.length > 0 ? (
+        <SecondaryButton
+          label="Clear lineup"
+          destructive
+          disabled={save.isPending}
+          onPress={clear}
+        />
+      ) : null}
+    </FormScreen>
+  );
+}
+
+function ReadOnlyLineup({
+  gameId,
+  game,
+  saved,
+  mayEdit,
+}: {
+  gameId: string;
+  game: GameTeams;
+  saved: LineupSlot[];
+  mayEdit: boolean;
+}) {
+  const theme = useTheme();
+  // Names and jerseys of the players in the game, whoever has left the roster since.
+  const roster = useGameRoster(gameId);
+  const { activeLeague } = useLeague();
+  const otherLeague = activeLeague !== null && game.leagueId !== activeLeague.id;
+
+  return (
+    <FormScreen>
+      {!mayEdit ? <ViewOnlyBadge /> : null}
+      {otherLeague ? (
+        <View style={styles.note}>
+          <ThemedText type="smallBold">{OTHER_LEAGUE_TITLE}</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            {OTHER_LEAGUE_BODY}
+          </ThemedText>
+        </View>
+      ) : null}
+      {mayEdit && game.status !== 'scheduled' ? (
+        <ThemedText themeColor="textSecondary">{LINEUP_LOCKED_TEXT}</ThemedText>
+      ) : null}
+      {saved.length === 0 ? (
+        <ThemedText themeColor="textSecondary">No lineup yet.</ThemedText>
+      ) : (
+        <View style={[styles.card, { backgroundColor: theme.backgroundElement }]}>
+          {saved.map((slot) => {
+            const info = roster.data?.players.get(slot.player_id);
+            const name = info?.name ?? 'Unknown player';
+            const jersey = info?.jersey ? ` #${info.jersey}` : '';
+            return (
+              <ThemedText key={slot.batting_order}>
+                {slot.batting_order}. {name}
+                {jersey} · {slot.fielding_position}
+              </ThemedText>
+            );
+          })}
+        </View>
+      )}
+    </FormScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  note: { gap: Spacing.one },
+  card: { borderRadius: Spacing.two, padding: Spacing.three, gap: Spacing.one },
+});

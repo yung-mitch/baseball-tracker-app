@@ -28,6 +28,9 @@ jest.mock('@/lib/game-api', () => ({
   useGameTeams: jest.fn(),
   usePlayerMap: jest.fn(),
   useEndGame: jest.fn(),
+  // A scheduled game's lineups (ScheduledGameScreen.test.tsx covers them): none saved here.
+  useLineupSlots: () => ({ isPending: false, isError: false, data: {} }),
+  useStartScheduledGame: () => ({ mutate: jest.fn(), isPending: false, isError: false, error: null }),
 }));
 
 const mocked = {

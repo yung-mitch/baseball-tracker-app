@@ -1,0 +1,81 @@
+import { fireEvent, render } from '@testing-library/react-native';
+
+import ConfirmScreen from '@/app/new-game/confirm';
+import { useStartGame } from '@/lib/game-api';
+import type { DraftSlot } from '@/lib/lineup';
+import { useLeague } from '@/lib/league-context';
+import { useNewGame } from '@/lib/new-game-store';
+import { usePlayers, useTeams } from '@/lib/roster-api';
+import { useCurrentSeason } from '@/lib/season';
+import { leagueContext } from '@/test/personas';
+
+jest.mock('expo-router', () => ({ useRouter: () => ({ replace: jest.fn() }) }));
+jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
+jest.mock('@/lib/game-api', () => ({ useStartGame: jest.fn() }));
+jest.mock('@/lib/new-game-store', () => ({ useNewGame: jest.fn() }));
+jest.mock('@/lib/season', () => ({ ...jest.requireActual('@/lib/season'), useCurrentSeason: jest.fn() }));
+jest.mock('@/lib/roster-api', () => ({
+  ...jest.requireActual('@/lib/roster-api'),
+  usePlayers: jest.fn(),
+  useTeams: jest.fn(),
+}));
+
+const NINE = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
+const draft = (prefix: string): DraftSlot[] =>
+  NINE.map((fielding_position, i) => ({ player_id: `${prefix}-${i + 1}`, fielding_position }));
+const roster = (team: string, prefix: string, seasonId = 'cur') =>
+  NINE.map((_, i) => ({
+    entryId: `e-${prefix}-${i + 1}`,
+    playerId: `${prefix}-${i + 1}`,
+    firstName: prefix.toUpperCase(),
+    lastName: String(i + 1),
+    jerseyNumber: null,
+    primaryPosition: null,
+    bats: null,
+    throws: null,
+    teamId: team,
+    seasonId,
+    active: true,
+    activeElsewhere: false,
+  }));
+
+const mutateAsync = jest.fn(async () => 'g1');
+
+function setup(awayRoster = roster('away', 'a')) {
+  (useLeague as jest.Mock).mockReturnValue(leagueContext('commissioner'));
+  (useNewGame as jest.Mock).mockReturnValue({
+    homeTeamId: 'home',
+    awayTeamId: 'away',
+    homeLineup: draft('h'),
+    awayLineup: draft('a'),
+    reset: jest.fn(),
+  });
+  (useStartGame as jest.Mock).mockReturnValue({ mutateAsync, isPending: false });
+  (useTeams as jest.Mock).mockReturnValue({ data: [] });
+  (useCurrentSeason as jest.Mock).mockReturnValue({ isPending: false, isError: false, data: { id: 'cur' } });
+  (usePlayers as jest.Mock).mockImplementation((teamId: string) => ({
+    isPending: false,
+    isError: false,
+    data: teamId === 'home' ? roster('home', 'h') : awayRoster,
+  }));
+}
+
+beforeEach(() => jest.clearAllMocks());
+
+it('starts the ad-hoc game with the season the lineups were checked against', async () => {
+  setup();
+  const ui = await render(<ConfirmScreen />);
+  expect(usePlayers).toHaveBeenCalledWith('away', 'cur');
+  await fireEvent.press(ui.getByLabelText('Start game'));
+  expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ seasonId: 'cur' }));
+});
+
+it('blocks a lineup holding a player who is no longer on the roster', async () => {
+  setup(roster('away', 'a').slice(1));
+  const ui = await render(<ConfirmScreen />);
+  expect(
+    ui.getByText("Away: A player in this lineup is no longer on the team's roster. Go back and pick again.")
+  ).toBeTruthy();
+  expect(ui.getByLabelText('Start game').props.accessibilityState.disabled).toBe(true);
+});
