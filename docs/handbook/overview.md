@@ -1,6 +1,6 @@
 # Overview and glossary
 
-Last verified: 2026-10-26 against d145c51
+Last verified: 2026-10-26 against e0683d1
 
 This page explains what MLLB is, who it is for, what is built today, and what the words used in the app and the code mean. It is the place to start if you are new to the project.
 
@@ -65,13 +65,19 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Ad-hoc game.** A game started on the spot rather than from the schedule: on the Games tab, "+" then "Start an ad-hoc game" picks two teams, builds both lineups and starts scoring at once (the new-game flow). League staff only. Compare **Schedule**.
 
-**Advance reason (`advance_reason`).** Why a runner moved on a play: `hit`, `error`, `fielders_choice`, `forced` or `tag_up`, among others. Every runner row sent to the server carries one.
+**Advance on error (`advance_on_error`).** A baserunning event: a runner takes one or more bases between pitches because a fielder misplays the ball, for example a wild pickoff throw. Its runner rows have the reason `error`, and a run that scores on it is unearned.
+
+**Advance reason (`advance_reason`).** Why a runner moved on a play: `hit`, `error`, `fielders_choice`, `forced` or `tag_up`, among others; on a baserunning event, the kind (`steal`, `caught_stealing`, `wild_pitch`, `passed_ball`, `pickoff`, `balk`, `defensive_indifference`, or `error` for an advance on error). Every runner row sent to the server carries one.
 
 **At-bat.** In everyday speech, a batter's turn at the plate. In the app, "Score at-bat" and "Confirm at-bat" mean one plate appearance. (Official statistics count "at-bats", AB, more narrowly: walks and hit-by-pitch are not at-bats.)
+
+**Balk.** A baserunning event: an illegal motion by the pitcher with runners on base. Every runner moves up exactly one base. Counted for the pitcher as `bk`.
 
 **Balls and strikes.** The pitch outcomes the umpire calls. Four balls is a walk; three strikes is a strikeout. A foul counts as a strike only until the batter has two strikes. The app records `ball`, `called_strike`, `swinging_strike` and `foul` from buttons; the server also accepts `foul_tip`.
 
 **Ball in play.** A pitch the batter hits into fair territory (or that otherwise ends the at-bat with a play). The scorer marks where it landed, picks the result and confirms what each runner did, on the "Ball in play" screen. Sent with the `record_ball_in_play` function.
+
+**Baserunning event.** Something the runners do between pitches, not because of the batter: a stolen base, caught stealing, wild pitch, passed ball, pickoff, balk, defensive indifference or advance on error. Each is one event of one kind (a mixed play is two events, D-48), sent with `record_runner_event` and undone like any other event. If it makes the third out while a batter is up, his at-bat ends as **inning ended**.
 
 **Batted ball type.** How the ball left the bat: ground, line, fly, pop-up or bunt. Stored as `batted_ball_type` (and as `trajectory` on the hit location).
 
@@ -80,6 +86,8 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 **Box score.** The summary table of a game: for each player, at-bats, hits, runs batted in, walks and strikeouts; for each pitcher, innings pitched, hits, runs, earned runs, walks, strikeouts and pitches. Built from the `v_batting_stats` and `v_pitching_stats` views.
 
 **Cancelled (game).** A game that will not be played (status `cancelled`). League staff cancel a scheduled or postponed game from its page; it stays on the schedule, marked Cancelled, and can come back only when staff choose **Restore**. A cancelled game cannot be started or scored.
+
+**Caught stealing (CS).** A baserunning event: a runner trying to steal is put out. Exactly one runner, out. Counted for the runner as `cs`.
 
 **Commissioner.** The top role inside one league. Whoever creates a league becomes its commissioner. A league must always keep at least one.
 
@@ -91,11 +99,13 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Current season.** The one season of a league marked `is_current`. New games and new roster entries go into it. A league with no current season cannot start games.
 
+**Defensive indifference.** A baserunning event: a runner takes a base because the defence lets him, without a throw. Not a stolen base.
+
 **DH and EH.** Designated hitter (bats for a player who only fields, usually the pitcher) and extra hitter (an extra batter who does not field; youth leagues often allow several). Both are fielding positions in a lineup slot. Only one DH is allowed per lineup; EH may repeat.
 
-**Earned run (ER).** A run the pitcher is held responsible for, as opposed to one that scored because of a fielding error. The pitching view uses a simplified rule: a run is unearned only if the play on which it scored was an error (or carried an error credit). The view's own comments list where this differs from the official rule.
+**Earned run (ER).** A run the pitcher is held responsible for, as opposed to one that scored because of a fielding error. The pitching view uses a simplified rule: a run is unearned only if the play on which it scored was an error, a passed ball or an advance on error, if the runner's own advance was on a passed ball or an error, or if the play carried an error credit. A run on a wild pitch is earned. The view's own comments list where this differs from the official rule.
 
-**Event spine (`game_events`).** The append-only log of everything that happens in a game, in order (`seq`): game start, plate-appearance start, pitch, ball in play, substitution, plate-appearance end, inning end, game end. Rows are never deleted, and the only thing ever changed on one is `undone_at`; every other scoring table hangs off an event. Undo marks events rather than deleting them.
+**Event spine (`game_events`).** The append-only log of everything that happens in a game, in order (`seq`): game start, plate-appearance start, pitch, ball in play, baserunning event, substitution, plate-appearance end, inning end, game end. Rows are never deleted, and the only thing ever changed on one is `undone_at`; every other scoring table hangs off an event. Undo marks events rather than deleting them.
 
 **Fielding credit (`fielding_credits`).** Which fielder made a putout, an assist or an error on a play. The table and the fielding view exist, but the app does not record fielding credits yet.
 
@@ -114,6 +124,8 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 **Half-inning (`half_innings`).** One team's turn at bat: the top (visitors bat) or bottom (home team bats) of an inning. It ends after three outs.
 
 **Hit location (spray).** Where a ball in play landed, tapped on a field drawing and stored as `landing_x`/`landing_y` from 0 to 1 across and down the field drawing, with home plate at the bottom centre (`hit_locations`; see [Data model](data-model.md) for a convention gap to settle before spray charts). A spray chart is a map of many of these; spray charts are a later idea, not built.
+
+**Inning ended (`inning_ended`).** The result of an at-bat cut short because the third out was made on the bases (a caught stealing or a pickoff) while the batter was up. It is not counted as a plate appearance, and the same batter leads off his team's next inning with a fresh count. Undo reopens the at-bat with its count.
 
 **Innings pitched (IP).** Shown in baseball notation from outs recorded: 19 outs is "6.1" (six innings and one out), never 6.33.
 
@@ -136,6 +148,10 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 **On deck, in the hole.** The batter after the current one, and the one after that. Shown on the game overview.
 
 **Outs.** Zero to three per half-inning. The third out ends the half-inning; no run can score on a third out made by a force or by the batter.
+
+**Passed ball.** A baserunning event: runners advance on a pitch the catcher should have held. A run that scores on it is unearned.
+
+**Pickoff.** A baserunning event: the pitcher or catcher throws out a runner who is off his base, not while he is stealing. Exactly one runner, out.
 
 **Pitch count and rest rules.** Limits on how many pitches a pitcher may throw in one outing (`max_pitches_per_outing`) and how many days of rest a number of pitches requires (`pitch_count_rest_rules`, a ladder such as "66 or more pitches needs 4 days"). Stored on the ruleset (see **Rest-day tiers**) and summarised by the `v_pitcher_workload` view; not enforced yet (Phase 4).
 
@@ -167,11 +183,15 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Runner advance (`runner_advances`).** One row per runner on a play: the base they started from (0 is the batter), the base they reached (4 is home, a run), or out. The app suggests these rows and the scorer corrects them.
 
+**Sac fly (sacrifice fly, SF).** A fly ball or line drive caught for an out, with fewer than two out, on which a runner tags up and scores. It is not an at-bat. The server decides it (D-49): a flyout or lineout of batted ball type fly or line, the batter the only out, a runner scoring, is stored as `sac_fly` whatever the app sent, and a `sac_fly` that is not one is refused.
+
 **Schedule.** A league's games over its seasons, each with a date and time (shown in the league's time zone, whatever the device's) and an optional venue. The Games tab lists games in progress or suspended first, under "Live now", then the rest by date, opens at today's games, and has a team filter. League staff schedule a game with "+" then "Schedule a game" (two teams, the scoring team, the season, date, time and venue), and edit, postpone, cancel, forfeit, restore, reschedule or reopen it from its page. A game with no time is listed under "Unscheduled".
 
 **Scorer team (`scorer_team_id`).** The team whose staff may score a game, for both sides. It defaults to the home team. League staff may always score.
 
 **Season (`seasons`).** A league's season, such as "Spring 2026". Rosters and games belong to a season. A finished season can be **archived**: it keeps its games and rosters, but takes no new ones. See **Current season**.
+
+**Stolen base (SB).** A baserunning event: one or more runners take a base on their own, with no hit or error. Counted for each runner as `sb`; a runner caught is a **caught stealing** instead.
 
 **Soft delete (`deleted_at`).** Eight tables (leagues, rulesets, seasons, teams, team staff, players, roster entries and games) are never emptied: a row is "deleted" by setting `deleted_at`. The app's own list queries skip such rows, but the database's access rules and the stats views do not yet, which is a known gap (see [Data model](data-model.md)). This keeps game history intact.
 
@@ -185,7 +205,7 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Team manager.** A team role: the team's details, roster, lineups and scoring, and invites to the team.
 
-**Undo (`undone_at`).** Takes back the last thing recorded in a game: a pitch, a whole at-bat, an inning-ending play together with the inning change, or a substitution. Nothing is deleted: the events are stamped with `undone_at`, and every view ignores stamped events. Sent with `undo_last`.
+**Undo (`undone_at`).** Takes back the last thing recorded in a game: a pitch, a whole at-bat, a baserunning event, an inning-ending play together with the inning change, or a substitution. Nothing is deleted: the events are stamped with `undone_at`, and every view ignores stamped events. Sent with `undo_last`.
 
 **Venue.** Where a game is played, such as "Memorial Field": free text of up to 80 characters, or none (`games.venue`).
 
@@ -194,6 +214,8 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 **Viewer.** A read-only role, at league or team level.
 
 **Walk (base on balls).** The batter goes to first after four balls. An intentional walk is awarded without pitches. Both force runners up a base when needed.
+
+**Wild pitch (WP).** A baserunning event: runners advance on a pitch too wild for the catcher to handle. Charged to the pitcher on the mound as `wp`; a run that scores on it is earned.
 
 ## Sources
 
@@ -206,3 +228,4 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 - `supabase/migrations/20260918000100_identity_rules_org.sql` (rulesets)
 - `supabase/migrations/20260918000300_event_spine.sql`, `supabase/migrations/20260918000400_play_resolution.sql`, `supabase/migrations/20260918000500_stats_views.sql`
 - `supabase/migrations/20261023000100_league_tenancy_schema.sql`, `supabase/migrations/20261023000300_league_membership_rpcs.sql`
+- `supabase/migrations/20261026000300_baserunning_events.sql` (baserunning events, inning ended, sac fly, earned runs)

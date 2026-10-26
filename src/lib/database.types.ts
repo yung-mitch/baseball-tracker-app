@@ -766,23 +766,11 @@ isOneToOne: false
           Views: {
             "v_batting_stats": {
                   Row: {
-                    "ab": number | null,"avg": number | null,"bb": number | null,"doubles": number | null,"game_id": string,"h": number | null,"hbp": number | null,"hr": number | null,"k": number | null,"obp": number | null,"ops": number | null,"pa": number | null,"player_id": string,"rbi": number | null,"sf": number | null,"singles": number | null,"slg": number | null,"triples": number | null
+                    "ab": number | null,"avg": number | null,"bb": number | null,"cs": number | null,"doubles": number | null,"game_id": string | null,"h": number | null,"hbp": number | null,"hr": number | null,"k": number | null,"obp": number | null,"ops": number | null,"pa": number | null,"player_id": string | null,"rbi": number | null,"sb": number | null,"sf": number | null,"singles": number | null,"slg": number | null,"triples": number | null
                   }
                   ComputedFields: never
                   Relationships: [
-                    {
-      foreignKeyName: "plate_appearances_batter_id_fkey"
-      columns: ["player_id"]
-isOneToOne: false
-      referencedRelation: "players"
-      referencedColumns: ["id"]
-    },{
-      foreignKeyName: "plate_appearances_game_id_fkey"
-      columns: ["game_id"]
-isOneToOne: false
-      referencedRelation: "games"
-      referencedColumns: ["id"]
-    }
+                    
                   ]
                 },"v_fielding_stats": {
                   Row: {
@@ -872,7 +860,7 @@ isOneToOne: false
                   ]
                 },"v_pitching_stats": {
                   Row: {
-                    "bb": number | null,"bf": number | null,"er": number | null,"era": number | null,"game_id": string | null,"h": number | null,"ip": number | null,"k": number | null,"outs_recorded": number | null,"pitches": number | null,"player_id": string | null,"r": number | null,"whip": number | null
+                    "bb": number | null,"bf": number | null,"bk": number | null,"er": number | null,"era": number | null,"game_id": string | null,"h": number | null,"ip": number | null,"k": number | null,"outs_recorded": number | null,"pitches": number | null,"player_id": string | null,"r": number | null,"whip": number | null,"wp": number | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -1079,6 +1067,9 @@ isOneToOne: false
                            },
 "record_pitch":
 { Args: { "p_expected_version"?: number,"p_game_id": string,"p_outcome": string,"p_zone_x"?: number,"p_zone_y"?: number }; Returns: Json
+                           },
+"record_runner_event":
+{ Args: { "p_advances": Json,"p_expected_version"?: number,"p_game_id": string,"p_kind": string }; Returns: Json
                            },
 "redeem_invite":
 { Args: { "p_code": string }; Returns: Json

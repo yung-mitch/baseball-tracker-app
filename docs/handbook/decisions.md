@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-26 against 98a4ebd
+Last verified: 2026-10-26 against e0683d1
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -541,6 +541,29 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 - Any event moves the version, so a write from a device that has not refreshed is refused even when it would not have conflicted (for example a substitution on the fielding team while the other device records a pitch). The scorer reloads and taps again.
 - `games.updated_at` now changes on every event too (the bump is an update of the row).
 - `save_lineup` takes a transaction advisory lock per (game, team), so concurrent saves of one lineup queue instead of racing.
+
+### D-48 · One kind per runner event; a mixed play is two events
+*2026-10-26 · Active*
+**Decision:**
+- `record_runner_event` (`20261026000300`) records one baserunning kind per call: `stolen_base`, `caught_stealing`, `wild_pitch`, `passed_ball`, `pickoff`, `balk`, `defensive_indifference` or `advance_on_error`. Each kind has a fixed row shape: steals, wild and passed balls, indifference and error advances move runners safely; a caught stealing or a pickoff puts out exactly one runner; a balk moves every runner up exactly one base. A play that mixes them (a runner caught stealing while another takes a base on the throw) is scored as two events.
+- A third out on the bases during an at-bat ends that at-bat unfinished: it closes as `inning_ended` on the baserunning event, is not charged as a plate appearance or a batter faced, and the same batter leads off when his team next bats with a fresh count (`_current_batter`). Undo takes back the event and its `inning_end`, which reopens the at-bat with its count.
+- An advance on an error between pitches is its own play type, `advance_on_error`, with the reason `error`. A run scored on it, or on a passed ball, is unearned in `v_pitching_stats` without any fielding credit.
+
+**Why:**
+- One kind per event gives each event one meaning in the stats (`sb`, `cs`, `wp`, `bk`) and one rule the database can check exactly, and keeps the runner sheet in the app (Phase 4 Task 7) to one choice and one set of rows.
+- Leading off with the batter whose turn was cut short is the scorebook rule, and closing his at-bat with its own result keeps the plate-appearance count honest without a special case in every view: they already leave `inning_ended` out.
+- The app records no fielding credits yet, so "the play carried an error credit" could never mark an error advance unearned; the play type has to say it.
+
+**Trade-off:**
+- A mixed play takes the scorer two taps, and Undo takes it back one event at a time.
+- The batter of an `inning_ended` at-bat keeps his pitches on the pitcher's count but gets no plate appearance, as official scoring has it; a box score reader may see a batter with pitches but no appearance.
+- The error itself is not charged to a fielder; that waits for fielding credits.
+
+### D-49 · Sac fly is classified by the server
+*2026-10-26 · Active*
+**Decision:** `record_ball_in_play` stores the result `sac_fly` whenever the play is one, whatever the app sent: `p_result` is `flyout` or `lineout` (or `sac_fly`), the batted ball type is `fly` or `line`, there were fewer than two out, the batter is the play's only out, and a runner other than the batter scores. A sent `sac_fly` that does not meet those is refused (`22023`, "a sacrifice fly needs a run to score with fewer than two out").
+**Why:** a sac fly changes the batting line (no at-bat, a sacrifice fly for OBP), so it must not depend on the scorer remembering to pick it. Every fact it needs is already in the call, and the database is the authority on values (D-11).
+**Trade-off:** there is no fielder position on a play yet, so the test uses the batted ball type alone: an infield fly marked `fly`, caught with a runner tagging and scoring, counts as a sac fly. Fixing that needs fielding credits or a fielder on the play.
 
 ## Sources
 
