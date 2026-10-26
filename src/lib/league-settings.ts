@@ -1,4 +1,5 @@
 /** Pure helpers for the Settings stack: labels, which sections to show, errors, validation. */
+import { EMAIL_PATTERN } from '@/lib/auth-validation';
 import { MAX_LEAGUE_NAME_LENGTH, UNKNOWN_TIMEZONE_MESSAGE } from '@/lib/league-onboarding';
 import type { LeagueMembership, LeagueRole, TeamRole } from '@/lib/memberships';
 import type { Permissions } from '@/lib/permissions';
@@ -117,7 +118,6 @@ export type AccountValues = {
   notes: string | null;
 };
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** The league_accounts billing fields to save: trimmed, blanks as null. */
 export function normalizeAccountForm(

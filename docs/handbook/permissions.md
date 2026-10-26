@@ -1,6 +1,6 @@
 # Permissions
 
-Last verified: 2026-10-26 against 0689e2f
+Last verified: 2026-10-26 against 8388eaf
 
 This page explains who can do what in MLLB, and where each rule is enforced. For the tables, functions and helpers named here, see the [Data model](data-model.md) page.
 
@@ -121,7 +121,7 @@ The database column is what actually protects the data. The app column shows whi
 | Edit own profile name | `profiles_update_self` (own row), UPDATE granted on `display_name` only, `profiles_display_name_guard`; `update_my_profile` | Settings profile section; no predicate |
 | Make someone a super admin | No client privilege on `profiles.is_super_admin` | None (SQL or service role only) |
 
-`isViewerOnly` in `src/lib/permissions.ts` is computed but not used by any screen today.
+`isViewerOnly` in `src/lib/permissions.ts` (a league or team viewer with no other role) is used by the Games tab: the header shows the "View only" badge in place of "+" (`src/app/(tabs)/games/index.tsx`).
 
 ## Invites
 

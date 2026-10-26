@@ -7,6 +7,7 @@ import { ThemedText } from '@/components/themed-text';
 import {
   ErrorText,
   FormScreen,
+  ListError,
   MIN_TOUCH,
   PrimaryButton,
   SecondaryButton,
@@ -77,7 +78,12 @@ export default function SettingsScreen() {
         maxLength={MAX_DISPLAY_NAME_LENGTH}
         error={nameError}
       />
-      {profile.isError ? <ErrorText>Could not load your profile.</ErrorText> : null}
+      {profile.isError ? (
+        <ListError
+          message="Could not load your profile."
+          onRetry={() => void profile.refetch()}
+        />
+      ) : null}
       <SecondaryButton
         label="Save name"
         onPress={() => void onSaveName()}

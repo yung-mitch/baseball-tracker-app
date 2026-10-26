@@ -14,7 +14,7 @@ import {
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useStartGame } from '@/lib/game-api';
-import { validateDraft, type DraftSlot, type LineupSlot } from '@/lib/lineup';
+import { startGameErrorMessage, validateDraft, type DraftSlot, type LineupSlot } from '@/lib/lineup';
 import { lineupCandidates } from '@/lib/lineup-candidates';
 import { useNewGame } from '@/lib/new-game-store';
 import { usePlayers, useTeams } from '@/lib/roster-api';
@@ -99,7 +99,7 @@ export default function ConfirmScreen() {
           router.replace(`/game/${gameId}` as Href);
           store.reset();
         } catch (e) {
-          setStartError(e instanceof Error ? e.message : 'Could not start the game.');
+          setStartError(startGameErrorMessage(e));
         } finally {
           inFlight.current = false;
         }

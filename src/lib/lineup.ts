@@ -132,6 +132,33 @@ export function saveLineupErrorMessage(error: unknown): string {
   }
 }
 
+export const CREATE_GAME_FALLBACK = "Couldn't create the game. Check your connection and try again.";
+
+/**
+ * Plain text for a failed insert into `games` (the ad-hoc new-game flow), never the database's
+ * own words: `42501` the caller may not create games here, `23503` a team or the season is gone,
+ * `23514` / `22023` details the table refuses, `23505` the game already exists. A code-less error
+ * is shown only when it is a `FriendlyError`.
+ */
+export function createGameErrorMessage(error: unknown): string {
+  const { code, message } = codeAndMessage(error);
+  switch (code) {
+    case null:
+      return error instanceof FriendlyError && message ? message : CREATE_GAME_FALLBACK;
+    case '42501':
+      return "You can't create games in this league.";
+    case '23503':
+      return 'A team or the season no longer exists. Go back and pick them again.';
+    case '23514':
+    case '22023':
+      return "That game isn't valid. Check both teams and try again.";
+    case '23505':
+      return 'This game was already created. Check the games list.';
+    default:
+      return CREATE_GAME_FALLBACK;
+  }
+}
+
 /**
  * Plain text for a failed `start_game`: `P0002` the game is gone or hidden from a caller who may
  * not score it (the RPC's `for update` skips rows the caller cannot update), `42501` a refused

@@ -30,12 +30,18 @@ import {
 } from '@/lib/roster';
 import { usePlayer, useTeams, useTransferPlayer, type Team } from '@/lib/roster-api';
 
-/** The modal's Cancel button, on every state of the screen (a modal has no other way out on web). */
-function CancelHeader() {
+/**
+ * The modal's Cancel button, on every state of the screen (a modal has no other way out on web).
+ * It is disabled while a transfer is going: leaving then would pop the sheet twice when the
+ * transfer succeeds (the sheet's own `router.back()` and the Cancel's).
+ */
+function CancelHeader({ disabled = false }: { disabled?: boolean }) {
   const router = useRouter();
   return (
     <Stack.Screen
-      options={{ headerLeft: () => <HeaderButton label="Cancel" onPress={() => router.back()} /> }}
+      options={{
+        headerLeft: () => <HeaderButton label="Cancel" disabled={disabled} onPress={() => router.back()} />,
+      }}
     />
   );
 }
@@ -182,7 +188,7 @@ function TransferForm({ playerId, seasonId }: { playerId: string; seasonId: stri
 
   return (
     <FormScreen>
-      <CancelHeader />
+      <CancelHeader disabled={confirmed !== null} />
       <ThemedText type="subtitle">{playerName}</ThemedText>
       <ThemedText themeColor="textSecondary">
         {joinNames(leaving.map((e) => e.teamName))} · {season.seasonName}

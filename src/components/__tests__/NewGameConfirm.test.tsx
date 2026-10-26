@@ -2,7 +2,8 @@ import { fireEvent, render } from '@testing-library/react-native';
 
 import ConfirmScreen from '@/app/new-game/confirm';
 import { useStartGame } from '@/lib/game-api';
-import type { DraftSlot } from '@/lib/lineup';
+import { FriendlyError } from '@/lib/friendly-error';
+import { START_GAME_FALLBACK, type DraftSlot } from '@/lib/lineup';
 import { useLeague } from '@/lib/league-context';
 import { useNewGame } from '@/lib/new-game-store';
 import { usePlayers, useTeams } from '@/lib/roster-api';
@@ -78,4 +79,27 @@ it('blocks a lineup holding a player who is no longer on the roster', async () =
     ui.getByText("Away: A player in this lineup is no longer on the team's roster. Go back and pick again.")
   ).toBeTruthy();
   expect(ui.getByLabelText('Start game').props.accessibilityState.disabled).toBe(true);
+});
+
+it('shows a start failure as plain text, not the raw error', async () => {
+  setup();
+  mutateAsync.mockRejectedValueOnce(new Error('TypeError: Network request failed'));
+  const ui = await render(<ConfirmScreen />);
+  await fireEvent.press(ui.getByLabelText('Start game'));
+
+  expect(await ui.findByText(START_GAME_FALLBACK)).toBeTruthy();
+  expect(ui.queryByText(/Network request/)).toBeNull();
+});
+
+it('shows a friendly start failure as it is', async () => {
+  setup();
+  mutateAsync.mockRejectedValueOnce(
+    new FriendlyError("Could not save the lineups, so the game was not created. You can't edit this lineup.")
+  );
+  const ui = await render(<ConfirmScreen />);
+  await fireEvent.press(ui.getByLabelText('Start game'));
+
+  expect(
+    await ui.findByText("Could not save the lineups, so the game was not created. You can't edit this lineup.")
+  ).toBeTruthy();
 });

@@ -516,6 +516,16 @@ describe('New-game lineup step', () => {
     }
   });
 
+  it('keeps Add player in the slot actions row, beside Add slot and Remove last slot', async () => {
+    as('commissioner');
+    const { getByLabelText } = await show(<LineupEditor side="home" nextHref="/new-game/confirm" />);
+
+    const row = getByLabelText('Add slot').parent;
+    expect(row).toBeTruthy();
+    expect(getByLabelText('Remove last slot').parent).toBe(row);
+    expect(getByLabelText('Add player').parent).toBe(row);
+  });
+
   it('still sends a user without picked teams back to step one', async () => {
     as('viewer');
     (useNewGame as jest.Mock).mockReturnValue(draftStore(null, null));

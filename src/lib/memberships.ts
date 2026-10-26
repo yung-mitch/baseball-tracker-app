@@ -47,23 +47,33 @@ type RawLeague = { id?: unknown; name?: unknown; role?: unknown; teams?: unknown
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** Maps the `my_memberships()` payload; anything malformed reads as "no memberships". */
+const isLeagueRole = (v: unknown): v is LeagueRole => LEAGUE_ROLES.includes(v as LeagueRole);
+const isTeamRole = (v: unknown): v is TeamRole => TEAM_ROLES.includes(v as TeamRole);
+
+/**
+ * Maps the `my_memberships()` payload. A malformed payload reads as "no memberships". A league
+ * or team without a string `id` and `name` is dropped; an unknown league role reads as null
+ * (a team-only member) and a team with an unknown role is dropped. The shape is checked, not
+ * the ids themselves: they are taken as given.
+ */
 export function parseMemberships(json: unknown): Memberships {
   if (!isObject(json)) return { isSuperAdmin: false, leagues: [] };
-  const leagues = Array.isArray(json.leagues) ? (json.leagues as RawLeague[]) : [];
-  return {
-    isSuperAdmin: json.is_super_admin === true,
-    leagues: leagues.map((l) => ({
-      id: String(l.id),
-      name: String(l.name),
-      role: (l.role ?? null) as LeagueRole | null,
-      teams: (Array.isArray(l.teams) ? (l.teams as RawTeam[]) : []).map((t) => ({
-        id: String(t.id),
-        name: String(t.name),
-        role: t.role as TeamRole,
-      })),
-    })),
-  };
+  const raw: unknown[] = Array.isArray(json.leagues) ? json.leagues : [];
+  const leagues: LeagueMembership[] = [];
+  for (const entry of raw) {
+    if (!isObject(entry)) continue;
+    const l: RawLeague = entry;
+    if (typeof l.id !== 'string' || typeof l.name !== 'string') continue;
+    const teams: TeamMembership[] = [];
+    for (const rawTeam of Array.isArray(l.teams) ? (l.teams as unknown[]) : []) {
+      if (!isObject(rawTeam)) continue;
+      const t: RawTeam = rawTeam;
+      if (typeof t.id !== 'string' || typeof t.name !== 'string' || !isTeamRole(t.role)) continue;
+      teams.push({ id: t.id, name: t.name, role: t.role });
+    }
+    leagues.push({ id: l.id, name: l.name, role: isLeagueRole(l.role) ? l.role : null, teams });
+  }
+  return { isSuperAdmin: json.is_super_admin === true, leagues };
 }
 
 /**

@@ -1,5 +1,5 @@
 import { useRouter, type Href } from 'expo-router';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { NoAccess } from '@/components/role-ui';
@@ -141,9 +141,8 @@ function NewGameLineup({
         candidates={candidates}
         value={lineup}
         onChange={(next) => store.setLineup(side, next)}
+        extraActions={canAddPlayer ? <PrimaryButton label="Add player" onPress={addPlayer} /> : null}
       />
-
-      {canAddPlayer ? <PrimaryButton label="Add player" onPress={addPlayer} /> : null}
       <PrimaryButton label="Next" disabled={errors.length > 0} onPress={() => router.push(nextHref)} />
     </FormScreen>
   );
@@ -153,16 +152,19 @@ function NewGameLineup({
  * A batting order builder, with no data of its own: numbered slots, each a player from
  * `candidates` and a position, plus adding and removing slots and the lineup's problems
  * (`validateDraft`). Used by the new-game flow and by a scheduled game's lineup screen, each of
- * which passes the candidates of the game's own season (`lineupCandidates`).
+ * which passes the candidates of the game's own season (`lineupCandidates`). `extraActions` sit
+ * in the same row as Add slot and Remove last slot (the new-game flow's Add player).
  */
 export function LineupBuilder({
   candidates,
   value,
   onChange,
+  extraActions,
 }: {
   candidates: readonly RosterPlayer[];
   value: DraftSlot[];
   onChange: (next: DraftSlot[]) => void;
+  extraActions?: ReactNode;
 }) {
   const theme = useTheme();
   const [activeIndex, setActiveIndex] = useState<number | null>(0);
@@ -279,6 +281,7 @@ export function LineupBuilder({
           disabled={value.length <= MIN_LINEUP_SLOTS}
           onPress={removeLastSlot}
         />
+        {extraActions}
       </View>
 
       {errors.length > 0 ? (

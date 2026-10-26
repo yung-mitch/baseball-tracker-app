@@ -1,6 +1,6 @@
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import * as Clipboard from 'expo-clipboard';
-import { Share } from 'react-native';
+import { ScrollView, Share } from 'react-native';
 
 import AccountScreen from '@/app/(tabs)/settings/account';
 import SettingsScreen from '@/app/(tabs)/settings/index';
@@ -25,7 +25,17 @@ import type { LeagueMember, LeagueMembership } from '@/lib/memberships';
 import { useTeams } from '@/lib/roster-api';
 
 const mockPush = jest.fn();
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
+const mockBack = jest.fn();
+const mockReplace = jest.fn();
+let mockCanGoBack = true;
+jest.mock('expo-router', () => ({
+  useRouter: () => ({
+    push: mockPush,
+    back: mockBack,
+    replace: mockReplace,
+    canGoBack: () => mockCanGoBack,
+  }),
+}));
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 jest.mock('@/lib/auth', () => ({ useSession: jest.fn() }));
@@ -146,6 +156,7 @@ function setChange(overrides: object = {}) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockCanGoBack = true;
   as('commissioner');
   (useSession as jest.Mock).mockReturnValue({ session: { user: { id: 'me' } }, signOut });
   signOut.mockResolvedValue(undefined);
@@ -153,7 +164,11 @@ beforeEach(() => {
   profileSave.mockResolvedValue(undefined);
   createInvite.mockResolvedValue({ id: 'new', code: 'NEWC0DE9' });
   accountSave.mockResolvedValue(undefined);
-  (useMyProfile as jest.Mock).mockReturnValue({ data: { displayName: 'Ann' }, isError: false });
+  (useMyProfile as jest.Mock).mockReturnValue({
+    data: { displayName: 'Ann' },
+    isError: false,
+    refetch: jest.fn(),
+  });
   (useUpdateMyProfile as jest.Mock).mockReturnValue({ mutateAsync: profileSave, isPending: false });
   (useLeagueMembers as jest.Mock).mockReturnValue({
     isPending: false,
@@ -288,6 +303,16 @@ describe('SettingsScreen', () => {
     expect(ui.getByLabelText('Display name').props.maxLength).toBe(60);
   });
 
+  it('shows a profile load failure with Retry', async () => {
+    const refetch = jest.fn();
+    (useMyProfile as jest.Mock).mockReturnValue({ data: undefined, isError: true, refetch });
+    const ui = await render(<SettingsScreen />);
+
+    expect(ui.getByText('Could not load your profile.')).toBeTruthy();
+    await fireEvent.press(ui.getByLabelText('Try again'));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
   it('signs out, and shows a sign-out error', async () => {
     signOut.mockRejectedValueOnce(new Error('offline'));
     const ui = await render(<SettingsScreen />);
@@ -406,10 +431,51 @@ describe('MembersScreen', () => {
     expect(changeMutate).toHaveBeenLastCalledWith({ kind: 'remove-team', teamId: 't1', userId: 'ta' });
   });
 
+  it('lists role chips in a stable order, whatever the current role is', async () => {
+    const ui = await render(<MembersScreen />);
+    const chips = (prefix: string) =>
+      ui.getAllByLabelText(new RegExp(`^${prefix} `)).map((chip) => chip.props.accessibilityLabel);
+
+    // Tia's current role (team admin) must not jump to the front.
+    expect(chips('Role for Tia Teamadmin on Tigers')).toEqual([
+      'Role for Tia Teamadmin on Tigers Manager',
+      'Role for Tia Teamadmin on Tigers Team admin',
+      'Role for Tia Teamadmin on Tigers Viewer',
+    ]);
+    expect(chips('Role for Al Admin')).toEqual([
+      'Role for Al Admin Commissioner',
+      'Role for Al Admin League admin',
+      'Role for Al Admin Viewer',
+    ]);
+  });
+
   it.each(['viewer', 'teamAdmin'] as const)('blocks a %s', async (persona) => {
     as(persona);
     const ui = await render(<MembersScreen />);
     expect(ui.getByText('Only league staff and team managers can manage members.')).toBeTruthy();
+  });
+
+  it('offers a way back from a blocked screen, to Settings when there is no history', async () => {
+    as('viewer');
+    mockCanGoBack = false;
+    const ui = await render(<MembersScreen />);
+
+    await fireEvent.press(ui.getByLabelText('Back to settings'));
+    expect(mockReplace).toHaveBeenCalledWith('/settings');
+    expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  it('scrolls a failed change back to the top, where the error is shown', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    const ui = await render(<MembersScreen />);
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    setChange({ isError: true, error: { code: '42501', message: 'no' } });
+    await ui.rerender(<MembersScreen />);
+
+    expect(ui.getByText("You don't have permission to do that.")).toBeTruthy();
+    expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: true });
+    scrollTo.mockRestore();
   });
 
   it('maps the last-commissioner error', async () => {
@@ -449,15 +515,15 @@ describe('InvitesScreen', () => {
     const ui = await render(<InvitesScreen />);
 
     await fireEvent.press(ui.getByLabelText('New invite'));
-    expect(ui.getByLabelText('Scope League')).toBeTruthy();
-    expect(ui.getByLabelText('Scope Bears')).toBeTruthy();
+    expect(ui.getByLabelText('League')).toBeTruthy();
+    expect(ui.getByLabelText('Bears')).toBeTruthy();
     expect(ui.getByLabelText('Role Commissioner')).toBeTruthy();
 
     // A role must be chosen.
     await fireEvent.press(ui.getByLabelText('Create invite'));
     expect(ui.getByText('Choose a role.')).toBeTruthy();
 
-    await fireEvent.press(ui.getByLabelText('Scope Tigers'));
+    await fireEvent.press(ui.getByLabelText('Tigers'));
     await fireEvent.press(ui.getByLabelText('Role Manager'));
     await fireEvent.changeText(ui.getByLabelText('Max uses'), '3');
     await fireEvent.press(ui.getByLabelText('Expires in 30 days'));
@@ -481,6 +547,40 @@ describe('InvitesScreen', () => {
     await waitFor(() =>
       expect(share).toHaveBeenCalledWith({ message: 'Join Sunday League on MLLB with code NEWC0DE9' })
     );
+  });
+
+  it('tells two teams with the same name apart', async () => {
+    (useTeams as jest.Mock).mockReturnValue({
+      data: [
+        { id: 'ta', name: 'Tigers', shortName: null },
+        { id: 'tb', name: 'Tigers', shortName: null },
+      ],
+      isError: false,
+    });
+    const ui = await render(<InvitesScreen />);
+    await fireEvent.press(ui.getByLabelText('New invite'));
+
+    const scopes = ui.getAllByLabelText('Tigers');
+    expect(scopes).toHaveLength(2);
+    await fireEvent.press(scopes[1]);
+    await fireEvent.press(ui.getByLabelText('Role Viewer'));
+    await fireEvent.press(ui.getByLabelText('Create invite'));
+
+    await waitFor(() => expect(createInvite).toHaveBeenCalledWith(expect.objectContaining({ teamId: 'tb' })));
+  });
+
+  it('says the code could not be copied, and keeps it selectable', async () => {
+    (Clipboard.setStringAsync as jest.Mock).mockRejectedValueOnce(new Error('denied'));
+    const ui = await render(<InvitesScreen />);
+    await fireEvent.press(ui.getByLabelText('New invite'));
+    await fireEvent.press(ui.getByLabelText('Role Viewer'));
+    await fireEvent.press(ui.getByLabelText('Create invite'));
+    await ui.findByLabelText('Invite code NEWC0DE9');
+
+    await fireEvent.press(ui.getByLabelText('Copy'));
+    expect(await ui.findByText("Couldn't copy. Long-press the code to select it.")).toBeTruthy();
+    expect(ui.queryByLabelText('Copied')).toBeNull();
+    expect(ui.getByLabelText('Invite code NEWC0DE9').props.selectable).toBe(true);
   });
 
   it('validates max uses', async () => {
@@ -521,9 +621,9 @@ describe('InvitesScreen', () => {
     expect(ui.queryByLabelText('Revoke ACTIVE22')).toBeNull();
 
     await fireEvent.press(ui.getByLabelText('New invite'));
-    expect(ui.queryByLabelText('Scope League')).toBeNull();
-    expect(ui.queryByLabelText('Scope Bears')).toBeNull();
-    expect(ui.getByLabelText('Scope Tigers')).toBeTruthy();
+    expect(ui.queryByLabelText('League')).toBeNull();
+    expect(ui.queryByLabelText('Bears')).toBeNull();
+    expect(ui.getByLabelText('Tigers')).toBeTruthy();
     expect(ui.getByLabelText('Role Team admin')).toBeTruthy();
     expect(ui.getByLabelText('Role Viewer')).toBeTruthy();
     expect(ui.queryByLabelText('Role Manager')).toBeNull();
@@ -546,7 +646,7 @@ describe('InvitesScreen', () => {
     const ui = await render(<InvitesScreen />);
     await fireEvent.press(ui.getByLabelText('New invite'));
 
-    expect(ui.getByLabelText('Scope Tigers')).toBeTruthy();
+    expect(ui.getByLabelText('Tigers')).toBeTruthy();
   });
 
   it.each(['viewer', 'teamAdmin'] as const)('blocks a %s', async (persona) => {

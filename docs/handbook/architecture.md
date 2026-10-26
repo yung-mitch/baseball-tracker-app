@@ -1,6 +1,6 @@
 # Architecture
 
-Last verified: 2026-10-26 against 0689e2f
+Last verified: 2026-10-26 against 8388eaf
 
 This page explains how the MLLB app is put together: the parts of the system, where code lives, how screens are routed, how state flows, and how the main features work end to end. Terms such as "plate appearance" or "scorer team" are defined on the [Overview and glossary](overview.md) page. Tables and database functions are described on the [Data model](data-model.md) page, and who may do what on the [Permissions](permissions.md) page.
 
@@ -48,7 +48,7 @@ The app's job is to collect input, show the server's state, and make good sugges
 | Folder | What goes there |
 |---|---|
 | `src/app/` | Screens, one file per route (expo-router file-based routing). Layout files (`_layout.tsx`) define navigators and gates. |
-| `src/components/` | Reusable UI: scoring widgets (`StrikeZone`, `Field`, `Diamond`, `Scoreboard`, `CountBadge`, `RunnerRow`, `BattingOrderList`, `BoxScoreTables`), `TeamBadge`, the schedule screen (`ScheduleGameScreen`) and a game's schedule and status actions (`GameScheduleActions`), a scheduled game's lineup statuses, "Edit lineup" and "Start game" (`ScheduledGameLineups`), the lineup editor (`lineup-editor.tsx`: the presentational `LineupBuilder` and the new-game wrapper `LineupEditor`), role-gating UI (`role-ui.tsx`), league forms (`league/`), and the shared primitives in `ui.tsx`. |
+| `src/components/` | Reusable UI: scoring widgets (`StrikeZone`, `Field`, `Diamond`, `Scoreboard`, `CountBadge`, `RunnerRow`, `BattingOrderList`, `BoxScoreTables`), `TeamBadge`, the schedule screen (`ScheduleGameScreen`) and a game's schedule and status actions (`GameScheduleActions`), a scheduled game's lineup statuses, "Edit lineup" and "Start game" (`ScheduledGameLineups`), the lineup editor (`lineup-editor.tsx`: the presentational `LineupBuilder` and the new-game wrapper `LineupEditor`), role-gating UI (`role-ui.tsx`: the "View only" badge, `NoAccess`, the one notice every gated screen uses, Settings screens included, and `ScoringGuard`), league forms (`league/`), and the shared primitives in `ui.tsx`. |
 | `src/components/__tests__/` | Screen and component tests (Jest with React Native Testing Library). |
 | `src/lib/` | Everything that is not a screen: the Supabase client, auth, league context, permissions, data-access hooks, and pure logic. |
 | `src/lib/__tests__/` | Unit tests for `src/lib`, including the handbook check (`handbook.test.ts`). |
@@ -71,7 +71,7 @@ The app's job is to collect input, show the server's state, and make good sugges
 | `auth.tsx` | `AuthProvider` / `useSession`: the session, sign-in, sign-up, password reset, sign-out, and clearing the cache when the user changes. |
 | `auth-redirect.ts` | Reads a password-reset link: is it the `/reset-password` route, and does it carry a `?code=` or an error. |
 | `recovery-links.ts` | Uses a reset link safely: the checks before exchanging the code, the handled-link memory, the timeout, and the fixed error wording. |
-| `auth-validation.ts` | Form checks for email, password and display name. |
+| `auth-validation.ts` | Form checks for email (blank, then a minimal shape: one @, a dot in the domain, no spaces; also used for the billing email), password and display name. |
 | `route-gate.ts` | The pure decision of which part of the app the root layout shows. |
 
 **League context and permissions**
@@ -79,7 +79,7 @@ The app's job is to collect input, show the server's state, and make good sugges
 | Module | Purpose |
 |---|---|
 | `league-context.tsx` | `LeagueProvider` / `useLeague`: the user's memberships, the active league, switching, and dropping the old league's cache. |
-| `memberships.ts` | Types and parsing for `my_memberships`, picking the active league, and the storage key. |
+| `memberships.ts` | Types and parsing for `my_memberships` (a league or team without a string id and name is dropped, an unknown league role reads as none and a team with an unknown role is dropped), picking the active league, and the storage key. |
 | `permissions.ts` | `computePermissions` (pure) and `usePermissions`: a client-side mirror of the role rules. |
 | `league-nav.ts` | Pure helper that works out the tab reset after a league switch. |
 | `season.ts` | The active league's current season (`useCurrentSeason`) and `requireSeasonScope` for writes, which refetches (and waits for) a stale cached season first. |
@@ -103,8 +103,8 @@ The app's job is to collect input, show the server's state, and make good sugges
 
 | Module | Purpose |
 |---|---|
-| `invites.ts` | Invite status, expiry, uses, which scopes and roles the caller may issue or revoke. |
-| `members.ts` | Grouping members and deciding which role actions to offer on each row. |
+| `invites.ts` | Invite status, expiry, uses, which scopes and roles the caller may issue or revoke. A scope is identified by `inviteScopeKey` (kind and team id), never by its label, since two teams can share a name. |
+| `members.ts` | Grouping members, deciding which role actions to offer on each row, and `sortRoles` (the stable chip order: commissioner, league admin, manager, team admin, viewer). |
 | `league-settings.ts` | Role labels, which Settings sections to show, friendly error text (`adminErrorMessage`, and `leagueSettingsErrorMessage` for the League settings save), account form clean-up. |
 | `seasons.ts` | The `SeasonRow` type, season order (`sortSeasons`), new-season checks, status and date labels, season error text. |
 | `ruleset.ts` | The rules form (`RulesForm`) and its lossless round trip to a `rulesets` row, `validateRules` (the same rules the database enforces), the defaults a league with no ruleset shows (`DEFAULT_RULES`), read-only summaries, and rules error text (`rulesErrorMessage`). Rest-day tiers keep their stored order, highest pitch count first. |
@@ -113,7 +113,7 @@ The app's job is to collect input, show the server's state, and make good sugges
 | `team.ts` | Team details and coaching staff: `TEAM_PALETTE` (12 colours with 3:1 contrast on both the light and dark backgrounds), `validateTeamInput` and `validateStaffInput` (the same rules the database enforces), `badgeTextColor` (black or white, whichever has the higher WCAG 2.x contrast), `defaultAbbreviation` ("Hawks" → "HAW", "Blue Jays" → "BJ"), `teamLook`, and team error text (`teamErrorMessage`). |
 | `schedule.ts` | The league schedule: `toUtcIso` and `fromUtcIso` (a league-local date and time to and from a UTC instant, by `Intl.DateTimeFormat` with an explicit zone; D-38), labels (`localDateTitle`, `timeLabel`, `gameWhenLabel`), `groupGamesByLocalDate`, `scheduleSections` ("Live now" first), `firstUpcomingSectionIndex`, `filterGamesByTeam` and `teamFilterOptions` for the games list, `isUsableTimeZone` (the zone, and a known instant read back), `allowedStatusActions` (the status actions league staff are offered, a mirror of the transition table; D-39) and `canChangeTeams`, `validateScheduleInput` (the same rules the database enforces), and `scheduleErrorMessage`. |
 | `league-onboarding.ts` | League name and time zone checks (`validateLeagueSettings`, which checks the zone only when it changed; `isKnownTimezone`, a first check that refuses offsets and wrong-case names and leaves the final word to the database; `timezoneLabel`), invite code normalisation, error text. |
-| `lineup.ts` | Batting-order validation: at least nine slots, no player twice, no fielding position repeated (except EH, which may repeat), a pitcher (P) present, and batting orders running 1, 2, 3 with no gaps. Plain text for every `save_lineup` and `start_game` refusal (`saveLineupErrorMessage`, `startGameErrorMessage`). |
+| `lineup.ts` | Batting-order validation: at least nine slots, no player twice, no fielding position repeated (except EH, which may repeat), a pitcher (P) present, and batting orders running 1, 2, 3 with no gaps. Plain text for every `save_lineup` and `start_game` refusal (`saveLineupErrorMessage`, `startGameErrorMessage`) and for a failed insert of an ad-hoc game (`createGameErrorMessage`; its lineup insert uses `saveLineupErrorMessage`). |
 | `lineup-candidates.ts` | Who a lineup or substitution may use: `lineupCandidates(roster, seasonId)` (active, live entries of the game's season, sorted like `sortRoster`), `lineupStatus(slots)` (`none`, `invalid` or `ready` by the `lineup.ts` rules) and `draftFromSlots` (a saved lineup as the editor's starting draft; players no longer offered leave their slot empty). |
 | `format.ts` | Innings-pitched notation. |
 | `coords.ts` | Turning taps into strike-zone and field coordinates. |
@@ -360,9 +360,9 @@ Hit by pitch and intentional walk use `useRecordFreeBase` (`record_free_base`) t
 
 1. League staff open a player (`player/[id]`). Each season where the player has an active roster entry, and which is not archived, has a "Transfer" button. With no active entry there is nothing to transfer (`useAddToRoster` puts a player on a team), and the database refuses an archived season (`55000`). Anyone else sees no button, and `/rosters/transfer` opened by a deep link shows a `NoAccess` notice.
 2. `transfer?playerId=&seasonId=` reads the player (`usePlayer`) and the teams (`useTeams`). The season comes from the route, so a past season can be corrected as well as the current one; it is passed on as given, not re-resolved.
-3. The screen lists the live teams other than the one(s) the player is active on (`transferTargets`). Staff pick a team, may type a jersey and pick a position (blank keeps the old entry's), and read the question `transferConfirmation` builds: "Move <player> from <team> to <team> for <season>? They leave <team>'s active roster now. Games already started are not changed."
+3. The screen lists the live teams other than the one(s) the player is active on (`transferTargets`). Staff pick a team, may type a jersey and pick a position (blank keeps the old entry's), and read the question `transferConfirmation` builds: "Move <player> from <team> to <team> for <season>? They leave <team>'s active roster now. Games already started are not changed." (the possessive is "Tigers'" for a name ending in s, per `transferConfirmation`)
 4. "Transfer" calls `useTransferPlayer`, which runs the `transfer_player` RPC: one transaction that ends the player's active entries on other teams that season and reactivates or creates the entry on the new team. Lineups and games already started are not touched.
-5. On success the sheet closes, and the rosters, directory, player pages, game rosters and teams list refresh. From the moment "Transfer" is pressed the sheet keeps the question it asked (the refetch makes the new team the player's team, which would otherwise redraw the form), and a failure restores it. On failure it stays open and `transferErrorMessage` explains. Every state of the sheet, including loading, errors and `NoAccess`, has a Cancel button in the header. `22023` is told apart by the RPC's wording (already on that team, deleted team, player not in the league, season not in the league), `55000` is "That season is archived." and `42501` is "Only league staff can transfer players." The raw database text is never shown.
+5. On success the sheet closes, and the rosters, directory, player pages, game rosters and teams list refresh. From the moment "Transfer" is pressed the sheet keeps the question it asked (the refetch makes the new team the player's team, which would otherwise redraw the form), and a failure restores it. On failure it stays open and `transferErrorMessage` explains. Every state of the sheet, including loading, errors, "Nothing to transfer", "Season archived" and `NoAccess`, has a Cancel button in the header; it is disabled while a transfer is in flight, so a Cancel pressed then cannot close the sheet a second time. `22023` is told apart by the RPC's wording (already on that team, deleted team, player not in the league, season not in the league), `55000` is "That season is archived." and `42501` is "Only league staff can transfer players." The raw database text is never shown.
 
 ### The schedule
 

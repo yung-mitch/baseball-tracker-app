@@ -33,7 +33,7 @@ import {
   useUndoLast,
 } from '@/lib/game-api';
 import { FriendlyError } from '@/lib/friendly-error';
-import type { LineupSlot } from '@/lib/lineup';
+import { CREATE_GAME_FALLBACK, type LineupSlot } from '@/lib/lineup';
 import { SCORING_TIMEOUT_MS, ScoringTimeoutError } from '@/lib/scoring-errors';
 import { allGamesKey } from '@/lib/games-api';
 import { useLeague } from '@/lib/league-context';
@@ -82,7 +82,7 @@ const DRAFT = {
   awayLineup: lineup('a'),
 };
 
-type Result = { error: { message: string } | null };
+type Result = { error: { code?: string; message: string } | null };
 const OK: Result = { error: null };
 
 /** Records every call in order and lets each table operation resolve with a chosen result. */
@@ -192,9 +192,15 @@ describe('createGameAndStart', () => {
   });
 
   it('rolls back the game when the lineup insert fails', async () => {
-    const t = setup({ slotsInsert: { error: { message: 'insert lineup boom' } } });
+    const t = setup({ slotsInsert: { error: { code: '23514', message: 'insert lineup boom' } } });
 
-    await expect(createGameAndStart(DRAFT, SCOPE)).rejects.toThrow('insert lineup boom');
+    // Plain text, never the database's words.
+    const failure = createGameAndStart(DRAFT, SCOPE);
+    await expect(failure).rejects.toThrow(
+      "Could not save the lineups, so the game was not created. That lineup doesn't fit this game. Refresh and pick the players again."
+    );
+    await expect(failure).rejects.not.toThrow('boom');
+    await expect(failure).rejects.toBeInstanceOf(FriendlyError);
 
     expect(t.calls).toEqual([
       'games.insert',
@@ -240,10 +246,20 @@ describe('createGameAndStart', () => {
   });
 
   it('does not roll back when the games insert itself fails', async () => {
-    const t = setup({ gamesInsert: { error: { message: 'games boom' } } });
+    const t = setup({ gamesInsert: { error: { code: '42501', message: 'new row violates row-level security policy' } } });
 
-    await expect(createGameAndStart(DRAFT, SCOPE)).rejects.toThrow('games boom');
+    const failure = createGameAndStart(DRAFT, SCOPE);
+    await expect(failure).rejects.toThrow("You can't create games in this league.");
+    await expect(failure).rejects.not.toThrow('row-level');
     expect(t.calls).toEqual(['games.insert']);
+  });
+
+  it('gives a code-less games insert failure (a network error) the fallback text', async () => {
+    setup({ gamesInsert: { error: { message: 'TypeError: Network request failed' } } });
+
+    const failure = createGameAndStart(DRAFT, SCOPE);
+    await expect(failure).rejects.toThrow(CREATE_GAME_FALLBACK);
+    await expect(failure).rejects.not.toThrow('Network request');
   });
 
   it('refuses, before writing, lineups picked from another season than the one the game goes in', async () => {

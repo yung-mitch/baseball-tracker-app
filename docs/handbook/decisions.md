@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-26 against 0689e2f
+Last verified: 2026-10-26 against 8388eaf
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -430,6 +430,21 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 
 **Trade-off:**
 - A lineup saved some other way that breaks the rules shows "Lineup incomplete" and blocks Start game until an editor fixes it. Lineups have no draft state between sessions: leaving the screen without saving discards the edits.
+
+### D-42 · One NoAccess notice; invite scopes are matched by identity; no raw error text
+*2026-10-26 · Active*
+**Decision:**
+- `NoAccess` lives only in `role-ui.tsx` (a title, a body and a way out that falls back to a route). The Settings screens use it with "Back to settings".
+- The New invite form identifies a scope by `inviteScopeKey` (kind and team id), not by its label. Members' role chips always show in the order commissioner, league admin, manager, team admin, viewer (`sortRoles`), whatever the current role is.
+- `parseMemberships` drops a league or team without a string id and name, reads an unknown league role as none and drops a team with an unknown role. `validateEmail` checks a minimal shape.
+- `isViewerOnly` is used: the Games tab header shows the "View only" badge to viewers.
+- An ad-hoc game's failed `games` and `lineup_slots` inserts are mapped to plain text (`createGameErrorMessage`, `saveLineupErrorMessage`) and thrown as `FriendlyError`s; the confirm screen shows `startGameErrorMessage(error)`, so anything else gets a fixed fallback.
+
+**Why:**
+- Two teams can share a name, so label matching picked the wrong team. Raw database or network text confuses people and can leak internals. Two copies of the access notice drifted apart.
+
+**Trade-off:**
+- Chips and the team scope list lose the "Scope" prefix in their accessibility labels, because the label is now display text for a key.
 
 ## Sources
 

@@ -167,6 +167,48 @@ describe('Transfer screen', () => {
     expect(during).toBe(true);
   });
 
+  it('disables Cancel while the transfer is going, so the sheet closes once', async () => {
+    as('leagueAdmin');
+    let finish!: (id: string) => void;
+    transfer.mockReturnValue(new Promise<string>((resolve) => (finish = resolve)));
+    const ui = await render(<TransferScreen />);
+    // The header button is drawn by the router; read what the screen asked it to be.
+    const cancel = () => mockScreenOptions!.headerLeft!().props as { disabled?: boolean; onPress: () => void };
+    expect(cancel().disabled).toBe(false);
+
+    await fireEvent.press(ui.getByLabelText('Bears'));
+    await fireEvent.press(ui.getByLabelText('Transfer'));
+    expect(transfer).toHaveBeenCalledTimes(1);
+    expect(cancel().disabled).toBe(true);
+
+    finish('new-entry');
+    await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
+  });
+
+  it('enables Cancel again, and shows the live data, after a failed transfer', async () => {
+    as('leagueAdmin');
+    const ui = await render(<TransferScreen />);
+    transfer.mockImplementation(async () => {
+      // While the call was out the player was moved to Bears elsewhere; the call is then refused.
+      (usePlayer as jest.Mock).mockReturnValue(
+        ok(details([entry({ teamId: 'home', teamName: 'Bears' })]))
+      );
+      await ui.rerender(<TransferScreen />);
+      throw { code: '22023', message: 'team away is deleted' };
+    });
+
+    await fireEvent.press(ui.getByLabelText('Hawks'));
+    await fireEvent.press(ui.getByLabelText('Transfer'));
+    await ui.findByText('That team has been deleted. Pick another team.');
+
+    // Redrawn from the live player: now on Bears, so Bears is not offered and Tigers is.
+    expect(ui.getByText('Bears · 2026 Season')).toBeTruthy();
+    expect(ui.queryByLabelText('Bears')).toBeNull();
+    expect(ui.getByLabelText('Tigers')).toBeTruthy();
+    expect((mockScreenOptions!.headerLeft!().props as { disabled?: boolean }).disabled).toBe(false);
+    expect(mockBack).not.toHaveBeenCalled();
+  });
+
   it('sends no jersey or position when they are left blank', async () => {
     as('leagueAdmin');
     const ui = await render(<TransferScreen />);
@@ -286,10 +328,17 @@ describe('Transfer screen', () => {
     expect(ui.getByText('Nothing to transfer')).toBeTruthy();
     expect(ui.getByText('Open a player and choose Transfer.')).toBeTruthy();
     expect(transfer).not.toHaveBeenCalled();
+  });
 
+  it('reports a route with a player but no season', async () => {
+    as('leagueAdmin');
     mockParams = { playerId: 'p1' };
-    const noSeason = await render(<TransferScreen />);
-    expect(noSeason.getAllByText('Nothing to transfer').length).toBeGreaterThan(0);
+    const ui = await render(<TransferScreen />);
+
+    expect(ui.getByText('Nothing to transfer')).toBeTruthy();
+    expect(ui.getByText('Open a player and choose Transfer.')).toBeTruthy();
+    expect(ui.queryByLabelText('Transfer')).toBeNull();
+    expect(transfer).not.toHaveBeenCalled();
   });
 
   describe('Cancel in the modal header', () => {
@@ -304,7 +353,25 @@ describe('Transfer screen', () => {
             error: { code: '42P01', message: 'x' },
           }),
       ],
+      [
+        'a teams load error',
+        () =>
+          (useTeams as jest.Mock).mockReturnValue({
+            ...ok(undefined),
+            isError: true,
+            error: { code: '42P01', message: 'x' },
+          }),
+      ],
       ['a missing player', () => (usePlayer as jest.Mock).mockReturnValue(ok(null))],
+      [
+        'nothing to transfer',
+        () => (usePlayer as jest.Mock).mockReturnValue(ok(details([entry({ active: false })]))),
+      ],
+      [
+        'an archived season',
+        () =>
+          (usePlayer as jest.Mock).mockReturnValue(ok(details([entry({ archived: true, isCurrent: false })]))),
+      ],
       ['a missing route param', () => (mockParams = {})],
       ['the form', () => undefined],
     ];

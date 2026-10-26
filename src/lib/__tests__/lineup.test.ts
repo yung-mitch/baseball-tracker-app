@@ -9,6 +9,8 @@ import {
   validateLineup,
   type DraftSlot,
   type LineupSlot,
+  CREATE_GAME_FALLBACK,
+  createGameErrorMessage,
 } from '@/lib/lineup';
 
 const NINE: LineupSlot[] = [
@@ -216,5 +218,22 @@ describe('startGameErrorMessage', () => {
     expect(startGameErrorMessage({ code: 'XX000', message: 'boom' })).toBe(START_GAME_FALLBACK);
     expect(startGameErrorMessage(new Error('Network request failed'))).toBe(START_GAME_FALLBACK);
     expect(startGameErrorMessage(new FriendlyError('No league.'))).toBe('No league.');
+  });
+});
+
+describe('createGameErrorMessage', () => {
+  it.each([
+    ['42501', 'new row violates row-level security policy', "You can't create games in this league."],
+    ['23503', 'insert on games violates foreign key', 'A team or the season no longer exists. Go back and pick them again.'],
+    ['23514', 'games_check', "That game isn't valid. Check both teams and try again."],
+    ['23505', 'duplicate key value', 'This game was already created. Check the games list.'],
+  ])('maps %s to plain text', (code, message, text) => {
+    expect(createGameErrorMessage({ code, message })).toBe(text);
+  });
+
+  it('never shows raw text', () => {
+    expect(createGameErrorMessage({ code: 'XX000', message: 'boom' })).toBe(CREATE_GAME_FALLBACK);
+    expect(createGameErrorMessage(new Error('Network request failed'))).toBe(CREATE_GAME_FALLBACK);
+    expect(createGameErrorMessage(new FriendlyError('No league.'))).toBe('No league.');
   });
 });

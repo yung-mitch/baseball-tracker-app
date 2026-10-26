@@ -55,6 +55,59 @@ describe('parseMemberships', () => {
     });
   });
 
+  it('drops leagues and teams without a string id or name', () => {
+    expect(
+      parseMemberships({
+        leagues: [
+          { name: 'no id' },
+          { id: 5, name: 'numeric id' },
+          { id: 'l1' },
+          null,
+          'nope',
+          {
+            id: 'l2',
+            name: 'Beta',
+            role: 'viewer',
+            teams: [
+              { id: 't1', name: 'Tigers', role: 'manager' },
+              { id: 't2', role: 'manager' },
+              { name: 'No id', role: 'manager' },
+              { id: 7, name: 'Numeric', role: 'manager' },
+              null,
+            ],
+          },
+        ],
+      })
+    ).toEqual({
+      isSuperAdmin: false,
+      leagues: [
+        { id: 'l2', name: 'Beta', role: 'viewer', teams: [{ id: 't1', name: 'Tigers', role: 'manager' }] },
+      ],
+    });
+  });
+
+  it('reads an unknown league role as none and drops a team with an unknown role', () => {
+    expect(
+      parseMemberships({
+        leagues: [
+          {
+            id: 'l1',
+            name: 'A',
+            role: 'owner',
+            teams: [
+              { id: 't1', name: 'Tigers', role: 'coach' },
+              { id: 't2', name: 'Owls', role: 'team_admin' },
+              { id: 't3', name: 'Bears' },
+            ],
+          },
+        ],
+      })
+    ).toEqual({
+      isSuperAdmin: false,
+      leagues: [{ id: 'l1', name: 'A', role: null, teams: [{ id: 't2', name: 'Owls', role: 'team_admin' }] }],
+    });
+  });
+
   it('treats an empty or malformed payload as no memberships', () => {
     expect(parseMemberships(null)).toEqual({ isSuperAdmin: false, leagues: [] });
     expect(parseMemberships('nope')).toEqual({ isSuperAdmin: false, leagues: [] });

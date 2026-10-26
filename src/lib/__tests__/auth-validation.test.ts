@@ -51,6 +51,17 @@ describe('validateEmail', () => {
     expect(validateEmail('')).toBe('Enter your email.');
     expect(validateEmail('   ')).toBe('Enter your email.');
     expect(validateEmail('pat@example.test')).toBeNull();
+    expect(validateEmail('  pat@example.test  ')).toBeNull();
+  });
+
+  it('checks the shape: one @, a dot in the domain, no spaces', () => {
+    const problem = 'Enter a valid email address.';
+    expect(validateEmail('pat')).toBe(problem);
+    expect(validateEmail('pat@example')).toBe(problem);
+    expect(validateEmail('pat@@example.test')).toBe(problem);
+    expect(validateEmail('@example.test')).toBe(problem);
+    expect(validateEmail('pa t@example.test')).toBe(problem);
+    expect(validateEmail('pat@exa mple.test')).toBe(problem);
   });
 });
 

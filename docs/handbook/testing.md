@@ -1,6 +1,6 @@
 # Testing
 
-Last verified: 2026-10-26 against 0689e2f
+Last verified: 2026-10-26 against 8388eaf
 
 This page covers how to run the app locally, how to run every test suite, how to write new tests, and what still has to be checked by hand.
 
@@ -83,7 +83,9 @@ Database tests are the main protection for permissions, because the database is 
 - Put logic in a pure function in `src/lib/` so it can be unit-tested without rendering. Keep screens thin.
 - Every new pure function gets a unit test. Every new screen gets render tests for each role-gated state; the usual trio is a viewer, a team admin of the other team, and a commissioner.
 - Every new migration gets pgTAP tests, including permission checks for the personas it affects.
-- Test output should be clean. A warning such as "not wrapped in act()" counts as a defect. One known instance is in `game-api.test.ts`.
+- Test output should be clean, and `npm test` must pass without `--forceExit`. A warning such as "not wrapped in act()" or "A worker process has failed to exit gracefully" counts as a defect.
+  - React Query tells observers of a result on a zero-delay timer. When a test ends right after a mutation or refetch settles, let that timer fire inside the test: `await waitFor(...)` on the visible result, or flush it inside `act` (see `run` in `team-api.test.tsx`).
+  - Give a test `QueryClient` `gcTime: Infinity` for queries **and** mutations. A mutation's default five-minute cache timer keeps the Jest worker alive after its file finishes (this was the "worker process" warning from `league-api.test.tsx`, `rules-api.test.tsx` and `seasons-api.test.tsx`).
 
 ## Testing password reset
 

@@ -55,6 +55,7 @@ const routes = {
   '(tabs)/rosters/team/[id]/staff': () => <Text>team-staff</Text>,
   '(tabs)/settings/_layout': () => <Stack />,
   '(tabs)/settings/index': () => <Text>settings-home</Text>,
+  '(tabs)/settings/members': () => <Text>settings-members</Text>,
 };
 
 beforeEach(() => {
@@ -109,4 +110,18 @@ it("opens a team's edit and staff screens beside the team screen, and a league s
 
   expect(app.getPathname()).toBe('/rosters');
   expect(screen.queryByText('team-staff')).toBeNull();
+});
+
+it('lands on the Settings root when the active league is left from a Settings screen', async () => {
+  const app = renderRouter(routes, { initialUrl: '/settings' });
+  await app;
+  await go('/settings/members');
+  expect(screen.getByText('settings-members')).toBeTruthy();
+
+  // Leaving (or being removed from) league A makes B the active one.
+  await switchLeague('B');
+
+  expect(app.getPathname()).toBe('/settings');
+  expect(screen.getByText('settings-home')).toBeTruthy();
+  expect(screen.queryByText('settings-members')).toBeNull();
 });

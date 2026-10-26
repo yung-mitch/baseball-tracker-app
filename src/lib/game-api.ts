@@ -14,7 +14,13 @@ import { allGamesKey } from '@/lib/games-api';
 import { newId } from '@/lib/ids';
 import { useLeague } from '@/lib/league-context';
 import { FriendlyError } from '@/lib/friendly-error';
-import { startGameErrorMessage, validateLineup, type LineupSlot } from '@/lib/lineup';
+import {
+  createGameErrorMessage,
+  saveLineupErrorMessage,
+  startGameErrorMessage,
+  validateLineup,
+  type LineupSlot,
+} from '@/lib/lineup';
 import { requireSeasonScope, type SeasonScope } from '@/lib/season';
 import { SCORING_TIMEOUT_MS, ScoringTimeoutError } from '@/lib/scoring-errors';
 import { substitutionErrorMessage, type SubType } from '@/lib/substitution';
@@ -75,7 +81,7 @@ export async function createGameAndStart(
   { leagueId, seasonId }: SeasonScope
 ): Promise<string> {
   if (draft.homeTeamId === draft.awayTeamId) {
-    throw new Error('Pick two different teams.');
+    throw new FriendlyError('Pick two different teams.');
   }
   const problems: string[] = [];
   for (const [label, lineup] of [
@@ -85,7 +91,7 @@ export async function createGameAndStart(
     const result = validateLineup(lineup);
     if (!result.ok) problems.push(...result.errors.map((e) => `${label}: ${e}`));
   }
-  if (problems.length > 0) throw new Error(problems.join(' '));
+  if (problems.length > 0) throw new FriendlyError(problems.join(' '));
   if (draft.seasonId !== undefined && draft.seasonId !== seasonId) {
     throw new FriendlyError(SEASON_CHANGED_MESSAGE);
   }
@@ -102,7 +108,7 @@ export async function createGameAndStart(
     scorer_team_id: draft.homeTeamId,
     scheduled_at: new Date().toISOString(),
   });
-  if (gameError) throw new Error(`Could not create the game. ${messageOf(gameError)}`);
+  if (gameError) throw new FriendlyError(createGameErrorMessage(gameError));
 
   const rows = [
     ...draft.awayLineup.map((slot) => ({ ...slot, team_id: draft.awayTeamId })),
@@ -119,13 +125,15 @@ export async function createGameAndStart(
   const { error: slotsError } = await supabase.from('lineup_slots').insert(rows);
   if (slotsError) {
     await rollbackGame(gameId);
-    throw new Error(`Could not save the lineups, so the game was not created. ${messageOf(slotsError)}`);
+    throw new FriendlyError(
+      `Could not save the lineups, so the game was not created. ${saveLineupErrorMessage(slotsError)}`
+    );
   }
 
   const { error: startError } = await supabase.rpc('start_game', { p_game_id: gameId });
   if (startError) {
     await rollbackGame(gameId);
-    throw new Error(
+    throw new FriendlyError(
       `Could not start the game, so it was not created. ${startGameErrorMessage(startError)}`
     );
   }

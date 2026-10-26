@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
-import { Card, NoAccess, Pill, PillRow, SectionTitle } from '@/components/league/settings-ui';
+import { Card, Pill, PillRow, SectionTitle } from '@/components/league/settings-ui';
+import { NoAccess } from '@/components/role-ui';
 import { ThemedText } from '@/components/themed-text';
 import {
   ErrorText,
@@ -31,7 +32,14 @@ export default function AccountScreen() {
   const [saved, setSaved] = useState(false);
 
   if (!canManageAccount) {
-    return <NoAccess message="Only the commissioner can manage the league account." />;
+    return (
+      <NoAccess
+        title="You can't manage the league account"
+        body="Only the commissioner can manage the league account."
+        backLabel="Back to settings"
+        fallbackHref="/settings"
+      />
+    );
   }
   if (account.isPending) return <LoadingState />;
   if (account.isError) {
@@ -43,7 +51,14 @@ export default function AccountScreen() {
     );
   }
   if (!account.data) {
-    return <NoAccess message="This league has no account record yet." />;
+    return (
+      <NoAccess
+        title="No league account yet"
+        body="This league has no account record yet."
+        backLabel="Back to settings"
+        fallbackHref="/settings"
+      />
+    );
   }
 
   const form = draft ?? toForm(account.data);

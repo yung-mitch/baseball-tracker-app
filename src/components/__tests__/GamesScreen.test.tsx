@@ -139,6 +139,23 @@ describe.each(['viewer', 'homeTeamAdmin', 'awayManager'] as const)('as %s', (per
   });
 });
 
+describe('the View only badge', () => {
+  it('shows in the header for a league viewer', async () => {
+    as('viewer');
+    const ui = await render(<GamesScreen />);
+    expect(ui.getByLabelText('View only')).toBeTruthy();
+  });
+
+  it.each(['commissioner', 'leagueAdmin', 'homeTeamAdmin', 'awayManager'] as const)(
+    'does not show for %s',
+    async (persona) => {
+      as(persona);
+      const ui = await render(<GamesScreen />);
+      expect(ui.queryByLabelText('View only')).toBeNull();
+    }
+  );
+});
+
 describe.each(['leagueAdmin', 'commissioner'] as const)('as %s', (persona) => {
   it('offers "Schedule a game" and "Start an ad-hoc game" from "+"', async () => {
     as(persona);

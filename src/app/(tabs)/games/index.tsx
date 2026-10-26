@@ -2,6 +2,7 @@ import { Stack, useRouter, type Href } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, SectionList, StyleSheet, View } from 'react-native';
 
+import { ViewOnlyBadge } from '@/components/role-ui';
 import { TeamBadge } from '@/components/TeamBadge';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -206,7 +207,7 @@ export default function GamesScreen() {
   const games = useGames();
   const league = useLeagueDetails();
   // Only league staff may create games; everyone else just sees the list.
-  const { canManageLeague } = usePermissions();
+  const { canManageLeague, isViewerOnly } = usePermissions();
   const [menuOpen, setMenuOpen] = useState(false);
   const [teamId, setTeamId] = useState<string | null>(null);
 
@@ -262,7 +263,9 @@ export default function GamesScreen() {
         options={{
           headerRight: canManageLeague
             ? () => <HeaderButton label="+" accessibilityLabel="New game" onPress={() => setMenuOpen((open) => !open)} />
-            : () => null,
+            : isViewerOnly
+              ? () => <ViewOnlyBadge />
+              : () => null,
         }}
       />
       {menu}
