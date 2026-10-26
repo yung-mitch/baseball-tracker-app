@@ -1,5 +1,6 @@
 /** Pure helpers for the Settings stack: labels, which sections to show, errors, validation. */
 import { EMAIL_PATTERN } from '@/lib/auth-validation';
+import { FriendlyError } from '@/lib/friendly-error';
 import { MAX_LEAGUE_NAME_LENGTH, UNKNOWN_TIMEZONE_MESSAGE } from '@/lib/league-onboarding';
 import type { LeagueMembership, LeagueRole, TeamRole } from '@/lib/memberships';
 import type { Permissions } from '@/lib/permissions';
@@ -73,20 +74,26 @@ export const NOT_FOUND_MESSAGE = 'That no longer exists. Refresh and try again.'
 
 type ErrorLike = { code?: unknown; message?: unknown } | null | undefined;
 
-/** Friendly text for an RPC / PostgREST error from the Settings screens. */
+/**
+ * Friendly text for an RPC / PostgREST error from the Settings screens: `55000` the last
+ * commissioner, `42501` not allowed, `P0002` gone. Any other error shows its message only when it
+ * is a `FriendlyError` (the hooks' own checks); everything else, a network failure (postgrest-js
+ * reports one as code `''`) or an unmapped database refusal included, gets `fallback`, so raw
+ * technical text never reaches a screen.
+ */
 export function adminErrorMessage(error: unknown, fallback: string): string {
   const e = error as ErrorLike;
   const code = e && typeof e.code === 'string' ? e.code : null;
   if (code === '55000') return LAST_COMMISSIONER_MESSAGE;
   if (code === '42501') return NOT_ALLOWED_MESSAGE;
   if (code === 'P0002') return NOT_FOUND_MESSAGE;
-  return e && typeof e.message === 'string' && e.message ? e.message : fallback;
+  return error instanceof FriendlyError && error.message ? error.message : fallback;
 }
 
 /**
  * Friendly text for a failed League settings save. `leagues_settings_guard` refuses with 22023
  * and server wording ("unknown timezone: …", "league name must be …"); `useUpdateLeague`'s own
- * checks also use 22023 but already carry friendly text.
+ * checks also use 22023 but are `FriendlyError`s, so their text is shown as it is.
  */
 export function leagueSettingsErrorMessage(error: unknown): string {
   const e = error as ErrorLike;

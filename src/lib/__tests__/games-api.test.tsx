@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react-native';
 import type { PropsWithChildren } from 'react';
 
-import { STATUS_LABELS, allGamesKey, gamesKey, useGames } from '@/lib/games-api';
+import { STATUS_LABELS, allGamesKey, gamesKey, seasonGamesKey, useGames } from '@/lib/games-api';
 import { useLeague } from '@/lib/league-context';
 import { supabase } from '@/lib/supabase';
 
@@ -46,6 +46,9 @@ afterEach(() => queryClient.clear());
 describe('games query keys', () => {
   it('are prefixed with the league id, under one prefix for every league', () => {
     expect(gamesKey('league-1')).toEqual(['games', 'league-1']);
+    // One list per season (or every season), under the league's prefix.
+    expect(seasonGamesKey('league-1', 's1')).toEqual(['games', 'league-1', 's1']);
+    expect(seasonGamesKey('league-1', null)).toEqual(['games', 'league-1', 'all']);
     expect(allGamesKey).toEqual(['games']);
   });
 });
@@ -83,7 +86,7 @@ describe('useGames', () => {
       },
     ]);
 
-    const { result } = await renderHook(() => useGames(), { wrapper: Wrapper });
+    const { result } = await renderHook(() => useGames(null), { wrapper: Wrapper });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual([
@@ -110,13 +113,28 @@ describe('useGames', () => {
     );
     expect(c.eq).toHaveBeenCalledWith('league_id', 'league-1');
     expect(c.is).toHaveBeenCalledWith('deleted_at', null);
-    expect(queryClient.getQueryData(gamesKey('league-1'))).toEqual(result.current.data);
+    // Every season: no season filter.
+    expect(c.eq).not.toHaveBeenCalledWith('season_id', expect.anything());
+    expect(queryClient.getQueryData(seasonGamesKey('league-1', null))).toEqual(result.current.data);
   });
 
-  it('does not query without an active league', async () => {
+  it("lists one season's games under that season's key", async () => {
+    const c = fakeGames([]);
+    const { result } = await renderHook(() => useGames('s1'), { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(c.eq).toHaveBeenCalledWith('league_id', 'league-1');
+    expect(c.eq).toHaveBeenCalledWith('season_id', 's1');
+    expect(queryClient.getQueryData(seasonGamesKey('league-1', 's1'))).toEqual([]);
+  });
+
+  it('does not query without an active league, or while not enabled', async () => {
     league.mockReturnValue({ activeLeague: null });
-    const { result } = await renderHook(() => useGames(), { wrapper: Wrapper });
+    const { result } = await renderHook(() => useGames('s1'), { wrapper: Wrapper });
     expect(result.current.fetchStatus).toBe('idle');
+
+    league.mockReturnValue({ activeLeague: { id: 'league-1' } });
+    const waiting = await renderHook(() => useGames(null, { enabled: false }), { wrapper: Wrapper });
+    expect(waiting.result.current.fetchStatus).toBe('idle');
     expect(from).not.toHaveBeenCalled();
   });
 });

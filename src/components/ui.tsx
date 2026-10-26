@@ -233,7 +233,8 @@ export function TextField({
 /**
  * Single-choice chips. Tapping the selected chip clears it when `allowClear` is set. Options are
  * shown as they are, or through `formatLabel` when they are ids (a season id shown by its name); a
- * formatted chip is announced by its text alone.
+ * formatted chip is announced by its text alone, and the group by `label` (so "Tigers" is still
+ * heard as one of the "Scope" choices).
  */
 export function ChipGroup<T extends string>({
   label,
@@ -254,7 +255,7 @@ export function ChipGroup<T extends string>({
   return (
     <View style={styles.field}>
       <ThemedText type="smallBold">{label}</ThemedText>
-      <View style={styles.chips} accessibilityRole="radiogroup">
+      <View style={styles.chips} accessibilityRole="radiogroup" accessibilityLabel={label}>
         {options.map((option) => {
           const selected = option === value;
           const text = formatLabel ? formatLabel(option) : option;

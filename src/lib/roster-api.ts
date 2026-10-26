@@ -367,7 +367,7 @@ export function useCreateTeam() {
 
   return useMutation({
     mutationFn: async ({ name, shortName }: CreateTeamInput) => {
-      if (!leagueId) throw new Error(NO_LEAGUE_MESSAGE);
+      if (!leagueId) throw new FriendlyError(NO_LEAGUE_MESSAGE);
       const id = newId();
       const { error } = await supabase.from('teams').insert({
         id,

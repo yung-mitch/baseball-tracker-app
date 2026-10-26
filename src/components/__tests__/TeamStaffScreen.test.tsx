@@ -201,3 +201,19 @@ it('says so for a team outside the active league', async () => {
   expect(ui.getByText('Team not found')).toBeTruthy();
   expect(ui.queryByText('Coach Ruiz')).toBeNull();
 });
+
+it('shows a failed team load as plain text with a retry, never the network error', async () => {
+  const refetch = jest.fn();
+  (useTeams as jest.Mock).mockReturnValue({
+    isPending: false,
+    isError: true,
+    error: { code: '', message: 'TypeError: Network request failed' },
+    refetch,
+  });
+  const ui = await render(<TeamStaffScreen />);
+  expect(ui.getByText('Could not load the teams.')).toBeTruthy();
+  expect(ui.queryByText(/Network request failed/)).toBeNull();
+  expect(ui.queryByText('Coach Ruiz')).toBeNull();
+  await fireEvent.press(ui.getByLabelText('Try again'));
+  expect(refetch).toHaveBeenCalled();
+});

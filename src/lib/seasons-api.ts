@@ -6,6 +6,7 @@ import {
   type UseQueryResult,
 } from '@tanstack/react-query';
 
+import { FriendlyError } from '@/lib/friendly-error';
 import { gamesKey } from '@/lib/games-api';
 import { useLeague } from '@/lib/league-context';
 import { playersPrefix, teamsKey } from '@/lib/roster-api';
@@ -21,7 +22,7 @@ function useActiveLeagueId(): string | null {
 }
 
 function requireLeague(leagueId: string | null): string {
-  if (!leagueId) throw new Error(NO_LEAGUE_MESSAGE);
+  if (!leagueId) throw new FriendlyError(NO_LEAGUE_MESSAGE);
   return leagueId;
 }
 

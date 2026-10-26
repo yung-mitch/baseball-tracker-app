@@ -25,12 +25,33 @@ export function lineupCandidates<T extends CandidateEntry>(
   return sortRoster(roster.filter((e) => e.active && !e.deletedAt && e.seasonId === seasonId));
 }
 
-export type LineupStatus = 'none' | 'invalid' | 'ready';
+export type LineupStatus = 'none' | 'stale' | 'invalid' | 'ready';
 
-/** A saved lineup: none at all, saved but failing the `lineup.ts` rules, or ready to start. */
-export function lineupStatus(slots: readonly LineupSlot[] | undefined): LineupStatus {
+/**
+ * A saved lineup: none at all; `stale` when it holds a player who may no longer play in it (not in
+ * `eligible`, so `draftFromSlots` drops them), which `start_game` refuses; saved but failing the
+ * `lineup.ts` rules; or ready to start. Without `eligible` the players are not checked.
+ */
+export function lineupStatus(
+  slots: readonly LineupSlot[] | undefined,
+  eligible?: ReadonlySet<string>
+): LineupStatus {
   if (!slots || slots.length === 0) return 'none';
+  if (eligible && draftFromSlots(slots, eligible).dropped > 0) return 'stale';
   return validateLineup([...slots]).ok ? 'ready' : 'invalid';
+}
+
+/**
+ * The players a team's saved lineup may hold, as `save_lineup` and `start_game` check them: its
+ * lineup candidates (`lineupCandidates`, active on the team in the game's season) less anyone in
+ * the other team's lineup for the game.
+ */
+export function eligiblePlayerIds(
+  candidates: readonly { playerId: string }[],
+  otherLineup: readonly LineupSlot[] | undefined
+): Set<string> {
+  const taken = new Set((otherLineup ?? []).map((s) => s.player_id));
+  return new Set(candidates.map((c) => c.playerId).filter((id) => !taken.has(id)));
 }
 
 /**

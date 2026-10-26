@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { FriendlyError } from '@/lib/friendly-error';
 import { gamesKey } from '@/lib/games-api';
 import { newId } from '@/lib/ids';
 import { useLeague } from '@/lib/league-context';
@@ -33,15 +34,15 @@ function useActiveLeagueId(): string | null {
 }
 
 function requireLeague(leagueId: string | null): string {
-  if (!leagueId) throw new Error(NO_LEAGUE_MESSAGE);
+  if (!leagueId) throw new FriendlyError(NO_LEAGUE_MESSAGE);
   return leagueId;
 }
 
 const notAllowed = (message: string) => Object.assign(new Error(message), { code: '42501' });
 
-/** The first message of a failed form check, as a plain error (no code: the text is already friendly). */
+/** The first message of a failed form check, as a `FriendlyError` (no code: the text is already friendly). */
 function invalid(errors: Record<string, string | undefined>): Error {
-  return new Error(Object.values(errors).find(Boolean) ?? 'Those details aren\'t valid.');
+  return new FriendlyError(Object.values(errors).find(Boolean) ?? 'Those details aren\'t valid.');
 }
 
 /**

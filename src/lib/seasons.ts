@@ -75,6 +75,11 @@ export function seasonStatusLabel(row: SeasonRow): 'Current' | 'Archived' | '' {
   return '';
 }
 
+/** A season chip's text: its name, and whether it is the current or an archived one. */
+export function seasonChipText(row: SeasonRow): string {
+  return `${row.name}${row.isCurrent ? ' (current)' : row.archivedAt ? ' (archived)' : ''}`;
+}
+
 export function seasonDatesLabel(row: SeasonRow): string {
   if (row.startsOn && row.endsOn) return `${row.startsOn} to ${row.endsOn}`;
   if (row.startsOn) return `From ${row.startsOn}`;
@@ -98,7 +103,9 @@ const FALLBACKS: Record<SeasonAction, string> = {
 
 /**
  * Friendly text for a failed season change. 55000 is the season being in the wrong state
- * (archive_season: it is current; set_current_season: it is archived or deleted).
+ * (archive_season: it is current; set_current_season: it is archived or deleted); for any other
+ * action it gets the action's fixed fallback. Everything else follows `adminErrorMessage`: no raw
+ * database or network text.
  */
 export function seasonErrorMessage(error: unknown, action: SeasonAction): string {
   const e = error as { code?: unknown; message?: unknown } | null | undefined;
@@ -106,7 +113,7 @@ export function seasonErrorMessage(error: unknown, action: SeasonAction): string
     // adminErrorMessage reads 55000 as the last-commissioner refusal, which never applies here.
     if (action === 'archive') return ARCHIVE_CURRENT_MESSAGE;
     if (action === 'make-current') return CURRENT_ARCHIVED_MESSAGE;
-    return typeof e.message === 'string' && e.message ? e.message : FALLBACKS[action];
+    return FALLBACKS[action];
   }
   return adminErrorMessage(error, FALLBACKS[action]);
 }

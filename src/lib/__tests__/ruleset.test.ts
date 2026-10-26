@@ -274,7 +274,10 @@ describe('rulesErrorMessage', () => {
 
   it('never shows a raw database message', () => {
     expect(rulesErrorMessage({ code: 'XX000', message: 'internal raw text' })).toBe('Could not save the rules.');
-    expect(rulesErrorMessage(new Error('Network request failed'))).toBe('Network request failed');
+    expect(rulesErrorMessage(new Error('Network request failed'))).toBe('Could not save the rules.');
+    expect(rulesErrorMessage({ code: '', message: 'TypeError: Network request failed' })).toBe(
+      'Could not save the rules.'
+    );
     expect(rulesErrorMessage(null)).toBe('Could not save the rules.');
   });
 });

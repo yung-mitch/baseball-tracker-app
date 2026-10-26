@@ -221,8 +221,9 @@ const CHECK_MESSAGES: [constraint: string, message: string][] = [
 /**
  * Friendly text for a failed team or staff save. A `23514` gets the message of the CHECK that
  * refused (named in the database message); `42501` the usual permission text; other database
- * codes a general line. No raw database text is shown; an error without a code (the hooks' own
- * checks, which carry friendly text, or a network failure) shows its message.
+ * codes (a network failure's `''` included) a general line. No raw database text is shown; an
+ * error without a code shows its message only when it is a `FriendlyError` (the hooks' own
+ * checks), as `adminErrorMessage` does.
  */
 export function teamErrorMessage(error: unknown, fallback = 'Could not save the team.'): string {
   const e = error as ErrorLike;

@@ -2,7 +2,11 @@ import { FriendlyError } from '@/lib/friendly-error';
 import {
   emptyDraft,
   SAVE_LINEUP_FALLBACK,
+  IN_OTHER_LINEUP_MESSAGE,
+  NOT_ON_ROSTER_MESSAGE,
   saveLineupErrorMessage,
+  SEASON_ARCHIVED_LINEUP_MESSAGE,
+  STALE_LINEUP_START_MESSAGE,
   START_GAME_FALLBACK,
   startGameErrorMessage,
   validateDraft,
@@ -179,6 +183,18 @@ describe('saveLineupErrorMessage', () => {
     ['22023', 'batting order 1 is used twice', INVALID_SLOTS],
     ['22023', 'player 16e00000 is listed twice', 'A player is in the lineup more than once.'],
     [
+      '22023',
+      "player 24c00000 is not active on this team's roster in the game's season",
+      NOT_ON_ROSTER_MESSAGE,
+    ],
+    ['22023', "player 24c00000 is already in the other team's lineup for this game", IN_OTHER_LINEUP_MESSAGE],
+    [
+      '55000',
+      "lineups can be changed only while the game is scheduled (a postponed game's can only be cleared)",
+      'Lineups can be changed only while the game is scheduled. This game has started or been moved.',
+    ],
+    ['55000', "the game's season is archived; its lineups cannot change", SEASON_ARCHIVED_LINEUP_MESSAGE],
+    [
       '23514',
       'player p is not in the league of game g',
       "That lineup doesn't fit this game. Refresh and pick the players again.",
@@ -210,6 +226,14 @@ describe('startGameErrorMessage', () => {
       "This game can't be started: it isn't scheduled any more. Refresh to see its status.",
     ],
     ['22023', 'team x has no pitcher in the lineup', 'Both lineups need a pitcher (P) before the game can start.'],
+    [
+      '55000',
+      "player p in team t's lineup is not active on its roster this season; fix the lineup first",
+      STALE_LINEUP_START_MESSAGE,
+    ],
+    ['55000', 'player p is in both lineups; fix the lineup first', STALE_LINEUP_START_MESSAGE],
+    ['55000', "the game's season is archived; it cannot be started", SEASON_ARCHIVED_LINEUP_MESSAGE],
+    ['55000', 'season s is archived; a game in it cannot be started', SEASON_ARCHIVED_LINEUP_MESSAGE],
   ])('maps %s to plain text', (code, message, text) => {
     expect(startGameErrorMessage({ code, message })).toBe(text);
   });

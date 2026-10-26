@@ -642,6 +642,20 @@ select is((select format('%s|%s|%s', r.active, coalesce(r.jersey_number, '-'), r
 -- ============================================================
 -- SAV. save_lineup (GS: T1 home and scorer, T2 away).
 -- ============================================================
+-- save_lineup takes only players active on the team in the game's season
+-- (20261025000900): as postgres, T1 gets P1 (active again; he is also on T3
+-- after XFR) and P2, and T2 gets P3 to P6 (P6 is also on T3).
+reset role;
+reset request.jwt.claims;
+update public.roster_entries set active = true where id = '16900000-0000-0000-0000-000000000001';
+insert into public.roster_entries (team_id, season_id, player_id)
+select x.t, '16c00000-0000-0000-0000-000000000001',
+       format('16e00000-0000-0000-0000-0000000000%s', lpad(x.n::text, 2, '0'))::uuid
+  from (values ('16d00000-0000-0000-0000-000000000001'::uuid, 2), ('16d00000-0000-0000-0000-000000000002'::uuid, 3),
+               ('16d00000-0000-0000-0000-000000000002'::uuid, 4), ('16d00000-0000-0000-0000-000000000002'::uuid, 5),
+               ('16d00000-0000-0000-0000-000000000002'::uuid, 6)) as x(t, n);
+set local role authenticated;
+
 set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000008","role":"authenticated"}';
 select lives_ok(
   $$select public.save_lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000002',
@@ -685,12 +699,14 @@ select throws_ok(
   $$select public.save_lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000002',
      '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000004","fielding_position":"XX"}]')$$,
   '22023', null, 'SAV awayadm: an unknown position is refused');
--- Atomic: the foreign player fails the same-league trigger AFTER the old slots were deleted.
+-- A player from another league is on none of this league's rosters, so the
+-- roster check (20261025000900) refuses him before anything is written.
 select throws_ok(
   $$select public.save_lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000002',
      '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000003","fielding_position":"P"},
        {"batting_order":2,"player_id":"16e00000-0000-0000-0000-000000000009","fielding_position":"C"}]')$$,
-  '23514', null, 'SAV awayadm: a player from another league is refused by the trigger');
+  '22023', 'player 16e00000-0000-0000-0000-000000000009 is not active on this team''s roster in the game''s season',
+  'SAV awayadm: a player from another league is refused (not on the team''s roster)');
 select is(pg_temp.lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000002'),
   '1:04:C,2:05:P,3:06:SS', 'SAV awayadm: after every failure the previous lineup is intact');
 select throws_ok(
@@ -702,14 +718,15 @@ select throws_ok(
      '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000004","fielding_position":"C"}]')$$,
   '55000', null, 'SAV awayadm: an in-progress game''s lineup is refused');
 
--- The scorer edits both lineups.
+-- Each team edits only its own lineup (20261025000900): the scorer team's
+-- staff may not touch the other one.
 set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000006","role":"authenticated"}';
-select lives_ok(
+select throws_ok(
   $$select public.save_lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000002',
      '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000003","fielding_position":"P"}]')$$,
-  'SAV tadmin: the home scorer replaces the away lineup');
+  '42501', null, 'SAV tadmin: the home scorer''s team admin may not replace the away lineup');
 select is(pg_temp.lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000002'),
-  '1:03:P', 'SAV tadmin: the away lineup is the scorer''s');
+  '1:04:C,2:05:P,3:06:SS', 'SAV tadmin: the away lineup is unchanged');
 
 set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000005","role":"authenticated"}';
 select lives_ok(
@@ -730,8 +747,8 @@ select lives_ok(
 set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000002","role":"authenticated"}';
 select throws_ok(
   $$select public.save_lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000003',
-     '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000001","fielding_position":"P"}]')$$,
-  '23514', null, 'SAV comm: a team that is not in the game is refused by the trigger');
+     '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000006","fielding_position":"P"}]')$$,
+  '42501', null, 'SAV comm: nobody edits a lineup for a team that is not in the game (private.can_edit_lineup)');
 select lives_ok(
   $$select public.save_lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000001', '[]')$$,
   'SAV comm: an empty array clears the lineup');

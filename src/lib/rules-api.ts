@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 
+import { FriendlyError } from '@/lib/friendly-error';
 import { useLeague } from '@/lib/league-context';
 import { parseRestTiers, type RulesetRow, type RulesValues } from '@/lib/ruleset';
 import { NO_LEAGUE_MESSAGE } from '@/lib/season';
@@ -19,7 +20,7 @@ function useActiveLeagueId(): string | null {
 }
 
 function requireLeague(leagueId: string | null): string {
-  if (!leagueId) throw new Error(NO_LEAGUE_MESSAGE);
+  if (!leagueId) throw new FriendlyError(NO_LEAGUE_MESSAGE);
   return leagueId;
 }
 

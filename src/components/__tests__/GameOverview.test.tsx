@@ -32,6 +32,10 @@ jest.mock('@/lib/game-api', () => ({
   useLineupSlots: () => ({ isPending: false, isError: false, data: {} }),
   useStartScheduledGame: () => ({ mutate: jest.fn(), isPending: false, isError: false, error: null }),
 }));
+jest.mock('@/lib/roster-api', () => ({
+  ...jest.requireActual('@/lib/roster-api'),
+  usePlayers: () => ({ isPending: false, isError: false, data: [] }),
+}));
 
 const mocked = {
   state: useGameState as jest.Mock,

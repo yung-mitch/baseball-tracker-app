@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import * as Clipboard from 'expo-clipboard';
 import { ScrollView, Share } from 'react-native';
 
@@ -560,7 +560,10 @@ describe('InvitesScreen', () => {
     const ui = await render(<InvitesScreen />);
     await fireEvent.press(ui.getByLabelText('New invite'));
 
-    const scopes = ui.getAllByLabelText('Tigers');
+    // The chips are named by their text, inside a radiogroup named "Scope".
+    const group = ui.getByLabelText('Scope');
+    expect(group.props.accessibilityRole).toBe('radiogroup');
+    const scopes = within(group).getAllByLabelText('Tigers');
     expect(scopes).toHaveLength(2);
     await fireEvent.press(scopes[1]);
     await fireEvent.press(ui.getByLabelText('Role Viewer'));

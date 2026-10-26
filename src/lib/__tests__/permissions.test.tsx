@@ -77,15 +77,17 @@ const F = false;
 
 /**
  * Expected value of every check for every persona, in CHECKS order. Mirrors the table in
- * docs/superpowers/specs/2026-10-23-mllb-platform-design.md and the private.* helpers.
+ * docs/superpowers/specs/2026-10-23-mllb-platform-design.md and the private.* helpers. Lineups
+ * (luO, luP, luS, luU): only the team's own staff and league staff, and only for a team in the
+ * game; scoring the game gives no right to the other team's lineup (D-43).
  */
 const MATRIX: Record<PersonaName, boolean[]> = {
   //            lg acct tm tmO rs rsO scO scP scU luO luP luS luU iC iLA iLV iTM iTA iTV iOT viewer
-  superAdmin:   [T, T,  T, T,  T, T,  T,  T,  T,  T,  T,  T,  T,  T, T,  T,  T,  T,  T,  T,  F],
-  commissioner: [T, T,  T, T,  T, T,  T,  T,  T,  T,  T,  T,  T,  T, T,  T,  T,  T,  T,  T,  F],
-  leagueAdmin:  [T, F,  T, T,  T, T,  T,  T,  T,  T,  T,  T,  T,  F, T,  T,  T,  T,  T,  T,  F],
-  teamManager:  [F, F,  T, F,  T, F,  T,  F,  F,  T,  F,  T,  F,  F, F,  F,  F,  T,  T,  F,  F],
-  teamAdmin:    [F, F,  F, F,  F, F,  T,  F,  F,  T,  F,  T,  F,  F, F,  F,  F,  F,  F,  F,  F],
+  superAdmin:   [T, T,  T, T,  T, T,  T,  T,  T,  T,  T,  T,  F,  T, T,  T,  T,  T,  T,  T,  F],
+  commissioner: [T, T,  T, T,  T, T,  T,  T,  T,  T,  T,  T,  F,  T, T,  T,  T,  T,  T,  T,  F],
+  leagueAdmin:  [T, F,  T, T,  T, T,  T,  T,  T,  T,  T,  T,  F,  F, T,  T,  T,  T,  T,  T,  F],
+  teamManager:  [F, F,  T, F,  T, F,  T,  F,  F,  T,  F,  F,  F,  F, F,  F,  F,  T,  T,  F,  F],
+  teamAdmin:    [F, F,  F, F,  F, F,  T,  F,  F,  T,  F,  F,  F,  F, F,  F,  F,  F,  F,  F,  F],
   leagueViewer: [F, F,  F, F,  F, F,  F,  F,  F,  F,  F,  F,  F,  F, F,  F,  F,  F,  F,  F,  T],
   teamViewer:   [F, F,  F, F,  F, F,  F,  F,  F,  F,  F,  F,  F,  F, F,  F,  F,  F,  F,  F,  T],
 };

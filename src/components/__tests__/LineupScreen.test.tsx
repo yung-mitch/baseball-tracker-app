@@ -155,7 +155,7 @@ describe('LineupScreen', () => {
   });
 
   it('shows a refused save as plain text', async () => {
-    setup('homeManager', {
+    setup('awayTeamAdmin', {
       save: { isError: true, error: { code: '55000', message: 'lineups can be changed only while the game is scheduled' } },
     });
     const ui = await render(<LineupScreen />);
@@ -165,12 +165,14 @@ describe('LineupScreen', () => {
     expect(ui.queryByText(/only while the game is scheduled$/)).toBeNull();
   });
 
-  it.each(['viewer', 'leagueAdmin', 'homeTeamAdmin'] as const)(
-    'lets a %s edit or not as save_lineup would',
+  // The away lineup: its own staff and league staff edit it; the scorer (home) team's staff and a
+  // viewer only read it, as save_lineup decides.
+  it.each(['viewer', 'homeTeamAdmin', 'homeManager', 'leagueAdmin', 'commissioner', 'awayManager'] as const)(
+    'lets a %s edit the away lineup or not as save_lineup would',
     async (persona) => {
       setup(persona);
       const ui = await render(<LineupScreen />);
-      if (persona === 'viewer') {
+      if (persona === 'viewer' || persona === 'homeTeamAdmin' || persona === 'homeManager') {
         expect(ui.getByLabelText('View only')).toBeTruthy();
         expect(ui.queryByLabelText('Save lineup')).toBeNull();
       } else {
@@ -191,10 +193,35 @@ describe('LineupScreen', () => {
   });
 
   it('locks an editor out once the game is not scheduled', async () => {
-    setup('commissioner', { status: 'postponed' });
+    setup('commissioner', { status: 'in_progress' });
     const ui = await render(<LineupScreen />);
     expect(ui.getByText('Lineups can be changed only while the game is scheduled.')).toBeTruthy();
     expect(ui.queryByLabelText('Save lineup')).toBeNull();
+    expect(ui.queryByLabelText('Clear lineup')).toBeNull();
+  });
+
+  it("lets an editor only clear a postponed game's lineup, after a confirmation", async () => {
+    setup('awayTeamAdmin', { status: 'postponed' });
+    const ui = await render(<LineupScreen />);
+    expect(ui.getByText(/This game is postponed: its lineup can be cleared/)).toBeTruthy();
+    expect(ui.queryByLabelText('Save lineup')).toBeNull();
+
+    await fireEvent.press(ui.getByLabelText('Clear lineup'));
+    expect(mutate).not.toHaveBeenCalled();
+    const [options, onConfirm] = (confirmDestructive as jest.Mock).mock.calls[0];
+    expect(options).toMatchObject({ title: 'Clear this lineup?', confirmLabel: 'Clear lineup' });
+    await act(async () => onConfirm());
+    expect(mutate).toHaveBeenCalledWith([]);
+  });
+
+  it("offers no clear on a postponed game to someone who may not edit, or with nothing saved", async () => {
+    setup('viewer', { status: 'postponed' });
+    const viewer = await render(<LineupScreen />);
+    expect(viewer.queryByLabelText('Clear lineup')).toBeNull();
+
+    setup('awayTeamAdmin', { status: 'postponed', saved: {} });
+    const empty = await render(<LineupScreen />);
+    expect(empty.queryByLabelText('Clear lineup')).toBeNull();
   });
 
   it('says so when the saved lineup has players no longer on the roster', async () => {

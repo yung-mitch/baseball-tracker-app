@@ -207,9 +207,13 @@ export function restTierSummary(tier: RestTier): string {
   return `${tier.min_pitches}+ pitches: ${rest}`;
 }
 
-/** Shown on the Rules screen: rules are snapshotted onto each game when it is created. */
+/**
+ * Shown on the Rules screen: rules are snapshotted onto each game when it is created and taken
+ * again when it starts (`games_update_snapshot_ruleset`), so an edit reaches every game not yet
+ * started.
+ */
 export const RULES_NOTE =
-  'Changes apply to games created from now on. Games already created keep the rules they started with.';
+  "Changes apply to games that haven't started yet. Games already started keep the rules they started with.";
 
 export const RULES_INVALID_MESSAGE = "Those rules aren't valid. Check the values and try again.";
 

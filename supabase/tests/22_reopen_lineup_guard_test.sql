@@ -15,26 +15,41 @@
 --        with no lineups (or whose lineups were cleared) can change teams. A
 --        caller the update rules refuse still gets their own 42501 first.
 --
+--   PER  The other personas (final review Minor 7): a league admin and a super
+--        admin reopen a final game and its game_end is stamped; a manager of
+--        the scoring team gets 42501; a viewer and a member of another league
+--        match no row; a league admin's team change on a game with lineups is
+--        55000.
+--
 -- Personas (22000000-0000-0000-0000-0000000000NN):
 --   01 comm     L1 commissioner
 --   02 tadmin   T1 team_admin (T1 is home, so it scores the games)
+--   03 ladmin   L1 league_admin
+--   04 super    profiles.is_super_admin, no memberships
+--   05 mgr      T1 manager
+--   06 lview    L1 viewer
+--   07 other    L2 commissioner only
 --
 -- L1 (22a...01): season 22b...01 (current); teams T1 22d...01, T2 22d...02,
--- T3 22d...03. Players 22c...11, 12 on T1 and 22c...21, 22 on T2.
--- Games (T1 home, T2 away): G1 22e...01 and G3 22e...03 with lineups,
+-- T3 22d...03. Players 22c...11, 12 on T1 and 22c...21, 22 on T2 (rostered:
+-- start_game needs it). L2 (22a...02) has no games.
+-- Games (T1 home, T2 away): G1, G3, G4, G5 and G6 (22e...0N) with lineups,
 -- G2 22e...02 without.
 -- ============================================================
 
 begin;
-select plan(36);
+select plan(50);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
        format('22000000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid,
        'authenticated', 'authenticated', format('reopen-%s@example.com', n), 'x', now(), now(), now()
-from generate_series(1, 2) as n;
+from generate_series(1, 7) as n;
+update public.profiles set is_super_admin = true where id = '22000000-0000-0000-0000-000000000004';
 
-insert into public.leagues (id, name) values ('22a00000-0000-0000-0000-000000000001', 'Reopen League');
+insert into public.leagues (id, name) values
+  ('22a00000-0000-0000-0000-000000000001', 'Reopen League'),
+  ('22a00000-0000-0000-0000-000000000002', 'Other League');
 insert into public.seasons (id, league_id, name, is_current) values
   ('22b00000-0000-0000-0000-000000000001', '22a00000-0000-0000-0000-000000000001', 'Current', true);
 insert into public.teams (id, league_id, name) values
@@ -50,11 +65,18 @@ insert into public.games (id, league_id, season_id, home_team_id, away_team_id, 
 select format('22e00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid,
        '22a00000-0000-0000-0000-000000000001', '22b00000-0000-0000-0000-000000000001',
        '22d00000-0000-0000-0000-000000000001', '22d00000-0000-0000-0000-000000000002', now()
-from generate_series(1, 3) as n;
+from generate_series(1, 6) as n;
+
+insert into public.roster_entries (team_id, season_id, player_id)
+select format('22d00000-0000-0000-0000-0000000000%s', lpad((n / 10)::text, 2, '0'))::uuid,
+       '22b00000-0000-0000-0000-000000000001',
+       format('22c00000-0000-0000-0000-0000000000%s', n)::uuid
+from unnest(array[11, 12, 21, 22]) as n;
 
 insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
-select g.id, s.team_id, s.batting_order, s.player_id, s.pos
-from (values ('22e00000-0000-0000-0000-000000000001'::uuid), ('22e00000-0000-0000-0000-000000000003'::uuid)) as g(id),
+select format('22e00000-0000-0000-0000-0000000000%s', lpad(g.n::text, 2, '0'))::uuid,
+       s.team_id, s.batting_order, s.player_id, s.pos
+from unnest(array[1, 3, 4, 5, 6]) as g(n),
      (values ('22d00000-0000-0000-0000-000000000001'::uuid, 1, '22c00000-0000-0000-0000-000000000011'::uuid, 'P'),
              ('22d00000-0000-0000-0000-000000000001'::uuid, 2, '22c00000-0000-0000-0000-000000000012'::uuid, 'C'),
              ('22d00000-0000-0000-0000-000000000002'::uuid, 1, '22c00000-0000-0000-0000-000000000021'::uuid, 'P'),
@@ -62,9 +84,13 @@ from (values ('22e00000-0000-0000-0000-000000000001'::uuid), ('22e00000-0000-000
        as s(team_id, batting_order, player_id, pos);
 
 insert into public.league_memberships (league_id, user_id, role) values
-  ('22a00000-0000-0000-0000-000000000001', '22000000-0000-0000-0000-000000000001', 'commissioner');
+  ('22a00000-0000-0000-0000-000000000001', '22000000-0000-0000-0000-000000000001', 'commissioner'),
+  ('22a00000-0000-0000-0000-000000000001', '22000000-0000-0000-0000-000000000003', 'league_admin'),
+  ('22a00000-0000-0000-0000-000000000001', '22000000-0000-0000-0000-000000000006', 'viewer'),
+  ('22a00000-0000-0000-0000-000000000002', '22000000-0000-0000-0000-000000000007', 'commissioner');
 insert into public.team_memberships (team_id, user_id, role) values
-  ('22d00000-0000-0000-0000-000000000001', '22000000-0000-0000-0000-000000000002', 'team_admin');
+  ('22d00000-0000-0000-0000-000000000001', '22000000-0000-0000-0000-000000000002', 'team_admin'),
+  ('22d00000-0000-0000-0000-000000000001', '22000000-0000-0000-0000-000000000005', 'manager');
 
 -- Run one statement and return how many rows it touched.
 create function pg_temp.n_rows(p_sql text) returns int language plpgsql as $$
@@ -94,6 +120,14 @@ create function pg_temp.events(p_type text, p_live boolean) returns int language
      and (not p_live or undone_at is null);
 $$;
 grant execute on function pg_temp.events(text, boolean) to authenticated;
+
+-- How many live game_end events game N has (read as postgres).
+create function pg_temp.live_ends(p_n int) returns int language sql security definer as $$
+  select count(*)::int from public.game_events
+   where game_id = format('22e00000-0000-0000-0000-0000000000%s', lpad(p_n::text, 2, '0'))::uuid
+     and event_type = 'game_end' and undone_at is null;
+$$;
+grant execute on function pg_temp.live_ends(int) to authenticated;
 
 -- ============================================================
 -- FN (as postgres)
@@ -180,6 +214,37 @@ select is(pg_temp.n_rows($$delete from public.lineup_slots where game_id = '22e0
   'TEAM: the commissioner clears game 3''s lineups');
 select is(pg_temp.set_game(3, $s$away_team_id = '22d00000-0000-0000-0000-000000000003'$s$), 1,
   'TEAM: then its teams can change');
+
+-- ============================================================
+-- PER: the commissioner plays and ends G4 and G5; the other personas try to
+-- reopen them.
+-- ============================================================
+select lives_ok($$select public.start_game('22e00000-0000-0000-0000-000000000004')$$, 'PER: the commissioner starts G4');
+select lives_ok($$select public.end_game('22e00000-0000-0000-0000-000000000004')$$, 'PER: and ends it');
+select lives_ok($$select public.start_game('22e00000-0000-0000-0000-000000000005')$$, 'PER: the commissioner starts G5');
+select lives_ok($$select public.end_game('22e00000-0000-0000-0000-000000000005')$$, 'PER: and ends it');
+
+set local request.jwt.claims = '{"sub":"22000000-0000-0000-0000-000000000005","role":"authenticated"}';
+select throws_ok($$select pg_temp.set_game(4, $s$status = 'in_progress'$s$)$$,
+  '42501', null, 'PER mgr: the scoring team''s manager cannot reopen a final game');
+set local request.jwt.claims = '{"sub":"22000000-0000-0000-0000-000000000006","role":"authenticated"}';
+select is(pg_temp.set_game(4, $s$status = 'in_progress'$s$), 0, 'PER lview: a viewer''s reopen matches no row');
+set local request.jwt.claims = '{"sub":"22000000-0000-0000-0000-000000000007","role":"authenticated"}';
+select is(pg_temp.set_game(4, $s$status = 'in_progress'$s$), 0,
+  'PER other: a member of another league''s reopen matches no row');
+select is(pg_temp.live_ends(4), 1, 'PER: after the refused reopens G4''s game_end is still live');
+
+set local request.jwt.claims = '{"sub":"22000000-0000-0000-0000-000000000003","role":"authenticated"}';
+select is(pg_temp.set_game(4, $s$status = 'in_progress'$s$), 1, 'PER ladmin: a league admin reopens G4');
+select is(pg_temp.live_ends(4), 0, 'PER ladmin: and its game_end is stamped undone');
+select throws_ok($$select pg_temp.set_game(6, $s$away_team_id = '22d00000-0000-0000-0000-000000000003'$s$)$$,
+  '55000', null, 'PER ladmin: a league admin cannot change the teams of a game with lineups');
+
+set local request.jwt.claims = '{"sub":"22000000-0000-0000-0000-000000000004","role":"authenticated"}';
+select is(pg_temp.set_game(5, $s$status = 'in_progress'$s$), 1, 'PER super: a super admin reopens G5');
+select is(pg_temp.live_ends(5), 0, 'PER super: and its game_end is stamped undone');
+select is((select status from public.games where id = '22e00000-0000-0000-0000-000000000005'), 'in_progress',
+  'PER super: G5 is in progress again');
 
 -- ============================================================
 -- As postgres (no signed-in user): both triggers apply

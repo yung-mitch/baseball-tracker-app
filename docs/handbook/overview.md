@@ -1,6 +1,6 @@
 # Overview and glossary
 
-Last verified: 2026-10-25 against bc943ed
+Last verified: 2026-10-26 against d145c51
 
 This page explains what MLLB is, who it is for, what is built today, and what the words used in the app and the code mean. It is the place to start if you are new to the project.
 
@@ -127,7 +127,7 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **League staff.** Commissioners and league admins (and the super admin). In the code, `canManageLeague` and the database helper `private.is_league_staff`.
 
-**Lineup slot (`lineup_slots`).** One row of a team's starting batting order in one game: batting order number, player and fielding position. Lineups are locked once the game starts; after that, changes are substitutions.
+**Lineup slot (`lineup_slots`).** One row of a team's starting batting order in one game: batting order number, player and fielding position. Each team's own manager or team admin sets its lineup, and league staff can set either. Every player must be active on the team's roster in the game's season and not in the other lineup. Lineups are locked once the game starts (a postponed game's can only be cleared); after that, changes are substitutions.
 
 **Membership.** A person's role in a league (`league_memberships`: commissioner, league admin or viewer) or on a team (`team_memberships`: manager, team admin or viewer). The app loads all of a user's memberships with the `my_memberships` function.
 
@@ -163,7 +163,7 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Roster entry (`roster_entries`).** A player's place on one team for one season, with a jersey number and position. Players belong to the league; roster entries put them on a team. An entry is **active** or **inactive**: an inactive player stays on the roster, marked "Inactive", but is left out of lineups.
 
-**Ruleset (`rulesets`).** A league's game rules: regulation innings, mercy rule, DH, courtesy runners, continuous batting order, pitch limits and rest rules. Each game carries a copy (`ruleset_snapshot`), which the database takes from the league's current rules when the game is created; editing the rules later changes only new games. League staff edit the current ruleset in Settings > Rules; every member can read it there. A league with no current ruleset (`leagues.ruleset_id` is null, which only leagues made outside the app can have): the Rules screen shows the defaults, and new games get an empty snapshot until the first save creates one.
+**Ruleset (`rulesets`).** A league's game rules: regulation innings, mercy rule, DH, courtesy runners, continuous batting order, pitch limits and rest rules. Each game carries a copy (`ruleset_snapshot`), which the database takes from the league's current rules when the game is created and again when it starts; editing the rules reaches every game that hasn't started yet, and a game already started keeps the rules it started with. League staff edit the current ruleset in Settings > Rules; every member can read it there. A league with no current ruleset (`leagues.ruleset_id` is null, which only leagues made outside the app can have): the Rules screen shows the defaults, and new games get an empty snapshot until the first save creates one.
 
 **Runner advance (`runner_advances`).** One row per runner on a play: the base they started from (0 is the batter), the base they reached (4 is home, a run), or out. The app suggests these rows and the scorer corrects them.
 

@@ -103,14 +103,26 @@ function codeAndMessage(error: unknown): { code: string | null; message: string 
   };
 }
 
+export const NOT_ON_ROSTER_MESSAGE =
+  "A player in this lineup isn't on the team's roster this season any more. Pick someone else.";
+export const IN_OTHER_LINEUP_MESSAGE =
+  "A player in this lineup is already in the other team's lineup. Pick someone else.";
+export const SEASON_ARCHIVED_LINEUP_MESSAGE =
+  "This game's season is archived, so its lineups can't change and it can't be started.";
+export const STALE_LINEUP_START_MESSAGE =
+  'A lineup has a player who left the roster or is in both lineups. Fix the lineups, then start the game.';
+
 export const SAVE_LINEUP_FALLBACK = "Couldn't save the lineup. Check your connection and try again.";
 export const START_GAME_FALLBACK = "Couldn't start the game. Check your connection and try again.";
 
 /**
  * Plain text for a failed `save_lineup`, never the database's own words: `42501` the caller may
- * not edit that lineup, `55000` the game is no longer `scheduled`, `22023` a slot problem (a
- * repeated player gets its own line), `23514` an integrity trigger (a player of another league, a
- * team not in the game). A code-less error is shown only when it is a `FriendlyError`.
+ * not edit that lineup, `55000` the game's season is archived ("… is archived …") or the game is
+ * no longer `scheduled`, `22023` a slot problem (a repeated player, a player not active on the
+ * team's roster in the game's season, or one already in the other lineup each get their own
+ * line; the wording is pinned in supabase/tests/24_lineup_eligibility_test.sql), `23514` an
+ * integrity trigger (a team not in the game). A code-less error is shown only when it is a
+ * `FriendlyError`.
  */
 export function saveLineupErrorMessage(error: unknown): string {
   const { code, message } = codeAndMessage(error);
@@ -120,11 +132,14 @@ export function saveLineupErrorMessage(error: unknown): string {
     case '42501':
       return "You can't edit this lineup.";
     case '55000':
-      return 'Lineups can be changed only while the game is scheduled. This game has started or been moved.';
+      return /archived/.test(message)
+        ? SEASON_ARCHIVED_LINEUP_MESSAGE
+        : 'Lineups can be changed only while the game is scheduled. This game has started or been moved.';
     case '22023':
-      return /listed twice/.test(message)
-        ? 'A player is in the lineup more than once.'
-        : "That lineup isn't valid. Check every slot has one player and one position.";
+      if (/listed twice/.test(message)) return 'A player is in the lineup more than once.';
+      if (/not active on this team's roster/.test(message)) return NOT_ON_ROSTER_MESSAGE;
+      if (/other team's lineup/.test(message)) return IN_OTHER_LINEUP_MESSAGE;
+      return "That lineup isn't valid. Check every slot has one player and one position.";
     case '23514':
       return "That lineup doesn't fit this game. Refresh and pick the players again.";
     default:
@@ -162,7 +177,9 @@ export function createGameErrorMessage(error: unknown): string {
 /**
  * Plain text for a failed `start_game`: `P0002` the game is gone or hidden from a caller who may
  * not score it (the RPC's `for update` skips rows the caller cannot update), `42501` a refused
- * write, `55000` the game is no longer `scheduled`, `22023` a lineup without a pitcher.
+ * write, `55000` a lineup holding a player who may not play ("… fix the lineup first"), the
+ * game's season archived ("… archived …"), or otherwise the game no longer `scheduled`, `22023` a
+ * lineup without a pitcher. The wording is pinned in supabase/tests/24_lineup_eligibility_test.sql.
  */
 export function startGameErrorMessage(error: unknown): string {
   const { code, message } = codeAndMessage(error);
@@ -174,6 +191,8 @@ export function startGameErrorMessage(error: unknown): string {
     case '42501':
       return "You can't start this game.";
     case '55000':
+      if (/fix the lineup/.test(message)) return STALE_LINEUP_START_MESSAGE;
+      if (/archived/.test(message)) return SEASON_ARCHIVED_LINEUP_MESSAGE;
       return "This game can't be started: it isn't scheduled any more. Refresh to see its status.";
     case '22023':
       return 'Both lineups need a pitcher (P) before the game can start.';

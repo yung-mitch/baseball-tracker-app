@@ -25,6 +25,9 @@ import { usePermissions } from '@/lib/permissions';
 
 type LeagueForm = { name: string; zoneLabel: string; otherZone: string };
 
+const ZONE_CHANGE_NOTE =
+  'Changing the time zone moves the local time shown for games already scheduled.';
+
 const toForm = (league: LeagueDetails): LeagueForm => {
   const zoneLabel = timezoneLabel(league.timezone);
   return {
@@ -129,6 +132,10 @@ export default function LeagueSettingsScreen() {
       ) : null}
       <ThemedText type="small" themeColor="textSecondary">
         Game times are entered and shown in this time zone.
+      </ThemedText>
+      {/* Games are stored as UTC instants (D-30), so a new zone shows them at a new local time. */}
+      <ThemedText type="small" themeColor="textSecondary">
+        {ZONE_CHANGE_NOTE}
       </ThemedText>
       {error ? <ErrorText>{error}</ErrorText> : null}
       {saved ? (

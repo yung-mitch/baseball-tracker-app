@@ -1,12 +1,13 @@
 -- ============================================================
 -- Phase 3 Task 9: team staff set lineups, the scorer starts a scheduled game.
--- No schema change: this pins, persona by persona, what the app's
--- canEditLineup and canScoreGame mirror.
+-- This pins, persona by persona, what the app's canEditLineup and
+-- canScoreGame mirror.
 --
---   SAV  save_lineup accepts exactly private.can_edit_lineup: the game's
---        scorer (league staff, or the scorer team's manager or team admin) for
---        both teams, and each team's own manager or team admin for its own.
---        An empty array clears a lineup ("Clear lineup").
+--   SAV  save_lineup accepts exactly private.can_edit_lineup (as redefined in
+--        20261025000900): each team's own manager or team admin for its own
+--        lineup, and league staff for both. Being the scorer team gives no
+--        right to the other team's lineup. An empty array clears a lineup
+--        ("Clear lineup").
 --   STA  start_game: the scorer only (others get P0002, the row is hidden from
 --        them by FOR UPDATE under RLS); a started game's lineups lock (55000);
 --        a lineup without a pitcher cannot start (22023).
@@ -79,14 +80,25 @@ select format('23f00000-0000-0000-0000-0000000000%s', lpad(g::text, 2, '0'))::uu
        1, format('23e00000-0000-0000-0000-0000000000%s', lpad(t::text, 2, '0'))::uuid, 'P'
 from generate_series(5, 7) as g, generate_series(1, 2) as t;
 
--- Save a one-slot lineup (P3 pitching) for a team of a game, as the current caller.
+-- Lineup players must be active on the team in the game's season
+-- (20261025000900): P1 and P3 are on T1, P2 and P4 on T2.
+insert into public.roster_entries (team_id, season_id, player_id)
+select format('23d00000-0000-0000-0000-0000000000%s', lpad((2 - n % 2)::text, 2, '0'))::uuid,
+       '23c00000-0000-0000-0000-000000000001',
+       format('23e00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid
+from generate_series(1, 4) as n;
+
+-- Save a one-slot lineup for a team of a game, as the current caller: P3
+-- pitching for T1, P4 for T2.
 create function pg_temp.save(p_game int, p_team int, p_empty boolean default false) returns void
 language sql as $$
   select public.save_lineup(
     format('23f00000-0000-0000-0000-0000000000%s', lpad(p_game::text, 2, '0'))::uuid,
     format('23d00000-0000-0000-0000-0000000000%s', lpad(p_team::text, 2, '0'))::uuid,
     case when p_empty then '[]'::jsonb
-         else '[{"batting_order":1,"player_id":"23e00000-0000-0000-0000-000000000003","fielding_position":"P"}]'::jsonb end);
+         else jsonb_build_array(jsonb_build_object(
+           'batting_order', 1, 'fielding_position', 'P',
+           'player_id', format('23e00000-0000-0000-0000-0000000000%s', lpad((p_team + 2)::text, 2, '0')))) end);
 $$;
 create function pg_temp.slots(p_game int, p_team int) returns int language sql security definer as $$
   select count(*)::int from public.lineup_slots
@@ -102,11 +114,13 @@ set local role authenticated;
 -- SAV on G1 (T1 home and scorer).
 -- ============================================================
 set local request.jwt.claims = '{"sub":"23000000-0000-0000-0000-000000000005","role":"authenticated"}';
-select lives_ok($$select pg_temp.save(1, 2)$$, 'SAV homemgr: the scorer team''s manager saves the away lineup');
+select throws_ok($$select pg_temp.save(1, 2)$$, '42501', 'you may not edit this lineup',
+  'SAV homemgr: the home manager may not save the away lineup, even though home is the scorer team');
 select lives_ok($$select pg_temp.save(1, 1)$$, 'SAV homemgr: and the home lineup');
 
 set local request.jwt.claims = '{"sub":"23000000-0000-0000-0000-000000000006","role":"authenticated"}';
-select lives_ok($$select pg_temp.save(1, 2)$$, 'SAV homeadm: the scorer team''s team admin saves the away lineup');
+select throws_ok($$select pg_temp.save(1, 2)$$, '42501', null,
+  'SAV homeadm: nor may the scorer team''s team admin');
 
 set local request.jwt.claims = '{"sub":"23000000-0000-0000-0000-000000000007","role":"authenticated"}';
 select lives_ok($$select pg_temp.save(1, 2)$$, 'SAV awaymgr: the away manager saves the away lineup');
@@ -141,7 +155,8 @@ select throws_ok($$select pg_temp.save(2, 2)$$, '42501', null,
   'SAV homemgr: with the away team scoring, the home manager may not edit the away lineup');
 select lives_ok($$select pg_temp.save(2, 1)$$, 'SAV homemgr: but still edits the home lineup');
 set local request.jwt.claims = '{"sub":"23000000-0000-0000-0000-000000000008","role":"authenticated"}';
-select lives_ok($$select pg_temp.save(2, 1)$$, 'SAV awayadm: the scoring away team''s admin edits the home lineup');
+select throws_ok($$select pg_temp.save(2, 1)$$, '42501', null,
+  'SAV awayadm: the scoring away team''s admin may not edit the home lineup');
 
 -- ============================================================
 -- STA. start_game on G3 (T1 scores).
@@ -162,7 +177,7 @@ select lives_ok($$select public.start_game('23f00000-0000-0000-0000-000000000003
 select is((select status from public.games where id = '23f00000-0000-0000-0000-000000000003'), 'in_progress',
   'STA homemgr: the game is in progress');
 select throws_ok($$select pg_temp.save(3, 1)$$, '55000', null, 'STA homemgr: a started game''s lineups are locked');
-select throws_ok($$select pg_temp.save(3, 2, true)$$, '55000', null, 'STA homemgr: and cannot be cleared');
+select throws_ok($$select pg_temp.save(3, 1, true)$$, '55000', null, 'STA homemgr: and cannot be cleared');
 select throws_ok($$select public.start_game('23f00000-0000-0000-0000-000000000003')$$, '55000', null,
   'STA homemgr: a started game cannot be started again');
 

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useSession } from '@/lib/auth';
+import { FriendlyError } from '@/lib/friendly-error';
 import type { InviteRow } from '@/lib/invites';
 import { useLeague } from '@/lib/league-context';
 import {
@@ -49,7 +50,7 @@ function useActiveLeagueId(): string | null {
 }
 
 function requireLeague(leagueId: string | null): string {
-  if (!leagueId) throw new Error(NO_LEAGUE_MESSAGE);
+  if (!leagueId) throw new FriendlyError(NO_LEAGUE_MESSAGE);
   return leagueId;
 }
 
@@ -268,7 +269,7 @@ export function useUpdateLeague() {
     mutationFn: async ({ name, timezone }: { name: string; timezone: string }) => {
       const saved = queryClient.getQueryData<LeagueDetails>(leagueKey(leagueId ?? ''));
       const invalid = validateLeagueSettings({ name, timezone }, saved?.timezone ?? null);
-      if (invalid) throw Object.assign(new Error(invalid), { code: '22023' });
+      if (invalid) throw Object.assign(new FriendlyError(invalid), { code: '22023' });
       const { data, error } = await supabase
         .from('leagues')
         .update({ name: name.trim(), timezone })

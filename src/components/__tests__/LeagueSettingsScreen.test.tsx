@@ -54,6 +54,10 @@ describe.each(['leagueAdmin', 'commissioner'] as const)('as %s', (persona) => {
     const ui = await render(<LeagueSettingsScreen />);
 
     expect(ui.getByLabelText('League name').props.value).toBe('Sunday League');
+    // Scheduled games keep their UTC instant, so a new zone moves their local time.
+    expect(
+      ui.getByText('Changing the time zone moves the local time shown for games already scheduled.')
+    ).toBeTruthy();
     expect(ui.getByLabelText('Time zone Central').props.accessibilityState).toMatchObject({
       selected: true,
     });
@@ -140,12 +144,13 @@ it('shows a load error with a retry', async () => {
   (useLeagueDetails as jest.Mock).mockReturnValue({
     isPending: false,
     isError: true,
-    error: { message: 'db down' },
+    error: { code: '', message: 'TypeError: Network request failed' },
     refetch,
   });
   const ui = await render(<LeagueSettingsScreen />);
 
-  expect(ui.getByText('db down')).toBeTruthy();
+  expect(ui.getByText('Could not load the league.')).toBeTruthy();
+  expect(ui.queryByText(/Network request failed/)).toBeNull();
   await fireEvent.press(ui.getByLabelText('Try again'));
   expect(refetch).toHaveBeenCalled();
 });

@@ -1,3 +1,4 @@
+import { FriendlyError } from '@/lib/friendly-error';
 import {
   adminErrorMessage,
   LAST_COMMISSIONER_MESSAGE,
@@ -103,8 +104,12 @@ describe('leagueSettingsErrorMessage', () => {
   });
 
   it("keeps the app's own checks and the shared settings wording", () => {
-    expect(leagueSettingsErrorMessage({ code: '22023', message: 'Enter a league name.' })).toBe(
-      'Enter a league name.'
+    // useUpdateLeague's own check: a FriendlyError with 22023.
+    expect(
+      leagueSettingsErrorMessage(Object.assign(new FriendlyError('Enter a league name.'), { code: '22023' }))
+    ).toBe('Enter a league name.');
+    expect(leagueSettingsErrorMessage({ code: '22023', message: 'some other server text' })).toBe(
+      'Could not save the league.'
     );
     expect(leagueSettingsErrorMessage({ code: '42501', message: 'raw' })).toBe(NOT_ALLOWED_MESSAGE);
     expect(leagueSettingsErrorMessage(null)).toBe('Could not save the league.');
@@ -119,11 +124,23 @@ describe('adminErrorMessage', () => {
     expect(adminErrorMessage({ code: 'P0002', message: 'x' }, 'fb')).toBe(NOT_FOUND_MESSAGE);
   });
 
-  it('passes other messages through, else the fallback', () => {
-    expect(adminErrorMessage(new Error('offline'), 'fb')).toBe('offline');
-    expect(adminErrorMessage({ code: '22023', message: 'bad' }, 'fb')).toBe('bad');
+  it('shows a FriendlyError as it is, with or without a code', () => {
+    expect(adminErrorMessage(new FriendlyError('Enter a league name.'), 'fb')).toBe('Enter a league name.');
+    expect(
+      adminErrorMessage(Object.assign(new FriendlyError('Enter a league name.'), { code: '22023' }), 'fb')
+    ).toBe('Enter a league name.');
+  });
+
+  it('never shows raw database or network text: everything else gets the fallback', () => {
+    // postgrest-js reports a network failure as code '' with the fetch error's text.
+    expect(adminErrorMessage({ code: '', message: 'TypeError: Network request failed' }, 'fb')).toBe('fb');
+    expect(adminErrorMessage(new Error('TypeError: Network request failed'), 'fb')).toBe('fb');
+    expect(adminErrorMessage({ code: '22023', message: 'bad' }, 'fb')).toBe('fb');
+    expect(adminErrorMessage({ code: '23505', message: 'duplicate key value violates unique constraint' }, 'fb')).toBe(
+      'fb'
+    );
     expect(adminErrorMessage(null, 'fb')).toBe('fb');
-    expect(adminErrorMessage({ message: '' }, 'fb')).toBe('fb');
+    expect(adminErrorMessage(new FriendlyError(''), 'fb')).toBe('fb');
   });
 });
 

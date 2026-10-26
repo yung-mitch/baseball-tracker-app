@@ -219,6 +219,9 @@ function Overview({
         ) : null}
       </View>
 
+      {/* A postponed game's lineups can still be cleared, so its teams can change. */}
+      {state.status === 'postponed' ? <ScheduledGameLineups gameId={gameId} game={teams} /> : null}
+
       {schedule}
 
       {live && canScore ? (

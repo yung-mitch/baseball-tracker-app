@@ -34,7 +34,7 @@ import {
 } from '@/lib/roster';
 import { useTeamRoster, useTeams, useUpdateRosterEntry, type RosterEntry } from '@/lib/roster-api';
 import { useCurrentSeason } from '@/lib/season';
-import type { SeasonRow } from '@/lib/seasons';
+import { seasonChipText } from '@/lib/seasons';
 import { useSeasons } from '@/lib/seasons-api';
 
 function describe(player: RosterEntry): string {
@@ -52,10 +52,6 @@ const activeFirst = (entries: RosterEntry[]) => [
   ...entries.filter((e) => e.active),
   ...entries.filter((e) => !e.active),
 ];
-
-/** A season chip's text: its name, and whether it is the current or an archived one. */
-const seasonChipText = (s: SeasonRow) =>
-  `${s.name}${s.isCurrent ? ' (current)' : s.archivedAt ? ' (archived)' : ''}`;
 
 /**
  * Edits one roster entry: jersey, position and active. Who may do what is `canEditRosterEntry`;

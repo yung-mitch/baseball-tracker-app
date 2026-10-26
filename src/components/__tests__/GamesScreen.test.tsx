@@ -6,6 +6,8 @@ import type { GameListItem } from '@/lib/games-api';
 import { useGames } from '@/lib/games-api';
 import { useLeagueDetails } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
+import { useCurrentSeason } from '@/lib/season';
+import { useSeasons } from '@/lib/seasons-api';
 import { leagueContext, type PersonaName } from '@/test/personas';
 
 const mockPush = jest.fn();
@@ -24,6 +26,8 @@ jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
 jest.mock('@/lib/games-api', () => ({ ...jest.requireActual('@/lib/games-api'), useGames: jest.fn() }));
 jest.mock('@/lib/league-api', () => ({ useLeagueDetails: jest.fn() }));
+jest.mock('@/lib/season', () => ({ ...jest.requireActual('@/lib/season'), useCurrentSeason: jest.fn() }));
+jest.mock('@/lib/seasons-api', () => ({ useSeasons: jest.fn() }));
 
 const as = (persona: PersonaName) => (useLeague as jest.Mock).mockReturnValue(leagueContext(persona));
 const ok = (data: unknown) => ({ isPending: false, isError: false, data, error: null, refetch: jest.fn(), isRefetching: false });
@@ -69,9 +73,16 @@ const GAMES = [
   game('g4', 'tigers', 'hawks', null, 'cancelled'),
 ];
 
+const SEASONS = [
+  { id: 's1', name: '2026', startsOn: null, endsOn: null, isCurrent: true, archivedAt: null },
+  { id: 's0', name: '2025', startsOn: null, endsOn: null, isCurrent: false, archivedAt: '2025-12-01T00:00:00Z' },
+];
+
 beforeEach(() => {
   jest.clearAllMocks();
   (useGames as jest.Mock).mockReturnValue(ok(GAMES));
+  (useCurrentSeason as jest.Mock).mockReturnValue({ ...ok({ id: 's1', name: '2026', leagueId: 'L' }), isSuccess: true });
+  (useSeasons as jest.Mock).mockReturnValue(ok(SEASONS));
   zone('America/Chicago');
   as('viewer');
 });
@@ -273,5 +284,74 @@ describe('where the list opens', () => {
   it('stays at the top while a game is live', async () => {
     await render(<GamesScreen />);
     expect(scroll).not.toHaveBeenCalled();
+  });
+});
+
+describe('the season', () => {
+  it.each(['viewer', 'awayManager', 'homeTeamAdmin'] as const)(
+    'shows a %s the current season only, with no season picker',
+    async (persona) => {
+      as(persona);
+      const ui = await render(<GamesScreen />);
+      expect(useGames).toHaveBeenLastCalledWith('s1', { enabled: true });
+      expect(ui.queryByLabelText('Season')).toBeNull();
+      expect(ui.queryByLabelText('2025 (archived)')).toBeNull();
+    }
+  );
+
+  it.each(['leagueAdmin', 'commissioner'] as const)(
+    'lets a %s pick any season, the current one first',
+    async (persona) => {
+      as(persona);
+      const ui = await render(<GamesScreen />);
+      expect(useGames).toHaveBeenLastCalledWith('s1', { enabled: true });
+      expect(ui.getByLabelText('Season').props.accessibilityRole).toBe('radiogroup');
+      expect(ui.getByLabelText('2026 (current)').props.accessibilityState).toMatchObject({ selected: true });
+
+      await fireEvent.press(ui.getByLabelText('2025 (archived)'));
+      expect(useGames).toHaveBeenLastCalledWith('s0', { enabled: true });
+      expect(ui.getByLabelText('2025 (archived)').props.accessibilityState).toMatchObject({ selected: true });
+    }
+  );
+
+  it('says so when a past season has no games, and keeps the picker', async () => {
+    as('commissioner');
+    const ui = await render(<GamesScreen />);
+    (useGames as jest.Mock).mockReturnValue(ok([]));
+    await fireEvent.press(ui.getByLabelText('2025 (archived)'));
+    expect(ui.getByText('No games this season')).toBeTruthy();
+    expect(ui.queryByText('Schedule your first game')).toBeNull();
+    expect(ui.getByLabelText('2026 (current)')).toBeTruthy();
+  });
+
+  it('waits for the current season before loading games', async () => {
+    (useCurrentSeason as jest.Mock).mockReturnValue({ isPending: true, isError: false, isSuccess: false, data: undefined });
+    (useGames as jest.Mock).mockReturnValue({ isPending: true, isError: false, data: undefined, refetch: jest.fn() });
+    const ui = await render(<GamesScreen />);
+    expect(useGames).toHaveBeenLastCalledWith(null, { enabled: false });
+    expect(ui.getByLabelText('Loading')).toBeTruthy();
+  });
+
+  it('lists every season when the league has no current season', async () => {
+    (useCurrentSeason as jest.Mock).mockReturnValue({ ...ok(null), isSuccess: true });
+    await render(<GamesScreen />);
+    expect(useGames).toHaveBeenLastCalledWith(null, { enabled: true });
+  });
+
+  it('explains a failed current-season load with a retry', async () => {
+    const refetch = jest.fn();
+    (useCurrentSeason as jest.Mock).mockReturnValue({
+      isPending: false,
+      isError: true,
+      isSuccess: false,
+      data: undefined,
+      error: { code: '', message: 'TypeError: Network request failed' },
+      refetch,
+    });
+    const ui = await render(<GamesScreen />);
+    expect(ui.getByText("Couldn't load the current season.")).toBeTruthy();
+    expect(ui.queryByText(/Network request failed/)).toBeNull();
+    await fireEvent.press(ui.getByLabelText('Try again'));
+    expect(refetch).toHaveBeenCalled();
   });
 });

@@ -32,12 +32,14 @@ import { usePlayers, type RosterPlayer } from '@/lib/roster-api';
 
 const NO_SLOTS: LineupSlot[] = [];
 const LINEUP_LOCKED_TEXT = 'Lineups can be changed only while the game is scheduled.';
+const POSTPONED_TEXT =
+  'This game is postponed: its lineup can be cleared (to change its teams, say), but not set until it is rescheduled.';
 
 /**
  * One team's starting lineup for a game (`?teamId=`). Whoever `canEditLineup` allows edits it
  * while the game is `scheduled`, from the team's roster in the game's own season, and saves it
- * with `save_lineup`; everyone else, and everyone once the game is under way, sees the saved
- * lineup read-only. The database decides in the end.
+ * with `save_lineup`; on a `postponed` game they may only clear it. Everyone else, and everyone
+ * once the game is under way, sees the saved lineup read-only. The database decides in the end.
  */
 export default function LineupScreen() {
   const { id, teamId } = useLocalSearchParams<{ id: string; teamId?: string }>();
@@ -68,7 +70,7 @@ export default function LineupScreen() {
       mayEdit && game.data.status === 'scheduled' ? (
         <EditLineup gameId={id} game={game.data} teamId={teamId} saved={slots} />
       ) : (
-        <ReadOnlyLineup gameId={id} game={game.data} saved={slots} mayEdit={mayEdit} />
+        <ReadOnlyLineup gameId={id} game={game.data} teamId={teamId} saved={slots} mayEdit={mayEdit} />
       );
   }
 
@@ -143,15 +145,7 @@ function LineupForm({
       },
     });
   };
-  const clear = () =>
-    confirmDestructive(
-      {
-        title: 'Clear this lineup?',
-        message: 'Every batting slot is removed. You can set the lineup again until the game starts.',
-        confirmLabel: 'Clear lineup',
-      },
-      () => send([])
-    );
+  const clear = () => confirmClear(() => send([]));
 
   return (
     <FormScreen>
@@ -189,18 +183,34 @@ function LineupForm({
   );
 }
 
+/** Asks before clearing a lineup, then calls `onConfirm`. */
+function confirmClear(onConfirm: () => void) {
+  confirmDestructive(
+    {
+      title: 'Clear this lineup?',
+      message: 'Every batting slot is removed. You can set the lineup again until the game starts.',
+      confirmLabel: 'Clear lineup',
+    },
+    onConfirm
+  );
+}
+
 function ReadOnlyLineup({
   gameId,
   game,
+  teamId,
   saved,
   mayEdit,
 }: {
   gameId: string;
   game: GameTeams;
+  teamId: string;
   saved: LineupSlot[];
   mayEdit: boolean;
 }) {
   const theme = useTheme();
+  const save = useSaveLineup(gameId, teamId);
+  const mayClear = mayEdit && game.status === 'postponed' && saved.length > 0;
   // Names and jerseys of the players in the game, whoever has left the roster since.
   const roster = useGameRoster(gameId);
   const { activeLeague } = useLeague();
@@ -218,7 +228,9 @@ function ReadOnlyLineup({
         </View>
       ) : null}
       {mayEdit && game.status !== 'scheduled' ? (
-        <ThemedText themeColor="textSecondary">{LINEUP_LOCKED_TEXT}</ThemedText>
+        <ThemedText themeColor="textSecondary">
+          {game.status === 'postponed' ? POSTPONED_TEXT : LINEUP_LOCKED_TEXT}
+        </ThemedText>
       ) : null}
       {saved.length === 0 ? (
         <ThemedText themeColor="textSecondary">No lineup yet.</ThemedText>
@@ -237,6 +249,19 @@ function ReadOnlyLineup({
           })}
         </View>
       )}
+      {mayClear ? (
+        <>
+          {save.isError ? <ErrorText>{saveLineupErrorMessage(save.error)}</ErrorText> : null}
+          <SecondaryButton
+            label="Clear lineup"
+            destructive
+            loading={save.isPending}
+            onPress={() => {
+              if (!save.isPending) confirmClear(() => save.mutate([]));
+            }}
+          />
+        </>
+      ) : null}
     </FormScreen>
   );
 }

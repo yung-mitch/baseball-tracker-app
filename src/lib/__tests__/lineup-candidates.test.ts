@@ -1,5 +1,6 @@
 import {
   draftFromSlots,
+  eligiblePlayerIds,
   lineupCandidates,
   lineupStatus,
   type CandidateEntry,
@@ -85,6 +86,23 @@ describe('lineupStatus', () => {
   it('is ready for a valid lineup, in any stored order', () => {
     expect(lineupStatus(slots(NINE))).toBe('ready');
     expect(lineupStatus([...slots(NINE)].reverse())).toBe('ready');
+  });
+
+  it('is stale when a saved player is no longer eligible, before the lineup.ts rules', () => {
+    const all = new Set(NINE.map((_, i) => `p${i + 1}`));
+    expect(lineupStatus(slots(NINE), all)).toBe('ready');
+    const transferred = new Set([...all].filter((id) => id !== 'p4'));
+    expect(lineupStatus(slots(NINE), transferred)).toBe('stale');
+    expect(lineupStatus(slots(NINE.slice(0, 5)), transferred)).toBe('stale');
+    expect(lineupStatus(slots(NINE.slice(0, 3)), transferred)).toBe('invalid');
+  });
+});
+
+describe('eligiblePlayerIds', () => {
+  it("is the candidates less the other team's lineup", () => {
+    const other: LineupSlot[] = [{ batting_order: 1, player_id: 'b', fielding_position: 'P' }];
+    expect([...eligiblePlayerIds([entry('a'), entry('b'), entry('c')], other)]).toEqual(['a', 'c']);
+    expect([...eligiblePlayerIds([entry('a')], undefined)]).toEqual(['a']);
   });
 });
 

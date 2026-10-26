@@ -142,7 +142,7 @@ export default function TeamStaffScreen() {
   if (!teams.data) {
     return (
       <ListError
-        message={teams.error?.message ?? 'Could not load the teams.'}
+        message={teamErrorMessage(teams.error, 'Could not load the teams.')}
         onRetry={() => void teams.refetch()}
       />
     );

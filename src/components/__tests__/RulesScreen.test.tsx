@@ -12,7 +12,7 @@ jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
 jest.mock('@/lib/rules-api', () => ({ useLeagueRuleset: jest.fn(), useUpdateRuleset: jest.fn() }));
 
 const NOTE =
-  'Changes apply to games created from now on. Games already created keep the rules they started with.';
+  "Changes apply to games that haven't started yet. Games already started keep the rules they started with.";
 
 const save = jest.fn();
 const refetch = jest.fn();

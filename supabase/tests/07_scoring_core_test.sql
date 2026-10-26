@@ -69,6 +69,12 @@ from public.games g,
              ('33333333-3333-3333-3333-333333333333'::uuid, 'a0000000-0000-0000-0000-00000000000')) as t(team_id, prefix),
      generate_series(1, 9) as n;
 
+-- start_game needs every lineup player active on that team's roster in the
+-- game's season (20261025000900_lineup_eligibility_and_archived_games.sql).
+insert into public.roster_entries (team_id, season_id, player_id)
+select distinct s.team_id, g.season_id, s.player_id
+  from public.lineup_slots s join public.games g on g.id = s.game_id;
+
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}';
 

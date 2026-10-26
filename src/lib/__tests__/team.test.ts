@@ -1,3 +1,4 @@
+import { FriendlyError } from '@/lib/friendly-error';
 import {
   ABBREVIATION_MESSAGE,
   badgeTextColor,
@@ -252,8 +253,12 @@ describe('teamErrorMessage', () => {
     );
   });
 
-  it("shows the app's own errors, which carry no code", () => {
-    expect(teamErrorMessage(new Error('Enter a team name.'))).toBe('Enter a team name.');
+  it("shows the app's own errors (FriendlyErrors, which carry no code) and nothing raw", () => {
+    expect(teamErrorMessage(new FriendlyError('Enter a team name.'))).toBe('Enter a team name.');
+    expect(teamErrorMessage(new Error('TypeError: Network request failed'))).toBe('Could not save the team.');
+    expect(
+      teamErrorMessage({ code: '', message: 'TypeError: Network request failed' }, 'Could not load the teams.')
+    ).toBe('Could not load the teams.');
     expect(teamErrorMessage(null)).toBe('Could not save the team.');
   });
 });

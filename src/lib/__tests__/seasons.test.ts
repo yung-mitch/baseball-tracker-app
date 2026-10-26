@@ -3,6 +3,7 @@ import {
   CURRENT_ARCHIVED_MESSAGE,
   blankToNull,
   MAX_SEASON_NAME_LENGTH,
+  seasonChipText,
   seasonDatesLabel,
   seasonErrorMessage,
   seasonStatusLabel,
@@ -89,6 +90,14 @@ describe('blankToNull', () => {
   });
 });
 
+describe('seasonChipText', () => {
+  it('names the season and says whether it is current or archived', () => {
+    expect(seasonChipText(row({ name: '2026', isCurrent: true }))).toBe('2026 (current)');
+    expect(seasonChipText(row({ name: '2025', archivedAt: '2025-12-01T00:00:00Z' }))).toBe('2025 (archived)');
+    expect(seasonChipText(row({ name: 'Fall' }))).toBe('Fall');
+  });
+});
+
 describe('seasonStatusLabel', () => {
   it('names current and archived seasons, and nothing else', () => {
     expect(seasonStatusLabel(row({ isCurrent: true }))).toBe('Current');
@@ -113,15 +122,19 @@ describe('seasonErrorMessage', () => {
     const wrongState = { code: '55000', message: 'raw' };
     expect(seasonErrorMessage(wrongState, 'archive')).toBe(ARCHIVE_CURRENT_MESSAGE);
     expect(seasonErrorMessage(wrongState, 'make-current')).toBe(CURRENT_ARCHIVED_MESSAGE);
-    // Never the last-commissioner wording the other settings screens give 55000.
-    expect(seasonErrorMessage(wrongState, 'create')).toBe('raw');
+    // Never the last-commissioner wording the other settings screens give 55000, nor raw text.
+    expect(seasonErrorMessage(wrongState, 'create')).toBe('Could not create the season.');
+    expect(seasonErrorMessage(wrongState, 'unarchive')).toBe('Could not unarchive the season.');
   });
 
   it('uses the shared settings wording for other errors', () => {
     expect(seasonErrorMessage({ code: '42501', message: 'raw' }, 'create')).toBe(
       "You don't have permission to do that."
     );
-    expect(seasonErrorMessage({ message: 'db down' }, 'unarchive')).toBe('db down');
+    expect(seasonErrorMessage({ message: 'db down' }, 'unarchive')).toBe('Could not unarchive the season.');
+    expect(seasonErrorMessage({ code: '', message: 'TypeError: Network request failed' }, 'create')).toBe(
+      'Could not create the season.'
+    );
     expect(seasonErrorMessage(null, 'create')).toBe('Could not create the season.');
   });
 });

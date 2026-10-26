@@ -205,12 +205,13 @@ describe('loading and errors', () => {
     (useSeasons as jest.Mock).mockReturnValue({
       isPending: false,
       isError: true,
-      error: { message: 'db down' },
+      error: { code: '', message: 'TypeError: Network request failed' },
       refetch,
     });
     const ui = await render(<SeasonsScreen />);
 
-    expect(ui.getByText('db down')).toBeTruthy();
+    expect(ui.getByText('Could not load the seasons.')).toBeTruthy();
+    expect(ui.queryByText(/Network request failed/)).toBeNull();
     await fireEvent.press(ui.getByLabelText('Try again'));
     expect(refetch).toHaveBeenCalled();
   });

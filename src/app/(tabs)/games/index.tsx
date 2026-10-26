@@ -21,6 +21,9 @@ import { useTheme } from '@/hooks/use-theme';
 import { STATUS_LABELS, useGames, type GameListItem } from '@/lib/games-api';
 import { useLeagueDetails } from '@/lib/league-api';
 import { usePermissions } from '@/lib/permissions';
+import { useCurrentSeason } from '@/lib/season';
+import { seasonChipText } from '@/lib/seasons';
+import { useSeasons } from '@/lib/seasons-api';
 import {
   filterGamesByTeam,
   firstUpcomingSectionIndex,
@@ -198,18 +201,46 @@ function GamesList({
 }
 
 /**
- * The league's games by local date (the league's time zone, never the device's), with a team
- * filter. League staff get "+", which offers scheduling a game or starting an ad-hoc one (the
- * new-game flow, scored straight away).
+ * The league's games of one season by local date (the league's time zone, never the device's),
+ * with a team filter. The current season by default; league staff get a season picker (any live
+ * season, archived ones included), as on the team roster, and everyone else sees the current
+ * season. A league with no current season lists every season's games. League staff get "+",
+ * which offers scheduling a game or starting an ad-hoc one (the new-game flow, scored straight
+ * away).
  */
 export default function GamesScreen() {
   const router = useRouter();
-  const games = useGames();
   const league = useLeagueDetails();
-  // Only league staff may create games; everyone else just sees the list.
+  // Only league staff may create games or look at other seasons; everyone else just sees the list.
   const { canManageLeague, isViewerOnly } = usePermissions();
+  const currentSeason = useCurrentSeason();
+  const seasons = useSeasons();
+  // Null: the current season.
+  const [pickedSeasonId, setPickedSeasonId] = useState<string | null>(null);
+  const currentSeasonId = currentSeason.data?.id ?? null;
+  const seasonId = (canManageLeague ? pickedSeasonId : null) ?? currentSeasonId;
+  // Wait for the current season, so the list never shows every season first.
+  const games = useGames(seasonId, { enabled: currentSeason.isSuccess });
   const [menuOpen, setMenuOpen] = useState(false);
   const [teamId, setTeamId] = useState<string | null>(null);
+
+  const seasonList = seasons.data ?? [];
+  const seasonPicker =
+    canManageLeague && seasonList.length > 0 ? (
+      <View style={styles.menu}>
+        <ChipGroup
+          label="Season"
+          options={seasonList.map((s) => s.id)}
+          value={seasonId}
+          onChange={(next) => next && setPickedSeasonId(next)}
+          allowClear={false}
+          formatLabel={(id) => {
+            const season = seasonList.find((s) => s.id === id);
+            return season ? seasonChipText(season) : id;
+          }}
+        />
+      </View>
+    ) : null;
 
   const go = (href: string) => {
     setMenuOpen(false);
@@ -226,12 +257,18 @@ export default function GamesScreen() {
     ) : null;
 
   let body;
-  if (games.isPending || league.isPending) {
+  if (currentSeason.isError) {
+    body = (
+      <ListError message="Couldn't load the current season." onRetry={() => void currentSeason.refetch()} />
+    );
+  } else if (games.isPending || league.isPending) {
     body = <LoadingState />;
   } else if (games.isError || !games.data) {
     body = <ListError message="Couldn't load the games." onRetry={() => void games.refetch()} />;
   } else if (league.isError || !league.data) {
     body = <ListError message="Couldn't load the league's time zone." onRetry={() => void league.refetch()} />;
+  } else if (games.data.length === 0 && seasonId !== currentSeasonId) {
+    body = <EmptyState title="No games this season" body="Pick another season above to see its games." />;
   } else if (games.data.length === 0) {
     body = canManageLeague ? (
       <EmptyState
@@ -268,6 +305,7 @@ export default function GamesScreen() {
               : () => null,
         }}
       />
+      {seasonPicker}
       {menu}
       {body}
     </ThemedView>
