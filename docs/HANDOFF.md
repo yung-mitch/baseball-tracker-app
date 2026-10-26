@@ -53,8 +53,8 @@ The user asked Claude to **own the design and build end to end, using best judgm
   - `sdd-workspace PLAN`
 - **Handbook rule.** Every task updates the `docs/handbook/` pages it affects, in the same commit. `src/lib/__tests__/handbook.test.ts` fails if a migration, public function or public view is undocumented. Reviewers treat a missing or wrong handbook update as Important. Rulings that settle a design question also become `decisions.md` entries; the next number is D-44.
 - **Branches.** There is no git remote and no `gh`, so phases live on local branches and no PRs are possible.
-  - `master` holds Phases 1–2 plus the handbook (`ec94874`).
-  - Phase 3 is on **`feat/league-ops`**, branched from `master`, complete and awaiting the user's merge.
+  - `master` holds Phases 1–3 plus the handbook (merge `ddb6fc9`).
+  - Phase 3 (`feat/league-ops`) was merged into `master` on 2026-10-26 and the branch deleted.
   - The old branches `feat/db-schema`, `feat/frontend-scoring` and `feat/league-tenancy` are fully merged and still exist.
 - **Local stack:** start Docker Desktop, then `npx supabase start`.
   - `supabase/config.toml` changes take effect only after `npx supabase stop && npx supabase start`.
@@ -88,7 +88,7 @@ Verification on `master`: Jest 829, pgTAP 1053, `tsc` and lint clean.
 - Eight pages in `docs/handbook/`, plus the drift test, plus the `AGENTS.md` rule.
 - Reviewed for accuracy against the code, with 21 corrections applied.
 
-### Phase 3: league operations. Complete on `feat/league-ops` (`155863b..d1b3433`); not yet merged.
+### Phase 3: league operations. Merged to `master` on 2026-10-26 (`155863b..d1b3433`, merge `ddb6fc9`).
 - League settings (name, time zone) and seasons (current, archive); rules editor; team details, colours, coaching staff, badges; player directory and per-season rosters; transfers; schedule (create, edit, postpone, cancel, forfeit, restore, reopen; DST-correct league-local times; "Live now"; season picker); team-staff lineups and scorer start; Phase 2 cleanup.
 - Migrations `20261025000100`–`000900`. The DB enforces every value the app validates (league name/zone, ruleset, team, staff, player, roster, venue). Lineups must hold players active on that team in the game's season and in only one lineup; archived seasons are read-only for games; reopen undoes `game_end`; team changes are refused while lineups exist.
 - **User decisions (2026-10-26):** the ruleset snapshot is refreshed when a game starts (D-26); each team edits only its own pre-game lineup, plus league staff (D-43).
@@ -114,7 +114,7 @@ Verification on `master`: Jest 829, pgTAP 1053, `tsc` and lint clean.
 
 ## 4. Running right now: the exact next action
 
-**Phase 3 is done; the user decides on merging `feat/league-ops` into `master`.** After the merge, start **Phase 4** by writing its plan from the spec (`docs/superpowers/specs/2026-10-23-mllb-platform-design.md`, Phase 4) and the carry-overs below.
+**Phase 3 is merged into `master` (2026-10-26).** Next, start **Phase 4** by writing its plan from the spec (`docs/superpowers/specs/2026-10-23-mllb-platform-design.md`, Phase 4) and the carry-overs below.
 
 Verification at `d1b3433`: see the final-verification line in this commit's message, or re-run `npx tsc --noEmit`, `npm run lint`, `npm test`, `npx supabase db reset && npx supabase test db`.
 
