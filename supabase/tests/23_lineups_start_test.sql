@@ -19,10 +19,12 @@
 -- Games (L1, S1, T1 home vs T2 away), 23f...NN, all scheduled:
 --   01 G1 scorer T1   02 G2 scorer T2 (away scores)
 --   03 G3 scorer T1, both lineups ready   04 G4 scorer T1, T2 has no pitcher
+--   05 G5, 06 G6, 07 G7: scorer T1, both lineups ready (started by the team admin,
+--   a league admin and a super admin)
 -- ============================================================
 
 begin;
-select plan(26);
+select plan(33);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
@@ -63,14 +65,19 @@ select format('23f00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uu
        case when n = 2 then '23d00000-0000-0000-0000-000000000002'::uuid
             else '23d00000-0000-0000-0000-000000000001'::uuid end,
        'scheduled'
-from generate_series(1, 4) as n;
+from generate_series(1, 7) as n;
 
--- G3: both teams have a pitcher. G4: T1 does, T2 does not.
+-- G3, G5, G6, G7: both teams have a pitcher. G4: T1 does, T2 does not.
 insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position) values
   ('23f00000-0000-0000-0000-000000000003', '23d00000-0000-0000-0000-000000000001', 1, '23e00000-0000-0000-0000-000000000001', 'P'),
   ('23f00000-0000-0000-0000-000000000003', '23d00000-0000-0000-0000-000000000002', 1, '23e00000-0000-0000-0000-000000000002', 'P'),
   ('23f00000-0000-0000-0000-000000000004', '23d00000-0000-0000-0000-000000000001', 1, '23e00000-0000-0000-0000-000000000001', 'P'),
   ('23f00000-0000-0000-0000-000000000004', '23d00000-0000-0000-0000-000000000002', 1, '23e00000-0000-0000-0000-000000000002', 'C');
+insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+select format('23f00000-0000-0000-0000-0000000000%s', lpad(g::text, 2, '0'))::uuid,
+       format('23d00000-0000-0000-0000-0000000000%s', lpad(t::text, 2, '0'))::uuid,
+       1, format('23e00000-0000-0000-0000-0000000000%s', lpad(t::text, 2, '0'))::uuid, 'P'
+from generate_series(5, 7) as g, generate_series(1, 2) as t;
 
 -- Save a one-slot lineup (P3 pitching) for a team of a game, as the current caller.
 create function pg_temp.save(p_game int, p_team int, p_empty boolean default false) returns void
@@ -109,6 +116,8 @@ select throws_ok($$select pg_temp.save(1, 1)$$, '42501', null,
 set local request.jwt.claims = '{"sub":"23000000-0000-0000-0000-000000000008","role":"authenticated"}';
 select lives_ok($$select pg_temp.save(1, 2, true)$$, 'SAV awayadm: the away team admin clears the away lineup with []');
 select is(pg_temp.slots(1, 2), 0, 'SAV awayadm: the away lineup is empty');
+select throws_ok($$select pg_temp.save(1, 1)$$, '42501', null,
+  'SAV awayadm: the away team admin may not touch the home lineup');
 
 set local request.jwt.claims = '{"sub":"23000000-0000-0000-0000-000000000002","role":"authenticated"}';
 select lives_ok($$select pg_temp.save(1, 2)$$, 'SAV comm: a commissioner saves the away lineup');
@@ -156,6 +165,23 @@ select throws_ok($$select pg_temp.save(3, 1)$$, '55000', null, 'STA homemgr: a s
 select throws_ok($$select pg_temp.save(3, 2, true)$$, '55000', null, 'STA homemgr: and cannot be cleared');
 select throws_ok($$select public.start_game('23f00000-0000-0000-0000-000000000003')$$, '55000', null,
   'STA homemgr: a started game cannot be started again');
+
+-- The other people who may score G5-G7 (T1 scores) can start them too.
+set local request.jwt.claims = '{"sub":"23000000-0000-0000-0000-000000000006","role":"authenticated"}';
+select lives_ok($$select public.start_game('23f00000-0000-0000-0000-000000000005')$$,
+  'STA homeadm: the scorer team''s team admin starts the game');
+select is((select status from public.games where id = '23f00000-0000-0000-0000-000000000005'), 'in_progress',
+  'STA homeadm: the game is in progress');
+set local request.jwt.claims = '{"sub":"23000000-0000-0000-0000-000000000003","role":"authenticated"}';
+select lives_ok($$select public.start_game('23f00000-0000-0000-0000-000000000006')$$,
+  'STA ladmin: a league admin starts the game');
+select is((select status from public.games where id = '23f00000-0000-0000-0000-000000000006'), 'in_progress',
+  'STA ladmin: the game is in progress');
+set local request.jwt.claims = '{"sub":"23000000-0000-0000-0000-000000000001","role":"authenticated"}';
+select lives_ok($$select public.start_game('23f00000-0000-0000-0000-000000000007')$$,
+  'STA super: a super admin starts the game');
+select is((select status from public.games where id = '23f00000-0000-0000-0000-000000000007'), 'in_progress',
+  'STA super: the game is in progress');
 
 -- G4: T2's lineup has no pitcher.
 set local request.jwt.claims = '{"sub":"23000000-0000-0000-0000-000000000002","role":"authenticated"}';
