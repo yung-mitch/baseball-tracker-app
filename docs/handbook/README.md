@@ -1,6 +1,6 @@
 # MLLB Handbook
 
-Last verified: 2026-10-24 against 77aa0fc (+ handbook review fixes)
+Last verified: 2026-10-26 against d145c51
 
 This handbook explains how the MLLB (Major Little League Baseball) app works and why it is built the way it is. It is written for people: a developer joining the project, a reviewer, or the product owner checking a decision.
 

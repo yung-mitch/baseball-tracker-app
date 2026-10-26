@@ -69,6 +69,11 @@ export type ScopeChoice =
   | { kind: 'league'; label: string }
   | { kind: 'team'; teamId: string; label: string };
 
+/** A stable identity for a scope: kind and team id. Two teams may share a name. */
+export function inviteScopeKey(scope: ScopeChoice): string {
+  return scope.kind === 'league' ? 'league' : `team:${scope.teamId}`;
+}
+
 /** Roles the caller may issue at a scope, in rank order (highest first). */
 export function issuableRoles(perms: Pick<Permissions, 'canInviteTo'>, scope: ScopeChoice): (LeagueRole | TeamRole)[] {
   if (scope.kind === 'league') {

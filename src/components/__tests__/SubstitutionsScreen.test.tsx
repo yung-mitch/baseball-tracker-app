@@ -9,7 +9,7 @@ import {
   useSubstitute,
 } from '@/lib/game-api';
 import { useLeague } from '@/lib/league-context';
-import { usePlayers, type RosterPlayer } from '@/lib/roster-api';
+import { usePlayers, type RosterEntry } from '@/lib/roster-api';
 import { leagueContext, type PersonaName } from '@/test/personas';
 
 const mockBack = jest.fn();
@@ -45,7 +45,12 @@ const mocked = {
 const mutate = jest.fn();
 const reset = jest.fn();
 
-function rosterPlayer(playerId: string, firstName: string, jerseyNumber: string | null): RosterPlayer {
+function rosterPlayer(
+  playerId: string,
+  firstName: string,
+  jerseyNumber: string | null,
+  extra: Partial<RosterEntry> = {}
+): RosterEntry {
   return {
     entryId: `e-${playerId}`,
     playerId,
@@ -55,6 +60,11 @@ function rosterPlayer(playerId: string, firstName: string, jerseyNumber: string 
     primaryPosition: null,
     bats: null,
     throws: null,
+    teamId: 'away',
+    seasonId: 's-game',
+    active: true,
+    activeElsewhere: false,
+    ...extra,
   };
 }
 
@@ -70,6 +80,7 @@ function setup(sub: Record<string, unknown> = {}, persona: PersonaName = 'commis
       scorerTeamId: 'home',
       homeName: 'Bears',
       awayName: 'Tigers',
+      seasonId: 's-game',
     },
   });
   mocked.roster.mockReturnValue({
@@ -150,7 +161,8 @@ describe('SubstitutionsScreen', () => {
     expect(getByLabelText('Player going out Ann Ace, batting 1')).toBeTruthy();
     expect(getByLabelText('Player going out Bo Bat, batting 2')).toBeTruthy();
     expect(mocked.lineup).toHaveBeenCalledWith('g1', 'away');
-    expect(mocked.players).toHaveBeenCalledWith('away');
+    // The team's roster in the game's own season, never the current one by default.
+    expect(mocked.players).toHaveBeenCalledWith('away', 's-game');
 
     expect(getByLabelText('Player coming in Cy Player')).toBeTruthy();
     expect(getByLabelText('Player coming in Di Player')).toBeTruthy();
@@ -334,6 +346,48 @@ describe('SubstitutionsScreen', () => {
     expect(getByText('Could not load the teams. boom')).toBeTruthy();
     await fireEvent.press(getByLabelText('Try again'));
     expect(refetch).toHaveBeenCalled();
+  });
+});
+
+describe('SubstitutionsScreen candidates', () => {
+  it("offers only the team's active players of the game's season, never one playing for the other team in this game", async () => {
+    setup();
+    mocked.roster.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: {
+        players: new Map([
+          ['a-1', { name: 'Ann Ace', jersey: '7' }],
+          ['x-1', { name: 'Xav Moved', jersey: '3' }],
+        ]),
+        // Xav started this game for the home team and has since been transferred to the away team.
+        teamOf: new Map([
+          ['a-1', 'away'],
+          ['x-1', 'home'],
+        ]),
+        orderOf: new Map(),
+        positionOf: new Map([['a-1', 'SS']]),
+      },
+    });
+    mocked.players.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: [
+        rosterPlayer('a-1', 'Ann', '7'),
+        rosterPlayer('b-1', 'Cy', '21'),
+        rosterPlayer('x-1', 'Xav', '3'),
+        rosterPlayer('b-3', 'Ed', null, { active: false }),
+        rosterPlayer('b-4', 'Flo', null, { seasonId: 's-current' }),
+      ],
+    });
+    const { getByLabelText, queryByLabelText } = await render(<SubstitutionsScreen />);
+    await fireEvent.press(getByLabelText('Team Tigers (away)'));
+    await fireEvent.press(getByLabelText('Type Pinch hitter'));
+
+    expect(getByLabelText('Player coming in Cy Player')).toBeTruthy();
+    expect(queryByLabelText('Player coming in Xav Player')).toBeNull();
+    expect(queryByLabelText('Player coming in Ed Player')).toBeNull();
+    expect(queryByLabelText('Player coming in Flo Player')).toBeNull();
   });
 });
 

@@ -3,6 +3,7 @@ import {
   groupMembers,
   leagueRowActions,
   memberName,
+  sortRoles,
   teamRowActions,
   visibleMemberGroups,
   type Caller,
@@ -213,5 +214,24 @@ describe('teamRowActions', () => {
       roles: [],
       canRemove: true,
     });
+  });
+});
+
+describe('sortRoles', () => {
+  it('orders roles commissioner, league admin, manager, team admin, viewer', () => {
+    expect(sortRoles(['viewer', 'team_admin', 'manager', 'league_admin', 'commissioner'])).toEqual([
+      'commissioner',
+      'league_admin',
+      'manager',
+      'team_admin',
+      'viewer',
+    ]);
+    expect(sortRoles(['team_admin', 'viewer', 'manager'])).toEqual(['manager', 'team_admin', 'viewer']);
+  });
+
+  it('does not change its input', () => {
+    const roles = ['viewer', 'manager'];
+    sortRoles(roles);
+    expect(roles).toEqual(['viewer', 'manager']);
   });
 });

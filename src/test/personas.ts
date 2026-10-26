@@ -13,6 +13,8 @@ export const PERSONAS = {
   awayTeamAdmin: { role: null, teams: [{ id: 'away', name: 'Tigers', role: 'team_admin' }] },
   /** team_admin of the scorer team. */
   homeTeamAdmin: { role: null, teams: [{ id: 'home', name: 'Bears', role: 'team_admin' }] },
+  /** manager of the scorer team. */
+  homeManager: { role: null, teams: [{ id: 'home', name: 'Bears', role: 'manager' }] },
   /** manager of the team that does not score the game. */
   awayManager: { role: null, teams: [{ id: 'away', name: 'Tigers', role: 'manager' }] },
   leagueAdmin: { role: 'league_admin', teams: [] },

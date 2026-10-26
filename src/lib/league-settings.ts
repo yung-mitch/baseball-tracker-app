@@ -1,4 +1,7 @@
 /** Pure helpers for the Settings stack: labels, which sections to show, errors, validation. */
+import { EMAIL_PATTERN } from '@/lib/auth-validation';
+import { FriendlyError } from '@/lib/friendly-error';
+import { MAX_LEAGUE_NAME_LENGTH, UNKNOWN_TIMEZONE_MESSAGE } from '@/lib/league-onboarding';
 import type { LeagueMembership, LeagueRole, TeamRole } from '@/lib/memberships';
 import type { Permissions } from '@/lib/permissions';
 
@@ -25,19 +28,44 @@ export function membershipRoleSummary(league: LeagueMembership, isSuperAdmin: bo
   return isSuperAdmin ? 'Super admin' : 'Member';
 }
 
-export type SettingsSections = { members: boolean; invites: boolean; account: boolean };
+export type SettingsSections = {
+  league: boolean;
+  seasons: boolean;
+  rules: boolean;
+  members: boolean;
+  invites: boolean;
+  account: boolean;
+};
+
+/** No league is active: nothing league-specific to show. */
+export const NO_SETTINGS_SECTIONS: SettingsSections = {
+  league: false,
+  seasons: false,
+  rules: false,
+  members: false,
+  invites: false,
+  account: false,
+};
 
 /**
- * Members and Invites are for whoever can invite someone: league staff, or the manager of one of
- * the caller's teams (who sees and invites for that team only). Account is commissioner or super
- * admin only.
+ * League settings, Seasons and Rules are open to every member of the league: league staff
+ * (`canManageLeague`) edit them, everyone else sees them read-only. Members and Invites are for
+ * whoever can invite someone: league staff, or the manager of one of the caller's teams (who
+ * sees and invites for that team only). Account is commissioner or super admin only.
  */
 export function settingsSections(perms: Permissions, league: LeagueMembership): SettingsSections {
   const invitesForATeam = league.teams.some((t) =>
     perms.canInviteTo({ kind: 'team', teamId: t.id, role: 'team_admin' })
   );
   const staffOrManager = perms.canManageLeague || invitesForATeam;
-  return { members: staffOrManager, invites: staffOrManager, account: perms.canManageAccount };
+  return {
+    league: true,
+    seasons: true,
+    rules: true,
+    members: staffOrManager,
+    invites: staffOrManager,
+    account: perms.canManageAccount,
+  };
 }
 
 export const LAST_COMMISSIONER_MESSAGE = 'A league needs at least one commissioner';
@@ -46,14 +74,36 @@ export const NOT_FOUND_MESSAGE = 'That no longer exists. Refresh and try again.'
 
 type ErrorLike = { code?: unknown; message?: unknown } | null | undefined;
 
-/** Friendly text for an RPC / PostgREST error from the Settings screens. */
+/**
+ * Friendly text for an RPC / PostgREST error from the Settings screens: `55000` the last
+ * commissioner, `42501` not allowed, `P0002` gone. Any other error shows its message only when it
+ * is a `FriendlyError` (the hooks' own checks); everything else, a network failure (postgrest-js
+ * reports one as code `''`) or an unmapped database refusal included, gets `fallback`, so raw
+ * technical text never reaches a screen.
+ */
 export function adminErrorMessage(error: unknown, fallback: string): string {
   const e = error as ErrorLike;
   const code = e && typeof e.code === 'string' ? e.code : null;
   if (code === '55000') return LAST_COMMISSIONER_MESSAGE;
   if (code === '42501') return NOT_ALLOWED_MESSAGE;
   if (code === 'P0002') return NOT_FOUND_MESSAGE;
-  return e && typeof e.message === 'string' && e.message ? e.message : fallback;
+  return error instanceof FriendlyError && error.message ? error.message : fallback;
+}
+
+/**
+ * Friendly text for a failed League settings save. `leagues_settings_guard` refuses with 22023
+ * and server wording ("unknown timezone: …", "league name must be …"); `useUpdateLeague`'s own
+ * checks also use 22023 but are `FriendlyError`s, so their text is shown as it is.
+ */
+export function leagueSettingsErrorMessage(error: unknown): string {
+  const e = error as ErrorLike;
+  if (e && e.code === '22023' && typeof e.message === 'string') {
+    if (e.message.startsWith('unknown timezone')) return UNKNOWN_TIMEZONE_MESSAGE;
+    if (e.message.startsWith('league name')) {
+      return `League names must be 1 to ${MAX_LEAGUE_NAME_LENGTH} characters.`;
+    }
+  }
+  return adminErrorMessage(error, 'Could not save the league.');
 }
 
 export const MAX_DISPLAY_NAME_LENGTH = 60;
@@ -75,7 +125,6 @@ export type AccountValues = {
   notes: string | null;
 };
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** The league_accounts billing fields to save: trimmed, blanks as null. */
 export function normalizeAccountForm(

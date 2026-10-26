@@ -1,6 +1,8 @@
+import { FriendlyError } from '@/lib/friendly-error';
 import {
   adminErrorMessage,
   LAST_COMMISSIONER_MESSAGE,
+  leagueSettingsErrorMessage,
   membershipRoleSummary,
   normalizeAccountForm,
   NOT_ALLOWED_MESSAGE,
@@ -63,28 +65,54 @@ describe('membershipRoleSummary', () => {
 describe('settingsSections', () => {
   const sections = (league: LeagueMembership, superAdmin = false) =>
     settingsSections(computePermissions(league, superAdmin), league);
+  // League settings, Seasons and Rules are open to every member (read-only below staff).
+  const everyone = { league: true, seasons: true, rules: true };
 
   it('gives a commissioner and a super admin everything', () => {
-    expect(sections(membership('commissioner'))).toEqual({ members: true, invites: true, account: true });
-    expect(sections(membership(null), true)).toEqual({ members: true, invites: true, account: true });
+    expect(sections(membership('commissioner'))).toEqual({ ...everyone, members: true, invites: true, account: true });
+    expect(sections(membership(null), true)).toEqual({ ...everyone, members: true, invites: true, account: true });
   });
 
   it('gives a league admin members and invites but not the account', () => {
-    expect(sections(membership('league_admin'))).toEqual({ members: true, invites: true, account: false });
+    expect(sections(membership('league_admin'))).toEqual({ ...everyone, members: true, invites: true, account: false });
   });
 
   it('gives a team manager members and invites (their team)', () => {
     expect(sections(membership(null, [{ id: 't1', name: 'T', role: 'manager' }]))).toEqual({
+      ...everyone,
       members: true,
       invites: true,
       account: false,
     });
   });
 
-  it('gives team admins and viewers nothing', () => {
-    const none = { members: false, invites: false, account: false };
+  it('gives team admins and viewers only the read-only league, seasons and rules pages', () => {
+    const none = { ...everyone, members: false, invites: false, account: false };
     expect(sections(membership(null, [{ id: 't1', name: 'T', role: 'team_admin' }]))).toEqual(none);
     expect(sections(membership('viewer'))).toEqual(none);
+  });
+});
+
+describe('leagueSettingsErrorMessage', () => {
+  it('turns the database refusals of a league settings save into plain text', () => {
+    expect(leagueSettingsErrorMessage({ code: '22023', message: 'unknown timezone: Asia/Kolkatta' })).toMatch(
+      /^That timezone was not recognised/
+    );
+    expect(
+      leagueSettingsErrorMessage({ code: '22023', message: 'league name must be 1 to 100 characters' })
+    ).toBe('League names must be 1 to 100 characters.');
+  });
+
+  it("keeps the app's own checks and the shared settings wording", () => {
+    // useUpdateLeague's own check: a FriendlyError with 22023.
+    expect(
+      leagueSettingsErrorMessage(Object.assign(new FriendlyError('Enter a league name.'), { code: '22023' }))
+    ).toBe('Enter a league name.');
+    expect(leagueSettingsErrorMessage({ code: '22023', message: 'some other server text' })).toBe(
+      'Could not save the league.'
+    );
+    expect(leagueSettingsErrorMessage({ code: '42501', message: 'raw' })).toBe(NOT_ALLOWED_MESSAGE);
+    expect(leagueSettingsErrorMessage(null)).toBe('Could not save the league.');
   });
 });
 
@@ -96,11 +124,23 @@ describe('adminErrorMessage', () => {
     expect(adminErrorMessage({ code: 'P0002', message: 'x' }, 'fb')).toBe(NOT_FOUND_MESSAGE);
   });
 
-  it('passes other messages through, else the fallback', () => {
-    expect(adminErrorMessage(new Error('offline'), 'fb')).toBe('offline');
-    expect(adminErrorMessage({ code: '22023', message: 'bad' }, 'fb')).toBe('bad');
+  it('shows a FriendlyError as it is, with or without a code', () => {
+    expect(adminErrorMessage(new FriendlyError('Enter a league name.'), 'fb')).toBe('Enter a league name.');
+    expect(
+      adminErrorMessage(Object.assign(new FriendlyError('Enter a league name.'), { code: '22023' }), 'fb')
+    ).toBe('Enter a league name.');
+  });
+
+  it('never shows raw database or network text: everything else gets the fallback', () => {
+    // postgrest-js reports a network failure as code '' with the fetch error's text.
+    expect(adminErrorMessage({ code: '', message: 'TypeError: Network request failed' }, 'fb')).toBe('fb');
+    expect(adminErrorMessage(new Error('TypeError: Network request failed'), 'fb')).toBe('fb');
+    expect(adminErrorMessage({ code: '22023', message: 'bad' }, 'fb')).toBe('fb');
+    expect(adminErrorMessage({ code: '23505', message: 'duplicate key value violates unique constraint' }, 'fb')).toBe(
+      'fb'
+    );
     expect(adminErrorMessage(null, 'fb')).toBe('fb');
-    expect(adminErrorMessage({ message: '' }, 'fb')).toBe('fb');
+    expect(adminErrorMessage(new FriendlyError(''), 'fb')).toBe('fb');
   });
 });
 

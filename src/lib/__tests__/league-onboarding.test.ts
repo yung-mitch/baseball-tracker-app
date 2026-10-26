@@ -3,12 +3,82 @@ import {
   OTHER_TIMEZONE,
   TIMEZONE_CHOICES,
   createLeagueErrorMessage,
+  isKnownTimezone,
   normalizeInviteCode,
   parseRedeemResult,
   redeemErrorMessage,
   resolveTimezone,
+  timezoneLabel,
+  UNKNOWN_TIMEZONE_MESSAGE,
   validateLeagueName,
+  validateLeagueSettings,
 } from '@/lib/league-onboarding';
+
+describe('timezoneLabel', () => {
+  it('finds the chip of a listed zone, and Other for any other zone', () => {
+    expect(timezoneLabel('America/Chicago')).toBe('Central');
+    expect(timezoneLabel('Europe/London')).toBe(OTHER_TIMEZONE);
+  });
+});
+
+describe('isKnownTimezone', () => {
+  it('accepts IANA zone names and refuses anything else', () => {
+    expect(isKnownTimezone('America/Chicago')).toBe(true);
+    expect(isKnownTimezone('Europe/London')).toBe(true);
+    expect(isKnownTimezone('America/Chicgo')).toBe(false);
+    expect(isKnownTimezone('')).toBe(false);
+  });
+
+  it('refuses case variants and offsets', () => {
+    // Intl resolves all of these, but Postgres refuses them or (for "+05:00") reads the
+    // offset with the opposite sign.
+    expect(isKnownTimezone('america/chicago')).toBe(false);
+    expect(isKnownTimezone('EUROPE/LONDON')).toBe(false);
+    expect(isKnownTimezone('+05:00')).toBe(false);
+    expect(isKnownTimezone('-0300')).toBe(false);
+    expect(isKnownTimezone(' America/Chicago')).toBe(false);
+  });
+
+  it('accepts current IANA names that Intl reports under an older alias', () => {
+    // Intl resolves these to Asia/Calcutta, Europe/Kiev, Asia/Saigon, America/Godthab and UTC;
+    // pg_timezone_names has the names as written.
+    for (const zone of ['Asia/Kolkata', 'Europe/Kyiv', 'Asia/Ho_Chi_Minh', 'America/Nuuk', 'Etc/UTC']) {
+      expect(isKnownTimezone(zone)).toBe(true);
+    }
+  });
+});
+
+describe('validateLeagueSettings', () => {
+  it('passes a valid name and zone', () => {
+    expect(validateLeagueSettings({ name: ' Sunday League ', timezone: 'America/Denver' })).toBeNull();
+    expect(validateLeagueSettings({ name: 'Mumbai League', timezone: 'Asia/Kolkata' })).toBeNull();
+  });
+
+  it('does not re-check a zone that has not changed', () => {
+    // A legacy league whose saved zone the app would refuse can still be renamed.
+    expect(
+      validateLeagueSettings({ name: 'Renamed', timezone: 'Legacy/Zone' }, 'Legacy/Zone')
+    ).toBeNull();
+    expect(
+      validateLeagueSettings({ name: 'Renamed', timezone: '+05:00' }, 'America/Chicago')
+    ).toBe(UNKNOWN_TIMEZONE_MESSAGE);
+    // The name is always checked.
+    expect(validateLeagueSettings({ name: ' ', timezone: 'Legacy/Zone' }, 'Legacy/Zone')).toBe(
+      'Enter a league name.'
+    );
+  });
+
+  it('checks the name first, then the zone', () => {
+    expect(validateLeagueSettings({ name: '  ', timezone: '+05:00' })).toBe('Enter a league name.');
+    expect(validateLeagueSettings({ name: 'x'.repeat(101), timezone: 'America/Denver' })).toBe(
+      'League names can be at most 100 characters.'
+    );
+    expect(validateLeagueSettings({ name: 'Sunday', timezone: '+05:00' })).toBe(UNKNOWN_TIMEZONE_MESSAGE);
+    expect(validateLeagueSettings({ name: 'Sunday', timezone: 'europe/london' })).toBe(
+      UNKNOWN_TIMEZONE_MESSAGE
+    );
+  });
+});
 
 describe('timezone choices', () => {
   it('defaults to America/New_York and lists US zones plus Other', () => {

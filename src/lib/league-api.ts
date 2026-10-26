@@ -1,9 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useSession } from '@/lib/auth';
+import { FriendlyError } from '@/lib/friendly-error';
 import type { InviteRow } from '@/lib/invites';
 import { useLeague } from '@/lib/league-context';
-import { parseRedeemResult, type RedeemResult } from '@/lib/league-onboarding';
+import {
+  parseRedeemResult,
+  validateLeagueSettings,
+  type RedeemResult,
+} from '@/lib/league-onboarding';
 import type { AccountValues } from '@/lib/league-settings';
 import type { LeagueMember, LeagueRole, TeamRole } from '@/lib/memberships';
 import { NO_LEAGUE_MESSAGE } from '@/lib/season';
@@ -28,13 +33,15 @@ export async function redeemInvite(code: string): Promise<RedeemResult> {
 }
 
 // ---------------------------------------------------------------------------
-// Settings: profile, members, invites, account.
+// Settings: profile, members, invites, account, league details.
 // League data is keyed `[kind, leagueId]`, so switching league drops it (league-context).
 // ---------------------------------------------------------------------------
 
 export const membersKey = (leagueId: string) => ['members', leagueId] as const;
 export const invitesKey = (leagueId: string) => ['invites', leagueId] as const;
 export const accountKey = (leagueId: string) => ['account', leagueId] as const;
+/** The league row itself: name and time zone. */
+export const leagueKey = (leagueId: string) => ['league', leagueId] as const;
 /** The signed-in user's own profile; not league data. */
 export const profileKey = (userId: string) => ['profile', userId] as const;
 
@@ -43,7 +50,7 @@ function useActiveLeagueId(): string | null {
 }
 
 function requireLeague(leagueId: string | null): string {
-  if (!leagueId) throw new Error(NO_LEAGUE_MESSAGE);
+  if (!leagueId) throw new FriendlyError(NO_LEAGUE_MESSAGE);
   return leagueId;
 }
 
@@ -219,6 +226,68 @@ export function useRevokeInvite() {
     },
     // Also after a failure: a refused invite change usually means the list was stale.
     onSettled: () => queryClient.invalidateQueries({ queryKey: invitesKey(leagueId ?? '') }),
+  });
+}
+
+export type LeagueDetails = { id: string; name: string; timezone: string };
+
+/**
+ * The active league's own row: its name and time zone (which `my_memberships` does not
+ * carry). Idle while there is no active league.
+ */
+export function useLeagueDetails() {
+  const leagueId = useActiveLeagueId();
+  return useQuery({
+    queryKey: leagueKey(leagueId ?? ''),
+    enabled: leagueId !== null,
+    queryFn: async (): Promise<LeagueDetails> => {
+      const { data, error } = await supabase
+        .from('leagues')
+        .select('id, name, timezone')
+        .eq('id', leagueId ?? '')
+        .maybeSingle();
+      if (error) throw error;
+      // RLS hides the row from someone who is no longer a member.
+      if (!data) throw Object.assign(new Error('Could not load the league.'), { code: 'P0002' });
+      return data;
+    },
+  });
+}
+
+/**
+ * Renames the active league and sets its time zone (league staff; RLS `leagues_update`).
+ * Refuses an invalid name, or a changed zone that is invalid (22023, with `validateLeagueSettings`'
+ * text), before writing; the saved zone is read from the cached league row. `leagues_settings_guard`
+ * checks the same on the server. Afterwards the league row and the memberships (league card,
+ * switcher) are refetched.
+ */
+export function useUpdateLeague() {
+  const queryClient = useQueryClient();
+  const leagueId = useActiveLeagueId();
+  const { refresh } = useLeague();
+  return useMutation({
+    mutationFn: async ({ name, timezone }: { name: string; timezone: string }) => {
+      const saved = queryClient.getQueryData<LeagueDetails>(leagueKey(leagueId ?? ''));
+      const invalid = validateLeagueSettings({ name, timezone }, saved?.timezone ?? null);
+      if (invalid) throw Object.assign(new FriendlyError(invalid), { code: '22023' });
+      const { data, error } = await supabase
+        .from('leagues')
+        .update({ name: name.trim(), timezone })
+        .eq('id', requireLeague(leagueId))
+        .select('id');
+      if (error) throw error;
+      // RLS hides the row from non-staff, so the update matches nothing.
+      if (!data || data.length === 0) {
+        throw Object.assign(new Error('Not allowed to edit this league.'), { code: '42501' });
+      }
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: leagueKey(leagueId ?? '') }),
+        // The save worked; a failed memberships refetch shows up as the memberships error.
+        refresh().catch(() => undefined),
+      ]);
+    },
   });
 }
 

@@ -14,6 +14,11 @@ function game(id: string, status: string, scheduledAt: string | null, createdAt 
     scorerTeamId: 'h',
     homeName: 'Home',
     awayName: 'Away',
+    homeTeam: { name: 'Home', abbreviation: null, primaryColor: null, secondaryColor: null },
+    awayTeam: { name: 'Away', abbreviation: null, primaryColor: null, secondaryColor: null },
+    venue: null,
+    forfeitWinnerTeamId: null,
+    seasonId: 's1',
   };
 }
 

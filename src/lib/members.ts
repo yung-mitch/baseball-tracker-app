@@ -39,6 +39,17 @@ export type RowActions<R extends string> = {
   canRemove: boolean;
 };
 
+const ROLE_ORDER = ['commissioner', 'league_admin', 'manager', 'team_admin', 'viewer'];
+
+/** Roles in the order the chips show them (commissioner, league admin, manager, team admin, viewer). */
+export function sortRoles<R extends string>(roles: readonly R[]): R[] {
+  const rank = (r: string) => {
+    const i = ROLE_ORDER.indexOf(r);
+    return i === -1 ? ROLE_ORDER.length : i;
+  };
+  return [...roles].sort((a, b) => rank(a) - rank(b));
+}
+
 export function memberName(member: LeagueMember): string {
   return member.display_name || member.email || 'Unnamed member';
 }

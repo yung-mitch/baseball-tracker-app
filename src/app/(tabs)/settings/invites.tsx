@@ -1,8 +1,9 @@
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
-import { ScrollView, Share, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, Share, StyleSheet, View } from 'react-native';
 
-import { Card, NoAccess, Pill, PillRow, SectionTitle } from '@/components/league/settings-ui';
+import { Card, Pill, PillRow, SectionTitle } from '@/components/league/settings-ui';
+import { NoAccess } from '@/components/role-ui';
 import { ThemedText } from '@/components/themed-text';
 import {
   ChipGroup,
@@ -24,6 +25,7 @@ import {
   INVITE_EXPIRY_DAYS,
   inviteExpiryText,
   inviteScopeChoices,
+  inviteScopeKey,
   inviteScopeLabel,
   inviteShareMessage,
   inviteStatus,
@@ -40,6 +42,7 @@ import { usePermissions } from '@/lib/permissions';
 import { useTeams } from '@/lib/roster-api';
 
 const dayLabel = (d: number) => `${d} ${d === 1 ? 'day' : 'days'}`;
+export const COPY_FAILED_TEXT = "Couldn't copy. Long-press the code to select it.";
 const EXPIRY_LABELS = INVITE_EXPIRY_DAYS.map(dayLabel);
 
 export default function InvitesScreen() {
@@ -55,7 +58,7 @@ export default function InvitesScreen() {
   const [now] = useState(() => new Date());
 
   const [formOpen, setFormOpen] = useState(false);
-  const [scopeLabel, setScopeLabel] = useState<string | null>(null);
+  const [scopeKey, setScopeKey] = useState<string | null>(null);
   const [chosenRole, setChosenRole] = useState<string | null>(null);
   const [maxUses, setMaxUses] = useState('1');
   const [expiry, setExpiry] = useState<string | null>(dayLabel(DEFAULT_EXPIRY_DAYS));
@@ -63,16 +66,25 @@ export default function InvitesScreen() {
   const [created, setCreated] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
 
   if (!activeLeague || !userId || !settingsSections(perms, activeLeague).invites) {
-    return <NoAccess message="Only league staff and team managers can manage invites." />;
+    return (
+      <NoAccess
+        title="You can't manage invites"
+        body="Only league staff and team managers can manage invites."
+        backLabel="Back to settings"
+        fallbackHref="/settings"
+      />
+    );
   }
 
   const caller: Caller = { userId, isSuperAdmin, league: activeLeague };
   const leagueName = activeLeague.name;
   // Until the league's teams load, a manager can still pick their own teams.
   const scopes = inviteScopeChoices(perms, teams.data ?? activeLeague.teams);
-  const scope = scopes.find((s) => s.label === scopeLabel) ?? scopes[0] ?? null;
+  // Teams can share a name, so the choice is matched by kind and team id, never by label.
+  const scope = scopes.find((s) => inviteScopeKey(s) === scopeKey) ?? scopes[0] ?? null;
   const roles = scope ? issuableRoles(perms, scope) : [];
   const roleLabels = roles.map((r) => roleLabel(r));
   const role = chosenRole === null ? undefined : roles[roleLabels.indexOf(chosenRole)];
@@ -102,6 +114,7 @@ export default function InvitesScreen() {
       });
       setCreated(invite.code);
       setCopied(false);
+      setCopyError(null);
       setShareError(null);
       setFormOpen(false);
       setChosenRole(null);
@@ -112,8 +125,14 @@ export default function InvitesScreen() {
   }
 
   async function onCopy(code: string) {
-    await Clipboard.setStringAsync(code);
-    setCopied(true);
+    setCopyError(null);
+    try {
+      await Clipboard.setStringAsync(code);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+      setCopyError(COPY_FAILED_TEXT);
+    }
   }
 
   async function onShare(code: string) {
@@ -186,89 +205,96 @@ export default function InvitesScreen() {
   }
 
   return (
-    <ScrollView
-      style={{ backgroundColor: theme.background }}
-      contentInsetAdjustmentBehavior="automatic"
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={styles.content}>
-      {created ? (
-        <Card>
-          <ThemedText type="smallBold">New invite code</ThemedText>
-          <ThemedText style={styles.bigCode} selectable accessibilityLabel={`Invite code ${created}`}>
-            {created}
-          </ThemedText>
-          <View style={styles.buttons}>
-            <View style={styles.flex}>
-              <SecondaryButton label={copied ? 'Copied' : 'Copy'} onPress={() => void onCopy(created)} />
+    <KeyboardAvoidingView
+      style={[styles.flex, { backgroundColor: theme.background }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView
+        style={styles.flex}
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={styles.content}>
+        {created ? (
+          <Card>
+            <ThemedText type="smallBold">New invite code</ThemedText>
+            <ThemedText style={styles.bigCode} selectable accessibilityLabel={`Invite code ${created}`}>
+              {created}
+            </ThemedText>
+            <View style={styles.buttons}>
+              <View style={styles.flex}>
+                <SecondaryButton label={copied ? 'Copied' : 'Copy'} onPress={() => void onCopy(created)} />
+              </View>
+              <View style={styles.flex}>
+                <SecondaryButton label="Share" onPress={() => void onShare(created)} />
+              </View>
             </View>
-            <View style={styles.flex}>
-              <SecondaryButton label="Share" onPress={() => void onShare(created)} />
-            </View>
-          </View>
-          {shareError ? <ErrorText>{shareError}</ErrorText> : null}
-          <SecondaryButton label="Done" onPress={() => setCreated(null)} />
-        </Card>
-      ) : null}
+            {copyError ? <ErrorText>{copyError}</ErrorText> : null}
+            {shareError ? <ErrorText>{shareError}</ErrorText> : null}
+            <SecondaryButton label="Done" onPress={() => setCreated(null)} />
+          </Card>
+        ) : null}
 
-      {formOpen ? (
-        <Card>
-          <ThemedText type="subtitle">New invite</ThemedText>
-          <ChipGroup
-            label="Scope"
-            options={scopes.map((s) => s.label)}
-            value={scope?.label ?? null}
-            allowClear={false}
-            onChange={(label) => {
-              setScopeLabel(label);
+        {formOpen ? (
+          <Card>
+            <ThemedText type="subtitle">New invite</ThemedText>
+            <ChipGroup
+              label="Scope"
+              options={scopes.map(inviteScopeKey)}
+              formatLabel={(key) => scopes.find((s) => inviteScopeKey(s) === key)?.label ?? key}
+              value={scope ? inviteScopeKey(scope) : null}
+              allowClear={false}
+              onChange={(key) => {
+                setScopeKey(key);
+                setFormError(null);
+              }}
+            />
+            {teams.isError ? <ErrorText>Could not load the teams.</ErrorText> : null}
+            <ChipGroup
+              label="Role"
+              options={roleLabels}
+              value={role ? roleLabel(role) : null}
+              allowClear={false}
+              onChange={setChosenRole}
+            />
+            <TextField
+              label="Max uses"
+              value={maxUses}
+              onChangeText={setMaxUses}
+              keyboardType="number-pad"
+              maxLength={3}
+            />
+            <ChipGroup
+              label="Expires in"
+              options={EXPIRY_LABELS}
+              value={expiry}
+              allowClear={false}
+              onChange={setExpiry}
+            />
+            {formError ? <ErrorText>{formError}</ErrorText> : null}
+            <PrimaryButton
+              label="Create invite"
+              loading={createInvite.isPending}
+              onPress={() => void onCreate()}
+            />
+            <SecondaryButton label="Cancel" onPress={() => setFormOpen(false)} />
+          </Card>
+        ) : (
+          <PrimaryButton
+            label="New invite"
+            onPress={() => {
+              setFormOpen(true);
               setFormError(null);
             }}
           />
-          {teams.isError ? <ErrorText>Could not load the teams.</ErrorText> : null}
-          <ChipGroup
-            label="Role"
-            options={roleLabels}
-            value={role ? roleLabel(role) : null}
-            allowClear={false}
-            onChange={setChosenRole}
-          />
-          <TextField
-            label="Max uses"
-            value={maxUses}
-            onChangeText={setMaxUses}
-            keyboardType="number-pad"
-            maxLength={3}
-          />
-          <ChipGroup
-            label="Expires in"
-            options={EXPIRY_LABELS}
-            value={expiry}
-            allowClear={false}
-            onChange={setExpiry}
-          />
-          {formError ? <ErrorText>{formError}</ErrorText> : null}
-          <PrimaryButton
-            label="Create invite"
-            loading={createInvite.isPending}
-            onPress={() => void onCreate()}
-          />
-          <SecondaryButton label="Cancel" onPress={() => setFormOpen(false)} />
-        </Card>
-      ) : (
-        <PrimaryButton
-          label="New invite"
-          onPress={() => {
-            setFormOpen(true);
-            setFormError(null);
-          }}
-        />
-      )}
+        )}
 
-      {revokeInvite.isError ? (
-        <ErrorText>{adminErrorMessage(revokeInvite.error, 'Could not revoke the invite.')}</ErrorText>
-      ) : null}
-      <SectionTitle>Invites</SectionTitle>
-      {list}
-    </ScrollView>
+        {revokeInvite.isError ? (
+          <ErrorText>{adminErrorMessage(revokeInvite.error, 'Could not revoke the invite.')}</ErrorText>
+        ) : null}
+        <SectionTitle>Invites</SectionTitle>
+        {list}
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 

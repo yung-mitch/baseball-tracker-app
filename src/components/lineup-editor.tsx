@@ -1,5 +1,5 @@
 import { useRouter, type Href } from 'expo-router';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { NoAccess } from '@/components/role-ui';
@@ -17,9 +17,11 @@ import {
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { MIN_LINEUP_SLOTS, validateDraft, type DraftSlot } from '@/lib/lineup';
+import { lineupCandidates } from '@/lib/lineup-candidates';
 import { useNewGame, type Side } from '@/lib/new-game-store';
 import { usePermissions } from '@/lib/permissions';
 import { POSITIONS, usePlayers, useTeams, type RosterPlayer } from '@/lib/roster-api';
+import { NO_SEASON_MESSAGE, useCurrentSeason } from '@/lib/season';
 
 export function playerLabel(p: RosterPlayer): string {
   const name = `${p.firstName} ${p.lastName}`;
@@ -30,7 +32,10 @@ function isPosition(value: string | null): value is (typeof POSITIONS)[number] {
   return POSITIONS.some((p) => p === value);
 }
 
-/** One side's batting order builder: numbered slots, each with a roster player and a position. */
+/**
+ * The new-game flow's lineup step for one side: the gate, the team's roster in the current
+ * season (the season an ad-hoc game goes in), and Next. The slots themselves are `LineupBuilder`.
+ */
 export function LineupEditor({ side, nextHref }: { side: Side; nextHref: Href }) {
   const router = useRouter();
   const { homeTeamId, awayTeamId } = useNewGame();
@@ -64,7 +69,7 @@ export function LineupEditor({ side, nextHref }: { side: Side; nextHref: Href })
     );
   }
   return (
-    <LineupBuilder
+    <NewGameLineup
       side={side}
       teamId={teamId}
       nextHref={nextHref}
@@ -73,7 +78,7 @@ export function LineupEditor({ side, nextHref }: { side: Side; nextHref: Href })
   );
 }
 
-function LineupBuilder({
+function NewGameLineup({
   side,
   teamId,
   nextHref,
@@ -85,34 +90,96 @@ function LineupBuilder({
   canAddPlayer: boolean;
 }) {
   const router = useRouter();
-  const theme = useTheme();
   const store = useNewGame();
   const lineup = side === 'home' ? store.homeLineup : store.awayLineup;
-  const [activeIndex, setActiveIndex] = useState<number | null>(0);
 
   const teams = useTeams();
-  const players = usePlayers(teamId);
+  const season = useCurrentSeason();
+  const seasonId = season.data?.id ?? null;
+  // An ad-hoc game goes in the current season, so its lineups pick from that season's roster;
+  // the confirm step and `useStartGame` check the season has not changed since.
+  const players = usePlayers(teamId, seasonId ?? undefined);
 
+  if (season.isPending) return <LoadingState />;
+  if (season.isError) {
+    return (
+      <ListError message="Could not load the current season." onRetry={() => void season.refetch()} />
+    );
+  }
+  if (!seasonId) {
+    return <EmptyState title="No current season" body={NO_SEASON_MESSAGE} />;
+  }
   if (players.isPending) return <LoadingState />;
   if (players.isError) {
-    return <ListError message={players.error.message} onRetry={() => void players.refetch()} />;
+    return <ListError message="Could not load the roster." onRetry={() => void players.refetch()} />;
   }
 
-  const roster = players.data;
+  const candidates = lineupCandidates(players.data, seasonId);
   const teamName = teams.data?.find((t) => t.id === teamId)?.name ?? 'Team';
   const sideLabel = side === 'home' ? 'Home' : 'Away';
-  const byId = new Map(roster.map((p) => [p.playerId, p]));
   const { errors } = validateDraft(lineup);
 
-  const update = (next: DraftSlot[]) => store.setLineup(side, next);
+  const addPlayer = () =>
+    router.push({ pathname: '/new-game/new-player', params: { teamId } } as unknown as Href);
+
+  return (
+    <FormScreen>
+      <View style={styles.heading}>
+        <ThemedText type="subtitle">{teamName}</ThemedText>
+        <ThemedText themeColor="textSecondary">{sideLabel} batting order</ThemedText>
+      </View>
+
+      {candidates.length === 0 ? (
+        <ThemedText themeColor="textSecondary">
+          {canAddPlayer
+            ? 'This team has no players yet. Add one to start the lineup.'
+            : 'This team has no players yet. Ask a league admin or the team manager to add some.'}
+        </ThemedText>
+      ) : null}
+
+      <LineupBuilder
+        candidates={candidates}
+        value={lineup}
+        onChange={(next) => store.setLineup(side, next)}
+        extraActions={canAddPlayer ? <PrimaryButton label="Add player" onPress={addPlayer} /> : null}
+      />
+      <PrimaryButton label="Next" disabled={errors.length > 0} onPress={() => router.push(nextHref)} />
+    </FormScreen>
+  );
+}
+
+/**
+ * A batting order builder, with no data of its own: numbered slots, each a player from
+ * `candidates` and a position, plus adding and removing slots and the lineup's problems
+ * (`validateDraft`). Used by the new-game flow and by a scheduled game's lineup screen, each of
+ * which passes the candidates of the game's own season (`lineupCandidates`). `extraActions` sit
+ * in the same row as Add slot and Remove last slot (the new-game flow's Add player).
+ */
+export function LineupBuilder({
+  candidates,
+  value,
+  onChange,
+  extraActions,
+}: {
+  candidates: readonly RosterPlayer[];
+  value: DraftSlot[];
+  onChange: (next: DraftSlot[]) => void;
+  extraActions?: ReactNode;
+}) {
+  const theme = useTheme();
+  const [activeIndex, setActiveIndex] = useState<number | null>(0);
+
+  const byId = new Map(candidates.map((p) => [p.playerId, p]));
+  const { errors } = validateDraft(value);
+
   const patch = (index: number, change: Partial<DraftSlot>) =>
-    update(lineup.map((slot, i) => (i === index ? { ...slot, ...change } : slot)));
+    onChange(value.map((slot, i) => (i === index ? { ...slot, ...change } : slot)));
 
   const usedElsewhere = (index: number) =>
-    new Set(lineup.flatMap((s, i) => (i !== index && s.player_id ? [s.player_id] : [])));
+    new Set(value.flatMap((s, i) => (i !== index && s.player_id ? [s.player_id] : [])));
 
   const choosePlayer = (index: number, player: RosterPlayer) => {
-    const slot = lineup[index];
+    const slot = value[index];
     if (slot.player_id === player.playerId) {
       patch(index, { player_id: null });
       return;
@@ -127,40 +194,24 @@ function LineupBuilder({
   };
 
   const addSlot = () => {
-    update([...lineup, { player_id: null, fielding_position: null }]);
-    setActiveIndex(lineup.length);
+    onChange([...value, { player_id: null, fielding_position: null }]);
+    setActiveIndex(value.length);
   };
   const removeLastSlot = () => {
-    update(lineup.slice(0, -1));
-    setActiveIndex((current) => (current !== null && current >= lineup.length - 1 ? null : current));
+    onChange(value.slice(0, -1));
+    setActiveIndex((current) => (current !== null && current >= value.length - 1 ? null : current));
   };
 
-  const addPlayer = () =>
-    router.push({ pathname: '/new-game/new-player', params: { teamId } } as unknown as Href);
-
   return (
-    <FormScreen>
-      <View style={styles.heading}>
-        <ThemedText type="subtitle">{teamName}</ThemedText>
-        <ThemedText themeColor="textSecondary">{sideLabel} batting order</ThemedText>
-      </View>
-
-      {roster.length === 0 ? (
-        <ThemedText themeColor="textSecondary">
-          {canAddPlayer
-            ? 'This team has no players yet. Add one to start the lineup.'
-            : 'This team has no players yet. Ask a league admin or the team manager to add some.'}
-        </ThemedText>
-      ) : null}
-
-      {lineup.map((slot, index) => {
+    <>
+      {value.map((slot, index) => {
         const player = slot.player_id ? byId.get(slot.player_id) : undefined;
         const open = activeIndex === index;
         const summary = player
           ? `${index + 1}. ${player.firstName} ${player.lastName} · ${slot.fielding_position ?? 'position needed'}`
           : `${index + 1}. Choose a player`;
         const taken = usedElsewhere(index);
-        const available = roster.filter((p) => !taken.has(p.playerId));
+        const available = candidates.filter((p) => !taken.has(p.playerId));
 
         return (
           <View key={index} style={[styles.slot, { backgroundColor: theme.backgroundElement }]}>
@@ -227,10 +278,10 @@ function LineupBuilder({
         <PrimaryButton label="Add slot" onPress={addSlot} />
         <PrimaryButton
           label="Remove last slot"
-          disabled={lineup.length <= MIN_LINEUP_SLOTS}
+          disabled={value.length <= MIN_LINEUP_SLOTS}
           onPress={removeLastSlot}
         />
-        {canAddPlayer ? <PrimaryButton label="Add player" onPress={addPlayer} /> : null}
+        {extraActions}
       </View>
 
       {errors.length > 0 ? (
@@ -240,9 +291,7 @@ function LineupBuilder({
           ))}
         </View>
       ) : null}
-
-      <PrimaryButton label="Next" disabled={errors.length > 0} onPress={() => router.push(nextHref)} />
-    </FormScreen>
+    </>
   );
 }
 

@@ -450,9 +450,9 @@ select lives_ok($$insert into public.roster_entries (team_id, season_id, player_
 select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
                   values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 15, '06e00000-0000-0000-0000-000000000012', 'EH')$$,
   'm1: inserts a T1 lineup slot');
-select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+select throws_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
                   values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 15, '06e00000-0000-0000-0000-000000000022', 'EH')$$,
-  'm1: inserts a T2 lineup slot (scorer team edits both lineups)');
+  '42501', null, 'm1: cannot insert a T2 lineup slot (each team edits only its own lineup, since 20261025000900)');
 select lives_ok($$select public.record_pitch('06f00000-0000-0000-0000-000000000001', 'foul')$$,
   'm1: record_pitch');
 -- extras
@@ -506,9 +506,9 @@ select throws_ok($$insert into public.roster_entries (team_id, season_id, player
 select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
                   values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 16, '06e00000-0000-0000-0000-000000000012', 'EH')$$,
   'ta1: inserts a T1 lineup slot');
-select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+select throws_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
                   values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 16, '06e00000-0000-0000-0000-000000000022', 'EH')$$,
-  'ta1: inserts a T2 lineup slot (scorer team edits both lineups)');
+  '42501', null, 'ta1: cannot insert a T2 lineup slot (each team edits only its own lineup, since 20261025000900)');
 select lives_ok($$select public.record_pitch('06f00000-0000-0000-0000-000000000001', 'foul')$$,
   'ta1: record_pitch');
 -- extras

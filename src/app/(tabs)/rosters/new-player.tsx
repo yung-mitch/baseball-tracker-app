@@ -5,16 +5,26 @@ import { NoAccess } from '@/components/role-ui';
 import { ChipGroup, ErrorText, FormScreen, HeaderButton, TextField } from '@/components/ui';
 import { usePermissions } from '@/lib/permissions';
 import {
+  BATS,
+  PlayerNotRosteredError,
+  MAX_JERSEY_DIGITS,
   POSITIONS,
-  useCreatePlayer,
+  rosterErrorMessage,
+  THROWS,
+  validatePlayerInput,
+  validateRosterEntry,
   type Bats,
   type Position,
   type Throws,
-} from '@/lib/roster-api';
+} from '@/lib/roster';
+import { useCreatePlayer } from '@/lib/roster-api';
 
-const BATS: readonly Bats[] = ['L', 'R', 'S'];
-const THROWS: readonly Throws[] = ['L', 'R'];
-
+/**
+ * Creates a player in the league and puts them on this team's current-season roster
+ * (`useCreatePlayer`). A player who was created but could not be rostered is reported as such,
+ * with the way to roster them, rather than as nothing saved; Save then stays off, because saving
+ * again would create the same player twice. (The new-game flow reuses this screen.)
+ */
 function NewPlayerForm({ teamId }: { teamId: string }) {
   const router = useRouter();
   const createPlayer = useCreatePlayer();
@@ -26,17 +36,19 @@ function NewPlayerForm({ teamId }: { teamId: string }) {
   const [throws, setThrows] = useState<Throws | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // The player exists but is not on the roster (PlayerNotRosteredError): never save again.
+  const [halfSaved, setHalfSaved] = useState(false);
   const inFlight = useRef(false);
+  const locked = createPlayer.isPending || halfSaved;
 
-  const firstNameError = firstName.trim() ? null : 'Enter a first name.';
-  const lastNameError = lastName.trim() ? null : 'Enter a last name.';
-  const jerseyError = /^\d{0,3}$/.test(jerseyNumber.trim()) ? null : 'Use up to 3 digits.';
+  const playerErrors = validatePlayerInput({ firstName, lastName }).errors ?? {};
+  const entryErrors = validateRosterEntry({ jerseyNumber }).errors ?? {};
 
   async function save() {
-    if (inFlight.current) return;
+    if (inFlight.current || halfSaved) return;
     setSubmitted(true);
     setSaveError(null);
-    if (firstNameError || lastNameError || jerseyError) return;
+    if (Object.keys(playerErrors).length > 0 || Object.keys(entryErrors).length > 0) return;
 
     inFlight.current = true;
     try {
@@ -51,7 +63,8 @@ function NewPlayerForm({ teamId }: { teamId: string }) {
       });
       router.back();
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : 'Could not save the player.');
+      if (e instanceof PlayerNotRosteredError) setHalfSaved(true);
+      setSaveError(rosterErrorMessage(e, 'Could not save the player.'));
     } finally {
       inFlight.current = false;
     }
@@ -61,9 +74,9 @@ function NewPlayerForm({ teamId }: { teamId: string }) {
     <FormScreen>
       <Stack.Screen
         options={{
-          headerLeft: () => <HeaderButton label="Cancel" onPress={() => router.back()} />,
+          headerLeft: () => <HeaderButton label={halfSaved ? "Close" : "Cancel"} onPress={() => router.back()} />,
           headerRight: () => (
-            <HeaderButton label="Save" bold disabled={createPlayer.isPending} onPress={() => void save()} />
+            <HeaderButton label="Save" bold disabled={locked} onPress={() => void save()} />
           ),
         }}
       />
@@ -71,29 +84,29 @@ function NewPlayerForm({ teamId }: { teamId: string }) {
         label="First name"
         value={firstName}
         onChangeText={setFirstName}
-        error={submitted ? firstNameError : null}
+        error={submitted ? playerErrors.firstName : null}
         autoCapitalize="words"
         autoFocus
         returnKeyType="next"
-        editable={!createPlayer.isPending}
+        editable={!locked}
       />
       <TextField
         label="Last name"
         value={lastName}
         onChangeText={setLastName}
-        error={submitted ? lastNameError : null}
+        error={submitted ? playerErrors.lastName : null}
         autoCapitalize="words"
         returnKeyType="next"
-        editable={!createPlayer.isPending}
+        editable={!locked}
       />
       <TextField
         label="Jersey number (optional)"
         value={jerseyNumber}
         onChangeText={setJerseyNumber}
-        error={submitted ? jerseyError : null}
+        error={submitted ? entryErrors.jerseyNumber : null}
         keyboardType="number-pad"
-        maxLength={3}
-        editable={!createPlayer.isPending}
+        maxLength={MAX_JERSEY_DIGITS}
+        editable={!locked}
       />
       <ChipGroup label="Position" options={POSITIONS} value={position} onChange={setPosition} />
       <ChipGroup label="Bats" options={BATS} value={bats} onChange={setBats} />

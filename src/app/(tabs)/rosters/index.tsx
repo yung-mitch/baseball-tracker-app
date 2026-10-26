@@ -1,6 +1,7 @@
 import { Stack, useRouter } from 'expo-router';
-import { FlatList, Pressable, StyleSheet } from 'react-native';
+import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 
+import { TeamBadge } from '@/components/TeamBadge';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { EmptyState, HeaderButton, ListError, LoadingState, MIN_TOUCH } from '@/components/ui';
@@ -56,12 +57,15 @@ export default function RostersScreen() {
               { backgroundColor: theme.backgroundElement },
               pressed && styles.pressed,
             ]}>
-            <ThemedText style={styles.name}>{item.name}</ThemedText>
-            {item.shortName ? (
-              <ThemedText type="small" themeColor="textSecondary">
-                {item.shortName}
-              </ThemedText>
-            ) : null}
+            <TeamBadge team={item} />
+            <View style={styles.text}>
+              <ThemedText style={styles.name}>{item.name}</ThemedText>
+              {item.shortName ? (
+                <ThemedText type="small" themeColor="textSecondary">
+                  {item.shortName}
+                </ThemedText>
+              ) : null}
+            </View>
           </Pressable>
         )}
       />
@@ -72,6 +76,10 @@ export default function RostersScreen() {
     <ThemedView style={styles.flex}>
       <Stack.Screen
         options={{
+          // The league's player directory is open to every member.
+          headerLeft: () => (
+            <HeaderButton label="Players" accessibilityLabel="All players" onPress={() => router.push('/rosters/players')} />
+          ),
           headerRight: canManageLeague
             ? () => <HeaderButton label="+" accessibilityLabel="New team" onPress={newTeam} />
             : () => null,
@@ -95,9 +103,11 @@ const styles = StyleSheet.create({
     minHeight: MIN_TOUCH,
     borderRadius: Spacing.two,
     padding: Spacing.three,
-    gap: Spacing.one,
-    justifyContent: 'center',
+    gap: Spacing.three,
+    flexDirection: 'row',
+    alignItems: 'center',
   },
+  text: { flex: 1, gap: Spacing.one },
   pressed: { opacity: 0.6 },
   name: { fontWeight: '600' },
 });

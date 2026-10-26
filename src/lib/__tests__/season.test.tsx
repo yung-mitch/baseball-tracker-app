@@ -94,7 +94,8 @@ describe('requireSeasonScope', () => {
     });
   });
 
-  it('reuses the cached season', async () => {
+  it('reuses the cached season while it is fresh', async () => {
+    queryClient.setQueryDefaults(['season'], { staleTime: 30_000 });
     const chain = fakeSeasons({ data: SEASON_ROW, error: null });
     await requireSeasonScope(queryClient, 'league-1');
     await requireSeasonScope(queryClient, 'league-1');

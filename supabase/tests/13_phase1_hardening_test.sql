@@ -298,7 +298,10 @@ select is(pg_temp.n_rows($$update public.games set status = 'in_progress' where 
   'I2 ta1: an UPDATE that leaves status unchanged is still allowed (the scoring RPCs'' row lock path)');
 
 set local request.jwt.claims = '{"sub":"13000000-0000-0000-0000-000000000002","role":"authenticated"}';
-select is(pg_temp.n_rows($$update public.games set status = 'scheduled' where id = '13f00000-0000-0000-0000-000000000004'$$), 1,
+-- Since Phase 3 (20261025000200) league staff follow a fixed transition table
+-- too: reopening a final game is final -> in_progress (final -> scheduled is
+-- refused; see 16_phase3_league_ops_test.sql).
+select is(pg_temp.n_rows($$update public.games set status = 'in_progress' where id = '13f00000-0000-0000-0000-000000000004'$$), 1,
   'I2 comm: league staff may reopen a final game');
 select is(pg_temp.n_rows($$update public.games set status = 'suspended' where id = '13f00000-0000-0000-0000-000000000005'$$), 1,
   'I2 comm: league staff may suspend an in-progress game');

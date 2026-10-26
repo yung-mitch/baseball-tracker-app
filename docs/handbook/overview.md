@@ -1,6 +1,6 @@
 # Overview and glossary
 
-Last verified: 2026-10-24 against 77aa0fc (+ handbook review fixes)
+Last verified: 2026-10-26 against d145c51
 
 This page explains what MLLB is, who it is for, what is built today, and what the words used in the app and the code mean. It is the place to start if you are new to the project.
 
@@ -52,7 +52,7 @@ The work is delivered in phases. The scoring core came first, then Phases 1 and 
 - Every screen is gated by role: controls you cannot use are hidden, screens you may not use show a "no access" notice, and the game overview shows a "View only" badge when you can look but not score.
 
 **Not built yet** (from the platform spec and the build handoff)
-- **Phase 3, league operations:** screens for editing team colors and coaching staff (the database columns and the `team_staff` table already exist; only the screens are missing), league-level players with per-season rosters and transfers, seasons, a rules editor, and a schedule (postpone, cancel, forfeit), with new games started from the schedule.
+- **Phase 3, league operations** (in progress on `feat/league-ops`): the League settings, Seasons and Rules screens, team details and coaching staff, and league-level players with per-season rosters (the player directory, player pages, "Add existing player" and the roster edit sheet), transfers between teams, and the league schedule (scheduling and editing games, postponing, cancelling, forfeiting, restoring and reopening them) are built. Still to come: lineups for a scheduled game and starting it from the schedule.
 - **Phase 4, scoring depth:** baserunning events between pitches (stolen bases, wild pitches and so on), sac-fly detection, pitch-count and rest-day enforcement, and automatic game end for regulation innings and the mercy rule.
 - **Phase 5, stats and viewers:** season and career stats, standings, leaderboards, a pitcher eligibility board, a live game view, and a Home tab. The Stats tab is a placeholder today.
 - **Phase 6, quality:** automated CI, a README rewrite, and web layout fixes.
@@ -62,6 +62,8 @@ The work is delivered in phases. The scoring core came first, then Phases 1 and 
 Terms are in alphabetical order. Where a term is also a database table, column or code name, that name is given in `code` style.
 
 **Active league.** The league the app is currently working in. Every list (games, teams, players, members) shows only that league's data. It is remembered per user on the device and changed in Settings. See [Architecture](architecture.md).
+
+**Ad-hoc game.** A game started on the spot rather than from the schedule: on the Games tab, "+" then "Start an ad-hoc game" picks two teams, builds both lineups and starts scoring at once (the new-game flow). League staff only. Compare **Schedule**.
 
 **Advance reason (`advance_reason`).** Why a runner moved on a play: `hit`, `error`, `fielders_choice`, `forced` or `tag_up`, among others. Every runner row sent to the server carries one.
 
@@ -77,11 +79,15 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Box score.** The summary table of a game: for each player, at-bats, hits, runs batted in, walks and strikeouts; for each pitcher, innings pitched, hits, runs, earned runs, walks, strikeouts and pitches. Built from the `v_batting_stats` and `v_pitching_stats` views.
 
+**Cancelled (game).** A game that will not be played (status `cancelled`). League staff cancel a scheduled or postponed game from its page; it stays on the schedule, marked Cancelled, and can come back only when staff choose **Restore**. A cancelled game cannot be started or scored.
+
 **Commissioner.** The top role inside one league. Whoever creates a league becomes its commissioner. A league must always keep at least one.
+
+**Continuous batting order.** A youth-baseball rule where every player present bats, in a fixed order, whether or not they are in the field, instead of only nine. A league turns it on in Settings > Rules (`continuous_batting_order` on the ruleset). The app's lineups already allow more than nine batters; the setting itself is stored but not used yet (Phase 4).
 
 **Count.** The balls and strikes on the current batter, for example "2-1". The app also shows fouls. The server works the count out; the app only displays it.
 
-**Courtesy runner.** A substitute who runs for a player (often the pitcher or catcher) without removing that player from the game. A youth-baseball rule a league may allow (`courtesy_runner_allowed` on the ruleset).
+**Courtesy runner.** A substitute who runs for a player (often the pitcher or catcher) without removing that player from the game. A youth-baseball rule a league may allow (`courtesy_runner_allowed` on the ruleset), set by league staff in Settings > Rules. The Substitutions screen offers courtesy runners whatever the setting; checking it is Phase 4.
 
 **Current season.** The one season of a league marked `is_current`. New games and new roster entries go into it. A league with no current season cannot start games.
 
@@ -99,7 +105,11 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Force (forced runner).** A runner who must move up because the batter (or the runner behind) needs their base. The app uses forces to suggest runner movement. (Whether a run counts on a third out is decided by the type of play instead: if a groundout, flyout or fielder's choice makes the third out, no run counts.)
 
+**Forfeit (forfeited game).** A game one team wins without it being played, for example because the other team could not field enough players (status `forfeited`). League staff forfeit a scheduled game from its page and must pick the winner, the home or away team (`forfeit_winner_team_id`). A forfeit is final: a forfeited game cannot be moved to any other status, though staff can still correct its date, time and venue.
+
 **Free base.** The app's name for an intentional walk or a hit-by-pitch (HBP), sent with `record_free_base`. An ordinary walk happens on ball four through `record_pitch`.
+
+**Game status (`games.status`).** Where a game stands: scheduled, in progress, final, suspended, postponed, cancelled or forfeited. It changes only along a fixed table of moves (see [Data model](data-model.md), "Game status transitions"); for example a cancelled game can only be restored, and a forfeited one cannot change at all.
 
 **Half-inning (`half_innings`).** One team's turn at bat: the top (visitors bat) or bottom (home team bats) of an inning. It ends after three outs.
 
@@ -117,17 +127,17 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **League staff.** Commissioners and league admins (and the super admin). In the code, `canManageLeague` and the database helper `private.is_league_staff`.
 
-**Lineup slot (`lineup_slots`).** One row of a team's starting batting order in one game: batting order number, player and fielding position. Lineups are locked once the game starts; after that, changes are substitutions.
+**Lineup slot (`lineup_slots`).** One row of a team's starting batting order in one game: batting order number, player and fielding position. Each team's own manager or team admin sets its lineup, and league staff can set either. Every player must be active on the team's roster in the game's season and not in the other lineup. Lineups are locked once the game starts (a postponed game's can only be cleared); after that, changes are substitutions.
 
 **Membership.** A person's role in a league (`league_memberships`: commissioner, league admin or viewer) or on a team (`team_memberships`: manager, team admin or viewer). The app loads all of a user's memberships with the `my_memberships` function.
 
-**Mercy rule.** A rule that ends a game early when one team leads by a set number of runs after a set inning. A ruleset can store it (`mercy_rule_enabled`, `mercy_run_differential`, `mercy_after_inning`), but the app does not apply it yet (Phase 4).
+**Mercy rule.** A rule that ends a game early when one team leads by a set number of runs after a set inning. A ruleset can store it (`mercy_rule_enabled`, `mercy_run_differential`, `mercy_after_inning`; set in Settings > Rules, where the run difference is 1 to 99 and the inning must be within regulation), but the app does not apply it yet (Phase 4).
 
 **On deck, in the hole.** The batter after the current one, and the one after that. Shown on the game overview.
 
 **Outs.** Zero to three per half-inning. The third out ends the half-inning; no run can score on a third out made by a force or by the batter.
 
-**Pitch count and rest rules.** Limits on how many pitches a pitcher may throw in one outing (`max_pitches_per_outing`) and how many days of rest a number of pitches requires (`pitch_count_rest_rules`, a ladder such as "66 or more pitches needs 4 days"). Stored on the ruleset and summarised by the `v_pitcher_workload` view; not enforced yet (Phase 4).
+**Pitch count and rest rules.** Limits on how many pitches a pitcher may throw in one outing (`max_pitches_per_outing`) and how many days of rest a number of pitches requires (`pitch_count_rest_rules`, a ladder such as "66 or more pitches needs 4 days"). Stored on the ruleset (see **Rest-day tiers**) and summarised by the `v_pitcher_workload` view; not enforced yet (Phase 4).
 
 **Pitching appearance (`pitching_appearances`).** One pitcher's stint on the mound in one game, from the event they entered to the event they left. A team has exactly one open appearance at a time: its current pitcher.
 
@@ -135,21 +145,33 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Play (`plays`).** What happened on a ball in play (or a walk's forced advances): its type, how many outs it made, and the runner movements under it.
 
+**Player directory.** Every player of the league in one list (Rosters > Players), searchable by name, with a filter for players **unrostered this season** (not active on any team in the current season). A returning player is put on a new season's roster from here ("Add existing player"), not typed in again.
+
+**Postponed (game).** A scheduled game put off to a later date, for example for rain (status `postponed`). It stays on the schedule, marked Postponed, until league staff **reschedule** it (pick a new date and time; it goes back to scheduled) or cancel it. A postponed game cannot be started or scored.
+
 **RBI (runs batted in).** Runs that score because of the batter's plate appearance. The app works it out from the runner rows (none on an error or a double play, at most four).
 
 **Redeem.** Using an invite code to join a league or team.
 
-**Regulation innings.** How many innings a full game lasts in this league (`regulation_innings` on the ruleset, default 6). Stored but not used to end games yet (Phase 4).
+**Regulation innings.** How many innings a full game lasts in this league (`regulation_innings` on the ruleset, 1 to 15, default 6). Stored but not used to end games yet (Phase 4).
 
-**Roster entry (`roster_entries`).** A player's place on one team for one season, with a jersey number and position. Players belong to the league; roster entries put them on a team.
+**Reopen.** League staff putting a final game back in progress, for a game ended by mistake. Asked for confirmation; nobody else can do it. The game's end is taken back in the log (the `game_end` event is marked undone, as Undo would), so scoring carries on and the next Undo takes back the last real play.
 
-**Ruleset (`rulesets`).** A league's game rules: regulation innings, mercy rule, DH, courtesy runners, continuous batting order, pitch limits and rest rules. Each game will carry a copy (`ruleset_snapshot`); the app sends an empty one today.
+**Reschedule, restore.** Putting a game back on the schedule as scheduled: **reschedule** a postponed game (with a new date and time), **restore** a cancelled one. League staff only.
+
+**Rest-day tiers.** The rows of a league's pitch-count rest ladder (`pitch_count_rest_rules`). Each says that a pitcher who throws at least so many pitches in a day must rest so many days, for example "66+ pitches: 4 days of rest". They are stored, shown and edited highest pitch count first: down the list the pitch counts must go down and the rest days may not go up, with 1 to 200 pitches and 0 to 7 days per tier. No tiers means no rest rule. `v_pitcher_workload` applies the highest tier the pitcher reached.
+
+**Roster entry (`roster_entries`).** A player's place on one team for one season, with a jersey number and position. Players belong to the league; roster entries put them on a team. An entry is **active** or **inactive**: an inactive player stays on the roster, marked "Inactive", but is left out of lineups.
+
+**Ruleset (`rulesets`).** A league's game rules: regulation innings, mercy rule, DH, courtesy runners, continuous batting order, pitch limits and rest rules. Each game carries a copy (`ruleset_snapshot`), which the database takes from the league's current rules when the game is created and again when it starts; editing the rules reaches every game that hasn't started yet, and a game already started keeps the rules it started with. League staff edit the current ruleset in Settings > Rules; every member can read it there. A league with no current ruleset (`leagues.ruleset_id` is null, which only leagues made outside the app can have): the Rules screen shows the defaults, and new games get an empty snapshot until the first save creates one.
 
 **Runner advance (`runner_advances`).** One row per runner on a play: the base they started from (0 is the batter), the base they reached (4 is home, a run), or out. The app suggests these rows and the scorer corrects them.
 
+**Schedule.** A league's games over its seasons, each with a date and time (shown in the league's time zone, whatever the device's) and an optional venue. The Games tab lists games in progress or suspended first, under "Live now", then the rest by date, opens at today's games, and has a team filter. League staff schedule a game with "+" then "Schedule a game" (two teams, the scoring team, the season, date, time and venue), and edit, postpone, cancel, forfeit, restore, reschedule or reopen it from its page. A game with no time is listed under "Unscheduled".
+
 **Scorer team (`scorer_team_id`).** The team whose staff may score a game, for both sides. It defaults to the home team. League staff may always score.
 
-**Season (`seasons`).** A league's season, such as "Spring 2026". Rosters and games belong to a season. See **Current season**.
+**Season (`seasons`).** A league's season, such as "Spring 2026". Rosters and games belong to a season. A finished season can be **archived**: it keeps its games and rosters, but takes no new ones. See **Current season**.
 
 **Soft delete (`deleted_at`).** Eight tables (leagues, rulesets, seasons, teams, team staff, players, roster entries and games) are never emptied: a row is "deleted" by setting `deleted_at`. The app's own list queries skip such rows, but the database's access rules and the stats views do not yet, which is a known gap (see [Data model](data-model.md)). This keeps game history intact.
 
@@ -165,6 +187,8 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Undo (`undone_at`).** Takes back the last thing recorded in a game: a pitch, a whole at-bat, an inning-ending play together with the inning change, or a substitution. Nothing is deleted: the events are stamped with `undone_at`, and every view ignores stamped events. Sent with `undo_last`.
 
+**Venue.** Where a game is played, such as "Memorial Field": free text of up to 80 characters, or none (`games.venue`).
+
 **View only.** The label the app shows on a screen the user may look at but not change, for example a game they cannot score. The database refuses the writes anyway; the label just explains why the controls are missing.
 
 **Viewer.** A read-only role, at league or team level.
@@ -178,6 +202,7 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 - `docs/HANDOFF.md` (what is done and what is next)
 - `src/lib/game-state.ts`, `src/lib/advances.ts`, `src/lib/substitution.ts`, `src/lib/lineup.ts`, `src/lib/format.ts`, `src/lib/permissions.ts`, `src/lib/memberships.ts`, `src/lib/invites.ts`
 - `src/app/game/[id]/pitch.tsx`, `src/app/game/[id]/in-play.tsx`, `src/app/(tabs)/stats.tsx`
+- `src/lib/schedule.ts`, `src/app/(tabs)/games/index.tsx`, `src/components/ScheduleGameScreen.tsx`, `src/components/GameScheduleActions.tsx` (the schedule and game statuses)
 - `supabase/migrations/20260918000100_identity_rules_org.sql` (rulesets)
 - `supabase/migrations/20260918000300_event_spine.sql`, `supabase/migrations/20260918000400_play_resolution.sql`, `supabase/migrations/20260918000500_stats_views.sql`
 - `supabase/migrations/20261023000100_league_tenancy_schema.sql`, `supabase/migrations/20261023000300_league_membership_rpcs.sql`

@@ -13,18 +13,35 @@ import { parseGameState, type GameState, type PlayerInfo } from '@/lib/game-stat
 import { allGamesKey } from '@/lib/games-api';
 import { newId } from '@/lib/ids';
 import { useLeague } from '@/lib/league-context';
-import { validateLineup, type LineupSlot } from '@/lib/lineup';
+import { FriendlyError } from '@/lib/friendly-error';
+import {
+  createGameErrorMessage,
+  saveLineupErrorMessage,
+  startGameErrorMessage,
+  validateLineup,
+  type LineupSlot,
+} from '@/lib/lineup';
 import { requireSeasonScope, type SeasonScope } from '@/lib/season';
 import { SCORING_TIMEOUT_MS, ScoringTimeoutError } from '@/lib/scoring-errors';
 import { substitutionErrorMessage, type SubType } from '@/lib/substitution';
 import { supabase } from '@/lib/supabase';
+import { teamLook, type TeamLook } from '@/lib/team';
 
 export type NewGameDraft = {
   homeTeamId: string;
   awayTeamId: string;
   homeLineup: LineupSlot[];
   awayLineup: LineupSlot[];
+  /**
+   * The season whose rosters the lineups were picked from. When given, the game is created only
+   * if that is still the current season, so a season change mid-flow cannot start a game whose
+   * lineups come from another season's rosters.
+   */
+  seasonId?: string;
 };
+
+export const SEASON_CHANGED_MESSAGE =
+  'The current season changed while you were setting up this game. Check both lineups and try again.';
 
 function messageOf(e: unknown): string {
   if (e instanceof Error) return e.message;
@@ -57,13 +74,14 @@ async function rollbackGame(gameId: string): Promise<void> {
 /**
  * Creates a game in the given league and season with both lineups and starts it. Returns
  * the new game id. The id is generated on the client so the inserts are idempotent per attempt.
+ * No ruleset snapshot is sent: `games_snapshot_ruleset` takes the league's current rules.
  */
 export async function createGameAndStart(
   draft: NewGameDraft,
   { leagueId, seasonId }: SeasonScope
 ): Promise<string> {
   if (draft.homeTeamId === draft.awayTeamId) {
-    throw new Error('Pick two different teams.');
+    throw new FriendlyError('Pick two different teams.');
   }
   const problems: string[] = [];
   for (const [label, lineup] of [
@@ -73,7 +91,10 @@ export async function createGameAndStart(
     const result = validateLineup(lineup);
     if (!result.ok) problems.push(...result.errors.map((e) => `${label}: ${e}`));
   }
-  if (problems.length > 0) throw new Error(problems.join(' '));
+  if (problems.length > 0) throw new FriendlyError(problems.join(' '));
+  if (draft.seasonId !== undefined && draft.seasonId !== seasonId) {
+    throw new FriendlyError(SEASON_CHANGED_MESSAGE);
+  }
 
   const gameId = newId();
 
@@ -86,9 +107,8 @@ export async function createGameAndStart(
     // The home team scores by default (the same value the database would fill in).
     scorer_team_id: draft.homeTeamId,
     scheduled_at: new Date().toISOString(),
-    ruleset_snapshot: {},
   });
-  if (gameError) throw new Error(`Could not create the game. ${messageOf(gameError)}`);
+  if (gameError) throw new FriendlyError(createGameErrorMessage(gameError));
 
   const rows = [
     ...draft.awayLineup.map((slot) => ({ ...slot, team_id: draft.awayTeamId })),
@@ -105,19 +125,26 @@ export async function createGameAndStart(
   const { error: slotsError } = await supabase.from('lineup_slots').insert(rows);
   if (slotsError) {
     await rollbackGame(gameId);
-    throw new Error(`Could not save the lineups, so the game was not created. ${messageOf(slotsError)}`);
+    throw new FriendlyError(
+      `Could not save the lineups, so the game was not created. ${saveLineupErrorMessage(slotsError)}`
+    );
   }
 
   const { error: startError } = await supabase.rpc('start_game', { p_game_id: gameId });
   if (startError) {
     await rollbackGame(gameId);
-    throw new Error(`Could not start the game, so it was not created. ${messageOf(startError)}`);
+    throw new FriendlyError(
+      `Could not start the game, so it was not created. ${startGameErrorMessage(startError)}`
+    );
   }
 
   return gameId;
 }
 
-/** Creates and starts a game in the current season of the active league. */
+/**
+ * Creates and starts an ad-hoc game (league staff) in the current season of the active league,
+ * re-read with `requireSeasonScope` at the moment of writing, never taken from a cached id.
+ */
 export function useStartGame() {
   const queryClient = useQueryClient();
   const leagueId = useLeague().activeLeague?.id ?? null;
@@ -166,13 +193,23 @@ export type GameTeams = {
   scorerTeamId: string;
   homeName: string;
   awayName: string;
+  /** Names, abbreviations and colours, for the scoreboard badges. */
+  homeTeam: TeamLook;
+  awayTeam: TeamLook;
+  /** The schedule, for the overview's when-and-where line and the staff's status actions. */
+  seasonId: string;
+  status: string;
+  scheduledAt: string | null;
+  venue: string | null;
+  /** The team that wins a forfeited game; null for every other status. */
+  forfeitWinnerTeamId: string | null;
 };
 
 export async function fetchGameTeams(gameId: string): Promise<GameTeams> {
   const { data, error } = await supabase
     .from('games')
     .select(
-      'league_id, home_team_id, away_team_id, scorer_team_id, home:teams!games_home_team_id_fkey(name), away:teams!games_away_team_id_fkey(name)'
+      'league_id, home_team_id, away_team_id, scorer_team_id, season_id, status, scheduled_at, venue, forfeit_winner_team_id, home:teams!games_home_team_id_fkey(name, abbreviation, primary_color, secondary_color), away:teams!games_away_team_id_fkey(name, abbreviation, primary_color, secondary_color)'
     )
     .eq('id', gameId)
     .is('deleted_at', null)
@@ -186,6 +223,13 @@ export async function fetchGameTeams(gameId: string): Promise<GameTeams> {
     scorerTeamId: data.scorer_team_id,
     homeName: data.home.name,
     awayName: data.away.name,
+    homeTeam: teamLook(data.home),
+    awayTeam: teamLook(data.away),
+    seasonId: data.season_id,
+    status: data.status,
+    scheduledAt: data.scheduled_at,
+    venue: data.venue,
+    forfeitWinnerTeamId: data.forfeit_winner_team_id,
   };
 }
 
@@ -211,10 +255,10 @@ export type GameRoster = {
 
 /**
  * Every player who is in the game, by id: the starting lineups plus anyone brought
- * in by a substitution. Jersey numbers come from the team's roster entries.
+ * in by a substitution. Jersey numbers come from the team's roster entries in the game's season.
  */
 export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
-  const [slots, subs] = await Promise.all([
+  const [slots, subs, game] = await Promise.all([
     supabase
       .from('lineup_slots')
       .select(
@@ -229,9 +273,13 @@ export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
       )
       .eq('game_id', gameId)
       .is('event.undone_at', null),
+    // The game's season: a jersey belongs to the roster entry of that season.
+    supabase.from('games').select('season_id').eq('id', gameId).maybeSingle(),
   ]);
   if (slots.error) throw new Error(`Could not load the lineups. ${messageOf(slots.error)}`);
   if (subs.error) throw new Error(`Could not load the substitutions. ${messageOf(subs.error)}`);
+  if (game.error) throw new Error(`Could not load the game. ${messageOf(game.error)}`);
+  const seasonId = game.data?.season_id ?? null;
 
   const names = new Map<string, string>();
   const teamOf = new Map<string, string>();
@@ -271,12 +319,13 @@ export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
   }
 
   const jerseys = new Map<string, string | null>();
-  if (names.size > 0) {
+  if (names.size > 0 && seasonId) {
     const entries = await supabase
       .from('roster_entries')
       .select('player_id, team_id, jersey_number')
       .in('player_id', [...names.keys()])
       .in('team_id', [...new Set(teamOf.values())])
+      .eq('season_id', seasonId)
       .is('deleted_at', null);
     if (entries.error) throw new Error(`Could not load jersey numbers. ${messageOf(entries.error)}`);
     for (const entry of entries.data) {
@@ -669,5 +718,86 @@ export function useSubstitute(gameId: string) {
       void queryClient.invalidateQueries({ queryKey: boxScoreKey(gameId) });
       void queryClient.invalidateQueries({ queryKey: lineupsKey(gameId) });
     },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Lineups of a scheduled game, and starting it
+// ---------------------------------------------------------------------------
+
+/** Both teams' starting lineups, under `['lineup', gameId]` so a save or a team change refreshes it. */
+export const lineupSlotsKey = (gameId: string) => ['lineup', gameId, 'slots'] as const;
+
+/** Team id to its starting slots, in batting order. A team with no lineup has no key. */
+export type LineupSlotsByTeam = Readonly<Record<string, LineupSlot[]>>;
+
+/** The game's starting lineup slots (not substitutions), grouped by team. */
+export async function fetchLineupSlots(gameId: string): Promise<LineupSlotsByTeam> {
+  const { data, error } = await supabase
+    .from('lineup_slots')
+    .select('team_id, batting_order, player_id, fielding_position')
+    .eq('game_id', gameId);
+  if (error) throw new Error(`Could not load the lineups. ${messageOf(error)}`);
+  const byTeam: Record<string, LineupSlot[]> = {};
+  for (const row of [...data].sort((a, b) => a.batting_order - b.batting_order)) {
+    (byTeam[row.team_id] ??= []).push({
+      batting_order: row.batting_order,
+      player_id: row.player_id,
+      fielding_position: row.fielding_position,
+    });
+  }
+  return byTeam;
+}
+
+export function useLineupSlots(gameId: string): UseQueryResult<LineupSlotsByTeam> {
+  return useQuery({ queryKey: lineupSlotsKey(gameId), queryFn: () => fetchLineupSlots(gameId) });
+}
+
+/**
+ * Replaces one team's starting lineup with `save_lineup` (one transaction; an empty array clears
+ * it). A refusal rejects with the database error itself, so the screen can map its code with
+ * `saveLineupErrorMessage`. Either way the lineups and the game roster refetch: a refusal usually
+ * means the screen was stale.
+ */
+export function useSaveLineup(gameId: string, teamId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (slots: LineupSlot[]) => {
+      const { error } = await supabase.rpc('save_lineup', {
+        p_game_id: gameId,
+        p_team_id: teamId,
+        p_slots: slots,
+      });
+      if (error) throw error;
+    },
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: lineupsKey(gameId) }),
+        queryClient.invalidateQueries({ queryKey: gamePlayersKey(gameId) }),
+      ]),
+  });
+}
+
+/**
+ * Starts a scheduled game with `start_game` (the scorer: league staff or the scorer team's
+ * staff). On success the returned state goes into the cache; the games list, the state and the
+ * game row (its status) refetch, after a refusal too. A refusal rejects with the database error,
+ * for `startGameErrorMessage`.
+ */
+export function useStartScheduledGame(gameId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const { data, error } = await supabase.rpc('start_game', { p_game_id: gameId });
+      if (error) throw error;
+      return parseGameState(data);
+    },
+    onSuccess: (state) => queryClient.setQueryData(gameStateKey(gameId), state),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: allGamesKey }),
+        queryClient.invalidateQueries({ queryKey: gameStateKey(gameId) }),
+        queryClient.invalidateQueries({ queryKey: gameTeamsKey(gameId) }),
+      ]),
   });
 }

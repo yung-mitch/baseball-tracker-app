@@ -1,6 +1,6 @@
 # Testing
 
-Last verified: 2026-10-24 against 77aa0fc (+ handbook review fixes)
+Last verified: 2026-10-26 against d145c51
 
 This page covers how to run the app locally, how to run every test suite, how to write new tests, and what still has to be checked by hand.
 
@@ -31,7 +31,7 @@ This page covers how to run the app locally, how to run every test suite, how to
 
 ## Seed logins
 
-`supabase/seed.sql` creates a demo league with five teams (tigers, hawks, bears, sharks, eagles), 12 players each, six scheduled games, and one account per persona. The password for every account is `devtest123`, and all of them are `@example.test` addresses:
+`supabase/seed.sql` creates a demo league with five teams (tigers, hawks, bears, sharks, eagles), 12 players each, six scheduled games, one postponed game, an archived "2025 Season" with a few roster entries, and one account per persona. The password for every account is `devtest123`, and all of them are `@example.test` addresses:
 
 | Account | Persona |
 |---|---|
@@ -58,6 +58,16 @@ Use these to check role-gated behaviour. For example, a viewer sees "View only" 
 | `07`–`10` | Scoring RPCs: pitches, plays, undo, substitutions, ending a game |
 | `11`–`13` | League tenancy schema, membership and invite RPCs, Phase 1 hardening |
 | `14_phase2_db_test.sql` | Member directory, invite list, profile rename, roster rules across seasons |
+| `15_phase3_carryovers_test.sql` | `league_id` pinned on rulesets and seasons, legacy function hygiene, same-league lineup and substitution players, team-in-game for substitutions and pitching appearances |
+| `16_phase3_league_ops_test.sql` | `set_current_season` and `archive_season` per persona, the archived-season guard, every row of the game status transition table, forfeit winners, the lineup lock for postponed, cancelled and forfeited games, the ruleset snapshot on insert, `transfer_player`, `save_lineup` |
+| `17_league_settings_guard_test.sql` | `leagues_settings_guard`: offset, lower-case and unknown time zones and blank, whitespace-only or over-long names are refused (staff and postgres alike), and the name is stored trimmed; staff can change both; manager, team admin, viewer and another league's member still change nothing; `create_league` and direct inserts get the same rules |
+| `18_ruleset_rules_test.sql` | The ruleset value checks: each mercy (run difference 1 to 99), pitch-limit and rest-ladder refusal and its boundaries (`23514`), on update and on insert, for staff and postgres; commissioner, league admin and super admin can update and add a ruleset, and staff can make a new one current; manager, team admin, viewer and another league's member change nothing and cannot insert into the league; a legacy bad ladder still allows a soft delete but can't be written back; `create_league`'s default, the seed's ladder and every existing ruleset pass |
+| `19_team_details_test.sql` | The team and coaching staff checks: each refusal and its boundaries (`23514`: team name 1 to 60 after trimming, short name 1 to 8, abbreviation `^[A-Z0-9]{1,4}$`, colours; staff name 1 to 80, title 1 to 60, email shape and 254 limit, phone characters and 30 limit), on update and on insert (a staff insert and, by a commissioner whom RLS allows, a team insert); the team's manager, a league admin, a commissioner and a super admin each update the team and add, edit and soft delete its staff; the team's team admin, another team's manager, a viewer and another league's member change nothing and cannot add staff; the seed's values pass |
+| `20_players_rosters_test.sql` | The player and roster entry checks: each refusal and its boundaries (`23514`: first and last name 1 to 40 after trimming, jersey `^[0-9]{1,3}$` with `"00"` kept distinct from `"0"`, position in the list), on update and on insert, for the manager, a commissioner and postgres. Who may write: the team's manager adds a player, rosters one on their own team in the current season, edits and (re)activates that entry and edits a player active on it; league staff (league admin, commissioner, super admin) edit any player and entry, past and archived seasons included, roster into past seasons and onto a second team. Refused: the team's team admin, another team's manager (including a poach), a viewer and another league's member (0 rows or `42501`); the manager in a past season (`42501`), adding to an archived one (`55000`), editing an archived entry (`42501`), and editing a player only on a past roster or inactive on theirs (0 rows); staff adding to an archived season (`55000`) |
+| `21_game_schedule_test.sql` | The schedule writes: the venue check (`23514`: null or 1 to 80 characters after trimming; `''` and blanks refused) on update and insert, for staff and postgres; league admin, commissioner and super admin schedule a game with no snapshot (the snapshot and the home scorer are filled in), and a commissioner edits the time and venue, postpones, reschedules (status and time in one update), cancels, restores, forfeits with a winner (and is refused without one), corrects a forfeited and a final game's venue, and reopens a final game; the guard's exact "a game cannot move from …" text the app matches; the scorer team's manager and team admin (`42501`), a viewer and another league's member (0 rows) change nothing, and none of them can schedule a game |
+| `22_reopen_lineup_guard_test.sql` | Reopening: after a commissioner reopens a final game its old `game_end` is undone (not deleted), the count is unchanged, the next Undo takes back the last pitch, and ending again writes a fresh `game_end`; a league admin and a super admin reopen too, with `game_end` stamped; a scorer who is not staff (the scoring team's team admin or manager) cannot reopen (`42501`), and a viewer's and another league's member's reopen match no row; a reopen by postgres stamps too, and other moves stamp nothing. Team changes: refused with `55000` (exact text pinned) while the game has lineups, for staff (a league admin too) and postgres, swaps included; the same teams again, other columns and a game without (or with cleared) lineups are allowed; a caller the rules refuse still gets `42501` first. Both trigger functions pin `search_path` and are not executable by clients |
+| `23_lineups_start_test.sql` | Lineups and starting, persona by persona (the mirror `canEditLineup` and `canScoreGame` follow): each team's manager and team admin save only their own lineup, even when their team scores (the home manager is refused `42501` on the away lineup; D-43), and commissioner, league admin and super admin any; with the away team scoring, its team admin still can't edit the home lineup; `save_lineup` with `[]` clears a lineup, and a viewer and another league's member cannot (`42501`). `start_game`: a viewer, the non-scoring team's staff and another league's member get `P0002`; the scorer team's manager starts it, after which its lineups lock (`55000`, clearing too) and a second start is `55000`; a lineup without a pitcher is `22023` and the game stays scheduled |
+| `24_lineup_eligibility_test.sql` | The final review fixes (`20261025000900`). The reviewer's probe: save the home lineup with X, transfer X to the away team, then the away lineup can't use X (`22023`) and the game can't start (`55000`) until the home lineup is fixed, after which it starts. `save_lineup` refuses a player on no roster, on the other team's, with an inactive entry or soft-deleted (`22023`) for each persona that may edit; `start_game` refuses a player in both lineups (`55000`). A postponed game's lineup can be cleared by its editors (`[]` or a delete) but not set (`55000`) or added to (`42501`); a viewer and another league's member can't clear it; then its teams can change. A cancelled game's can't be cleared. An archived season's game: no lineup write, no start (`start_game` and a plain update, postgres too, `55000`), but postpone and reschedule still work. The ruleset snapshot is taken again at the start (by a non-staff scorer's `start_game` and by a plain staff update) and an in-progress game keeps it after a later edit. The new helpers and trigger functions pin `search_path` |
 
 Database tests are the main protection for permissions, because the database is the authority (see [Permissions](permissions.md)).
 
@@ -65,6 +75,7 @@ Database tests are the main protection for permissions, because the database is 
 
 - **Pure logic** in `src/lib/*.ts` has unit tests in `src/lib/__tests__/`. Examples: game-state derivation, runner advances, substitutions, the permission predicates (`permissions.test.tsx` checks every persona against every predicate), invite status, auth-link parsing and the reset-link rules.
 - **Screens** have render tests in `src/components/__tests__/`. They mock `expo-router`, `@/lib/supabase`, the `*-api` modules and `@/lib/league-context`. Persona fixtures for role-gated screens are in `src/test/personas.ts`.
+- **Time zones.** `src/lib/__tests__/schedule.test.ts` runs in the test environment `jest.timezone-env.js`, and so does `src/components/__tests__/ScheduleGameScreen.test.tsx`; each is picked by the file's docblock (`@jest-environment ./jest.timezone-env.js` and `@jest-environment-options {"timeZone": "Asia/Tokyo"}`). It sets the worker's `TZ` before the file runs and puts it back afterwards, so the league-zone conversions are proven not to lean on the device's zone; the file's first test checks that the zone really is Tokyo. Setting `process.env.TZ` inside a test file does nothing, because Jest gives each file its own copy of `process.env`. Use the same docblock for any other test that must not depend on the machine's zone.
 - **The handbook drift check** (`src/lib/__tests__/handbook.test.ts`) fails when a migration file, a `public` DB function or a `public` view isn't named in [Data model](data-model.md), or a page listed in the handbook README is missing.
 
 ## Writing tests
@@ -73,7 +84,9 @@ Database tests are the main protection for permissions, because the database is 
 - Put logic in a pure function in `src/lib/` so it can be unit-tested without rendering. Keep screens thin.
 - Every new pure function gets a unit test. Every new screen gets render tests for each role-gated state; the usual trio is a viewer, a team admin of the other team, and a commissioner.
 - Every new migration gets pgTAP tests, including permission checks for the personas it affects.
-- Test output should be clean. A warning such as "not wrapped in act()" counts as a defect. One known instance is in `game-api.test.ts`.
+- Test output should be clean, and `npm test` must pass without `--forceExit`. A warning such as "not wrapped in act()" or "A worker process has failed to exit gracefully" counts as a defect.
+  - React Query tells observers of a result on a zero-delay timer. When a test ends right after a mutation or refetch settles, let that timer fire inside the test: `await waitFor(...)` on the visible result, or flush it inside `act` (see `run` in `team-api.test.tsx`).
+  - Give a test `QueryClient` `gcTime: Infinity` for queries **and** mutations. A mutation's default five-minute cache timer keeps the Jest worker alive after its file finishes (this was the "worker process" warning from `league-api.test.tsx`, `rules-api.test.tsx` and `seasons-api.test.tsx`).
 
 ## Testing password reset
 
@@ -98,6 +111,13 @@ These have only been verified in code and tests, never on a real device or brows
 - [ ] Android re-delivering an already-used reset link when the app is reopened from Recents: it must not reopen the reset form.
 - [ ] Switching league resets the tabs, with NativeTabs on a device.
 - [ ] Returning the app to the foreground refreshes memberships and permissions after someone else changes your role.
+- [ ] **Schedule across time zones**, on a real iOS device, a real Android device and the web build. Hermes documents `Intl.DateTimeFormat` `format` and `resolvedOptions` but does not list `formatToParts` or say which `timeZone` names it accepts, so this is checked by hand (D-38):
+  1. Sign in as `commish@`. In Settings > League set the zone to `America/Chicago`, and set the device's own zone to somewhere else (for example Tokyo).
+  2. Schedule a game for `2026-03-08` at `19:00` and one for `2026-11-01` at `19:00`. Both must show as 7:00 PM on Sun, Mar 8 and Sun, Nov 1 in the list and on the game's page. In Studio (http://127.0.0.1:54323) their `scheduled_at` must read `2026-03-09 00:00:00+00` and `2026-11-02 01:00:00+00`.
+  3. Schedule `2026-03-08` at `02:30`: it must show as 3:00 AM. Schedule `2026-11-01` at `01:30`: it must show as 1:30 AM and be stored at `06:30:00+00`.
+  4. Change the league's zone to `Pacific/Honolulu` and to `Asia/Kolkata` (which some engines report as `Asia/Calcutta`): the same games move to that zone's dates and times, whatever the device's zone.
+- [ ] **Status actions** on a device: as `commish@`, postpone, reschedule, cancel, restore and forfeit (picking the winner) a seed game, and reopen a finished one; each asks first (on the web, the browser's confirm dialog). After a reopen, Score at-bat shows again, the first Undo takes back the last pitch (not an invisible "end of game"), and End game works again. As `viewer@` and `manager.tigers@` none of the actions show.
+- [ ] **Games list** on a device: a game in progress shows under "Live now" at the top; with no live game the list opens at today's (or the next) games. Editing a game with no time and leaving date and time blank keeps it under "Unscheduled".
 
 ## Troubleshooting
 
@@ -111,5 +131,5 @@ These have only been verified in code and tests, never on a real device or brows
 
 ## Sources
 
-- `package.json` (scripts), `jest.setup.js`, `supabase/config.toml`, `supabase/seed.sql`
+- `package.json` (scripts), `jest.setup.js`, `jest.timezone-env.js`, `supabase/config.toml`, `supabase/seed.sql`
 - `supabase/tests/`, `src/lib/__tests__/`, `src/components/__tests__/`, `src/test/personas.ts`

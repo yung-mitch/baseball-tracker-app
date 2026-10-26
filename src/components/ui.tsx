@@ -6,6 +6,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   TextInput,
   View,
   type TextInputProps,
@@ -229,32 +230,40 @@ export function TextField({
   );
 }
 
-/** Single-choice chips. Tapping the selected chip clears it when `allowClear` is set. */
+/**
+ * Single-choice chips. Tapping the selected chip clears it when `allowClear` is set. Options are
+ * shown as they are, or through `formatLabel` when they are ids (a season id shown by its name); a
+ * formatted chip is announced by its text alone, and the group by `label` (so "Tigers" is still
+ * heard as one of the "Scope" choices).
+ */
 export function ChipGroup<T extends string>({
   label,
   options,
   value,
   onChange,
   allowClear = true,
+  formatLabel,
 }: {
   label: string;
   options: readonly T[];
   value: T | null;
   onChange: (next: T | null) => void;
   allowClear?: boolean;
+  formatLabel?: (option: T) => string;
 }) {
   const theme = useTheme();
   return (
     <View style={styles.field}>
       <ThemedText type="smallBold">{label}</ThemedText>
-      <View style={styles.chips} accessibilityRole="radiogroup">
+      <View style={styles.chips} accessibilityRole="radiogroup" accessibilityLabel={label}>
         {options.map((option) => {
           const selected = option === value;
+          const text = formatLabel ? formatLabel(option) : option;
           return (
             <Pressable
               key={option}
               accessibilityRole="radio"
-              accessibilityLabel={`${label} ${option}`}
+              accessibilityLabel={formatLabel ? text : `${label} ${option}`}
               accessibilityState={{ selected }}
               onPress={() => onChange(selected && allowClear ? null : option)}
               style={({ pressed }) => [
@@ -263,12 +272,54 @@ export function ChipGroup<T extends string>({
                 pressed && styles.dim,
               ]}>
               <ThemedText style={{ color: selected ? '#ffffff' : theme.text, fontWeight: '600' }}>
-                {option}
+                {text}
               </ThemedText>
             </Pressable>
           );
         })}
       </View>
+    </View>
+  );
+}
+
+/** A labelled on/off switch. `hint` says what it does, or why it is off limits. */
+export function SwitchField({
+  label,
+  value,
+  onValueChange,
+  disabled,
+  hint,
+  accessibilityLabel,
+}: {
+  label: string;
+  value: boolean;
+  onValueChange: (next: boolean) => void;
+  disabled?: boolean;
+  hint?: string | null;
+  /** Defaults to the label. */
+  accessibilityLabel?: string;
+}) {
+  const theme = useTheme();
+  return (
+    <View style={styles.field}>
+      <View style={styles.switchRow}>
+        <ThemedText type="smallBold" style={styles.flex}>
+          {label}
+        </ThemedText>
+        <Switch
+          accessibilityLabel={accessibilityLabel ?? label}
+          accessibilityState={{ disabled: !!disabled, checked: value }}
+          value={value}
+          onValueChange={onValueChange}
+          disabled={disabled}
+          trackColor={{ true: theme.accent }}
+        />
+      </View>
+      {hint ? (
+        <ThemedText type="small" themeColor="textSecondary">
+          {hint}
+        </ThemedText>
+      ) : null}
     </View>
   );
 }
@@ -336,6 +387,7 @@ const styles = StyleSheet.create({
   },
   staleRetry: { minHeight: 28, justifyContent: 'center' },
   field: { gap: Spacing.two },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, minHeight: MIN_TOUCH },
   input: {
     minHeight: MIN_TOUCH,
     borderRadius: Spacing.two,

@@ -1,5 +1,5 @@
 begin;
-select plan(8);
+select plan(10);
 
 select has_table('public', 'games',        'games table exists');
 select has_table('public', 'half_innings', 'half_innings table exists');
@@ -22,15 +22,23 @@ insert into public.teams (id, league_id, name) values
   ('22222222-2222-2222-2222-222222222222','ee000000-0000-0000-0000-00000000000a','Rockets'),
   ('33333333-3333-3333-3333-333333333333','ee000000-0000-0000-0000-00000000000a','Comets');
 
--- ruleset_snapshot is required: games must freeze the rules they were played under
-select throws_ok(
+-- ruleset_snapshot is required: games must freeze the rules they were played
+-- under. Since Phase 3 (20261025000200) the games_snapshot_ruleset trigger
+-- fills a missing snapshot from the league's ruleset ('{}' for a league with
+-- none, as here), so an insert without one succeeds and the column is never
+-- null. The snapshot contents are tested in 16_phase3_league_ops_test.sql.
+select lives_ok(
   $$insert into public.games (id, league_id, season_id, home_team_id, away_team_id)
-    values ('44444444-4444-4444-4444-444444444444','ee000000-0000-0000-0000-00000000000a', 'ee000000-0000-0000-0000-00000000005a',
+    values ('44444444-4444-4444-4444-444444444445','ee000000-0000-0000-0000-00000000000a', 'ee000000-0000-0000-0000-00000000005a',
             '22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333')$$,
-  '23502',
-  null,
-  'game without a ruleset_snapshot is rejected'
+  'game without a ruleset_snapshot gets one from the database'
 );
+select is(
+  (select ruleset_snapshot from public.games where id = '44444444-4444-4444-4444-444444444445'),
+  '{}'::jsonb,
+  'a league with no ruleset gets the empty snapshot'
+);
+select col_not_null('public', 'games', 'ruleset_snapshot', 'ruleset_snapshot is still NOT NULL');
 
 insert into public.games (id, league_id, season_id, home_team_id, away_team_id, status, ruleset_snapshot)
 values ('44444444-4444-4444-4444-444444444444','ee000000-0000-0000-0000-00000000000a', 'ee000000-0000-0000-0000-00000000005a',

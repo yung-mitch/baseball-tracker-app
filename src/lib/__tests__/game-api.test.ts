@@ -14,6 +14,9 @@ import {
   fetchGameState,
   fetchGameTeams,
   fetchLineup,
+  fetchLineupSlots,
+  lineupSlotsKey,
+  SEASON_CHANGED_MESSAGE,
   fetchPlayerMap,
   gamePlayersKey,
   gameStateKey,
@@ -24,10 +27,13 @@ import {
   undoLast,
   useGameState,
   useRecordPitch,
+  useSaveLineup,
   useStartGame,
+  useStartScheduledGame,
   useUndoLast,
 } from '@/lib/game-api';
-import type { LineupSlot } from '@/lib/lineup';
+import { FriendlyError } from '@/lib/friendly-error';
+import { CREATE_GAME_FALLBACK, type LineupSlot } from '@/lib/lineup';
 import { SCORING_TIMEOUT_MS, ScoringTimeoutError } from '@/lib/scoring-errors';
 import { allGamesKey } from '@/lib/games-api';
 import { useLeague } from '@/lib/league-context';
@@ -52,6 +58,13 @@ const client = supabase as unknown as {
 
 const SCOPE = { leagueId: 'league-1', seasonId: 'season-1' };
 
+/**
+ * React Query delivers observer updates on a setTimeout(0) batch. Awaiting this inside the same
+ * act() as a mutation lets that batch land there; otherwise, under load, it can arrive after the
+ * act and React warns "An update to HookContainer ... was not wrapped in act(...)".
+ */
+const flushNotifications = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 const POSITIONS = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
 
 function lineup(prefix: string): LineupSlot[] {
@@ -69,7 +82,7 @@ const DRAFT = {
   awayLineup: lineup('a'),
 };
 
-type Result = { error: { message: string } | null };
+type Result = { error: { code?: string; message: string } | null };
 const OK: Result = { error: null };
 
 /** Records every call in order and lets each table operation resolve with a chosen result. */
@@ -79,7 +92,7 @@ function setup(
     slotsInsert?: Result;
     slotsDelete?: Result;
     gamesUpdate?: Result;
-    rpc?: { data: unknown; error: { message: string } | null };
+    rpc?: { data: unknown; error: { message: string; code?: string } | null };
   } = {}
 ) {
   const calls: string[] = [];
@@ -136,11 +149,12 @@ describe('createGameAndStart', () => {
         home_team_id: 'home-team',
         away_team_id: 'away-team',
         scorer_team_id: 'home-team',
-        ruleset_snapshot: {},
         scheduled_at: expect.any(String),
       })
     );
     expect(client.rpc).toHaveBeenCalledWith('start_game', { p_game_id: id });
+    // The database takes the snapshot (games_snapshot_ruleset); the app sends none.
+    expect((t.gamesInsert.mock.calls as unknown[][])[0][0]).not.toHaveProperty('ruleset_snapshot');
   });
 
   it('inserts every slot for both teams in one call with the game id', async () => {
@@ -178,9 +192,15 @@ describe('createGameAndStart', () => {
   });
 
   it('rolls back the game when the lineup insert fails', async () => {
-    const t = setup({ slotsInsert: { error: { message: 'insert lineup boom' } } });
+    const t = setup({ slotsInsert: { error: { code: '23514', message: 'insert lineup boom' } } });
 
-    await expect(createGameAndStart(DRAFT, SCOPE)).rejects.toThrow('insert lineup boom');
+    // Plain text, never the database's words.
+    const failure = createGameAndStart(DRAFT, SCOPE);
+    await expect(failure).rejects.toThrow(
+      "Could not save the lineups, so the game was not created. That lineup doesn't fit this game. Refresh and pick the players again."
+    );
+    await expect(failure).rejects.not.toThrow('boom');
+    await expect(failure).rejects.toBeInstanceOf(FriendlyError);
 
     expect(t.calls).toEqual([
       'games.insert',
@@ -192,9 +212,12 @@ describe('createGameAndStart', () => {
   });
 
   it('deletes the lineup slots and soft-deletes the game when start_game fails', async () => {
-    const t = setup({ rpc: { data: null, error: { message: 'start_game boom' } } });
+    const t = setup({ rpc: { data: null, error: { code: '22023', message: 'team t has no pitcher in the lineup' } } });
 
-    await expect(createGameAndStart(DRAFT, SCOPE)).rejects.toThrow('start_game boom');
+    // Plain text, never the database's words.
+    await expect(createGameAndStart(DRAFT, SCOPE)).rejects.toThrow(
+      'Could not start the game, so it was not created. Both lineups need a pitcher (P) before the game can start.'
+    );
 
     expect(t.calls).toEqual([
       'games.insert',
@@ -211,23 +234,46 @@ describe('createGameAndStart', () => {
 
   it('surfaces the original error even when the rollback also fails', async () => {
     setup({
-      rpc: { data: null, error: { message: 'start_game boom' } },
+      rpc: { data: null, error: { code: '55000', message: 'game g is postponed and cannot be started' } },
       slotsDelete: { error: { message: 'delete boom' } },
       gamesUpdate: { error: { message: 'update boom' } },
     });
 
     const failure = createGameAndStart(DRAFT, SCOPE);
-    await expect(failure).rejects.toThrow('start_game boom');
+    await expect(failure).rejects.toThrow("This game can't be started");
+    await expect(failure).rejects.not.toThrow('postponed and cannot');
     await expect(failure).rejects.not.toThrow('delete boom');
   });
 
   it('does not roll back when the games insert itself fails', async () => {
-    const t = setup({ gamesInsert: { error: { message: 'games boom' } } });
+    const t = setup({ gamesInsert: { error: { code: '42501', message: 'new row violates row-level security policy' } } });
 
-    await expect(createGameAndStart(DRAFT, SCOPE)).rejects.toThrow('games boom');
+    const failure = createGameAndStart(DRAFT, SCOPE);
+    await expect(failure).rejects.toThrow("You can't create games in this league.");
+    await expect(failure).rejects.not.toThrow('row-level');
     expect(t.calls).toEqual(['games.insert']);
   });
 
+  it('gives a code-less games insert failure (a network error) the fallback text', async () => {
+    setup({ gamesInsert: { error: { message: 'TypeError: Network request failed' } } });
+
+    const failure = createGameAndStart(DRAFT, SCOPE);
+    await expect(failure).rejects.toThrow(CREATE_GAME_FALLBACK);
+    await expect(failure).rejects.not.toThrow('Network request');
+  });
+
+  it('refuses, before writing, lineups picked from another season than the one the game goes in', async () => {
+    const t = setup();
+
+    await expect(createGameAndStart({ ...DRAFT, seasonId: 'season-0' }, SCOPE)).rejects.toThrow(
+      new FriendlyError(SEASON_CHANGED_MESSAGE)
+    );
+    expect(t.calls).toEqual([]);
+
+    await expect(createGameAndStart({ ...DRAFT, seasonId: 'season-1' }, SCOPE)).resolves.toEqual(
+      expect.any(String)
+    );
+  });
 });
 
 describe('useStartGame', () => {
@@ -244,6 +290,8 @@ describe('useStartGame', () => {
         mutations: { retry: false, gcTime: Infinity },
       },
     });
+    // As in the app (staleTime 30 s): a season seeded below is fresh, so requireSeasonScope uses it.
+    queryClient.setQueryDefaults(currentSeasonKey('league-1'), { staleTime: 30_000 });
   });
 
   afterEach(() => queryClient.clear());
@@ -260,6 +308,7 @@ describe('useStartGame', () => {
     const { result } = await renderHook(() => useStartGame(), { wrapper: Wrapper });
     await act(async () => {
       await result.current.mutateAsync(DRAFT);
+      await flushNotifications();
     });
 
     expect(t.gamesInsert).toHaveBeenCalledWith(
@@ -275,6 +324,7 @@ describe('useStartGame', () => {
     const { result } = await renderHook(() => useStartGame(), { wrapper: Wrapper });
     await act(async () => {
       await expect(result.current.mutateAsync(DRAFT)).rejects.toThrow(NO_LEAGUE_MESSAGE);
+      await flushNotifications();
     });
     expect(t.calls).toEqual([]);
   });
@@ -286,8 +336,158 @@ describe('useStartGame', () => {
     const { result } = await renderHook(() => useStartGame(), { wrapper: Wrapper });
     await act(async () => {
       await expect(result.current.mutateAsync(DRAFT)).rejects.toThrow(NO_SEASON_MESSAGE);
+      await flushNotifications();
     });
     expect(t.calls).toEqual([]);
+  });
+
+  it('re-reads a stale current season before writing, and refuses lineups from the old one', async () => {
+    // The cache still says season-0, but staff have since made season-1 current.
+    queryClient.setQueryData(
+      currentSeasonKey('league-1'),
+      { id: 'season-0', name: 'Old', leagueId: 'league-1' },
+      { updatedAt: Date.now() - 60_000 }
+    );
+    const t = setup();
+    const tables = client.from.getMockImplementation()!;
+    const seasons = chain({ data: { id: 'season-1', name: 'New', league_id: 'league-1' }, error: null });
+    client.from.mockImplementation((table: string) => (table === 'seasons' ? seasons : tables(table)));
+
+    const { result } = await renderHook(() => useStartGame(), { wrapper: Wrapper });
+    await act(async () => {
+      await expect(result.current.mutateAsync({ ...DRAFT, seasonId: 'season-0' })).rejects.toThrow(
+        SEASON_CHANGED_MESSAGE
+      );
+      await flushNotifications();
+    });
+    expect(t.calls).toEqual([]);
+
+    await act(async () => {
+      await result.current.mutateAsync({ ...DRAFT, seasonId: 'season-1' });
+      await flushNotifications();
+    });
+    expect(t.gamesInsert).toHaveBeenCalledWith(expect.objectContaining({ season_id: 'season-1' }));
+  });
+});
+
+describe('useStartScheduledGame', () => {
+  let queryClient: QueryClient;
+  function Wrapper({ children }: PropsWithChildren) {
+    return createElement(QueryClientProvider, { client: queryClient }, children);
+  }
+  beforeEach(() => {
+    queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: Infinity },
+        mutations: { retry: false, gcTime: Infinity },
+      },
+    });
+  });
+  afterEach(() => queryClient.clear());
+
+  it('calls start_game, caches the new state and refreshes the games, the state and the game row', async () => {
+    client.rpc.mockResolvedValue({ data: FRESH_STATE, error: null });
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+
+    const { result } = await renderHook(() => useStartScheduledGame('g1'), { wrapper: Wrapper });
+    await act(async () => {
+      await result.current.mutateAsync();
+      await flushNotifications();
+    });
+
+    expect(client.rpc).toHaveBeenCalledWith('start_game', { p_game_id: 'g1' });
+    expect(queryClient.getQueryData(gameStateKey('g1'))).toEqual(FRESH_STATE);
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+    expect(keys).toEqual(expect.arrayContaining([['games'], ['game-state', 'g1'], ['game-teams', 'g1']]));
+  });
+
+  it('rejects with the database error (code kept for the plain-text mapping) and refreshes the game', async () => {
+    const error = { code: '55000', message: 'game g1 is postponed and cannot be started' };
+    client.rpc.mockResolvedValue({ data: null, error });
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+
+    const { result } = await renderHook(() => useStartScheduledGame('g1'), { wrapper: Wrapper });
+    await act(async () => {
+      await expect(result.current.mutateAsync()).rejects.toBe(error);
+      await flushNotifications();
+    });
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+    expect(keys).toEqual(expect.arrayContaining([['game-state', 'g1'], ['game-teams', 'g1']]));
+  });
+});
+
+describe('lineups of a scheduled game', () => {
+  let queryClient: QueryClient;
+  function Wrapper({ children }: PropsWithChildren) {
+    return createElement(QueryClientProvider, { client: queryClient }, children);
+  }
+  beforeEach(() => {
+    queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: Infinity },
+        mutations: { retry: false, gcTime: Infinity },
+      },
+    });
+  });
+  afterEach(() => queryClient.clear());
+
+  it('fetchLineupSlots reads the starting slots and groups them by team in batting order', async () => {
+    const builder = chain({
+      data: [
+        { team_id: 'away', batting_order: 2, player_id: 'a-2', fielding_position: 'C' },
+        { team_id: 'home', batting_order: 1, player_id: 'h-1', fielding_position: 'P' },
+        { team_id: 'away', batting_order: 1, player_id: 'a-1', fielding_position: 'P' },
+      ],
+      error: null,
+    });
+    client.from.mockReturnValue(builder);
+
+    const slots = await fetchLineupSlots('g1');
+
+    expect(client.from).toHaveBeenCalledWith('lineup_slots');
+    expect(builder.eq).toHaveBeenCalledWith('game_id', 'g1');
+    expect(slots).toEqual({
+      away: [
+        { batting_order: 1, player_id: 'a-1', fielding_position: 'P' },
+        { batting_order: 2, player_id: 'a-2', fielding_position: 'C' },
+      ],
+      home: [{ batting_order: 1, player_id: 'h-1', fielding_position: 'P' }],
+    });
+    // Under ['lineup', gameId], so a team change or a save refreshes it.
+    expect(lineupSlotsKey('g1').slice(0, 2)).toEqual(['lineup', 'g1']);
+  });
+
+  it('useSaveLineup sends the slots to save_lineup and refreshes the lineups and the game roster', async () => {
+    client.rpc.mockResolvedValue({ data: null, error: null });
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+    const slots = lineup('a');
+
+    const { result } = await renderHook(() => useSaveLineup('g1', 'away'), { wrapper: Wrapper });
+    await act(async () => {
+      await result.current.mutateAsync(slots);
+      await flushNotifications();
+    });
+
+    expect(client.rpc).toHaveBeenCalledWith('save_lineup', {
+      p_game_id: 'g1',
+      p_team_id: 'away',
+      p_slots: slots,
+    });
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+    expect(keys).toEqual(expect.arrayContaining([['lineup', 'g1'], gamePlayersKey('g1')]));
+  });
+
+  it('useSaveLineup clears a lineup with an empty array, and keeps the error code on a refusal', async () => {
+    const error = { code: '42501', message: 'you may not edit this lineup' };
+    client.rpc.mockResolvedValueOnce({ data: null, error: null }).mockResolvedValueOnce({ data: null, error });
+
+    const { result } = await renderHook(() => useSaveLineup('g1', 'away'), { wrapper: Wrapper });
+    await act(async () => {
+      await result.current.mutateAsync([]);
+      await expect(result.current.mutateAsync([])).rejects.toBe(error);
+      await flushNotifications();
+    });
+    expect(client.rpc).toHaveBeenCalledWith('save_lineup', { p_game_id: 'g1', p_team_id: 'away', p_slots: [] });
   });
 });
 
@@ -303,8 +503,13 @@ describe('fetchGameTeams', () => {
           home_team_id: 'h',
           away_team_id: 'a',
           scorer_team_id: 'h',
-          home: { name: 'Home' },
-          away: { name: 'Away' },
+          season_id: 's1',
+          status: 'forfeited',
+          scheduled_at: '2026-03-09T00:00:00+00:00',
+          venue: 'Memorial Field',
+          forfeit_winner_team_id: 'a',
+          home: { name: 'Home', abbreviation: 'HOM', primary_color: '#8B1E3F', secondary_color: '#F2C14E' },
+          away: { name: 'Away', abbreviation: null, primary_color: null, secondary_color: null },
         },
         error: null,
       })),
@@ -318,8 +523,20 @@ describe('fetchGameTeams', () => {
       scorerTeamId: 'h',
       homeName: 'Home',
       awayName: 'Away',
+      homeTeam: { name: 'Home', abbreviation: 'HOM', primaryColor: '#8B1E3F', secondaryColor: '#F2C14E' },
+      awayTeam: { name: 'Away', abbreviation: null, primaryColor: null, secondaryColor: null },
+      seasonId: 's1',
+      status: 'forfeited',
+      scheduledAt: '2026-03-09T00:00:00+00:00',
+      venue: 'Memorial Field',
+      forfeitWinnerTeamId: 'a',
     });
-    expect(c.select).toHaveBeenCalledWith(expect.stringContaining('scorer_team_id'));
+    expect(c.select).toHaveBeenCalledWith(
+      expect.stringContaining('scorer_team_id, season_id, status, scheduled_at, venue, forfeit_winner_team_id')
+    );
+    expect(c.select).toHaveBeenCalledWith(
+      expect.stringContaining('away:teams!games_away_team_id_fkey(name, abbreviation, primary_color, secondary_color)')
+    );
     expect(c.select).toHaveBeenCalledWith(expect.stringContaining('league_id'));
   });
 });
@@ -442,6 +659,7 @@ describe('fetchPlayerMap', () => {
         error: null,
       }),
       players: chain({ data: [{ id: 'a-9', first_name: 'Sub', last_name: 'Stitute' }], error: null }),
+      games: chain({ data: { season_id: 's-game' }, error: null }),
       roster_entries: chain({
         data: [
           { player_id: 'a-1', team_id: 't-away', jersey_number: '7' },
@@ -462,6 +680,9 @@ describe('fetchPlayerMap', () => {
     expect(map.get('a-9')).toEqual({ name: 'Sub Stitute', jersey: null });
     // Only the substitute who is not already a starter is fetched.
     expect((tables.players as { in: jest.Mock }).in).toHaveBeenCalledWith('id', ['a-9']);
+    // Jerseys come from the game's own season, not another season's entries.
+    expect((tables.games as { eq: jest.Mock }).eq).toHaveBeenCalledWith('id', 'g1');
+    expect((tables.roster_entries as { eq: jest.Mock }).eq).toHaveBeenCalledWith('season_id', 's-game');
   });
 
   it('surfaces a query error', async () => {
@@ -505,6 +726,7 @@ describe('fetchGameRoster', () => {
         error: null,
       }),
       roster_entries: chain({ data: [], error: null }),
+      games: chain({ data: { season_id: 's1' }, error: null }),
     };
     client.from.mockImplementation((table: string) => tables[table]);
   }
@@ -1017,6 +1239,7 @@ describe('scoring mutations', () => {
     const { result } = await renderHook(() => useUndoLast('g1'), { wrapper: Wrapper });
     await act(async () => {
       await result.current.mutateAsync(undefined);
+      await flushNotifications();
     });
 
     const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);

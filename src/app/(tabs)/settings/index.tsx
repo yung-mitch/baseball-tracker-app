@@ -7,6 +7,7 @@ import { ThemedText } from '@/components/themed-text';
 import {
   ErrorText,
   FormScreen,
+  ListError,
   MIN_TOUCH,
   PrimaryButton,
   SecondaryButton,
@@ -21,6 +22,7 @@ import {
   adminErrorMessage,
   MAX_DISPLAY_NAME_LENGTH,
   membershipRoleSummary,
+  NO_SETTINGS_SECTIONS,
   settingsSections,
   validateDisplayName,
 } from '@/lib/league-settings';
@@ -41,9 +43,7 @@ export default function SettingsScreen() {
   const [nameSaved, setNameSaved] = useState(false);
   const displayName = draftName ?? profile.data?.displayName ?? '';
 
-  const sections = activeLeague
-    ? settingsSections(perms, activeLeague)
-    : { members: false, invites: false, account: false };
+  const sections = activeLeague ? settingsSections(perms, activeLeague) : NO_SETTINGS_SECTIONS;
 
   async function onSaveName() {
     const invalid = validateDisplayName(displayName);
@@ -78,7 +78,12 @@ export default function SettingsScreen() {
         maxLength={MAX_DISPLAY_NAME_LENGTH}
         error={nameError}
       />
-      {profile.isError ? <ErrorText>Could not load your profile.</ErrorText> : null}
+      {profile.isError ? (
+        <ListError
+          message="Could not load your profile."
+          onRetry={() => void profile.refetch()}
+        />
+      ) : null}
       <SecondaryButton
         label="Save name"
         onPress={() => void onSaveName()}
@@ -132,6 +137,15 @@ export default function SettingsScreen() {
         </View>
       ) : null}
 
+      {sections.league ? (
+        <SecondaryButton label="League settings" onPress={() => push('/settings/league')} />
+      ) : null}
+      {sections.seasons ? (
+        <SecondaryButton label="Seasons" onPress={() => push('/settings/seasons')} />
+      ) : null}
+      {sections.rules ? (
+        <SecondaryButton label="Rules" onPress={() => push('/settings/rules')} />
+      ) : null}
       {sections.members ? (
         <SecondaryButton label="Members" onPress={() => push('/settings/members')} />
       ) : null}

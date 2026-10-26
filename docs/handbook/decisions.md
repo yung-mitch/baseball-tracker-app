@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-24 against 77aa0fc (+ handbook review fixes)
+Last verified: 2026-10-26 against d145c51
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -92,7 +92,7 @@ Dates are when the decision took effect in the repository: the commit or migrati
 
 ### D-12 · Scoring authority belongs to one team per game
 *2026-10-23 · Active*
-**Decision:** each game has a `scorer_team_id`, the home team by default. That team's staff, plus league staff, record events for both sides. Each team's staff edits its own pre-game lineup.
+**Decision:** each game has a `scorer_team_id`, the home team by default. That team's staff, plus league staff, record events for both sides. Each team's staff edits its own pre-game lineup (until `20261025000900` the scorer could edit both; see D-43).
 **Why:** one official scorebook per game, as on paper.
 
 ### D-13 · People join by invite code; any signed-in user can create a league
@@ -180,6 +180,313 @@ Phase 3's seasons work must design for this.
 *2026-10-24 · Active*
 **Decision:** this handbook is updated in the same change as the code it describes. A Jest test fails when a migration, a public DB function or a public view isn't documented. See the [README](README.md).
 **Why:** it keeps comprehension debt low as features pile up. The plan is to move the handbook to a wiki or Confluence later.
+
+## Data and backend, continued (Phase 3)
+
+### D-25 · `_`-prefixed scoring helpers stay in `public`
+*2026-10-24 · Active · Revisit in Phase 4*
+**Decision:** the internal scoring helpers (`_next_seq`, `_new_event`, `_lineup`, `_outs`, `_runners` and the rest) stay in the `public` schema, executable by `authenticated`. Moving them to a private schema is deferred to the Phase 4 scoring work.
+**Why:**
+- They are security invoker, so they run with the caller's own rights and RLS. They can do nothing a caller couldn't already do with direct table writes.
+- The scoring RPCs call them, and Postgres needs EXECUTE for `authenticated` on an invoker function that an invoker function calls. Revoking it would break scoring.
+- The app calls `_lineup` directly to show the current lineup, so a move also changes client code.
+
+**Trade-off:** the helpers show up in the generated API types and the public function list. The Phase 4 scoring rework touches these functions anyway, so the move is cheaper there.
+
+### D-26 · The ruleset snapshot is taken by the database on insert and again at the start
+*2026-10-24, revised 2026-10-26 · Active*
+**Decision:**
+- The `games_snapshot_ruleset` trigger fills `games.ruleset_snapshot` when a game is inserted with none (null, or `{}`, which is also the column default). It copies the league's current ruleset (`leagues.ruleset_id`) as JSON. A non-empty snapshot sent by the client is kept as given.
+- The `games_update_snapshot_ruleset` trigger (`20261025000900`) takes the snapshot again when the game starts (`scheduled` to `in_progress`, by `start_game` or a plain status update), from the league's ruleset at that moment. A league with no ruleset keeps the game's snapshot.
+- After the start the snapshot never changes: an in-progress, suspended or final game keeps the rules it started with, whatever is edited later.
+- The Rules screen says so: "Changes apply to games that haven't started yet. Games already started keep the rules they started with."
+
+**Why:**
+- Rules edited mid-season must not rewrite history: a game that has had a first pitch keeps the rules it was played under (Review focus 2, as revised by the product owner at the final Phase 3 review).
+- But most leagues enter the whole season's schedule in the first week. With a snapshot taken only at creation, a mid-season rule change (a lower pitch limit after an injury scare, say) would reach none of the games already on the schedule, which is most of the remaining season. A commissioner expects games not yet played to follow the new rules, and Phase 4 enforces pitch counts and rest from the snapshot, so it stops being cosmetic then. The product owner chose to refresh at the start (final review, "Rulings I'd question").
+- Every way of creating or starting a game (the schedule, the ad-hoc "new game" flow, the seed, SQL) gets the same snapshot without each client reading and copying the ruleset. Before the insert trigger, the app sent `{}`, so pitch-count rest rules never applied to app-created games.
+- A trigger rather than a step in `start_game`: staff and the service role can start a game with a plain status update too. Its name sorts after `games_update_guard`, so a non-staff scorer's start, which may change only `status`, is not refused for the snapshot the trigger writes.
+
+**Trade-off:**
+- A scheduled game shows the rules it was created with until it starts; anything that reads the snapshot before the first pitch (nothing in the app does today) sees the creation-time rules.
+- A rule edited during a game reaches only games not yet started; a game in progress can't be moved onto the new rules.
+- A client can still send its own non-empty snapshot at insert. Only trusted flows do that today (the seed), the start replaces it anyway when the league has a ruleset, and the column has no shape check.
+
+*Revised 2026-10-26:* first decided as a snapshot at creation only, never refreshed. The final Phase 3 review questioned it, and the product owner chose to refresh it at the start.
+
+### D-27 · Status transitions are a fixed table enforced by `games_update_guard`
+*2026-10-24 · Active*
+**Decision:** a game's `status` changes only along one table (see [Data model](data-model.md#game-status-transitions)): `scheduled` to `in_progress`, `postponed`, `cancelled` or `forfeited`; `postponed` to `scheduled` or `cancelled`; `cancelled` to `scheduled` ("restore"); `in_progress` to `final` or `suspended`; `suspended` to `in_progress`; `final` to `in_progress` (staff only: reopen). `forfeited` has no way out. The table binds league staff and super admins too (`23514`). Non-staff scorers keep their narrower start and end rights (`42501`). Only the service role is exempt.
+**Why:**
+- A postponed, cancelled or forfeited game must never be started, scored or have its lineups changed, and a cancelled game comes back only when staff choose "restore". That is only true if no direct table update can skip a step.
+- One table in one trigger is easy to test row by row (pgTAP) and to mirror in the app (`allowedStatusActions`, Phase 3 Task 8).
+
+**Trade-off:**
+- League staff can still reopen a final game (`final` to `in_progress`), so a mistaken "End game" never strands a game; correction tooling comes in Phase 4. A final game can't be moved back to `scheduled`, and a forfeit can't be turned back into a game by anyone but the service role.
+- Reopening is still a plain status update, but since `20261025000800_reopen_and_lineup_team_guard.sql` the same transaction marks the game's latest live `game_end` undone (`games_reopen_undo_game_end`, the marker Undo uses), so the next Undo takes back the last real play and ending the game again writes a fresh `game_end`. Before that, the stale `game_end` sat in the undo stack and one Undo press appeared to do nothing.
+- Adding a status means changing the trigger, the CHECK and the app's mirror together.
+- A forfeit is possible only from `scheduled`. A game that is in progress (a team walks off or runs out of players) or final (a protest is upheld, an ineligible player is found) can't be forfeited, by staff or anyone else. Forfeiting an in-progress or final game is left to the Phase 4 correction tooling, which also has to decide what happens to its events and statistics.
+
+## App, continued (Phase 3)
+
+### D-28 · Writes wait for a fresh current season
+*2026-10-24 · Active*
+**Decision:** `requireSeasonScope` (used by "create game" and "add player") reads the current season with `queryClient.query`, which returns the cached season while it is fresh (30 seconds) and otherwise refetches and waits for the result. It used to use `ensureQueryData`, which never refetches a cached value.
+**Why:**
+- Once staff can change the current season from another device, a cached season can be wrong. A cached "no current season" would block every write until the app restarted, and a cached old season would put new games and roster entries in the wrong season without any error.
+- `ensureQueryData` with `revalidateIfStale: true` was considered and rejected: it returns the stale value at once and only refetches in the background, so the write that triggered it still uses the stale season.
+
+**Trade-off:** a write can take one extra round trip when the cached season is older than 30 seconds. Within those 30 seconds a change made on another device can still be missed; the device that made the change refreshes its own cache straight away.
+
+### D-29 · League settings and Seasons are open to every member, read-only below staff
+*2026-10-24 · Active*
+**Decision:** the League settings (name, time zone) and Seasons screens are listed in Settings for every member of the league. League staff (`canManageLeague`) get the edit controls; everyone else sees the same information without them. "Make current" asks first through `confirmAction`, a non-destructive confirm; archiving does not ask, because unarchiving undoes it.
+- An archived season is read-only for play (`20261025000900`): its games can't be started (`start_game`, and the `games_archived_start_guard` trigger for any writer) and their lineups can't be set or cleared (`save_lineup`, the `lineup_slots` policies), all `55000`. Staff can still edit, postpone, cancel or reschedule those games, and correct roster entries; to play a game, unarchive the season first.
+**Why:**
+- Every member reads the league's name, time zone and seasons anyway (the `leagues_select` and `seasons_select` policies), and seeing which season is current explains what Rosters and Games show.
+- Changing the current season moves rosters and new-game defaults for the whole league, so it deserves a pause. But it isn't destructive (it can be changed back), so a red "destructive" button would mislead.
+- "Archived" should mean frozen for play: a scheduled game left in last season must not be started, scored and counted by mistake.
+
+**Trade-off:**
+- Two more Settings entries for members who can't change anything there.
+- Archiving freezes only the start and the lineups. A game already in progress when its season stops being current can still be scored and ended, and staff can still edit any game of the season; only the current season can't be archived. Making every write on an archived season's rows refuse is a larger change, deferred.
+
+### D-30 · League name and time zone are checked by the database on every write
+*2026-10-24 · Active*
+**Decision:** the `leagues_settings_guard` trigger (`20261025000300_league_settings_guard.sql`) checks every insert of `leagues` (so `create_league` too), and every update that changes the name or time zone. The time zone must exactly match a `pg_timezone_names` name, the rule `create_league` already used. The name is trimmed of spaces, tabs and line breaks and must then be 1 to 100 characters. Both refusals are `22023`, and the trigger binds everyone, the service role included. League settings updates `leagues` directly (the `leagues_update` policy, league staff only). In the app, `useUpdateLeague` and the screen run `validateLeagueSettings` first, and the screen maps the trigger's `22023` to plain text (`leagueSettingsErrorMessage`). The app check is a first filter, not the rule. `isKnownTimezone` aims to refuse only what the database would refuse for sure: zones `Intl` can't resolve, `+`/`-` offsets, padding and wrong case. It is applied only when the zone changed.
+**Why:**
+- Times are stored as UTC and entered and shown in the league's zone, so a bad zone breaks every game time.
+- Only an exact name means the same thing to `Intl` and Postgres. Postgres reads `+05:00` as UTC−5, `Intl` as UTC+5, ten hours apart.
+- The app can't demand the exact name `Intl` resolves to. `Intl` reports several current IANA names under older aliases (`Asia/Kolkata` as `Asia/Calcutta`, `Europe/Kyiv` as `Europe/Kiev`, `Etc/UTC` as `UTC`), while `pg_timezone_names` and the trigger accept the current names.
+- One limit for insert and update. The 100-character limit is the app's existing `validateLeagueName` rule, so the create form, the settings form and the database agree.
+
+**Trade-off:**
+- On update only changed columns are checked, so a legacy row with an odd zone or a long name can still have its other columns edited, and the app doesn't re-check an unchanged zone either.
+- A wrong name that passes the app's first check, such as a lower-case alias `Intl` resolves to a different name, is refused only by the database. The user then sees the same "not recognised" message, one round trip later.
+- Changing the zone keeps every game's stored UTC instant, so games already scheduled show at a new local time (a 7:00 PM Chicago game reads 8:00 PM after a switch to New York). That is right when the league really moves, and wrong when a commissioner is correcting a zone that was set by mistake. The League settings screen says so under the picker ("Changing the time zone moves the local time shown for games already scheduled."); re-timing the scheduled games is left to the commissioner.
+- What `Intl` resolves is unverified on Hermes (iOS and Android). A difference there mostly changes which wrong names the app catches itself, because the database still decides; but a valid zone that Hermes can't resolve at all would be refused by the app before the database sees it.
+
+*Revised before merge:* this entry was first an app-only check, then a database check on update only with an exact-`Intl`-name app rule. Review found that the app rule refused valid current names and that `create_league` had no length limit. Both are fixed here.
+
+### D-31 · Rules are edited in place, checked by the database, with rest tiers highest first
+*2026-10-24 · Active*
+**Decision:** the Rules screen (`src/app/(tabs)/settings/rules.tsx`) edits the league's current ruleset (`leagues.ruleset_id`) in place with a direct UPDATE (`rulesets_update`, league staff). A league with no current ruleset shows the defaults, and its first save inserts a ruleset and points `ruleset_id` at it. `20261025000400_ruleset_rules.sql` makes the database enforce the same rules as the app's `validateRules`: CHECKs `rulesets_mercy_valid`, `rulesets_mercy_run_differential_range` (1 to 99, the app's two-digit field) and `rulesets_max_pitches_range`, and the `rulesets_rest_rules_guard` trigger for the rest ladder, all `23514`. The trigger fires on insert and on any update that writes the ladder; the migration swept every existing row through it. Rest-day tiers are stored, shown and edited highest pitch count first. Down the list `min_pitches` strictly decreases (1 to 200) and `rest_days` never increases (0 to 7). The screen maps every refusal to plain text (`rulesErrorMessage`).
+**Why:**
+- Each game copies the rules when it is created and again when it starts (`games_snapshot_ruleset`, `games_update_snapshot_ruleset`; D-26), so editing in place can't change a game already started. A new ruleset per save would only pile up rows nobody can choose between, because there is no ruleset picker.
+- The database is the authority (D-30 does the same for league settings): a client or the service role that skips the app must not be able to store a mercy inning past regulation or a ladder `v_pitcher_workload` misreads.
+- Highest first is how the seed and the column's own comment already store the ladder, and how youth leagues usually publish it ("66+ pitches: 4 days"). The task brief said "strictly increasing", read as listed lowest first. Keeping the stored order means existing rows pass unchanged and the form round-trips without reordering. "More pitches never means less rest" is the same rule either way. `v_pitcher_workload` takes the highest rest-day count of the tiers reached, so it reads any order the same.
+- The ladder is a trigger, not a CHECK, because comparing neighbouring array elements needs a loop. A CHECK calling a helper function would need EXECUTE (and, in `private`, schema USAGE) for every role that writes rulesets, the service role included.
+
+**Trade-off:**
+- With mercy off, the inning is not checked beyond the old "more than 0" column rule (the run difference keeps its 1 to 99 cap). The app keeps usable values so turning mercy back on restores them.
+- A league with no ruleset is saved in two writes (insert, then point `ruleset_id`), not atomically. Only leagues made outside the app reach this path: `create_league` and the seed always set `ruleset_id`. Only staff get that far, and both writes pass the same staff policy, so in practice only a network or session failure between them breaks it. When it does:
+  - the inserted ruleset is left unused, and each retry adds another, because `ruleset_id` is still null when the retry reads it;
+  - two first saves at the same time create two rulesets. The last pointer wins, and the other save's edit is silently lost.
+
+  The orphans are invisible and harmless. No reuse logic was added for a legacy-only path; an RPC doing both writes in one transaction would close it if it ever matters.
+- The trigger fires only when the ladder is written, not on every update. A legacy row with a bad ladder can still be renamed or soft deleted, but not saved with that ladder. The migration's sweep found no such rows: the seed and `create_league`'s `[]` pass.
+
+### D-32 · Team and coaching staff values are plain CHECKs that refuse, not fold
+*2026-10-24 · Active*
+**Decision:** `20261025000500_team_details_checks.sql` makes the database enforce what the team edit and coaching staff screens check (`validateTeamInput`, `validateStaffInput` in `src/lib/team.ts`), as CHECKs (`23514`) on every writer:
+- teams: name 1 to 60 characters after trimming; short name null or 1 to 8; abbreviation null or `^[A-Z0-9]{1,4}$`;
+- team staff: name 1 to 80; title null or 1 to 60; email null or a plain address of at most 254 characters; phone null or 1 to 30 of digits, spaces and `+ ( ) . -`, with at least one digit.
+
+A lower-case abbreviation and an empty string are refused, not folded to upper case or null. The app trims, uppercases the abbreviation and colours, and sends blanks as null.
+**Why:**
+- The database is the authority (D-30, D-31): a client or the service role that skips the app must not store a blank coach or an abbreviation the badge would show differently from what was typed.
+- CHECKs need no function, so no EXECUTE grants, and they validated every existing row when added, so the migration fails on bad data rather than leaving it behind. A trimming trigger, as `leagues_settings_guard` does for league names, would add a function for a rule the app already follows.
+- The limits are what the forms can show: 60 matches the display-name limit, 8 is the New team form's existing short-name limit, 254 is the longest valid email address, 30 fits any formatted phone number. The email and phone checks are shapes, not proof the address or number works; they stop typos such as a missing `@` or a stray letter.
+
+**Trade-off:**
+- A writer that sends `''` for "no title" is refused rather than helped. Only the app writes these tables, and it sends null.
+- The stored name is not trimmed by the database; a name with surrounding spaces passes if it is 1 to 60 characters once trimmed. The app always trims first.
+- A phone extension written as "x12" is refused. It can go in the title, or the rule can be widened later.
+
+### D-33 · Team edit and staff screens sit beside the team screen; badges pick text by contrast
+*2026-10-24 · Active*
+**Decision:**
+- `src/app/(tabs)/rosters/team/[id]/edit.tsx` and `staff.tsx` are added next to the existing `team/[id].tsx`, which is not moved, and the `team/[id]/` folder gets no `_layout.tsx`. All three are screens of the one Rosters stack, registered in `(tabs)/rosters/_layout.tsx`.
+- Editing is for the team's manager and league staff (`canManageTeam`, the mirror of `private.is_team_manager`); a team admin keeps read-only access, like viewers.
+- `TeamBadge` uses black or white text, whichever has the higher WCAG 2.x contrast ratio with the badge colour (`badgeTextColor`). The 12 palette colours each have at least 3:1 contrast with both the white and the black background.
+
+**Why:**
+- expo-router (SDK 57) treats `team/[id].tsx` and `team/[id]/edit.tsx` as separate routes in the parent stack, so no move or nested layout is needed. A nested stack would add a second header and its own back history inside the tab. A `renderRouter` test (`TabsLeagueReset.test.tsx`) pins that the sibling routes resolve and that the league-switch tab reset still clears them. Existing links to `/rosters/team/[id]` keep working unchanged.
+- The better of black and white always reaches at least 4.58:1, so the badge text meets WCAG AA (4.5:1) on any colour a team picks, without a luminance threshold to tune.
+- 3:1 is WCAG's minimum for non-text graphics; with it a palette badge stands out in the light and the dark theme alike.
+
+**Trade-off:**
+- A colour typed in hex is not held to the 3:1 rule, so a team may choose a badge that fades into one theme's background. The text on it stays readable.
+- Without a layout, the edit and staff screens can't share state through a layout; they read the team from the cached teams list.
+
+### D-34 · Players are league-level; rosters are per season
+*2026-10-24 · Active*
+**Decision:**
+- A player is a row of the league (`players`), not of a team or a season. A roster entry (`roster_entries`) puts that player on one team for one season, with that season's jersey, position and active flag. The league's player directory (`/rosters/players`) lists every live player; a player's page (`/rosters/player/[id]`) shows their roster history by season.
+- Every roster query names its season: `['players', L, teamId, seasonId]`. `usePlayers(teamId, seasonId?)` defaults to the current season from `useCurrentSeason`, so the key changes the moment the current season does. The directory (`['players', L, 'directory', seasonId]`) and a player's page (`['players', L, 'player', playerId]`) share the `['players', L]` prefix, so a season change or any roster write refetches all of them at once.
+- League staff pick any season on the team screen, archived ones included; everyone else sees the current season only. Picking another season keeps the season already shown on screen until the new one arrives (`placeholderData`, same team only, and only for the team screen's `useTeamRoster`, so a lineup, substitution or new-game picker never shows another team's players or last season's, even for a moment). Both ways to add a player (create one, or "Add existing player") write into the current season, so they show only there. "Add existing player" re-checks the current season with `requireSeasonScope` before it writes, and writes nothing if the season changed since the screen opened.
+- The team screen lists inactive entries too, marked "Inactive", so a manager can turn a player back on. `usePlayers` (lineups, substitutions, new game) still returns active entries only; it shares its cache entry with the team screen's `useTeamRoster`.
+- `canEditRosterEntry` mirrors the database exactly (`roster_entries_update`, `roster_entries_no_poach`, `can_edit_player`) and returns three rights: edit the entry, turn it active, and edit the player. A unit test pins each branch.
+- Names are 1 to 40 characters and jerseys 1 to 3 digits, enforced by CHECKs (`20261025000600_player_roster_checks.sql`) as well as by `validatePlayerInput` and `validateRosterEntry`. Both sides count code points (`char_length`, `[...name].length`), not UTF-16 units.
+- "Active elsewhere" counts entries on soft-deleted teams, in the directory as in `fetchRoster` and `roster_entries_no_poach`, so "Add existing player" never offers a player the database would refuse as a poach.
+
+**Why:**
+- A player keeps one identity across teams and seasons: stats, a transfer (`transfer_player`) and next season's roster all point at the same row, and a returning player is added with "Add existing player" rather than retyped.
+- With the season in the key there is no stale "current" roster to invalidate by hand when staff change the current season (Review focus 3); the old season stays reachable through the picker.
+- The UI never offers what the database refuses, the Phase 2 carry-over about manager rights: a manager sees edits only in the current season, cannot reactivate a player who is active on another team, and edits a player only while that player is active on their team.
+
+**Trade-off:**
+- The roster query embeds each player's other active entries in the season, to know `activeElsewhere`, and the directory reads every player's entries and filters them on the device. Both are fine at league scale; a large league would want a view.
+- `'directory'` and `'player'` share the key position a team id takes. Team ids are UUIDs, so they cannot collide.
+- A manager still loses edit rights over a player when the new season becomes current, until the player is rostered for it (`can_edit_player` counts the current season only). "Add existing player" is how they get them back.
+
+### D-35 · Creating a player stays two writes; a failed cleanup is reported, not hidden
+*2026-10-24 · Active*
+**Decision:** "Add player" still inserts the player and then the roster entry, with no RPC. When the entry insert fails, the hook soft deletes the new player and checks that a row was hidden. If the cleanup fails or matches no row, it throws a `PlayerNotRosteredError`: the message says the player was added to the league but not to the roster, and to pick them with "Add existing player" on the team's roster, instead of "nothing was saved". The form then turns Save off and locks its fields (Cancel becomes Close), because saving again would create the same player twice. The copy names the team's roster rather than a button on the form, because the new-game flow reuses the same form and has no "Add existing player". Neither message shows the raw database text (`rosterErrorMessage`).
+
+**Why:**
+- The cleanup can never work for a manager: `players_soft_delete_guard` is league staff only, and `can_edit_player` needs the active roster entry that just failed, so the update matches no row. The old code ignored that result, so a manager was told nothing was saved while an orphaned player sat in the directory, and a retry made a duplicate.
+- The directory and "Add existing player" now exist, so the half-saved player is recoverable from the app. An atomic RPC would be a new `security definer` write path with its own permission tests, for a failure that needs a network drop or a race (the current season changing) between two calls.
+
+**Trade-off:** a manager's failed add can still leave an unrostered player in the directory. It is visible and reusable, never silent. The app has no way to delete a player: league staff can soft delete one only directly in the database (`players_soft_delete_guard`), so in practice the extra player stays until it is rostered.
+
+### D-36 · A transfer is one RPC; its errors are told apart by wording; the button sits on the player's page
+*2026-10-24 · Active*
+**Decision:**
+- The app moves a player with the `transfer_player` RPC (`useTransferPlayer`), never with separate writes to `roster_entries`. League staff only, as the RPC is.
+- `transferErrorMessage` maps the RPC's refusals one by one. The RPC raises `22023` for four different reasons (already active on that team, deleted team, player not in the league, season not in the league), so the wording picks the line, and only "already active on that team" says "They're already on that team." `55000` is "That season is archived." and `42501` is "Only league staff can transfer players." Unknown codes go to `rosterErrorMessage`.
+- "Transfer" is on the player's page, once per non-archived season in which the player has an active entry, and opens `/rosters/transfer?playerId=&seasonId=`. The screen takes its season from the route and does not re-resolve it. A blank jersey or position is not sent, so the database keeps the old entry's.
+- A player active on two teams (staff may roster one that way) is transferred off both: the screen names both and leaves both out of the targets.
+
+**Why:**
+- One RPC is atomic and serialises two transfers of one player; two client writes could leave a player on two teams or none.
+- Mapping every `22023` to "already on that team" would tell staff the wrong thing for a team deleted on another device.
+- With no active entry there is nothing to transfer; `useAddToRoster` already covers putting a player on a team. A season-by-season button also lets staff correct a past season, which a current-season-only action could not.
+
+**Trade-off:** the error mapper reads the RPC's English wording, so rewording a message in the migration would drop that case back to the generic text. Both sides are pinned: `roster.test.ts` pins the phrases the app matches, and `supabase/tests/16_phase3_league_ops_test.sql` asserts the exact message of each `transfer_player` refusal with `throws_ok`, so a reworded migration fails a database test. Changing a message means changing both. A player with only an inactive entry in a season cannot be transferred from the app: staff reactivate the entry on the team screen or add them to the new team.
+
+### D-37 · Game dates and times are typed as text, in the league's time zone
+*2026-10-24 · Active (native pickers: Revisit in Phase 6)*
+**Decision:**
+- The schedule form takes the date as `YYYY-MM-DD` and the time as `HH:MM` on a 24-hour clock, in plain text fields with inline checks (`validateScheduleInput`). A one-digit hour (`7:05`) is accepted and stored as `07:05`. There is no native date or time picker yet; that is a later polish item.
+- Both are read in the league's time zone (`leagues.timezone`, from `useLeagueDetails`), never the device's, and stored as one UTC instant in `games.scheduled_at`. The form says which zone it means.
+- The zone comes from the league row (`['league', L]`), not from `my_memberships`, which stays as it is.
+
+**Why:**
+- A text field behaves the same on iOS, Android and the web, and needs no new dependency. The pickers differ per platform (the web has none built in), and every one of them works in the device's zone, which is the wrong zone for a league scheduled from elsewhere.
+- The league row is already loaded and cached by the League settings screen; adding the zone to `my_memberships` would change an RPC every screen depends on for one field.
+
+**Trade-off:** typing a date is slower than picking one, and a 12-hour habit ("7pm") is refused with a message rather than understood. The form opens on today's date in the league's zone to save typing.
+
+### D-38 · Daylight-saving gaps move forward; overlaps take the earlier time
+*2026-10-24 · Active*
+**Decision:**
+- `toUtcIso(date, time, zone)` and `fromUtcIso(iso, zone)` (`src/lib/schedule.ts`) convert with `Intl.DateTimeFormat` and an explicit `timeZone`, with no date library.
+- A local time that does not exist (the spring-forward gap, 02:30 in Chicago on 2026-03-08) moves forward to the first valid minute, the moment the clocks change (03:00). A local time that happens twice (the fall-back overlap, 01:30 in Chicago on 2026-11-01) takes the earlier instant (01:30 daylight time).
+- The functions use `formatToParts` where the engine has it and otherwise read the digits of `format` in the `en-US` layout, so they work on engines with partial `Intl` support. They read only the zone they are given.
+- The tests run with the process zone set to `Asia/Tokyo` (`jest.timezone-env.js`), so a conversion that leaned on the device's zone would fail them. The schedule form's screen test runs the same way.
+- `isUsableTimeZone` also reads a known instant back (2026-01-02 13:05 UTC) and calls the zone unusable if the engine gets it wrong, so an engine whose `format` fallback would misread the clock (a 12-hour layout, the year first) is refused rather than storing a wrong time. Where a zone is unusable the games list still shows every game, without times, under a banner; only the schedule form is blocked, because entering a time needs the conversion.
+
+**Why:**
+- Youth games are not scheduled at 2 a.m., so either rule only matters for a typo; these two are what most calendar software does. Neither refuses a time, and in the overlap the game keeps the first of the two moments the clock shows that time.
+- A date library would add weight to the bundle for two functions; `Intl.DateTimeFormat` ships with Hermes, browsers and Node (whether Hermes honours every zone is a device check, below).
+- Hermes documents `format` and `resolvedOptions` for `Intl.DateTimeFormat` but does not list `formatToParts`, so the fallback keeps the conversion working if a build lacks it.
+
+**Trade-off:**
+- A gap time is saved as a different time than was typed (03:00 for 02:30), without a warning; the overview then shows 03:00.
+- The fallback relies on the `en-US` digit order (month, day, year, hour, minute). A device whose `Intl` data formats `en-US` differently would break it; the manual checklist on the [Testing](testing.md) page checks a real device.
+- Whether Hermes on each platform honours `timeZone` for every IANA name is checked by hand, not in CI.
+
+### D-39 · Status actions mirror the transition table; Edit is offered on every status
+*2026-10-24 · Active*
+**Decision:**
+- `allowedStatusActions(game, perms)` offers league staff, per status: scheduled: edit, postpone, cancel, forfeit; postponed: edit, reschedule, cancel; cancelled: edit, restore; final: edit, reopen (with a confirmation); in progress, suspended and forfeited: edit. Everyone else gets nothing. A unit test walks every status for staff and non-staff and checks every offered move against a hand copy of the table in `games_update_guard`.
+- Suspend and resume (in progress ↔ suspended) are not offered: they belong with the Phase 4 scoring tools. Starting and ending stay with the scoring RPCs.
+- Edit is on every status, because `games_update_guard` lets staff change any column while the status stays the same. Before a game is under way (scheduled, postponed: `canChangeTeams`) the form changes the teams, scoring team and season too; afterwards it corrects only the date, time and venue.
+- A forfeit opens a "Who wins by forfeit?" choice of the two teams before its confirmation, and sends the winner in the same update as the status. Cancel and forfeit use the destructive confirmation; postpone, restore and reopen the ordinary one.
+- Every status update and edit is filtered on the status the screen showed (`.eq('status', from)`), so a game changed on another device matches no row and the app says so instead of writing over it.
+- The edit screen lives at `/game/<id>/schedule` (in the game's own stack, so Back returns to the overview) and at `/games/schedule-game?gameId=`. Both routes render one component, `ScheduleGameScreen`.
+
+**Why:**
+- The UI never offers a move the database refuses (Review focus 5), and the test fails if either side changes alone.
+- Once a game has events, lineups or a forfeit winner, they belong to its teams; changing the teams afterwards would orphan them, so the form doesn't offer it, although the database would allow it.
+- Pushing a route of the Games tab's stack from the game's stack would leave Back somewhere unexpected.
+
+**Trade-off:**
+- A scheduled or postponed game whose lineups are already saved cannot change teams: `games_team_change_guard` (`20261025000800`) refuses it with `55000` and the form says to clear both lineups first. A postponed game's lineups can be cleared (but not set) since `20261025000900`, from "View lineup" on its page, so the advice works there too. The guard is an AFTER trigger, so a caller who may not edit the game at all still gets their `42501`. A team edit refetches the game's lineups and roster.
+- Staff cannot suspend a game from the app yet.
+
+### D-40 · The games list pins live games and opens at today
+*2026-10-25 · Active*
+**Decision:**
+- The list shows one season: the current one by default. League staff get a season chip row (every live season, archived ones included, the same pattern and chip text as the team roster's picker); everyone else sees the current season. A league with no current season lists every season's games. Each list is cached under `['games', leagueId, seasonId]` (`'all'` for every season), so the league id stays second and invalidating `['games', leagueId]` refreshes every season's list.
+- The Games tab shows games in progress or suspended first, in a "Live now" section, then every other game by its local date, earliest first, with "Unscheduled" last (`scheduleSections`).
+- On first show it scrolls once to the first section dated today or later in the league's zone, or to the last dated section when every game is past (`firstUpcomingSectionIndex`). It stays at the top while a game is live. Refetches and filter changes don't move it again.
+- Editing a game may leave the date and time both blank: the game stays, or becomes, unscheduled. Scheduling and rescheduling still need both.
+
+**Why:**
+- A plain ascending list would open on the season's first game, and a live game would sit mid-list. Without a season filter, a few seasons in, the schedule would carry every archived season's games; the old seasons stay reachable through the picker (Review focus 3), as on the team roster. The previous list put live games first (`sortGames`); the schedule keeps that.
+- Older games (and seed games made outside the app) can have no time, and a venue correction should not force one.
+
+**Trade-off:**
+- The opening scroll relies on `scrollToLocation` and a few retries while rows are measured; on a very long list it can land near rather than exactly at today.
+- Members below staff can't look at an old season's schedule. A live game of a season that is no longer current shows only in that season's list.
+
+### D-41 · Team staff save whole lineups from the game's own season; the scorer starts the game
+*2026-10-26 · Active*
+**Decision:**
+- On a scheduled game, "Edit lineup" is offered to exactly the callers `save_lineup` accepts (`canEditLineup`, the mirror of `private.can_edit_lineup`): each team's own manager or team admin for its lineup, and league staff for both (the scorer team's staff no longer edit the other team's lineup: D-43). "Start game" is the scorer's (`canScoreGame`) and stays disabled until both saved lineups are ready: they pass the `lineup.ts` rules, and every player is still eligible.
+- A saved lineup is checked against the team's roster in the game's season and the other lineup (`lineupStatus` with `eligiblePlayerIds`, counting with `draftFromSlots`' `dropped`). A player who has been transferred or deactivated since, or who is in both lineups, makes it "Lineup needs changes", with a line saying how many saved players can't play. The database agrees (`20261025000900`): `save_lineup` refuses such a player (`22023`) and `start_game` refuses such a game (`55000`), so a lineup saved before a transfer can never start with one player on both sides. A transfer itself still never touches a lineup.
+- "Start game" asks first (`confirmAction`: "Start <away> at <home>?", "This can't be undone."). Nothing moves a game from `in_progress` back to `scheduled`.
+- On a postponed game the overview shows the lineups with "View lineup" (for a saved lineup, to whoever may edit it), where the lineup can only be cleared.
+- The lineup screen saves a whole lineup at once with `save_lineup`, and only once it passes those rules; "Clear lineup" sends `[]` after a confirmation, which is how staff act on the "clear both lineups first" advice before changing a game's teams (D-39).
+- Every lineup and substitution candidate list is the team's active entries in the game's own season (`lineupCandidates`), never the current season by default. Substitutions also leave out anyone who plays for the other team in this game. A saved player who is no longer offered leaves their slot empty for the editor to fill.
+- The ad-hoc flow stays for league staff. It sends no `ruleset_snapshot` (the database takes it), re-reads the current season with `requireSeasonScope` when it writes, and refuses ("The current season changed…") if that is not the season the lineups were checked against.
+- Every `save_lineup` and `start_game` refusal is shown as plain text (`saveLineupErrorMessage`, `startGameErrorMessage`); the database's own words never reach the screen.
+
+**Why:**
+- The database is the authority; offering a button the RPC refuses, or hiding one it allows, would mislead. The Task 9 brief's "the home manager, whose team scores, edits both" held while `private.can_edit_lineup` included the scorer; the product owner has since narrowed it (D-43).
+- A partial lineup would make the overview's status lie ("Lineup set" means ready to start), and `start_game` checks only for a pitcher and the players' eligibility, not the `lineup.ts` rules.
+- A mid-season transfer between setting a lineup and game day is ordinary league life. Without the roster check one player could start for both teams, corrupting stats and pitch counts with no way to fix it before the Phase 4 correction tools (final review I1).
+- Start used to be one tap on every scheduled game, days ahead, and a mistaken start strands a game worse than a mistaken End game (which reopen can undo): the lineups lock and the game shows as live for everyone (final review I2).
+- A game outside the current season must not be offered this season's roster (review carry-over M12); a game's jerseys likewise come from its own season (M7).
+
+**Trade-off:**
+- A lineup saved some other way that breaks the rules shows "Lineup incomplete" and blocks Start game until an editor fixes it. Lineups have no draft state between sessions: leaving the screen without saving discards the edits.
+- A transfer leaves the old team's saved lineups stale rather than fixing them: an editor has to replace the player. Removing him automatically from the old team's scheduled lineups was considered and left out, because a lineup silently losing a starter is worse than one that says it needs changes.
+- The overview reads both teams' rosters to check the lineups, two more queries per scheduled game.
+- A start can't be taken back. A staff "un-start" for a game with no pitches yet is a Phase 4 candidate, with the correction tooling.
+
+### D-42 · One NoAccess notice; invite scopes are matched by identity; no raw error text on any screen
+*2026-10-26 · Active*
+**Decision:**
+- `NoAccess` lives only in `role-ui.tsx` (a title, a body and a way out that falls back to a route). The Settings screens use it with "Back to settings".
+- The New invite form identifies a scope by `inviteScopeKey` (kind and team id), not by its label. Members' role chips always show in the order commissioner, league admin, manager, team admin, viewer (`sortRoles`), whatever the current role is.
+- `parseMemberships` drops a league or team without a string id and name, reads an unknown league role as none and drops a team with an unknown role. `validateEmail` checks a minimal shape.
+- `isViewerOnly` is used: the Games tab header shows the "View only" badge to viewers.
+- An ad-hoc game's failed `games` and `lineup_slots` inserts are mapped to plain text (`createGameErrorMessage`, `saveLineupErrorMessage`) and thrown as `FriendlyError`s; the confirm screen shows `startGameErrorMessage(error)`, so anything else gets a fixed fallback.
+- The same rule covers the Settings and team screens (final review I3): `adminErrorMessage`, and the mappers built on it (`leagueSettingsErrorMessage`, `seasonErrorMessage`, `rulesErrorMessage`, `teamErrorMessage`), show a message only when it is a `FriendlyError`; anything else, a network failure (postgrest-js reports one as code `''`) or an unmapped database refusal included, gets the screen's fixed fallback. The hooks' own checks and "no league" refusals (`team-api`, `seasons-api`, `rules-api`, `league-api`, `useCreateTeam`) throw `FriendlyError`s, so their text still shows. The team edit and coaching staff screens map a failed team load with `teamErrorMessage`.
+- `ChipGroup` names its radiogroup with its `label`, so a chip announced by its text alone ("Tigers") is still heard as one of the "Scope" (or "Season", "Team") choices.
+
+**Why:**
+- Two teams can share a name, so label matching picked the wrong team. Raw database or network text confuses people and can leak internals. Two copies of the access notice drifted apart.
+
+**Trade-off:**
+- A chip's own accessibility label is its display text; the "Scope" context comes from the group's label, which screen readers announce on entering the group rather than on every chip.
+- A server message that a Phase 2 screen used to pass through (for example `create_invite`'s `22023` wording for its limits) now shows the screen's fallback. The forms check those limits first, so only a request that skipped the form would see it.
+
+### D-43 · Each team edits only its own pre-game lineup, plus league staff
+*2026-10-26 · Active*
+**Decision:** a team's manager or team admin may edit that team's starting lineup for a game it plays in; league staff (commissioner, league admin, super admin) may edit either team's. Being the scorer team gives no right to the other team's lineup. `private.can_edit_lineup` (`20261025000900`) says exactly this (the team plays in the game, and the caller is `private.is_team_staff` of it); `save_lineup` and the `lineup_slots` write policies use it, and the app mirrors it in `canEditLineup`. Starting and scoring the game are unchanged: whoever `canScoreGame` (`private.can_score_game`) allows, the scorer team's staff included.
+**Why:**
+- The product owner's decision at the final Phase 3 review. Until then `private.can_edit_lineup` (Phase 1) also let the scorer, so the scorer team's manager or team admin, set or replace the other team's lineup before the game. That was wider than the Phase 3 spec's "each team's staff edits its own pre-game lineup", and an away manager could reasonably object to the home scorer rewriting their lineup.
+- League staff keep both lineups, so a commissioner can still key in a card for a team that doesn't use the app.
+
+**Trade-off:**
+- A scorer at the field can't enter the other team's lineup card any more; league staff, or that team's own staff, have to. Once the game starts, the scorer team's staff still record substitutions for both teams.
+- The rule, the app's mirror and the pgTAP personas (`06_permission_matrix_test.sql`, `16_phase3_league_ops_test.sql`, `23_lineups_start_test.sql`) change together.
+
+*Revised before merge:* first recorded as "the scorer team's staff may edit the opponent's pre-game lineup", pending the product owner's confirmation. They chose the narrower rule above.
 
 ## Sources
 

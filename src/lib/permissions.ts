@@ -10,8 +10,9 @@ import type { LeagueMembership, LeagueRole, TeamRole } from '@/lib/memberships';
  *
  * This only decides which controls to show. The database is the authority: RLS and the RPCs
  * still check every write, and some rules are not mirrored here (for example lineups are only
- * editable while the game is scheduled, and non-staff managers roster only into the current
- * season).
+ * editable while the game is scheduled). The per-entry roster rules (current season only for
+ * non-staff managers, no poaching, editing a player through an active entry) are mirrored by
+ * `canEditRosterEntry` and `canEditPlayer` in `src/lib/roster.ts`, on top of `canManageRoster`.
  */
 
 /**
@@ -42,7 +43,10 @@ export type Permissions = {
   canManageRoster(teamId: string): boolean;
   /** Pitches, plays, undo and substitutions for both teams: league staff or staff of the scorer team. */
   canScoreGame(game: Pick<GameRef, 'scorerTeamId' | 'leagueId'>): boolean;
-  /** A team's lineup in a game: whoever can score it, or that team's own staff. */
+  /**
+   * A team's pre-game lineup in a game it plays in: that team's own manager or team admin, or
+   * league staff. Being the scorer team gives no right to the other team's lineup.
+   */
   canEditLineup(game: GameRef, teamId: string): boolean;
   canInviteTo(scope: InviteScope): boolean;
   /** In the league but can only read: no staff role in the league or on any team. */
@@ -98,12 +102,12 @@ export function computePermissions(
     canManageTeam: isTeamManager,
     canManageRoster: isTeamManager,
     canScoreGame,
-    // private.can_edit_lineup
+    // private.can_edit_lineup (20261025000900): the team plays in the game, and the caller is its
+    // staff (league staff count on every team).
     canEditLineup: (game, teamId) =>
-      canScoreGame(game) ||
-      (inThisLeague(game) &&
-        (teamId === game.homeTeamId || teamId === game.awayTeamId) &&
-        isTeamStaff(teamId)),
+      inThisLeague(game) &&
+      (teamId === game.homeTeamId || teamId === game.awayTeamId) &&
+      isTeamStaff(teamId),
     // private.can_issue_invite
     canInviteTo: (scope) => {
       if (isSuperAdmin) return true;

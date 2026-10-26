@@ -1,12 +1,14 @@
 import { Alert, Platform } from 'react-native';
 
+type ConfirmOptions = { title: string; message: string; confirmLabel: string };
+
 /**
- * Asks the user to confirm a destructive action. Native shows an alert with
- * Cancel and a destructive button; react-native-web's Alert is a no-op, so the
- * web build falls back to the browser's confirm dialog.
+ * Native shows an alert with Cancel and the confirm button; react-native-web's Alert is a
+ * no-op, so the web build falls back to the browser's confirm dialog.
  */
-export function confirmDestructive(
-  { title, message, confirmLabel }: { title: string; message: string; confirmLabel: string },
+function ask(
+  { title, message, confirmLabel }: ConfirmOptions,
+  style: 'default' | 'destructive',
   onConfirm: () => void
 ): void {
   if (Platform.OS === 'web') {
@@ -15,6 +17,16 @@ export function confirmDestructive(
   }
   Alert.alert(title, message, [
     { text: 'Cancel', style: 'cancel' },
-    { text: confirmLabel, style: 'destructive', onPress: onConfirm },
+    { text: confirmLabel, style, onPress: onConfirm },
   ]);
+}
+
+/** Asks the user to confirm a destructive action (the confirm button is styled destructive). */
+export function confirmDestructive(options: ConfirmOptions, onConfirm: () => void): void {
+  ask(options, 'destructive', onConfirm);
+}
+
+/** Asks the user to confirm a weighty but not destructive action, e.g. changing the current season. */
+export function confirmAction(options: ConfirmOptions, onConfirm: () => void): void {
+  ask(options, 'default', onConfirm);
 }

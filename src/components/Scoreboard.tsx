@@ -1,12 +1,13 @@
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { TeamBadge, type BadgeTeam } from '@/components/TeamBadge';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { GameState, Half, LinescoreEntry } from '@/lib/game-state';
 
 const MIN_INNINGS = 6;
-const NAME_WIDTH = 96;
+const NAME_WIDTH = 128;
 const CELL_WIDTH = 32;
 const TOTAL_WIDTH = 40;
 
@@ -14,12 +15,13 @@ export type ScoreboardProps = {
   linescore: readonly LinescoreEntry[];
   /** Only the current position and the totals are read from the game state. */
   state: Pick<GameState, 'inning' | 'half' | 'score'>;
-  awayName: string;
-  homeName: string;
+  /** Each team's name, with its badge (abbreviation and colour). */
+  away: BadgeTeam;
+  home: BadgeTeam;
 };
 
-/** Away row, then Home row; innings 1..max(6, current) and an R total. */
-export function Scoreboard({ linescore, state, awayName, homeName }: ScoreboardProps) {
+/** Away row, then Home row, each with its team badge; innings 1..max(6, current) and an R total. */
+export function Scoreboard({ linescore, state, away, home }: ScoreboardProps) {
   const theme = useTheme();
   const lastInning = Math.max(MIN_INNINGS, state.inning ?? 0, ...linescore.map((l) => l.inning));
   const innings = Array.from({ length: lastInning }, (_, i) => i + 1);
@@ -28,8 +30,8 @@ export function Scoreboard({ linescore, state, awayName, homeName }: ScoreboardP
     linescore.find((l) => l.inning === inning && l.half === half)?.runs ?? null;
 
   const rows = [
-    { key: 'away', name: awayName, half: 'top', total: state.score.away },
-    { key: 'home', name: homeName, half: 'bottom', total: state.score.home },
+    { key: 'away', team: away, name: away.name, half: 'top', total: state.score.away },
+    { key: 'home', team: home, name: home.name, half: 'bottom', total: state.score.home },
   ] as const;
 
   return (
@@ -56,8 +58,9 @@ export function Scoreboard({ linescore, state, awayName, homeName }: ScoreboardP
         </View>
         {rows.map((row) => (
           <View key={row.key} style={styles.row}>
-            <View style={styles.name}>
-              <ThemedText type="smallBold" numberOfLines={1}>
+            <View style={[styles.name, styles.team]}>
+              <TeamBadge team={row.team} />
+              <ThemedText type="smallBold" numberOfLines={1} style={styles.teamName}>
                 {row.name}
               </ThemedText>
             </View>
@@ -108,6 +111,8 @@ const styles = StyleSheet.create({
   table: { borderRadius: Spacing.two, padding: Spacing.two, gap: Spacing.one },
   row: { flexDirection: 'row', alignItems: 'center' },
   name: { width: NAME_WIDTH, paddingRight: Spacing.two },
+  team: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
+  teamName: { flexShrink: 1 },
   cell: {
     width: CELL_WIDTH,
     height: CELL_WIDTH,

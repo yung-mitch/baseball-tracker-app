@@ -2,9 +2,13 @@ import { useQuery } from '@tanstack/react-query';
 
 import { useLeague } from '@/lib/league-context';
 import { supabase } from '@/lib/supabase';
+import { teamLook, type TeamLook } from '@/lib/team';
 
-/** The active league's games list. */
+/** Prefix of every games list of a league (each season's and every season's): invalidate it after a change. */
 export const gamesKey = (leagueId: string) => ['games', leagueId] as const;
+/** One games list: a season's, or every season's (`'all'`). League id second, as everywhere. */
+export const seasonGamesKey = (leagueId: string, seasonId: string | null) =>
+  ['games', leagueId, seasonId ?? 'all'] as const;
 /** Prefix of every league's games list: invalidate it after a game changes. */
 export const allGamesKey = ['games'] as const;
 
@@ -19,6 +23,14 @@ export type GameListItem = {
   scorerTeamId: string;
   homeName: string;
   awayName: string;
+  /** Names, abbreviations and colours, for the team badges. */
+  homeTeam: TeamLook;
+  awayTeam: TeamLook;
+  /** Where it is played; null when not set. */
+  venue: string | null;
+  /** The team that wins a forfeited game; null for every other status. */
+  forfeitWinnerTeamId: string | null;
+  seasonId: string;
 };
 
 export const STATUS_LABELS: Record<string, string> = {
@@ -27,6 +39,8 @@ export const STATUS_LABELS: Record<string, string> = {
   final: 'Final',
   suspended: 'Suspended',
   forfeited: 'Forfeited',
+  postponed: 'Postponed',
+  cancelled: 'Cancelled',
 };
 
 function gameTime(g: GameListItem): number {
@@ -42,20 +56,26 @@ export function sortGames(games: GameListItem[]): GameListItem[] {
   });
 }
 
-/** The active league's live games. Idle while there is no active league. */
-export function useGames() {
+/**
+ * The active league's live games in one season, or in every season when `seasonId` is null.
+ * Idle while there is no active league, or while `enabled` is false (the caller is still working
+ * out which season to show).
+ */
+export function useGames(seasonId: string | null, { enabled = true }: { enabled?: boolean } = {}) {
   const leagueId = useLeague().activeLeague?.id ?? null;
   return useQuery({
-    queryKey: gamesKey(leagueId ?? ''),
-    enabled: leagueId !== null,
+    queryKey: seasonGamesKey(leagueId ?? '', seasonId),
+    enabled: enabled && leagueId !== null,
     queryFn: async (): Promise<GameListItem[]> => {
-      const { data, error } = await supabase
+      let query = supabase
         .from('games')
         .select(
-          'id, status, scheduled_at, created_at, home_team_id, away_team_id, scorer_team_id, home:teams!games_home_team_id_fkey(name), away:teams!games_away_team_id_fkey(name)'
+          'id, status, scheduled_at, created_at, home_team_id, away_team_id, scorer_team_id, venue, forfeit_winner_team_id, season_id, home:teams!games_home_team_id_fkey(name, abbreviation, primary_color, secondary_color), away:teams!games_away_team_id_fkey(name, abbreviation, primary_color, secondary_color)'
         )
         .eq('league_id', leagueId ?? '')
         .is('deleted_at', null);
+      if (seasonId) query = query.eq('season_id', seasonId);
+      const { data, error } = await query;
       if (error) throw error;
       return sortGames(
         data.map((g) => ({
@@ -68,6 +88,11 @@ export function useGames() {
           scorerTeamId: g.scorer_team_id,
           homeName: g.home.name,
           awayName: g.away.name,
+          homeTeam: teamLook(g.home),
+          awayTeam: teamLook(g.away),
+          venue: g.venue,
+          forfeitWinnerTeamId: g.forfeit_winner_team_id,
+          seasonId: g.season_id,
         }))
       );
     },

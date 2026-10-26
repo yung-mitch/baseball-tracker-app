@@ -50,8 +50,12 @@ const routes = {
   '(tabs)/rosters/_layout': () => <Stack />,
   '(tabs)/rosters/index': () => <Text>rosters-home</Text>,
   '(tabs)/rosters/team/[id]': () => <Text>team-screen</Text>,
+  // A team's edit and staff screens sit beside team/[id].tsx, with no layout of their own.
+  '(tabs)/rosters/team/[id]/edit': () => <Text>team-edit</Text>,
+  '(tabs)/rosters/team/[id]/staff': () => <Text>team-staff</Text>,
   '(tabs)/settings/_layout': () => <Stack />,
   '(tabs)/settings/index': () => <Text>settings-home</Text>,
+  '(tabs)/settings/members': () => <Text>settings-members</Text>,
 };
 
 beforeEach(() => {
@@ -85,4 +89,39 @@ it('keeps each tab stack while the league stays the same', async () => {
   await back();
 
   expect(app.getPathname()).toBe('/rosters/team/t1');
+});
+
+it("opens a team's edit and staff screens beside the team screen, and a league switch clears them", async () => {
+  const app = renderRouter(routes, { initialUrl: '/rosters/team/t1' });
+  await app;
+
+  await go('/rosters/team/t1/edit');
+  expect(app.getPathname()).toBe('/rosters/team/t1/edit');
+  expect(screen.getByText('team-edit')).toBeTruthy();
+  await back();
+  expect(app.getPathname()).toBe('/rosters/team/t1');
+  expect(screen.getByText('team-screen')).toBeTruthy();
+
+  await go('/rosters/team/t1/staff');
+  expect(screen.getByText('team-staff')).toBeTruthy();
+  await go('/settings');
+  await switchLeague('B');
+  await back();
+
+  expect(app.getPathname()).toBe('/rosters');
+  expect(screen.queryByText('team-staff')).toBeNull();
+});
+
+it('lands on the Settings root when the active league is left from a Settings screen', async () => {
+  const app = renderRouter(routes, { initialUrl: '/settings' });
+  await app;
+  await go('/settings/members');
+  expect(screen.getByText('settings-members')).toBeTruthy();
+
+  // Leaving (or being removed from) league A makes B the active one.
+  await switchLeague('B');
+
+  expect(app.getPathname()).toBe('/settings');
+  expect(screen.getByText('settings-home')).toBeTruthy();
+  expect(screen.queryByText('settings-members')).toBeNull();
 });

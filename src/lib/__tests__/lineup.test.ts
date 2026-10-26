@@ -1,4 +1,21 @@
-import { emptyDraft, validateDraft, validateLineup, type DraftSlot, type LineupSlot } from '@/lib/lineup';
+import { FriendlyError } from '@/lib/friendly-error';
+import {
+  emptyDraft,
+  SAVE_LINEUP_FALLBACK,
+  IN_OTHER_LINEUP_MESSAGE,
+  NOT_ON_ROSTER_MESSAGE,
+  saveLineupErrorMessage,
+  SEASON_ARCHIVED_LINEUP_MESSAGE,
+  STALE_LINEUP_START_MESSAGE,
+  START_GAME_FALLBACK,
+  startGameErrorMessage,
+  validateDraft,
+  validateLineup,
+  type DraftSlot,
+  type LineupSlot,
+  CREATE_GAME_FALLBACK,
+  createGameErrorMessage,
+} from '@/lib/lineup';
 
 const NINE: LineupSlot[] = [
   { batting_order: 1, player_id: 'p1', fielding_position: 'SS' },
@@ -145,5 +162,102 @@ describe('validateDraft', () => {
   it('creates an empty draft of the requested size', () => {
     expect(emptyDraft()).toHaveLength(9);
     expect(emptyDraft(3)).toEqual(Array(3).fill({ player_id: null, fielding_position: null }));
+  });
+});
+
+const INVALID_SLOTS = "That lineup isn't valid. Check every slot has one player and one position.";
+
+describe('saveLineupErrorMessage', () => {
+  it.each([
+    ['42501', 'you may not edit this lineup', "You can't edit this lineup."],
+    [
+      '55000',
+      'lineups can be changed only while the game is scheduled',
+      'Lineups can be changed only while the game is scheduled. This game has started or been moved.',
+    ],
+    ['22023', 'p_slots must be a JSON array', INVALID_SLOTS],
+    ['22023', 'each slot needs batting_order, player_id and fielding_position', INVALID_SLOTS],
+    ['22023', 'batting_order must be a whole number from 1 to 32767', INVALID_SLOTS],
+    ['22023', 'player_id must be a uuid', INVALID_SLOTS],
+    ['22023', 'unknown fielding position XX', INVALID_SLOTS],
+    ['22023', 'batting order 1 is used twice', INVALID_SLOTS],
+    ['22023', 'player 16e00000 is listed twice', 'A player is in the lineup more than once.'],
+    [
+      '22023',
+      "player 24c00000 is not active on this team's roster in the game's season",
+      NOT_ON_ROSTER_MESSAGE,
+    ],
+    ['22023', "player 24c00000 is already in the other team's lineup for this game", IN_OTHER_LINEUP_MESSAGE],
+    [
+      '55000',
+      "lineups can be changed only while the game is scheduled (a postponed game's can only be cleared)",
+      'Lineups can be changed only while the game is scheduled. This game has started or been moved.',
+    ],
+    ['55000', "the game's season is archived; its lineups cannot change", SEASON_ARCHIVED_LINEUP_MESSAGE],
+    [
+      '23514',
+      'player p is not in the league of game g',
+      "That lineup doesn't fit this game. Refresh and pick the players again.",
+    ],
+  ])('maps %s (%s) to plain text', (code, message, text) => {
+    expect(saveLineupErrorMessage({ code, message })).toBe(text);
+  });
+
+  it('never shows raw text: unknown codes and code-less errors get the fallback', () => {
+    expect(saveLineupErrorMessage({ code: 'XX000', message: 'internal boom' })).toBe(SAVE_LINEUP_FALLBACK);
+    expect(saveLineupErrorMessage(new Error('TypeError: Network request failed'))).toBe(
+      SAVE_LINEUP_FALLBACK
+    );
+    expect(saveLineupErrorMessage(null)).toBe(SAVE_LINEUP_FALLBACK);
+  });
+
+  it('shows a FriendlyError as it is', () => {
+    expect(saveLineupErrorMessage(new FriendlyError('Pick a team first.'))).toBe('Pick a team first.');
+  });
+});
+
+describe('startGameErrorMessage', () => {
+  it.each([
+    ['P0002', 'game x not found', "You can't start this game, or it no longer exists."],
+    ['42501', 'new row violates row-level security policy', "You can't start this game."],
+    [
+      '55000',
+      'game x is postponed and cannot be started',
+      "This game can't be started: it isn't scheduled any more. Refresh to see its status.",
+    ],
+    ['22023', 'team x has no pitcher in the lineup', 'Both lineups need a pitcher (P) before the game can start.'],
+    [
+      '55000',
+      "player p in team t's lineup is not active on its roster this season; fix the lineup first",
+      STALE_LINEUP_START_MESSAGE,
+    ],
+    ['55000', 'player p is in both lineups; fix the lineup first', STALE_LINEUP_START_MESSAGE],
+    ['55000', "the game's season is archived; it cannot be started", SEASON_ARCHIVED_LINEUP_MESSAGE],
+    ['55000', 'season s is archived; a game in it cannot be started', SEASON_ARCHIVED_LINEUP_MESSAGE],
+  ])('maps %s to plain text', (code, message, text) => {
+    expect(startGameErrorMessage({ code, message })).toBe(text);
+  });
+
+  it('never shows raw text', () => {
+    expect(startGameErrorMessage({ code: 'XX000', message: 'boom' })).toBe(START_GAME_FALLBACK);
+    expect(startGameErrorMessage(new Error('Network request failed'))).toBe(START_GAME_FALLBACK);
+    expect(startGameErrorMessage(new FriendlyError('No league.'))).toBe('No league.');
+  });
+});
+
+describe('createGameErrorMessage', () => {
+  it.each([
+    ['42501', 'new row violates row-level security policy', "You can't create games in this league."],
+    ['23503', 'insert on games violates foreign key', 'A team or the season no longer exists. Go back and pick them again.'],
+    ['23514', 'games_check', "That game isn't valid. Check both teams and try again."],
+    ['23505', 'duplicate key value', 'This game was already created. Check the games list.'],
+  ])('maps %s to plain text', (code, message, text) => {
+    expect(createGameErrorMessage({ code, message })).toBe(text);
+  });
+
+  it('never shows raw text', () => {
+    expect(createGameErrorMessage({ code: 'XX000', message: 'boom' })).toBe(CREATE_GAME_FALLBACK);
+    expect(createGameErrorMessage(new Error('Network request failed'))).toBe(CREATE_GAME_FALLBACK);
+    expect(createGameErrorMessage(new FriendlyError('No league.'))).toBe('No league.');
   });
 });

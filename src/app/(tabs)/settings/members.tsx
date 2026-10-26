@@ -1,6 +1,8 @@
+import { useEffect, useRef } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
-import { Card, NoAccess, Pill, PillRow, SectionTitle } from '@/components/league/settings-ui';
+import { Card, Pill, PillRow, SectionTitle } from '@/components/league/settings-ui';
+import { NoAccess } from '@/components/role-ui';
 import { ThemedText } from '@/components/themed-text';
 import { ChipGroup, ErrorText, ListError, LoadingState, SecondaryButton } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
@@ -14,6 +16,7 @@ import {
   groupMembers,
   leagueRowActions,
   memberName,
+  sortRoles,
   teamRowActions,
   visibleMemberGroups,
   type Caller,
@@ -29,9 +32,21 @@ export default function MembersScreen() {
   const perms = usePermissions();
   const members = useLeagueMembers();
   const change = useChangeMember();
+  const scrollRef = useRef<ScrollView>(null);
+  // The error sits at the top of the list: bring it into view when a change fails.
+  useEffect(() => {
+    if (change.isError) scrollRef.current?.scrollTo({ y: 0, animated: true });
+  }, [change.isError, change.error]);
 
   if (!activeLeague || !userId || !settingsSections(perms, activeLeague).members) {
-    return <NoAccess message="Only league staff and team managers can manage members." />;
+    return (
+      <NoAccess
+        title="You can't manage members"
+        body="Only league staff and team managers can manage members."
+        backLabel="Back to settings"
+        fallbackHref="/settings"
+      />
+    );
   }
   if (members.isPending) return <LoadingState />;
   if (members.isError) {
@@ -104,6 +119,7 @@ export default function MembersScreen() {
 
   return (
     <ScrollView
+      ref={scrollRef}
       style={{ backgroundColor: theme.background }}
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.content}>
@@ -192,7 +208,7 @@ function MemberRow<R extends LeagueRole | TeamRole>({
   onRemove: () => void;
 }) {
   const name = memberName(member);
-  const options = [current, ...actions.roles];
+  const options = sortRoles([current, ...actions.roles]);
   const labels = options.map((r) => roleLabel(r));
 
   return (

@@ -4,6 +4,8 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { BattingOrderList } from '@/components/BattingOrderList';
 import { CountBadge } from '@/components/CountBadge';
 import { Diamond } from '@/components/Diamond';
+import { GameScheduleActions } from '@/components/GameScheduleActions';
+import { ScheduledGameLineups } from '@/components/ScheduledGameLineups';
 import { Scoreboard } from '@/components/Scoreboard';
 import { OTHER_LEAGUE_BODY, OTHER_LEAGUE_TITLE, ViewOnlyBadge } from '@/components/role-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -99,13 +101,20 @@ function Overview({
   // Scoring controls are for league staff and the scoring team's staff; the DB enforces it too.
   // A game of another league (a deep link, or a screen left open across a league switch) is
   // read-only: canScoreGame refuses it, and a note says why.
-  const canScore = usePermissions().canScoreGame(teams);
+  const { canScoreGame, canManageLeague } = usePermissions();
+  const canScore = canScoreGame(teams);
   const { activeLeague } = useLeague();
   const otherLeague = activeLeague !== null && teams.leagueId !== activeLeague.id;
+  // The schedule and status actions are league staff's, and only for a game of the active league.
+  const schedule = (
+    <GameScheduleActions gameId={gameId} game={teams} canManage={canManageLeague && !otherLeague} />
+  );
 
   if (state.status === 'scheduled') {
     return (
-      <View style={styles.message}>
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={[styles.content, styles.notStarted]}>
         <ThemedText type="subtitle" style={styles.centered}>
           Not started yet
         </ThemedText>
@@ -113,7 +122,10 @@ function Overview({
           {teams.awayName} at {teams.homeName} was set up but has not been started, so there is
           nothing to score yet.
         </ThemedText>
-      </View>
+        {/* Lineups and Start game, beside (not inside) the schedule and status actions. */}
+        <ScheduledGameLineups gameId={gameId} game={teams} />
+        {schedule}
+      </ScrollView>
     );
   }
 
@@ -163,8 +175,8 @@ function Overview({
       <Scoreboard
         linescore={state.linescore}
         state={state}
-        awayName={teams.awayName}
-        homeName={teams.homeName}
+        away={teams.awayTeam}
+        home={teams.homeTeam}
       />
 
       {live && state.inning !== null && state.half !== null ? (
@@ -207,6 +219,11 @@ function Overview({
         ) : null}
       </View>
 
+      {/* A postponed game's lineups can still be cleared, so its teams can change. */}
+      {state.status === 'postponed' ? <ScheduledGameLineups gameId={gameId} game={teams} /> : null}
+
+      {schedule}
+
       {live && canScore ? (
         <View style={styles.endGame}>
           <SecondaryButton
@@ -244,13 +261,7 @@ const styles = StyleSheet.create({
     padding: Spacing.three,
     gap: Spacing.three,
   },
-  message: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.three,
-    padding: Spacing.four,
-  },
+  notStarted: { paddingTop: Spacing.four },
   centered: { textAlign: 'center' },
   otherLeague: { gap: Spacing.one },
   banner: { borderRadius: Spacing.two, padding: Spacing.two },

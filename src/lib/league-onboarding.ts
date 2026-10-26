@@ -29,6 +29,49 @@ export function resolveTimezone(label: string | null, otherText: string): string
   return TIMEZONE_CHOICES.find((c) => c.label === label)?.zone ?? null;
 }
 
+/** The chip that shows a saved zone: its listed label, or Other for any other zone. */
+export function timezoneLabel(zone: string): string {
+  return TIMEZONE_CHOICES.find((c) => c.zone === zone)?.label ?? OTHER_TIMEZONE;
+}
+
+/**
+ * A first check of a zone name before the database (`leagues_settings_guard`, `create_league`)
+ * decides: it wants an exact `pg_timezone_names` name. Refused here: anything `Intl` can't
+ * resolve, offsets ("+05:00", which Postgres reads with the opposite sign to Intl), padding,
+ * and names that differ from what `Intl` resolves only in case ("america/chicago").
+ *
+ * Any other difference is allowed, because `Intl` reports some current IANA names under older
+ * aliases (Asia/Kolkata resolves to Asia/Calcutta, Europe/Kyiv to Europe/Kiev, Etc/UTC to UTC)
+ * while Postgres lists the current names. A wrong name that still gets through is refused by
+ * the database (22023).
+ */
+export function isKnownTimezone(zone: string): boolean {
+  if (!zone || zone !== zone.trim() || /^[+-]/.test(zone)) return false;
+  let resolved: string;
+  try {
+    resolved = new Intl.DateTimeFormat('en-US', { timeZone: zone }).resolvedOptions().timeZone;
+  } catch {
+    return false;
+  }
+  return resolved === zone || resolved.toLowerCase() !== zone.toLowerCase();
+}
+
+/**
+ * The first problem with a league's settings, or null: the name (`validateLeagueName`), then
+ * the zone (`isKnownTimezone`), which is checked only when it differs from `savedTimezone`,
+ * as `leagues_settings_guard` does on the server. So a league whose saved zone the app would
+ * refuse can still be renamed.
+ */
+export function validateLeagueSettings(
+  { name, timezone }: { name: string; timezone: string },
+  savedTimezone: string | null = null
+): string | null {
+  const invalidName = validateLeagueName(name);
+  if (invalidName) return invalidName;
+  if (timezone === savedTimezone) return null;
+  return isKnownTimezone(timezone) ? null : UNKNOWN_TIMEZONE_MESSAGE;
+}
+
 export function validateLeagueName(name: string): string | null {
   const trimmed = name.trim();
   if (!trimmed) return 'Enter a league name.';
@@ -60,10 +103,13 @@ export function redeemErrorMessage(error: ErrorLike): string {
   return errorText(error) ?? 'Could not join the league.';
 }
 
+export const UNKNOWN_TIMEZONE_MESSAGE =
+  'That timezone was not recognised. Pick one from the list or enter a name like America/Chicago.';
+
 export function createLeagueErrorMessage(error: ErrorLike): string {
   const message = errorText(error);
   if (errorCode(error) === '22023' && message?.startsWith('unknown timezone')) {
-    return 'That timezone was not recognised. Pick one from the list or enter a name like America/Chicago.';
+    return UNKNOWN_TIMEZONE_MESSAGE;
   }
   return message ?? 'Could not create the league.';
 }

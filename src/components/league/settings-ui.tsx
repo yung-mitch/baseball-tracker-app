@@ -37,19 +37,9 @@ export function PillRow({ children }: PropsWithChildren) {
   return <View style={styles.pills}>{children}</View>;
 }
 
-/** Shown when a settings screen is opened by someone whose role does not allow it. */
-export function NoAccess({ message }: { message: string }) {
-  return (
-    <View style={styles.noAccess}>
-      <ThemedText themeColor="textSecondary">{message}</ThemedText>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   section: { textTransform: 'uppercase', marginTop: Spacing.two },
   card: { borderRadius: Spacing.three, padding: Spacing.three, gap: Spacing.two },
   pill: { borderRadius: Spacing.two, paddingHorizontal: Spacing.two, paddingVertical: Spacing.half },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one },
-  noAccess: { flex: 1, padding: Spacing.four, alignItems: 'center', justifyContent: 'center' },
 });

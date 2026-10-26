@@ -14,9 +14,13 @@ import {
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useStartGame } from '@/lib/game-api';
-import { validateDraft, type DraftSlot, type LineupSlot } from '@/lib/lineup';
+import { startGameErrorMessage, validateDraft, type DraftSlot, type LineupSlot } from '@/lib/lineup';
+import { lineupCandidates } from '@/lib/lineup-candidates';
 import { useNewGame } from '@/lib/new-game-store';
 import { usePlayers, useTeams } from '@/lib/roster-api';
+import { NO_SEASON_MESSAGE, useCurrentSeason } from '@/lib/season';
+
+const NOT_ON_ROSTER = "A player in this lineup is no longer on the team's roster. Go back and pick again.";
 
 type SideSummary = { teamId: string; label: string; draft: DraftSlot[] };
 
@@ -78,7 +82,7 @@ export default function ConfirmScreen() {
       teamNames={new Map((teams.data ?? []).map((t) => [t.id, t.name]))}
       startError={startError}
       pending={startGame.isPending}
-      onStart={async (lineups) => {
+      onStart={async (lineups, seasonId) => {
         if (inFlight.current) return;
         inFlight.current = true;
         setStartError(null);
@@ -88,12 +92,14 @@ export default function ConfirmScreen() {
             awayTeamId,
             homeLineup: lineups.home,
             awayLineup: lineups.away,
+            // The season the lineups were checked against; useStartGame refuses if it changed.
+            seasonId,
           });
           // `/game/[id]` arrives with the scoring screen; replace closes the modal.
           router.replace(`/game/${gameId}` as Href);
           store.reset();
         } catch (e) {
-          setStartError(e instanceof Error ? e.message : 'Could not start the game.');
+          setStartError(startGameErrorMessage(e));
         } finally {
           inFlight.current = false;
         }
@@ -115,17 +121,28 @@ function ConfirmBody({
   teamNames: Map<string, string>;
   startError: string | null;
   pending: boolean;
-  onStart: (lineups: { home: LineupSlot[]; away: LineupSlot[] }) => Promise<void>;
+  onStart: (lineups: { home: LineupSlot[]; away: LineupSlot[] }, seasonId: string) => Promise<void>;
 }) {
-  const awayPlayers = usePlayers(away.teamId);
-  const homePlayers = usePlayers(home.teamId);
+  // An ad-hoc game goes in the current season, so its lineups are checked against that season's
+  // rosters; createGameAndStart re-reads the season and refuses if it has changed since.
+  const season = useCurrentSeason();
+  const seasonId = season.data?.id ?? null;
+  const awayPlayers = usePlayers(away.teamId, seasonId ?? undefined);
+  const homePlayers = usePlayers(home.teamId, seasonId ?? undefined);
 
+  if (season.isPending) return <LoadingState />;
+  if (season.isError) {
+    return (
+      <ListError message="Could not load the current season." onRetry={() => void season.refetch()} />
+    );
+  }
+  if (!seasonId) return <EmptyState title="No current season" body={NO_SEASON_MESSAGE} />;
   if (awayPlayers.isPending || homePlayers.isPending) return <LoadingState />;
   const failed = awayPlayers.isError ? awayPlayers : homePlayers.isError ? homePlayers : null;
   if (failed?.isError) {
     return (
       <ListError
-        message={failed.error.message}
+        message="Could not load the rosters."
         onRetry={() => {
           void awayPlayers.refetch();
           void homePlayers.refetch();
@@ -134,13 +151,21 @@ function ConfirmBody({
     );
   }
 
+  const awayOffered = lineupCandidates(awayPlayers.data, seasonId);
+  const homeOffered = lineupCandidates(homePlayers.data, seasonId);
   const names = new Map<string, string>();
-  for (const p of [...(awayPlayers.data ?? []), ...(homePlayers.data ?? [])]) {
+  for (const p of [...awayOffered, ...homeOffered]) {
     names.set(p.playerId, `${p.firstName} ${p.lastName}`);
   }
 
-  const awayResult = validateDraft(away.draft);
-  const homeResult = validateDraft(home.draft);
+  const check = (draft: DraftSlot[], offered: typeof awayOffered) => {
+    const result = validateDraft(draft);
+    const ids = new Set(offered.map((p) => p.playerId));
+    const missing = result.slots.some((s) => !ids.has(s.player_id));
+    return { ...result, errors: missing ? [...result.errors, NOT_ON_ROSTER] : result.errors };
+  };
+  const awayResult = check(away.draft, awayOffered);
+  const homeResult = check(home.draft, homeOffered);
   const awayErrors = awayResult.errors.map((e) => `Away: ${e}`);
   const homeErrors = homeResult.errors.map((e) => `Home: ${e}`);
   const blockers = [...awayErrors, ...homeErrors];
@@ -172,7 +197,7 @@ function ConfirmBody({
         label="Start game"
         disabled={!valid}
         loading={pending}
-        onPress={() => void onStart({ home: homeResult.slots, away: awayResult.slots })}
+        onPress={() => void onStart({ home: homeResult.slots, away: awayResult.slots }, seasonId)}
       />
     </FormScreen>
   );

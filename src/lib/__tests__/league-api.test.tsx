@@ -6,19 +6,23 @@ import { useSession } from '@/lib/auth';
 import {
   accountKey,
   invitesKey,
+  leagueKey,
   membersKey,
   profileKey,
   useChangeMember,
   useCreateInvite,
   useInvites,
   useLeagueAccount,
+  useLeagueDetails,
   useLeagueMembers,
   useMyProfile,
   useRevokeInvite,
+  useUpdateLeague,
   useUpdateLeagueAccount,
   useUpdateMyProfile,
 } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
+import { UNKNOWN_TIMEZONE_MESSAGE } from '@/lib/league-onboarding';
 import { supabase } from '@/lib/supabase';
 
 jest.mock('@/lib/supabase', () => ({ supabase: { from: jest.fn(), rpc: jest.fn() } }));
@@ -51,7 +55,9 @@ function Wrapper({ children }: PropsWithChildren) {
 beforeEach(() => {
   jest.resetAllMocks();
   queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } },
+    // gcTime Infinity everywhere: a mutation's default 5-minute cache timer would keep the Jest
+    // worker alive after the file finishes ("worker process has failed to exit gracefully").
+    defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false, gcTime: Infinity } },
   });
   refresh.mockResolvedValue(undefined);
   (useLeague as jest.Mock).mockReturnValue({ activeLeague: { id: 'L1' }, refresh });
@@ -287,5 +293,101 @@ describe('account', () => {
         result.current.mutateAsync({ billing_contact_name: null, billing_email: null, notes: null })
       )
     ).toMatchObject({ code: '42501' });
+  });
+});
+
+describe('league details', () => {
+  it('reads the name and time zone of the active league under its league key', async () => {
+    const row = { id: 'L1', name: 'Sunday League', timezone: 'America/Chicago' };
+    const c = chain({ data: row, error: null });
+    from.mockReturnValue(c);
+
+    const { result } = await renderHook(() => useLeagueDetails(), { wrapper: Wrapper });
+
+    await waitFor(() => expect(result.current.data).toEqual(row));
+    expect(leagueKey('L1')).toEqual(['league', 'L1']);
+    expect(queryClient.getQueryData(['league', 'L1'])).toEqual(row);
+    expect(from).toHaveBeenCalledWith('leagues');
+    expect(c.select).toHaveBeenCalledWith('id, name, timezone');
+    expect(c.eq).toHaveBeenCalledWith('id', 'L1');
+  });
+
+  it('stays idle without an active league', async () => {
+    (useLeague as jest.Mock).mockReturnValue({ activeLeague: null, refresh });
+    const { result } = await renderHook(() => useLeagueDetails(), { wrapper: Wrapper });
+    expect(result.current.fetchStatus).toBe('idle');
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it('saves the trimmed name and time zone, then refetches the league and the memberships', async () => {
+    const c = chain({ data: [{ id: 'L1' }], error: null });
+    from.mockReturnValue(c);
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+    const { result } = await renderHook(() => useUpdateLeague(), { wrapper: Wrapper });
+
+    await run(() => result.current.mutateAsync({ name: '  Monday League ', timezone: 'America/Denver' }));
+
+    expect(from).toHaveBeenCalledWith('leagues');
+    expect(c.update).toHaveBeenCalledWith({ name: 'Monday League', timezone: 'America/Denver' });
+    expect(c.eq).toHaveBeenCalledWith('id', 'L1');
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['league', 'L1'] });
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it('still succeeds when refreshing the memberships afterwards fails', async () => {
+    from.mockReturnValue(chain({ data: [{ id: 'L1' }], error: null }));
+    refresh.mockRejectedValue(new Error('offline'));
+    const { result } = await renderHook(() => useUpdateLeague(), { wrapper: Wrapper });
+
+    expect(
+      await runError(() => result.current.mutateAsync({ name: 'X', timezone: 'America/Denver' }))
+    ).toBeUndefined();
+  });
+
+  it.each([
+    ['a blank name', { name: '  ', timezone: 'America/Denver' }, 'Enter a league name.'],
+    ['a POSIX offset', { name: 'X', timezone: '+05:00' }, UNKNOWN_TIMEZONE_MESSAGE],
+    ['a lower-case zone', { name: 'X', timezone: 'america/denver' }, UNKNOWN_TIMEZONE_MESSAGE],
+  ])('refuses %s before writing', async (_case, input, message) => {
+    const { result } = await renderHook(() => useUpdateLeague(), { wrapper: Wrapper });
+
+    expect(await runError(() => result.current.mutateAsync(input))).toMatchObject({
+      code: '22023',
+      message,
+    });
+    expect(from).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('does not re-check the saved zone when only the name changes', async () => {
+    // A league stored with a zone the app would refuse can still be renamed.
+    queryClient.setQueryData(['league', 'L1'], { id: 'L1', name: 'Old', timezone: 'Legacy/Zone' });
+    const c = chain({ data: [{ id: 'L1' }], error: null });
+    from.mockReturnValue(c);
+    const { result } = await renderHook(() => useUpdateLeague(), { wrapper: Wrapper });
+
+    await run(() => result.current.mutateAsync({ name: 'New', timezone: 'Legacy/Zone' }));
+
+    expect(c.update).toHaveBeenCalledWith({ name: 'New', timezone: 'Legacy/Zone' });
+  });
+
+  it('accepts a current IANA name that Intl reports under an older alias', async () => {
+    const c = chain({ data: [{ id: 'L1' }], error: null });
+    from.mockReturnValue(c);
+    const { result } = await renderHook(() => useUpdateLeague(), { wrapper: Wrapper });
+
+    await run(() => result.current.mutateAsync({ name: 'Mumbai', timezone: 'Asia/Kolkata' }));
+
+    expect(c.update).toHaveBeenCalledWith({ name: 'Mumbai', timezone: 'Asia/Kolkata' });
+  });
+
+  it('reports a row hidden by RLS as not allowed', async () => {
+    from.mockReturnValue(chain({ data: [], error: null }));
+    const { result } = await renderHook(() => useUpdateLeague(), { wrapper: Wrapper });
+
+    expect(
+      await runError(() => result.current.mutateAsync({ name: 'X', timezone: 'America/Denver' }))
+    ).toMatchObject({ code: '42501' });
+    expect(refresh).not.toHaveBeenCalled();
   });
 });

@@ -1,9 +1,11 @@
 -- Local development seed: runs on `npx supabase db reset` (never in production).
 --
 -- Creates confirmed email/password users and one demo league, "MLLB Demo League",
--- with a ruleset, a current season, five teams, 12 players per team and six
--- scheduled games over the next two weeks. There is no finished game: the
--- RPC-driven play log is too long to seed by hand (Phase 5 adds one).
+-- with a ruleset, a current season, five teams, 12 players per team, six
+-- scheduled games over the next two weeks and one postponed game. It also has
+-- an archived past season, "2025 Season", in which the first four players of
+-- each team were rostered. There is no finished game: the RPC-driven play log
+-- is too long to seed by hand (Phase 5 adds one).
 --
 -- Every login uses the password:  devtest123   (local test-only accounts)
 --
@@ -95,6 +97,7 @@ declare
   v_league     uuid := gen_random_uuid();
   v_ruleset    uuid := gen_random_uuid();
   v_season     uuid := gen_random_uuid();
+  v_past_season uuid := gen_random_uuid();
   v_teams      uuid[] := array[]::uuid[];
   v_team       uuid;
   v_player     uuid;
@@ -205,4 +208,28 @@ begin
       now() + make_interval(days => g.day_offset), g.venue, 'scheduled', v_snapshot
     );
   end loop;
+
+  -- ---- One postponed game (rained out three days ago) -------------------------
+  -- Inserted directly as 'postponed'; the status transition table applies only
+  -- to updates. No ruleset_snapshot: games_snapshot_ruleset fills it.
+  insert into public.games (
+    league_id, season_id, home_team_id, away_team_id, scheduled_at, venue, status
+  ) values (
+    v_league, v_season, v_teams[2], v_teams[5],
+    now() - make_interval(days => 3), 'Memorial Field', 'postponed'
+  );
+
+  -- ---- Archived past season: "2025 Season" -----------------------------------
+  -- The first four players of each team (jerseys 1 to 4) played for the same
+  -- team last season. Roster entries go in before the season is archived:
+  -- archived_season_guard refuses new entries in an archived season.
+  insert into public.seasons (id, league_id, name, starts_on, ends_on, is_current)
+  values (v_past_season, v_league, '2025 Season', '2025-04-01', '2025-07-31', false);
+
+  insert into public.roster_entries (team_id, season_id, player_id, jersey_number, primary_position)
+  select r.team_id, v_past_season, r.player_id, r.jersey_number, r.primary_position
+    from public.roster_entries r
+   where r.season_id = v_season and r.jersey_number in ('1', '2', '3', '4');
+
+  update public.seasons set archived_at = '2025-08-01T00:00:00Z' where id = v_past_season;
 end $$;

@@ -9,9 +9,14 @@ export type SignUpFields = {
   confirmPassword: string;
 };
 
+/** A minimal shape check: one @, a dot in the domain, no spaces. The server decides the rest. */
+export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 /** The first problem with an email field, or null when it is usable. */
 export function validateEmail(email: string): string | null {
-  return email.trim() ? null : 'Enter your email.';
+  const trimmed = email.trim();
+  if (!trimmed) return 'Enter your email.';
+  return EMAIL_PATTERN.test(trimmed) ? null : 'Enter a valid email address.';
 }
 
 /** The first problem with a new password and its confirmation (sign-up, password reset). */
