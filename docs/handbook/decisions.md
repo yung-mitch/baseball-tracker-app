@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-26 against ef5d063
+Last verified: 2026-10-26 against 98a4ebd
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -521,6 +521,26 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 - The move would touch every scoring function, and the app's direct `_lineup` call, in the phase that is changing those functions the most.
 
 **Trade-off:** the helpers stay in the generated API types and the public function list, where a reader may mistake them for RPCs. The data model page lists them as internal.
+
+### D-47 · Optimistic concurrency by a per-game state version
+*2026-10-26 · Active*
+**Decision:**
+- Each game has a `state_version` (`games.state_version`, `20261026000200`). Trigger `game_events_bump_version` adds one for every event written and every change of an event's `undone_at`. Nothing else may change it: `games_update_guard` refuses any other write of it, league staff included (`42501`).
+- Every scoring RPC except `start_game` takes `p_expected_version` and, right after locking the game row, refuses a version that is not the current one with `40001` ("game changed: expected version X, now Y"), before it writes anything. `get_game_state`, and so every scoring RPC's result, returns `version`. Null skips the check.
+- `save_lineup` takes `p_expected_slots`, the lineup the editor started from, and refuses with `40001` ("lineup changed") when the team's stored slots are a different set of `{batting_order, player_id, fielding_position}`.
+- The app sends the version its input began from (Phase 4 Task 6): the version on screen when the scorer started the tap or the in-play draft, not one fetched just before sending.
+
+**Why:**
+- Two devices scoring one game (a manager and a team admin, or a scorer and league staff) could each send a pitch or an Undo based on the same screen; both were applied, so a second Undo took back a play nobody meant to undo. The row lock only serialises them, it does not tell the second that the game moved.
+- A trigger bumps the version, so no write path can forget it: every RPC, a future one, a reopen (through `games_reopen_undo_game_end`) and a direct write by a scorer all move it.
+- `40001` is Postgres's `serialization_failure`, the standard SQLSTATE for "your transaction saw stale data; retry on fresh data". It is distinct from every refusal the app already maps, so the app can tell "reload and decide again" from "not allowed" or "impossible play" by code alone.
+- Lineups compare slot sets of one team, not the game version: lineup writes create no events, and a game-wide version would let one team's save block the other team's editor for no reason.
+
+**Trade-off:**
+- A client that sends no version gets the old last-write-wins behaviour; the protection is only as good as the app's use of it.
+- Any event moves the version, so a write from a device that has not refreshed is refused even when it would not have conflicted (for example a substitution on the fielding team while the other device records a pitch). The scorer reloads and taps again.
+- `games.updated_at` now changes on every event too (the bump is an update of the row).
+- `save_lineup` takes a transaction advisory lock per (game, team), so concurrent saves of one lineup queue instead of racing.
 
 ## Sources
 

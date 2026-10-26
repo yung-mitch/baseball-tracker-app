@@ -179,13 +179,13 @@ select ok(
   has_function_privilege('authenticated', 'public.set_current_season(uuid)', 'execute')
   and has_function_privilege('authenticated', 'public.archive_season(uuid, boolean)', 'execute')
   and has_function_privilege('authenticated', 'public.transfer_player(uuid, uuid, uuid, text, text)', 'execute')
-  and has_function_privilege('authenticated', 'public.save_lineup(uuid, uuid, jsonb)', 'execute'),
+  and has_function_privilege('authenticated', 'public.save_lineup(uuid, uuid, jsonb, jsonb)', 'execute'),
   'SCH: the four RPCs are executable by authenticated');
 select ok(
   not has_function_privilege('anon', 'public.set_current_season(uuid)', 'execute')
   and not has_function_privilege('anon', 'public.archive_season(uuid, boolean)', 'execute')
   and not has_function_privilege('anon', 'public.transfer_player(uuid, uuid, uuid, text, text)', 'execute')
-  and not has_function_privilege('anon', 'public.save_lineup(uuid, uuid, jsonb)', 'execute'),
+  and not has_function_privilege('anon', 'public.save_lineup(uuid, uuid, jsonb, jsonb)', 'execute'),
   'SCH: none of the four RPCs is executable by anon');
 select ok(
   not has_function_privilege('authenticated', 'public.games_snapshot_ruleset()', 'execute')
@@ -197,7 +197,7 @@ select is(
     where p.oid in (to_regprocedure('public.set_current_season(uuid)'),
                     to_regprocedure('public.archive_season(uuid, boolean)'),
                     to_regprocedure('public.transfer_player(uuid, uuid, uuid, text, text)'),
-                    to_regprocedure('public.save_lineup(uuid, uuid, jsonb)'),
+                    to_regprocedure('public.save_lineup(uuid, uuid, jsonb, jsonb)'),
                     to_regprocedure('public.games_snapshot_ruleset()'),
                     to_regprocedure('public.archived_season_guard()'))
       and p.proconfig @> array['search_path=public, pg_temp']),

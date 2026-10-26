@@ -371,8 +371,9 @@ comment on column public.hit_locations.landing_y is
   'Where the ball landed, down the field drawing: 0 at its top edge to 1 at its bottom. The app''s drawing-relative convention (src/lib/coords.ts): 0 to 1 across and down the field drawing, origin top left, y down, home plate about (0.5, 1). record_ball_in_play clamps to 0..1.';
 
 -- ============================================================
--- 7. The JS trim set. The literal is written with escapes so it can be read;
---    its value is exactly the brief's set.
+-- 7. The JS trim set. In the E'' literal only \t \n \u000b \f \r are
+--    escapes; the space and every other character (NBSP through BOM) are
+--    written raw. Its value is exactly the brief's set.
 -- ============================================================
 alter table public.teams
   drop constraint teams_name_length,

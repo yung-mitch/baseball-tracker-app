@@ -79,16 +79,16 @@ set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","r
 -- Privileges
 -- ------------------------------------------------------------
 select ok(has_function_privilege('authenticated',
-  'public.record_ball_in_play(uuid,text,text,numeric,numeric,numeric,numeric,jsonb,int)', 'execute'),
+  'public.record_ball_in_play(uuid,text,text,numeric,numeric,numeric,numeric,jsonb,int,bigint)', 'execute'),
   'authenticated can execute record_ball_in_play');
 select ok(has_function_privilege('authenticated',
-  'public.record_free_base(uuid,text,numeric,numeric)', 'execute'),
+  'public.record_free_base(uuid,text,numeric,numeric,bigint)', 'execute'),
   'authenticated can execute record_free_base');
 select ok(not has_function_privilege('anon',
-  'public.record_ball_in_play(uuid,text,text,numeric,numeric,numeric,numeric,jsonb,int)', 'execute'),
+  'public.record_ball_in_play(uuid,text,text,numeric,numeric,numeric,numeric,jsonb,int,bigint)', 'execute'),
   'anon cannot execute record_ball_in_play');
 select ok(not has_function_privilege('anon',
-  'public.record_free_base(uuid,text,numeric,numeric)', 'execute'),
+  'public.record_free_base(uuid,text,numeric,numeric,bigint)', 'execute'),
   'anon cannot execute record_free_base');
 select ok(not has_function_privilege('anon', 'public._ensure_pa(uuid)', 'execute'),
   'anon cannot execute the new internal helper');
@@ -247,7 +247,8 @@ begin
   end loop;
 end $$;
 
-select is(public.get_game_state('60000000-0000-0000-0000-000000000003') - 'linescore' - 'batter' - 'on_deck' - 'in_hole',
+select is(public.get_game_state('60000000-0000-0000-0000-000000000003') - 'linescore' - 'batter' - 'on_deck' - 'in_hole'
+            - 'version',
   jsonb_build_object(
     'status', 'in_progress', 'inning', 1, 'half', 'top', 'outs', 2,
     'balls', 0, 'strikes', 0, 'fouls', 0,
