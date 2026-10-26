@@ -1,6 +1,6 @@
 # MLLB build handoff
 
-Updated: 2026-10-24. **Read this first when resuming the build.**
+Updated: 2026-10-26. **Read this first when resuming the build.**
 
 This page covers status, process and next actions. **How the system works** lives in the handbook, `docs/handbook/`, which starts at its README. Read the handbook's `data-model.md`, `permissions.md` and `architecture.md` before you change code.
 
@@ -30,8 +30,8 @@ The user asked Claude to **own the design and build end to end, using best judgm
 - **Plans:**
   - `docs/superpowers/plans/2026-10-23-phase1-league-tenancy.md`
   - `docs/superpowers/plans/2026-10-23-phase2-league-app.md`
-  - **`docs/superpowers/plans/2026-10-24-phase3-league-ops.md` (current)**
-- **Handbook:** `docs/handbook/`, covering overview and glossary, architecture, tech stack, decision log (D-1…D-27), data model, permissions and testing.
+  - `docs/superpowers/plans/2026-10-24-phase3-league-ops.md` (done)
+- **Handbook:** `docs/handbook/`, covering overview and glossary, architecture, tech stack, decision log (D-1…D-43), data model, permissions and testing.
 
 ## 2. How the work is run
 
@@ -41,21 +41,20 @@ The user asked Claude to **own the design and build end to end, using best judgm
   3. Run fix rounds. Each resumes the same implementer with `SendMessage`, then gets a scoped re-review, usually by the same reviewer, also resumed.
   4. At the end of the phase, run one whole-branch final review on the most capable model, followed by ONE fix wave and one scoped re-review.
 
-  Use opus for the DB, security and design-heavy tasks and reviews, and sonnet for mechanical tasks and small re-reviews. Always set the model explicitly.
-- **The Phase 3 workspace** is `.superpowers/sdd/2026-10-24-phase3-league-ops/`. It's gitignored but stays on disk, and it holds:
-  - `progress.md`: **the ledger**. Its first line names the plan; it records every dispatch, review verdict, ruling, deferred minor and completion. **Trust the ledger plus `git log` over memory.**
-  - `globals.md`: the plan's Global Constraints and Review Focus, extracted for dispatches.
-  - `implementer-instructions.md` and `reviewer-instructions.md`: the standing instructions every dispatch points at. A dispatch then needs only the brief path, report path, diff path, task context and named risks.
-  - `task-N-brief.md` for Tasks 1–10, already extracted.
-  - `task-N-report.md`, `task-N-review.md`, `task-N-rereview-*.md`, and `review-<base>..<head>.diff` packages.
+  Use opus for the DB, security and design-heavy tasks and reviews, and sonnet for mechanical tasks and small re-reviews. Always set the model, and effort, explicitly. The user wants tokens spent with judgement: resume mid-task agents, and don't add fix rounds for minors.
+- **Each phase gets a gitignored workspace** at `.superpowers/sdd/<plan-name>/` (`sdd-workspace PLAN`): a ledger `progress.md` (**trust it plus `git log` over memory**), `globals.md`, standing `implementer-instructions.md` / `reviewer-instructions.md`, briefs, reports and diff packages. Phase 3's was deleted after completion.
+- **Lessons for the standing instructions:**
+  - Implementers must never `git stash`, reset or touch files they didn't change.
+  - No `String.replace` replacement strings on Markdown: one corrupted a handbook page.
+  - The DB must enforce every value the app validates. Brief this up front.
 - **Scripts** live in `C:/Users/eldri/.claude/plugins/cache/claude-plugins-official/superpowers/7.0.0/skills/subagent-driven-development/scripts/`:
   - `task-brief PLAN N`
   - `review-package PLAN BASE HEAD`, which prints the diff path
   - `sdd-workspace PLAN`
-- **Handbook rule.** Every task updates the `docs/handbook/` pages it affects, in the same commit. `src/lib/__tests__/handbook.test.ts` fails if a migration, public function or public view is undocumented. Reviewers treat a missing or wrong handbook update as Important. Rulings that settle a design question also become `decisions.md` entries; the next number is D-28.
+- **Handbook rule.** Every task updates the `docs/handbook/` pages it affects, in the same commit. `src/lib/__tests__/handbook.test.ts` fails if a migration, public function or public view is undocumented. Reviewers treat a missing or wrong handbook update as Important. Rulings that settle a design question also become `decisions.md` entries; the next number is D-44.
 - **Branches.** There is no git remote and no `gh`, so phases live on local branches and no PRs are possible.
   - `master` holds Phases 1–2 plus the handbook (`ec94874`).
-  - Phase 3 is on **`feat/league-ops`**, branched from `master`.
+  - Phase 3 is on **`feat/league-ops`**, branched from `master`, complete and awaiting the user's merge.
   - The old branches `feat/db-schema`, `feat/frontend-scoring` and `feat/league-tenancy` are fully merged and still exist.
 - **Local stack:** start Docker Desktop, then `npx supabase start`.
   - `supabase/config.toml` changes take effect only after `npx supabase stop && npx supabase start`.
@@ -89,75 +88,37 @@ Verification on `master`: Jest 829, pgTAP 1053, `tsc` and lint clean.
 - Eight pages in `docs/handbook/`, plus the drift test, plus the `AGENTS.md` rule.
 - Reviewed for accuracy against the code, with 21 corrections applied.
 
-### Phase 3: league operations. In progress on `feat/league-ops`.
-- **Plan** `155863b`. The pre-flight scan and its rulings are in the ledger.
-- **Task 1, DB carry-overs: complete** (`4695010`, `1d5c273`, review clean).
-  - Rulesets and seasons can no longer be moved to another league, through either UPDATE or upsert.
-  - Four legacy functions are hardened: `search_path` pinned, EXECUTE revoked.
-  - Same-league and team-in-game triggers now guard `lineup_slots`, `substitutions` and `pitching_appearances`.
-  - New helper: `private.league_of_season`.
-  - D-25: the `_` scoring helpers stay in `public`.
-  - pgTAP file 15.
-- **Task 2, DB league-ops schema: implemented and approved, with fix round 1 committed** (`9569f51`, `340bead`).
-  - **Seasons:** `seasons.archived_at`; `set_current_season`; `archive_season`; an archived-season guard on games and roster entries.
-  - **Game statuses:** `postponed`, `cancelled` and `forfeited`, plus `forfeit_winner_team_id`. A fixed transition table is enforced by `games_update_guard`. Staff may reopen `final` → `in_progress`; `forfeited` is terminal.
-  - **Other functions:** `transfer_player` and `save_lineup` (atomic).
-  - **Ruleset snapshot:** a trigger snapshots the league's ruleset on game insert, and the column defaults to `'{}'`.
-  - **App:** `STATUS_LABELS` has the new labels, and `game-state.ts` accepts the new statuses.
-  - **Seed:** an archived 2025 season and a postponed game.
-  - **Tests and docs:** pgTAP file 16; D-26 and D-27.
-  - **Verification at `340bead`:** pgTAP 1259, Jest 844, `tsc` and lint clean.
+### Phase 3: league operations. Complete on `feat/league-ops` (`155863b..d1b3433`); not yet merged.
+- League settings (name, time zone) and seasons (current, archive); rules editor; team details, colours, coaching staff, badges; player directory and per-season rosters; transfers; schedule (create, edit, postpone, cancel, forfeit, restore, reopen; DST-correct league-local times; "Live now"; season picker); team-staff lineups and scorer start; Phase 2 cleanup.
+- Migrations `20261025000100`–`000900`. The DB enforces every value the app validates (league name/zone, ruleset, team, staff, player, roster, venue). Lineups must hold players active on that team in the game's season and in only one lineup; archived seasons are read-only for games; reopen undoes `game_end`; team changes are refused while lineups exist.
+- **User decisions (2026-10-26):** the ruleset snapshot is refreshed when a game starts (D-26); each team edits only its own pre-game lineup, plus league staff (D-43).
+- Decisions D-25 to D-43. Final whole-branch review: ready to merge.
+- **Verification at `d1b3433`:** see §4.
+
+**Phase 3 rulings** (made on the user's behalf; cost if wrong in brackets):
+- League name 1–100 characters (not 60), matching the create form. [none]
+- League zone must exactly match `pg_timezone_names`; the app accepts Intl aliases and checks only a changed zone. [an Intl-unresolvable but valid zone shows a friendly refusal]
+- Rest ladder kept in stored order, highest pitches first (D-31). [none]
+- A league with no ruleset gets one created on first save; two writes, not atomic (D-31). [orphan ruleset on a failed second write]
+- Mercy run difference capped at 1–99. [a league wanting 100+ can't]
+- Team admins are read-only for team details; edits are by the manager and league staff. [none]
+- Transfer shows only for an active entry in a non-archived season. [none]
+- Transfer errors are matched by message text, pinned by pgTAP (D-36). [a reworded RPC fails a DB test]
+- Staff may reopen a final game; reopen undoes the stale `game_end`. Suspend/resume are not on the schedule screen. [none]
+- A game's teams can't change while lineups exist; clear lineups first (allowed while scheduled or postponed). [extra step for staff]
+- Games list: "Live now" pinned, opens at today, defaults to the current season. [none]
+- Substitution candidates are the team's active roster in the game's season, minus the other team's players. [none]
+- Forfeit only from `scheduled`; forfeiting a started game is Phase 4 tooling (D-27). [a walk-off forfeit needs a workaround]
+- Migrations edited in place before merge (no remote, D-23). [none while local-only]
+- Model and effort chosen per role to save tokens. [a cheaper reviewer could miss something; the final opus review was the backstop]
 
 ## 4. Running right now: the exact next action
 
-**Phase 3, Task 2: dispatch the scoped re-review of fix round 1.** The fix was committed, but the implementer hit the usage limit while appending its report. The report's "Fix round 1" section is present and looks complete; check its end.
+**Phase 3 is done; the user decides on merging `feat/league-ops` into `master`.** After the merge, start **Phase 4** by writing its plan from the spec (`docs/superpowers/specs/2026-10-23-mllb-platform-design.md`, Phase 4) and the carry-overs below.
 
-- Fix base `9569f51`, head `340bead`.
-- The diff package is ready: `.superpowers/sdd/2026-10-24-phase3-league-ops/review-9569f51..340bead.diff`.
-- Findings under verification:
-  - the reopen ruling (staff `final` → `in_progress`; a scorer gets `42501`; `forfeited` stays terminal);
-  - test 02 asserts the snapshot value and NOT NULL;
-  - the `save_lineup` message and the "ten" comment;
-  - `transfer_player` refuses a soft-deleted player or team, and a blank position falls back to the old value;
-  - a manager writing into an archived season gets `55000`.
-- The reviews are in `task-2-review.md`. Write the result to `task-2-rereview-1.md`. A sonnet reviewer is enough.
-- **Then:**
-  - log `Task 2: fix round 1/5 (… addressed; 9569f51..340bead)` and `Task 2: complete (1d5c273..340bead, …)` in the ledger;
-  - dispatch **Task 3** (opus, or sonnet if you judge it mechanical), using `implementer-instructions.md` and `task-3-brief.md`.
+Verification at `d1b3433`: see the final-verification line in this commit's message, or re-run `npx tsc --noEmit`, `npm run lint`, `npm test`, `npx supabase db reset && npx supabase test db`.
 
 ## 5. Still to do
-
-### Phase 3 remaining tasks
-The full text is in the plan; the briefs are extracted.
-
-| Task | What | Notes to carry into its dispatch |
-|---|---|---|
-| 3 | League settings (name, time zone) and Seasons screens; `useSeasons`, `useSetCurrentSeason`, `useArchiveSeason`; `requireSeasonScope` revalidates a stale season | **Ruling:** add only the `league` and `seasons` settings entries; Task 4 adds `rules`. **Ruling:** add `useLeagueDetails()` (key `['league', L]`, `{id, name, timezone}`); Task 8 uses it for the time zone. |
-| 4 | Rules editor (`ruleset.ts` validation, `/settings/rules`) | Adds the `rules` settings entry. The note says edits apply only to new games, because of the snapshot. |
-| 5 | Team details, colours, coaching staff, `TeamBadge` | Uses `canManageTeam`, which is unused today. |
-| 6 | League player directory and per-season rosters; `playersKey` becomes `['players', L, teamId, seasonId]`; `canEditRosterEntry` mirror | Fix the silent roster-insert cleanup failure. |
-| 7 | Transfer screen (staff) using `transfer_player` | Use `NoAccess` from `role-ui.tsx`. |
-| 8 | Schedule: grouped list, team filter, create and edit, postpone, cancel, forfeit, restore; DST-correct `toUtcIso` and `fromUtcIso` | The time zone comes from Task 3's `useLeagueDetails`. Mirror the Task 2 transition table, including the staff reopen of `final`. |
-| 9 | Team staff set lineups (`save_lineup`); the scorer starts a scheduled game; substitutions use the game roster; the ad-hoc path stops sending `{}` | `game-api.ts`'s jersey lookup ignores the season (Task 2 review minor M7). |
-| 10 | Phase 2 carry-over cleanup (11 small fixes) | The list is in the plan; it includes the `act()` warning. |
-
-Then:
-1. Run the **Phase 3 final whole-branch review** on opus with `../requesting-code-review/code-reviewer.md`. Point it at the ledger's deferred minors and rulings.
-2. Run ONE fix wave and one scoped re-review.
-3. Collect every `Ruling:` line in the ledger into the summary for the user.
-4. Use **finishing-a-development-branch**. The user decides on the merge to `master`.
-5. Delete the Phase 3 workspace afterwards, and update this handoff and the handbook's `Last verified` lines.
-
-**Phase 3 rulings so far** (the full text is in the ledger):
-- **T3/T4 settings entries:** only `league` and `seasons` in T3, so no link points to a missing route.
-- **`useLeagueDetails` for the time zone:** no change to `my_memberships`.
-- **Task 1 doc and test minors:** folded into its fix round.
-- **Staff may reopen a final game:** Phase 1 allowed it, and an accidental "End game" must not strand a game. Forfeits stay terminal.
-- **Task 2 minors:** folded into its fix round.
-
-**Deferred minors from Phase 3 so far, for the final review:**
-- The archived-season guard covers only inserts and `season_id` changes; that's the plan's scope, and the loophole is staff-only.
-- Staff can update `seasons` directly, bypassing the season RPCs; the constraints still hold.
 
 ### Phase 4: scoring depth
 - baserunning events (SB, CS, WP, PB, pickoff, balk, DI, `record_runner_event`);
@@ -175,6 +136,17 @@ Then:
 - Add **walk, foul-tip and re-entry controls**.
 - Correction tooling, including what reopening a final game means for its `game_end` event.
 - Decide whether to move the `_` helpers to `private` (D-25).
+
+**Carried from Phase 3's final review:**
+- A scorer can start a game with a plain `update games set status='in_progress'`, skipping `start_game`'s pitcher and lineup-eligibility checks. Move those checks into a trigger, sharing one roster-eligibility helper with `save_lineup` and `substitute`.
+- Direct `lineup_slots` inserts can list one player twice in a team's lineup (`save_lineup` refuses it).
+- On a scheduled game in an archived season, the overview still offers "Edit lineup" and "Start game"; the DB refuses both with plain text.
+- Switching season on the games list doesn't re-scroll to that season's upcoming games (key `GamesList` by season).
+- `v_pitcher_workload` dates games by the UTC date; use the league zone.
+- Forfeiting an in-progress or final game; `game_end` handling in correction tooling.
+- A lineup draft can overwrite a concurrent edit; fold into the optimistic-concurrency guard.
+- Onboarding error mappers still show server text.
+- Small: `KeyboardAvoidingView` docs check; the duplicated keyboard wrapper in `invites.tsx`; no screen test for the forgot-password message; `btrim` doesn't strip NBSP; staff can update `seasons` directly, bypassing the RPCs.
 
 ### Phase 5: stats and viewers
 - season and career stats, standings, leaderboards, team stats;
