@@ -125,6 +125,26 @@ insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fie
   ('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000002', 2,
    '16e00000-0000-0000-0000-000000000004', 'C');
 
+-- GF and GG are started with plain status updates in TRN. Since
+-- 20261026000100 that needs start_game's checks to hold (games_start_guard:
+-- a live game_start event and valid lineups), so they get both here, with
+-- two extra players (P10 on T1, P11 on T2) that no other cell uses.
+insert into public.players (id, league_id, first_name, last_name) values
+  ('16e00000-0000-0000-0000-000000000010', '16a00000-0000-0000-0000-000000000001', 'P', '10'),
+  ('16e00000-0000-0000-0000-000000000011', '16a00000-0000-0000-0000-000000000001', 'P', '11');
+insert into public.roster_entries (team_id, season_id, player_id) values
+  ('16d00000-0000-0000-0000-000000000001', '16c00000-0000-0000-0000-000000000001', '16e00000-0000-0000-0000-000000000010'),
+  ('16d00000-0000-0000-0000-000000000002', '16c00000-0000-0000-0000-000000000001', '16e00000-0000-0000-0000-000000000011');
+insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+select g.id, t.team_id, 1, t.player_id, 'P'
+from (values ('16f00000-0000-0000-0000-000000000006'::uuid), ('16f00000-0000-0000-0000-000000000007'::uuid)) as g(id),
+     (values ('16d00000-0000-0000-0000-000000000001'::uuid, '16e00000-0000-0000-0000-000000000010'::uuid),
+             ('16d00000-0000-0000-0000-000000000002'::uuid, '16e00000-0000-0000-0000-000000000011'::uuid))
+       as t(team_id, player_id);
+insert into public.game_events (game_id, seq, event_type) values
+  ('16f00000-0000-0000-0000-000000000006', 1, 'game_start'),
+  ('16f00000-0000-0000-0000-000000000007', 1, 'game_start');
+
 -- Run one statement as the caller and return how many rows it touched. An
 -- UPDATE that RLS hides matches 0 rows rather than raising.
 create function pg_temp.n_rows(p_sql text) returns int language plpgsql as $$

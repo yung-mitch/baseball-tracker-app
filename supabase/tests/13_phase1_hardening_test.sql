@@ -125,6 +125,16 @@ from generate_series(1, 3) as g,
              ('13d00000-0000-0000-0000-000000000002', 2, '13e00000-0000-0000-0000-000000000004', 'C'))
        as s(team_id, bo, player_id, pos);
 
+-- Game 04: since 20261026000100 a scheduled game moves to in_progress only
+-- after start_game's checks (games_start_guard: a live game_start event and
+-- valid lineups). They are written directly here, so the I2 cells' plain
+-- status updates still test only games_update_guard's transitions.
+insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position) values
+  ('13f00000-0000-0000-0000-000000000004', '13d00000-0000-0000-0000-000000000001', 1, '13e00000-0000-0000-0000-000000000001', 'P'),
+  ('13f00000-0000-0000-0000-000000000004', '13d00000-0000-0000-0000-000000000002', 1, '13e00000-0000-0000-0000-000000000002', 'P');
+insert into public.game_events (game_id, seq, event_type)
+values ('13f00000-0000-0000-0000-000000000004', 1, 'game_start');
+
 insert into public.invites (code, league_id, team_id, role, expires_at, created_by) values
   ('CMSN0001', '13a00000-0000-0000-0000-000000000001', null, 'commissioner', now() + interval '1 day',
                '13000000-0000-0000-0000-000000000002'),

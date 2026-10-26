@@ -84,6 +84,11 @@ values ('70000000-0000-0000-0000-000000000008',
 insert into public.roster_entries (team_id, season_id, player_id)
 select distinct s.team_id, g.season_id, s.player_id
   from public.lineup_slots s join public.games g on g.id = s.game_id;
+-- substitute needs the incoming player on the team's roster too
+-- (20261026000100_phase4_integrity.sql): the home bench.
+insert into public.roster_entries (team_id, season_id, player_id) values
+  ('22222222-2222-2222-2222-222222222222', 'ee000000-0000-0000-0000-00000000005a', 'b0000000-0000-0000-0000-0000000000d1'),
+  ('22222222-2222-2222-2222-222222222222', 'ee000000-0000-0000-0000-00000000005a', 'b0000000-0000-0000-0000-0000000000d2');
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}';

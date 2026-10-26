@@ -87,6 +87,15 @@ from public.games g,
 insert into public.roster_entries (team_id, season_id, player_id)
 select distinct s.team_id, g.season_id, s.player_id
   from public.lineup_slots s join public.games g on g.id = s.game_id;
+-- substitute needs the incoming player on the team's roster too
+-- (20261026000100_phase4_integrity.sql): the benches.
+insert into public.roster_entries (team_id, season_id, player_id)
+select case when b.player_id::text like 'a%' then '33333333-3333-3333-3333-333333333333'::uuid
+            else '22222222-2222-2222-2222-222222222222'::uuid end,
+       'ee000000-0000-0000-0000-00000000005a', b.player_id
+  from (values ('a0000000-0000-0000-0000-0000000000c1'::uuid), ('a0000000-0000-0000-0000-0000000000c2'),
+               ('a0000000-0000-0000-0000-0000000000c3'), ('a0000000-0000-0000-0000-0000000000c4'),
+               ('b0000000-0000-0000-0000-0000000000d1'), ('b0000000-0000-0000-0000-0000000000d2')) as b(player_id);
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}';

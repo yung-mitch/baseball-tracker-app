@@ -373,7 +373,14 @@ insert into public.games (id, league_id, season_id, home_team_id, away_team_id) 
    '24d00000-0000-0000-0000-000000000001', '24d00000-0000-0000-0000-000000000002');
 insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position) values
   ('24e00000-0000-0000-0000-000000000007', '24d00000-0000-0000-0000-000000000001', 1, pg_temp.p(2)::uuid, 'P'),
-  ('24e00000-0000-0000-0000-000000000007', '24d00000-0000-0000-0000-000000000002', 1, pg_temp.p(6)::uuid, 'P');
+  ('24e00000-0000-0000-0000-000000000007', '24d00000-0000-0000-0000-000000000002', 1, pg_temp.p(6)::uuid, 'P'),
+  ('24e00000-0000-0000-0000-000000000008', '24d00000-0000-0000-0000-000000000001', 1, pg_temp.p(2)::uuid, 'P'),
+  ('24e00000-0000-0000-0000-000000000008', '24d00000-0000-0000-0000-000000000002', 1, pg_temp.p(6)::uuid, 'P');
+-- G8 is started with a plain status update below. Since 20261026000100 that
+-- needs start_game's checks to hold (games_start_guard): valid lineups, above,
+-- and a live game_start event.
+insert into public.game_events (game_id, seq, event_type)
+values ('24e00000-0000-0000-0000-000000000008', 1, 'game_start');
 
 create function pg_temp.innings(p_g int) returns int language sql security definer as $$
   select (ruleset_snapshot ->> 'regulation_innings')::int from public.games

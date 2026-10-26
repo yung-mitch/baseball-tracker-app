@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-26 against d145c51
+Last verified: 2026-10-26 against ef5d063
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -184,7 +184,7 @@ Phase 3's seasons work must design for this.
 ## Data and backend, continued (Phase 3)
 
 ### D-25 · `_`-prefixed scoring helpers stay in `public`
-*2026-10-24 · Active · Revisit in Phase 4*
+*2026-10-24 · Superseded by D-46*
 **Decision:** the internal scoring helpers (`_next_seq`, `_new_event`, `_lineup`, `_outs`, `_runners` and the rest) stay in the `public` schema, executable by `authenticated`. Moving them to a private schema is deferred to the Phase 4 scoring work.
 **Why:**
 - They are security invoker, so they run with the caller's own rights and RLS. They can do nothing a caller couldn't already do with direct table writes.
@@ -487,6 +487,40 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 - The rule, the app's mirror and the pgTAP personas (`06_permission_matrix_test.sql`, `16_phase3_league_ops_test.sql`, `23_lineups_start_test.sql`) change together.
 
 *Revised before merge:* first recorded as "the scorer team's staff may edit the opponent's pre-game lineup", pending the product owner's confirmation. They chose the narrower rule above.
+
+## Data and backend, continued (Phase 4)
+
+### D-44 · A game starts only through `start_game`'s checks, enforced by trigger; one roster-eligibility helper
+*2026-10-26 · Active*
+**Decision:**
+- Trigger `games_start_guard` (`20261026000100`) refuses any `scheduled` to `in_progress` move unless the game has a live `game_start` event, a `P` in each lineup and only eligible lineup players. It binds every writer, league staff and the service role included, so a plain status update can no longer start a game. `start_game` writes `game_start` first and keeps its own pre-checks, which give the clearer error.
+- The roster half of `private.lineup_player_problem` is its own helper, `private.roster_player_problem`. `save_lineup`, `start_game`, the guard and `substitute` (for the incoming player) all use it.
+- `substitute` enforces the re-entry rule: only a starter, only at the batting order he started in, and only once per game.
+
+**Why:**
+- Before, league staff (and the scorer, through `games_update_guard`) could start a game with a plain update: no starting pitchers entered, no first half inning, no lineup check. Every scoring RPC then failed on the half-started game. The rule belongs where every writer meets it, like `games_archived_start_guard`.
+- One helper means a lineup slot and a substitution can't disagree about who is "on the roster". Before, `substitute` checked only the league, so a player from another team could come in.
+- The re-entry rule is what makes a re-entry different from a pinch hitter. The app's re-entry control (Phase 4 Task 7) relies on the database refusing the rest.
+
+**Trade-off:**
+- Tests and tooling that started games by a status update must now write a `game_start` event and valid lineups first (the pgTAP fixtures in `06`, `09`, `10`, `13`, `16`, `21` and `24` were updated with this change).
+- The lineup is checked twice on every start (in `start_game` and again by the guard). It is a handful of rows.
+- A player transferred mid-game can no longer come back in for his old team, even by re-entry or as a pitcher: the roster check applies to every incoming player.
+
+### D-45 · Hit locations use the drawing-relative convention
+*2026-10-26 · Active*
+**Decision:** `hit_locations.landing_x` and `landing_y` are 0 to 1 across and down the field drawing: origin at the top left, y grows downward, home plate about (0.5, 1). The column comments say so (`20261026000100`), replacing the original "home plate at origin" note.
+**Why:** the app has stored this since Phase 0 (`fieldFromTap` in `src/lib/coords.ts`), and `record_ball_in_play` clamps to 0 to 1. Changing the stored data to match the old comment would mean a data migration and a new mapping in the app, for no gain.
+**Trade-off:** spray charts must map from the drawing, not from home plate. A field drawn with different proportions would need its own mapping; there is one drawing today.
+
+### D-46 · `_` scoring helpers stay in `public` for good
+*2026-10-26 · Active · Supersedes D-25*
+**Decision:** the `_`-prefixed scoring helpers (`_next_seq`, `_new_event`, `_lineup`, `_outs`, `_runners` and the rest) stay in `public`, executable by `authenticated`. The move to a private schema that D-25 deferred to Phase 4 is dropped.
+**Why:**
+- They are security invoker, so moving them gains no security: a caller can do nothing through them that RLS doesn't already let them do with direct writes.
+- The move would touch every scoring function, and the app's direct `_lineup` call, in the phase that is changing those functions the most.
+
+**Trade-off:** the helpers stay in the generated API types and the public function list, where a reader may mistake them for RPCs. The data model page lists them as internal.
 
 ## Sources
 
