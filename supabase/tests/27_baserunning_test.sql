@@ -214,14 +214,14 @@ grant execute on function pg_temp.p(int), pg_temp.g(int), pg_temp.t(int), pg_tem
 -- ============================================================
 select ok(
   (select not p.prosecdef and p.proconfig @> array['search_path=public, pg_temp']
-          and p.pronargdefaults = 1
-          and p.proargnames = array['p_game_id', 'p_kind', 'p_advances', 'p_expected_version']
+          and p.pronargdefaults = 2
+          and p.proargnames = array['p_game_id', 'p_kind', 'p_advances', 'p_expected_version', 'p_fielding']
           and has_function_privilege('authenticated', p.oid, 'execute')
           and not has_function_privilege('anon', p.oid, 'execute')
           and not has_function_privilege('public', p.oid, 'execute')
      from pg_proc p
-    where p.oid = to_regprocedure('public.record_runner_event(uuid, text, jsonb, bigint)')),
-  'FN: record_runner_event(p_game_id, p_kind, p_advances, p_expected_version default null), invoker, path pinned, authenticated only');
+    where p.oid = to_regprocedure('public.record_runner_event(uuid, text, jsonb, bigint, jsonb)')),
+  'FN: record_runner_event(p_game_id, p_kind, p_advances, p_expected_version default null, p_fielding default null since 20261027000100), invoker, path pinned, authenticated only');
 select is(
   (select count(*)::int from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.proname = 'record_runner_event'),

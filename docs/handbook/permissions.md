@@ -127,6 +127,8 @@ The database column is what actually protects the data. The app column shows whi
 | Edit own profile name | `profiles_update_self` (own row), UPDATE granted on `display_name` only, `profiles_display_name_guard`; `update_my_profile` | Settings profile section; no predicate |
 | Make someone a super admin | No client privilege on `profiles.is_super_admin` | None (SQL or service role only) |
 
+A viewer (or any member) can open a live game: the overview shows the scoreboard, situation, pitcher, batter and a play-by-play feed that updates over Realtime, with a link to the box score and no scoring controls. Nothing here is a new right: `v_play_by_play` and the Realtime events are limited by the same RLS as the game's events (league members only, D-64), so a member of another league receives nothing.
+
 `isViewerOnly` in `src/lib/permissions.ts` (a league or team viewer with no other role) is used by the Games tab: the header shows the "View only" badge in place of "+" (`src/app/(tabs)/games/index.tsx`).
 
 ## Invites
@@ -193,7 +195,7 @@ The app turns the membership and settings codes into plain messages in `src/lib/
 - `supabase/migrations/20261026000300_baserunning_events.sql`: `record_runner_event`, scorer only like every scoring RPC (security invoker)
 - `supabase/migrations/20261026000400_pitch_rules.sql`: the rest override (league staff, `pitcher_rest_overrides` RLS) and `pitching_appearances_rules_guard`
 - `supabase/migrations/20261026000500_game_completion.sql`: league staff forfeit a started or final game (`games_update_guard`)
-- `supabase/tests/06_permission_matrix_test.sql`, `13_phase1_hardening_test.sql`, `14_phase2_db_test.sql`, `15_phase3_carryovers_test.sql`, `16_phase3_league_ops_test.sql`, `17_league_settings_guard_test.sql`, `18_ruleset_rules_test.sql`, `19_team_details_test.sql`, `20_players_rosters_test.sql`, `21_game_schedule_test.sql`, `22_reopen_lineup_guard_test.sql`, `23_lineups_start_test.sql`, `24_lineup_eligibility_test.sql`, `25_phase4_integrity_test.sql`, `26_version_guard_test.sql`, `27_baserunning_test.sql`, `28_pitch_rules_test.sql`, `29_game_completion_test.sql`, `30_pitch_credit_test.sql`: the database permission tests
+- `supabase/tests/06_permission_matrix_test.sql`, `13_phase1_hardening_test.sql`, `14_phase2_db_test.sql`, `15_phase3_carryovers_test.sql`, `16_phase3_league_ops_test.sql`, `17_league_settings_guard_test.sql`, `18_ruleset_rules_test.sql`, `19_team_details_test.sql`, `20_players_rosters_test.sql`, `21_game_schedule_test.sql`, `22_reopen_lineup_guard_test.sql`, `23_lineups_start_test.sql`, `24_lineup_eligibility_test.sql`, `25_phase4_integrity_test.sql`, `26_version_guard_test.sql`, `27_baserunning_test.sql`, `28_pitch_rules_test.sql`, `29_game_completion_test.sql`, `30_pitch_credit_test.sql`, `31_fielding_credits_test.sql`: the database permission tests
 - `src/lib/permissions.ts`: the app's mirror (`computePermissions`, `usePermissions`)
 - `src/lib/members.ts`, `src/lib/invites.ts`, `src/lib/league-settings.ts`, `src/lib/league-onboarding.ts`, `src/lib/seasons.ts`, `src/lib/ruleset.ts`, `src/lib/team.ts`, `src/lib/roster.ts`, `src/lib/schedule.ts`: member, invite, season, rules, team, roster, schedule and error-message helpers (`roster.ts` also holds `canEditRosterEntry` and `canEditPlayer`)
 - `src/components/role-ui.tsx`, `src/components/lineup-editor.tsx`, `src/components/ScheduledGameLineups.tsx` and the screens under `src/app/` named above

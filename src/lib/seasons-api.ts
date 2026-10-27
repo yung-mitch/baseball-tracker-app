@@ -8,6 +8,7 @@ import {
 
 import { FriendlyError } from '@/lib/friendly-error';
 import { gamesKey } from '@/lib/games-api';
+import { invalidateGameDerived } from '@/lib/stats-api';
 import { useLeague } from '@/lib/league-context';
 import { playersPrefix, teamsKey } from '@/lib/roster-api';
 import { currentSeasonKey, NO_LEAGUE_MESSAGE } from '@/lib/season';
@@ -65,7 +66,9 @@ function invalidateSeasonData(queryClient: QueryClient, leagueId: string) {
       playersPrefix(leagueId),
       gamesKey(leagueId),
       teamsKey(leagueId),
-    ].map((queryKey) => queryClient.invalidateQueries({ queryKey }))
+    ]
+      .map((queryKey) => queryClient.invalidateQueries({ queryKey }))
+      .concat(invalidateGameDerived(queryClient, leagueId) as Promise<void>)
   );
 }
 

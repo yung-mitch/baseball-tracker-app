@@ -148,6 +148,7 @@ describe('RunnersScreen', () => {
       kind: 'caught_stealing',
       moves: [{ runner_id: 'r3', from_base: 3, to_base: null, is_out: true }],
       expectedVersion: 9,
+      fielding: null,
     });
     await act(async () => {
       callbacks().onSuccess({ ...LIVE, version: 10, outs: 2 });
@@ -170,6 +171,56 @@ describe('RunnersScreen', () => {
     expect(isDisabled(getByLabelText('Confirm'))).toBe(true);
   });
 
+  it('caught stealing offers Put out by and sends the credits in tap order', async () => {
+    setup();
+    const { getByLabelText } = await render(<RunnersScreen />);
+
+    await fireEvent.press(getByLabelText('Event Caught stealing'));
+    await fireEvent.press(getByLabelText('Put out by 2 C'));
+    await fireEvent.press(getByLabelText('Put out by 6 SS'));
+    await fireEvent.press(getByLabelText('Confirm'));
+
+    expect(sent().fielding).toEqual([
+      { position: 2, credit: 'assist' },
+      { position: 6, credit: 'putout' },
+    ]);
+  });
+
+  it('caught stealing with no fielders sends null fielding', async () => {
+    setup();
+    const { getByLabelText } = await render(<RunnersScreen />);
+
+    await fireEvent.press(getByLabelText('Event Caught stealing'));
+    await fireEvent.press(getByLabelText('Confirm'));
+
+    expect(sent().fielding).toBeNull();
+  });
+
+  it('a steal offers no fielders and sends none', async () => {
+    setup();
+    const { getByLabelText, queryByLabelText } = await render(<RunnersScreen />);
+
+    await fireEvent.press(getByLabelText('Event Stolen base'));
+    expect(queryByLabelText('Put out by 2 C')).toBeNull();
+    expect(queryByLabelText('Error by 6 SS')).toBeNull();
+    await fireEvent.press(getByLabelText('Confirm'));
+
+    expect(sent().fielding).toBeNull();
+  });
+
+  it('advance on error requires an error fielder', async () => {
+    setup();
+    const { getByLabelText, getByText } = await render(<RunnersScreen />);
+
+    await fireEvent.press(getByLabelText('Event Advance on error'));
+    expect(getByText('Choose who made the error.')).toBeTruthy();
+    expect(isDisabled(getByLabelText('Confirm'))).toBe(true);
+    await fireEvent.press(getByLabelText('Error by 5 3B'));
+    await fireEvent.press(getByLabelText('Confirm'));
+
+    expect(sent().fielding).toEqual([{ position: 5, credit: 'error' }]);
+  });
+
   it('sends only the runners who moved', async () => {
     setup();
     const { getByLabelText } = await render(<RunnersScreen />);
@@ -182,6 +233,7 @@ describe('RunnersScreen', () => {
       kind: 'passed_ball',
       moves: [{ runner_id: 'r1', from_base: 1, to_base: 2, is_out: false }],
       expectedVersion: 9,
+      fielding: null,
     });
   });
 
@@ -202,6 +254,7 @@ describe('RunnersScreen', () => {
         { runner_id: 'r1', from_base: 1, to_base: 2, is_out: false },
       ],
       expectedVersion: 9,
+      fielding: null,
     });
   });
 
@@ -387,6 +440,7 @@ describe('RunnersScreen', () => {
         kind: 'stolen_base',
         moves: [{ runner_id: 'r1', from_base: 1, to_base: 2, is_out: false }],
         expectedVersion: 10,
+        fielding: null,
       });
     });
 

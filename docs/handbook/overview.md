@@ -107,7 +107,7 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Event spine (`game_events`).** The append-only log of everything that happens in a game, in order (`seq`): game start, plate-appearance start, pitch, ball in play, baserunning event, substitution, plate-appearance end, inning end, game end. Rows are never deleted, and the only thing ever changed on one is `undone_at`; every other scoring table hangs off an event. Undo marks events rather than deleting them.
 
-**Fielding credit (`fielding_credits`).** Which fielder made a putout, an assist or an error on a play. The table and the fielding view exist, but the app does not record fielding credits yet.
+**Fielding credit (`fielding_credits`).** Which fielder made a putout, an assist or an error on a play. Since `20261027000100` the database writes them when the scorer sends the fielders in order with a ball in play or a baserunning event (D-57); the app's screens for entering them come later in Phase 5.
 
 **Fielding position.** Where a player plays: `P`, `C`, `1B`, `2B`, `3B`, `SS`, `LF`, `CF`, `RF`, plus `DH` and `EH`.
 
@@ -189,11 +189,19 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Sac fly (sacrifice fly, SF).** A fly ball or line drive caught for an out, with fewer than two out, on which a runner tags up and scores. It is not an at-bat. The server decides it (D-49): a flyout or lineout of batted ball type fly or line, the batter the only out, a runner scoring, is stored as `sac_fly` whatever the app sent, and a `sac_fly` that is not one is refused.
 
+**Home.** The first tab, which the app opens on. It shows the league's games around today in the league's time zone: "Live now", "Today", "Coming up" (the next 7 days), and "Recent results" (the last 7 days, with scores; a forfeit shows W or L). Anyone in the league sees it; league staff also get a "Schedule a game" shortcut (D-65).
+
 **Schedule.** A league's games over its seasons, each with a date and time (shown in the league's time zone, whatever the device's) and an optional venue. The Games tab lists games in progress or suspended first, under "Live now", then the rest by date, opens at today's games, and has a team filter. League staff schedule a game with "+" then "Schedule a game" (two teams, the scoring team, the season, date, time and venue), and edit, postpone, cancel, forfeit, restore, reschedule or reopen it from its page. A game with no time is listed under "Unscheduled".
 
 **Scorer team (`scorer_team_id`).** The team whose staff may score a game, for both sides. It defaults to the home team. League staff may always score.
 
 **Season (`seasons`).** A league's season, such as "Spring 2026". Rosters and games belong to a season. A finished season can be **archived**: it keeps its games and rosters, but takes no new ones. See **Current season**.
+
+**Standings (`v_standings`).** A season's table of teams: games played, wins, losses and ties (W-L-T), PCT (winning percentage, a tie counting as half a win), GB (games behind the leader), runs scored and allowed, the current streak and the rank. Only final and forfeited games count; a forfeit is a win and a loss with no runs (D-58, D-59).
+
+**Qualified.** A season line long enough to rank on a leaderboard: at least 2 plate appearances, or half an inning pitched, per team game played (D-60).
+
+**Eligibility board (`v_pitcher_eligibility`).** For each rostered player, when he last pitched, how many pitches, the first date he may pitch again under the rest rules, and whether he is available today (D-63).
 
 **Stolen base (SB).** A baserunning event: one or more runners take a base on their own, with no hit or error. Counted for each runner as `sb`; a runner caught is a **caught stealing** instead.
 
@@ -227,7 +235,7 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 - `docs/superpowers/specs/2026-10-16-frontend-scoring-core-design.md` (scoring core)
 - `docs/HANDOFF.md` (what is done and what is next)
 - `src/lib/game-state.ts`, `src/lib/advances.ts`, `src/lib/substitution.ts`, `src/lib/lineup.ts`, `src/lib/format.ts`, `src/lib/permissions.ts`, `src/lib/memberships.ts`, `src/lib/invites.ts`
-- `src/app/game/[id]/pitch.tsx`, `src/app/game/[id]/in-play.tsx`, `src/app/(tabs)/stats.tsx`
+- `src/app/game/[id]/pitch.tsx`, `src/app/game/[id]/in-play.tsx`, `src/app/(tabs)/stats/index.tsx`
 - `src/lib/schedule.ts`, `src/app/(tabs)/games/index.tsx`, `src/components/ScheduleGameScreen.tsx`, `src/components/GameScheduleActions.tsx` (the schedule and game statuses)
 - `supabase/migrations/20260918000100_identity_rules_org.sql` (rulesets)
 - `supabase/migrations/20260918000300_event_spine.sql`, `supabase/migrations/20260918000400_play_resolution.sql`, `supabase/migrations/20260918000500_stats_views.sql`

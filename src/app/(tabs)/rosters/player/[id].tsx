@@ -1,4 +1,4 @@
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -151,6 +151,10 @@ export default function PlayerScreen() {
           </ThemedText>
           {facts ? <ThemedText themeColor="textSecondary">{facts}</ThemedText> : null}
           {canEdit ? <SecondaryButton label="Edit player" onPress={() => setEditing(true)} /> : null}
+          <SecondaryButton
+            label="View stats"
+            onPress={() => router.push(`/stats/player/${data.id}` as Href)}
+          />
         </Card>
       )}
       <SectionTitle>Roster history</SectionTitle>

@@ -5,6 +5,7 @@ import { createElement, type PropsWithChildren } from 'react';
 import {
   type BallInPlayArgs,
   boxScoreKey,
+  playByPlayKey,
   createGameAndStart,
   currentPitcherKey,
   endGame,
@@ -32,6 +33,7 @@ import {
   undoLast,
   useGameState,
   useRecordPitch,
+  useEndGame,
   useRecordRunnerEvent,
   useSaveLineup,
   useStartGame,
@@ -1155,6 +1157,7 @@ describe('scoring RPCs', () => {
       p_game_id: 'g1',
       p_kind: 'wild_pitch',
       p_advances: moves,
+      p_fielding: null,
       p_expected_version: 7,
     });
   });
@@ -1215,8 +1218,23 @@ describe('recordBallInPlay', () => {
       p_landing_y: 0.75,
       p_advances: ADVANCES,
       p_rbi: 0,
+      p_fielding: null,
       p_expected_version: 7,
     });
+  });
+
+  it('sends the fielding credits with a ball in play and a runner event', async () => {
+    const fielding = [
+      { position: 6, credit: 'assist' as const },
+      { position: 3, credit: 'putout' as const },
+    ];
+    client.rpc.mockReturnValueOnce(rpcBuilder({ data: STATE_AFTER, error: null }));
+    await recordBallInPlay('g1', { result: 'groundout', battedBallType: 'ground', zone: null, landing: null, advances: [], rbi: 0, fielding }, 7);
+    expect(client.rpc).toHaveBeenLastCalledWith('record_ball_in_play', expect.objectContaining({ p_fielding: fielding }));
+
+    client.rpc.mockReturnValueOnce(rpcBuilder({ data: STATE_AFTER, error: null }));
+    await recordRunnerEvent('g1', 'caught_stealing', [], 7, [{ position: 2, credit: 'assist' }]);
+    expect(client.rpc).toHaveBeenLastCalledWith('record_runner_event', expect.objectContaining({ p_fielding: [{ position: 2, credit: 'assist' }] }));
   });
 
   it('sends nulls when the pitch zone or the landing spot is absent, and keeps the ball type', async () => {
@@ -1241,6 +1259,7 @@ describe('recordBallInPlay', () => {
       p_landing_y: null,
       p_advances: [],
       p_rbi: 1,
+      p_fielding: null,
       p_expected_version: 7,
     });
   });
@@ -1528,7 +1547,36 @@ describe('scoring mutations', () => {
     );
     expect(queryClient.getQueryData(gameStateKey('g1'))).toEqual(AFTER);
     const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
-    expect(keys).toEqual(expect.arrayContaining([gameStateKey('g1'), boxScoreKey('g1')]));
+    expect(keys).toEqual(
+      expect.arrayContaining([gameStateKey('g1'), boxScoreKey('g1'), playByPlayKey('g1'), ['game-totals']])
+    );
+    // Play in a live game moves only the score: no standings or stats refetch per pitch.
+    expect(keys).not.toContainEqual(['standings']);
+    expect(keys).not.toContainEqual(['season-batting']);
+    expect(keys).not.toContainEqual(['pitcher-eligibility']);
+  });
+
+  it('ending a game refreshes game totals, standings and stats', async () => {
+    client.rpc.mockImplementation(() => rpcBuilder({ data: FRESH_STATE, error: null }));
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+
+    const { result } = await renderHook(() => useEndGame('g1'), { wrapper: Wrapper });
+    await act(async () => {
+      await result.current.mutateAsync({ expectedVersion: 7 });
+      await flushNotifications();
+    });
+
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        ['game-totals'],
+        ['standings'],
+        ['season-batting'],
+        ['season-pitching'],
+        ['team-season-stats'],
+        ['player-game-log'],
+      ])
+    );
   });
 
   it('substitute sends the rest override reason only when one is given', async () => {

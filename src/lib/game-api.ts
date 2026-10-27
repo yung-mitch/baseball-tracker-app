@@ -9,9 +9,12 @@ import { useMemo } from 'react';
 import type { Advance, SentResult } from '@/lib/advances';
 import { buildBoxScore, type BattingStatRow, type PitchingStatRow } from '@/lib/box-score';
 import type { FieldPoint } from '@/lib/coords';
+import type { FieldingCredit } from '@/lib/fielding';
 import { parseGameState, type GameState, type PlayerInfo } from '@/lib/game-state';
 import { allGamesKey } from '@/lib/games-api';
+import { invalidateGameDerived, invalidateGameTotals } from '@/lib/stats-api';
 import { newId } from '@/lib/ids';
+import type { PlayByPlayRow } from '@/lib/play-by-play';
 import { useLeague } from '@/lib/league-context';
 import { FriendlyError } from '@/lib/friendly-error';
 import {
@@ -152,7 +155,7 @@ export function useStartGame() {
   return useMutation({
     mutationFn: async (draft: NewGameDraft) =>
       createGameAndStart(draft, await requireSeasonScope(queryClient, leagueId)),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: allGamesKey }),
+    onSuccess: () => Promise.all([queryClient.invalidateQueries({ queryKey: allGamesKey }), invalidateGameDerived(queryClient)]),
   });
 }
 
@@ -495,6 +498,8 @@ export type BallInPlayArgs = {
   landing: FieldPoint | null;
   advances: Advance[];
   rbi: number;
+  /** Fielders on the play, in order; null or omitted writes no credits. */
+  fielding?: FieldingCredit[] | null;
 };
 
 export async function recordBallInPlay(
@@ -511,6 +516,7 @@ export async function recordBallInPlay(
     p_landing_y: play.landing?.landing_y ?? null,
     p_advances: play.advances,
     p_rbi: play.rbi,
+    p_fielding: play.fielding ?? null,
     p_expected_version: expectedVersion,
   };
   const { data, error } = await withTimeout(
@@ -532,12 +538,14 @@ export async function recordRunnerEvent(
   gameId: string,
   kind: RunnerEventKind,
   moves: readonly RunnerMove[],
-  expectedVersion: number
+  expectedVersion: number,
+  fielding: FieldingCredit[] | null = null
 ): Promise<GameState> {
   const args = {
     p_game_id: gameId,
     p_kind: kind,
     p_advances: moves,
+    p_fielding: fielding,
     p_expected_version: expectedVersion,
   };
   const { data, error } = await withTimeout(
@@ -577,7 +585,9 @@ export async function endGame(gameId: string, expectedVersion: number): Promise<
 function useStateMutation<TVars>(
   gameId: string,
   mutationFn: (vars: TVars) => Promise<GameState>,
-  extraKeys: readonly (readonly unknown[])[] = []
+  extraKeys: readonly (readonly unknown[])[] = [],
+  /** `totals`: a play in a game still going, which only moves the score. `all`: the game ended, so standings and stats move too. */
+  refresh: 'totals' | 'all' = 'totals'
 ) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -585,9 +595,19 @@ function useStateMutation<TVars>(
     onSuccess: (state) => {
       queryClient.setQueryData(gameStateKey(gameId), state);
       // Background refetches: the cache already holds the new state, so do not wait on them.
-      for (const queryKey of [gameStateKey(gameId), allGamesKey, boxScoreKey(gameId), ...extraKeys]) {
+      // The play-by-play too: the Realtime echo may arrive after the screen stopped listening
+      // (the game just ended) or never (no connection).
+      for (const queryKey of [
+        gameStateKey(gameId),
+        allGamesKey,
+        boxScoreKey(gameId),
+        playByPlayKey(gameId),
+        ...extraKeys,
+      ]) {
         void queryClient.invalidateQueries({ queryKey });
       }
+      // Season stats count only final and forfeited games, so play in a live game moves just the totals.
+      void (refresh === 'all' ? invalidateGameDerived(queryClient) : invalidateGameTotals(queryClient));
     },
     onError: () => {
       // The write may have gone through, so what hangs off it (the lineups after a substitution)
@@ -629,8 +649,12 @@ export function useRecordBallInPlay(gameId: string) {
 export function useRecordRunnerEvent(gameId: string) {
   return useStateMutation(
     gameId,
-    (vars: { kind: RunnerEventKind; moves: readonly RunnerMove[]; expectedVersion: number }) =>
-      recordRunnerEvent(gameId, vars.kind, vars.moves, vars.expectedVersion)
+    (vars: {
+      kind: RunnerEventKind;
+      moves: readonly RunnerMove[];
+      expectedVersion: number;
+      fielding?: FieldingCredit[] | null;
+    }) => recordRunnerEvent(gameId, vars.kind, vars.moves, vars.expectedVersion, vars.fielding ?? null)
   );
 }
 
@@ -646,7 +670,9 @@ export function useUndoLast(gameId: string) {
 /** Ending the game refreshes the games list too (its status changes). */
 export function useEndGame(gameId: string) {
   return useStateMutation(gameId, (vars: { expectedVersion: number }) =>
-    endGame(gameId, vars.expectedVersion)
+    endGame(gameId, vars.expectedVersion),
+    [],
+    'all'
   );
 }
 
@@ -711,6 +737,23 @@ export function useBoxScore(gameId: string) {
     error: failed.find((q) => q.error)?.error ?? null,
     refetch: () => failed.forEach((q) => void q.refetch()),
   };
+}
+
+/** The play-by-play feed of a game (`v_play_by_play`); the live view invalidates it on every event. */
+export const playByPlayKey = (gameId: string) => ['play-by-play', gameId] as const;
+
+export async function fetchPlayByPlay(gameId: string): Promise<PlayByPlayRow[]> {
+  const { data, error } = await supabase
+    .from('v_play_by_play')
+    .select('*')
+    .eq('game_id', gameId)
+    .order('seq', { ascending: false });
+  if (error) throw new Error(`Could not load the play-by-play. ${messageOf(error)}`);
+  return data ?? [];
+}
+
+export function usePlayByPlay(gameId: string): UseQueryResult<PlayByPlayRow[]> {
+  return useQuery({ queryKey: playByPlayKey(gameId), queryFn: () => fetchPlayByPlay(gameId) });
 }
 
 // ---------------------------------------------------------------------------
@@ -935,6 +978,7 @@ export function useStartScheduledGame(gameId: string) {
     onSettled: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: allGamesKey }),
+        invalidateGameDerived(queryClient),
         queryClient.invalidateQueries({ queryKey: gameStateKey(gameId) }),
         queryClient.invalidateQueries({ queryKey: gameTeamsKey(gameId) }),
         queryClient.invalidateQueries({ queryKey: pitcherRestKey(gameId) }),

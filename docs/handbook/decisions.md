@@ -661,7 +661,7 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 - Scoring a walk takes four taps instead of one. The scorer is already tapping every pitch, so it is the same work as any other plate appearance.
 
 ### D-55 · Deferred from Phase 4
-*2026-10-27 · Active*
+*2026-10-27 · Active; its first bullet is superseded by D-57*
 **Decision:** Two items from the Phase 4 carry-over list are not built in Phase 4:
 - **Writing fielding credits** waits for the Phase 5 stats work that first reads `v_fielding_stats`. Nothing reads them today, so what to record (and how an error is scored) is settled when a reader exists.
 - **Correcting an event deep in the log.** Undo (the last event) plus reopening a final game covers corrections during play. Editing an older event would mean replaying every later event, and is left until real use shows it is needed.
@@ -682,7 +682,144 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 
 **Trade-off:**
 - Each count joins the appearances and events per pitch instead of reading a column. Games are small (a few hundred pitches), and `get_game_state` counts one pitcher.
-- The batter's result still goes to the first pitcher whatever the count when he left. Official scoring rule 9.16(h) charges a walk to him only from a ball-heavy count and anything else to the reliever; `bf`, `h`, `bb` and `k` don't follow that yet (Phase 5 stats).
+- The batter's result still goes to the first pitcher whatever the count when he left. Official scoring rule 9.16(h) charges a walk to him only from a ball-heavy count and anything else to the reliever; `bf`, `h`, `bb` and `k` don't follow that yet (Phase 5 stats). *Revised by D-61 (`20261027000300`): the batter now goes to the pitcher at the end of the at-bat, with 9.16(h) for walks.*
+
+### D-57 · Fielding credits are a fielder sequence per play; strikeout putouts are not credited
+*2026-10-27 · Active. Supersedes D-55's first bullet.*
+**Decision:** The app sends the fielders who handled a play, in order, as `p_fielding` on `record_ball_in_play` and `record_runner_event` (`20261027000100`): a JSON array of `{position, credit, error_type?}`, positions as scorebook numbers 1 to 9 (1 P, 2 C, 3 1B, 4 2B, 5 3B, 6 SS, 7 LF, 8 CF, 9 RF). The server resolves each position to the fielding team's player there at that moment, from the lineup replayed through substitutions (`private.fielder_at`; `P` is the open pitching appearance), and writes one `fielding_credits` row per element with `sequence` = its index. It refuses (`22023`) a position nobody holds, more putouts than the play's outs, and an error play (`reached_on_error`, `advance_on_error`) whose credits have no error. Credits are optional: null writes none. A strikeout's catcher putout is not recorded, because strikeouts don't carry fielders. Multi-out plays are credited only as the scorer enters them.
+
+**Why:**
+- A sequence is how a scorebook writes a play ("6-3", "2-6", "E6"), so the app can offer it as taps and `sequence` rebuilds the notation exactly.
+- The scorer names positions, not players: the server already knows who is where, and resolving it there means a credit can never go to a player who isn't on the field.
+- Optional credits keep scoring fast; a game scored without them is still a complete game.
+
+**Trade-off:**
+- Catchers' PO are low (no strikeout putouts), and PO, A and E undercount whenever a scorer skips credits.
+- Positions come from the lineup's slots, not a separate defensive alignment, so a fielder who moves to pitch leaves his old position empty until a substitution fills it, and two players already in the game swapping positions can't be recorded (`substitute` needs an incoming player from the bench), so credits follow their old positions.
+
+### D-58 · Season stats count final and forfeited games; a forfeit is W/L without runs
+*2026-10-27 · Active.*
+**Decision:** Season, career, team and leader stats count games whose status is `final` or `forfeited` (and not deleted); in-progress, suspended, scheduled, postponed and cancelled games never count. A forfeited game's recorded plays count, whatever its state when it was forfeited. In the standings (`v_standings`, `20261027000200`) a forfeit is a W for `forfeit_winner_team_id` and an L for the other team, and adds nothing to `rs`, `ra` or `run_diff`. `v_game_totals` still shows the runs scored before the forfeit. Per-game views (`v_batting_stats` and the like) are unchanged: every status.
+
+**Why:**
+- The plays happened: the hits, strikeouts and pitches were real, and youth pitch counts already treat them as real. The forfeit decides only the result.
+- The score at the moment of a forfeit is not a result, so counting its runs would let a forfeit move run differential, a tie-breaker, by however far one team happened to be ahead.
+
+**Trade-off:**
+- MLB (rule 7.03) voids the stats of a game forfeited before it is a regulation game; ours keep them. A league that wants official treatment would need a "void stats" flag per game.
+- A team's season `h` and `hr` can include a forfeited game's plays while its `rs` does not, so the two don't reconcile for that game.
+
+### D-59 · Standings formulas
+*2026-10-27 · Active.*
+**Decision:** `v_standings` (`20261027000200`) computes:
+- `pct` = (w + 0.5 × t) / gp, a tie counting as half a win, unrounded, null when `gp` = 0;
+- `gb` = ((leader.w − w) + (l − leader.l)) / 2, the leader being the team with the greatest w − l in the season (ties don't enter GB);
+- `rank`, 1-based with no shared places, ordered by `pct` desc nulls last, then `w` desc, then `run_diff` desc, then team name;
+- a final game's winner from `v_game_totals` runs, equal runs a tie;
+- `streak` as the latest result and how many counted games in a row share it, ordered by `coalesce(scheduled_at, created_at)`.
+
+Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG, OBP and SLG with three decimals and no leading zero below 1 (`.625`, `1.000`), ERA and WHIP with two, IP as `outs div 3` `.` `outs mod 3`, a null rate as `—`.
+
+**Why:**
+- Youth leagues allow ties, and half a win is the common way to rank them (the NFL's PCT); counting a tie as nothing or as a loss would rank a 3-0-1 team below a 3-1-0 one or equal to it.
+- GB from w − l is the standard formula and stays meaningful when teams have played different numbers of games.
+- A strict rank order with a final name tie-break makes the table stable: the same data always shows the same order.
+- `pct` stays unrounded so the rank never ties on a rounding artefact; only the display rounds.
+
+**Trade-off:**
+- No head-to-head or other league-specific tie-breakers; teams equal on PCT, wins and run differential are separated by name.
+- GB ignores ties, so a team with several ties can show a GB that disagrees with its PCT order.
+
+### D-60 · Leader qualification: 2 PA and half an inning per team game
+*2026-10-27 · Active.*
+**Decision:** A season batting line is `qualified` when `pa` ≥ 2 × the team's games played, and a season pitching line when `outs_recorded` ≥ 1.5 × the team's games played, which is half an inning per team game. Games played is `v_standings.gp` for that team and season, so only final and forfeited games count (D-58). `v_season_batting` and `v_season_pitching` carry the flag (`20261027000300`); career lines have none.
+
+**Why:**
+- Youth leagues play about 6 innings, with pitch limits and rest days that spread innings over many pitchers. MLB's 3.1 PA and 1 IP per team game would leave few or no qualifiers on a leaderboard.
+- Using the team's own games played keeps the threshold fair to a team that has played fewer games.
+
+**Trade-off:**
+- The thresholds are fixed, not a league setting. A league that wants other thresholds needs a ruleset field.
+- A player who joined a team mid-season is measured against all of that team's games.
+
+### D-61 · `bf`, `h`, `bb` and `k` follow the pitcher at the end of the at-bat, with 9.16(h) for walks
+*2026-10-27 · Active. Revises D-56's attribution note.*
+**Decision:** In `v_pitching_stats` (`20261027000300`) a plate appearance's batter faced and its hit, walk or strikeout go to the pitcher whose appearance for the fielding team was open at the plate appearance's result event, found by event `seq` as `v_play_pitcher` does for plays. One exception applies official scoring rule 9.16(h): when the at-bat spans a pitching change, the count when the reliever came in was 2-0, 2-1, 3-0, 3-1 or 3-2, and the result is a walk or intentional walk, the batter faced and the walk go to the pitcher who left. The count at the change is rebuilt from the last pitch before it (its `balls_before`/`strikes_before` plus its own outcome). Pitches keep following who threw them (D-56). `plate_appearances.pitcher_id` is unchanged and is used only when a plate appearance has no result event or no open appearance.
+
+**Why:**
+- The reliever finishes the at-bat, so in nearly every case the result is his: that is what 9.16(h) says for everything but ball-heavy walks.
+- The walk exception matters most in youth games, where a pitcher at his limit is often relieved in the middle of a walk; charging that walk to the reliever would hide the starter's control trouble.
+- Deriving the pitcher from events, as for pitches, needs no backfill and survives undo.
+
+**Trade-off:**
+- The two-strike half of 9.16(h) is not applied: when the first pitcher leaves with two strikes and the reliever completes the strikeout, the strikeout goes to the reliever, where the rule charges it to the first pitcher. It is rare and costs a lookup on every strikeout.
+- With more than one change in one at-bat, only the last one is considered.
+
+### D-62 · Season lines per team stint; career per league; no pitcher W/L/SV yet
+*2026-10-27 · Active.*
+**Decision:** `v_season_batting`, `v_season_pitching` and `v_season_fielding` (`20261027000300`) have one row per (season, team, player): a player who moves teams mid-season has a line for each team. A player's team in a game comes from `v_game_player_team` (lineup slot, incoming substitution or pitching appearance), the same mapping the team season stats use. Career lines (`v_career_batting`, `v_career_pitching`) are per (league, player), summed over every season and team. There are no pitcher wins, losses or saves.
+
+**Why:**
+- A line per team keeps each team's stats page and its leaders consistent with the team totals, and is how box-score services show a traded player.
+- Players belong to one league, so the league is the natural career scope.
+- Deciding a win, loss or save needs the lead-change history of each game (who was pitching when the winning run scored, the save situation), which the views don't reconstruct yet. That belongs to a later phase.
+
+**Trade-off:**
+- A player's season total across teams has to be summed by the app (or read from the career line, for a one-season career).
+- A player who moves to another league starts a new career.
+
+### D-63 · The eligibility board uses the league-local today and `v_pitcher_workload`
+*2026-10-27 · Active.*
+**Decision:** `v_pitcher_eligibility` (`20261027000300`) shows, for every active roster entry in a non-archived season, the pitcher's latest game with a pitch (`last_pitched_on`, `last_pitches`), `eligible_on` (the latest `eligible_to_pitch_on` over every non-deleted game in the league in `v_pitcher_workload`, null if he never appeared), `today` (the league's current date in its time zone) and `available_today` (`eligible_on` is null or not after `today`).
+
+**Why:**
+- `v_pitcher_workload` is what scoring enforces (D-51, D-56), so the board and the scorer can't disagree: same-day rest after a pitch under pitch rules and the rest ladder behave exactly as they do when a pitcher is brought in.
+- The league-local date is what a coach means by "today", and it is the date the workload's `game_date` uses.
+
+**Trade-off:**
+- A rest override is granted per game (`pitcher_rest_overrides`) and is not shown on the board: a pitcher shown as unavailable can still pitch in a game where league staff override his rest.
+- The board takes every game in the league, including in-progress ones, and is not limited to games on or before today, as scoring is for a given game.
+
+### D-64 · Live updates invalidate queries rather than patch state
+*2026-10-27 · Active.*
+**Decision:** The live game view subscribes to `game_events` over Realtime (`useLiveGame`) and, on any change for the game, invalidates the game state, box score and play-by-play queries. The change payload itself is ignored. The subscription is on only while the game is `in_progress`.
+
+**Why:**
+- One source of truth: `get_game_state` and the views already compute the situation, score and feed, with the undo and substitution rules in them. Rebuilding that from event rows in the client would be a second copy to keep right.
+- An event only has to say "this game moved on", which is also all RLS lets a viewer be told.
+
+**Trade-off:**
+- Every event costs a refetch of three queries on every watching device, which adds up on a busy game.
+- The scorer's own write is invalidated by the write and again by its event.
+- Suspend, forfeit and postpone write no game event, so a live view shows them only on a refetch (pull-to-refresh or foreground).
+- Each effect run uses its own channel topic (`game:<id>:<n>`, a module counter), because realtime-js returns the existing channel for a repeated topic, and one still leaving would swallow a re-subscribe (a Fast Refresh or StrictMode re-run); the overview and the box score of one game therefore hold two channels.
+- Every event also invalidates `game-totals`; an event whose `event_type` is `game_end` (the only payload field read) also refreshes the games list, standings and stats (`invalidateGameDerived`), so Home and Stats agree with the game screen that just saw it end.
+- A scorer's own write also invalidates the play-by-play, so the feed does not depend on the echo (the game may have ended and the channel closed before it arrives, or Realtime may be down).
+- A dropped connection misses events; pull-to-refresh and the foreground refetch are the fallback.
+
+### D-65 · Home is the first tab
+*2026-10-27 · Active.*
+**Decision:** The tabs are Home, Games, Rosters, Stats and Settings, and the app opens on Home (`src/app/index.tsx` redirects to `/home`). Home lists the current season's games for the league's local days: "Live now", "Today", "Coming up" (the next 7 days, at most 10) and "Recent results" (the last 7 days, newest first, at most 10, with scores; a forfeit shows W or L instead). It is built by `groupHomeGames` (`src/lib/home.ts`) from `useGames` and `useGameTotals` (`v_game_totals`). Native tabs open on their first trigger, so Home is declared first. League staff also get a "Schedule a game" shortcut.
+
+**Why:**
+- Viewers are the largest group and come to see what is on and how games ended; the Games list, built for the schedule, answers that less quickly.
+
+**Trade-off:**
+- Scorers take one tap more to reach the Games list.
+- Home does not subscribe to Realtime; it refreshes by pull-to-refresh (Stats screens have it too), when a watched game ends (`useLiveGame`), when the app refetches, and when a write in the app invalidates the totals (every play) or also the standings and stats queries (end game, status, schedule, season and team changes: `invalidateGameDerived`, `stats-api.ts`), so a live score there can lag behind the game's own view.
+- When the device cannot use the league's time zone, Home drops the day windows and shows the next scheduled games and latest results under the same banner as the Games list.
+
+### D-66 · Play-by-play fielding text drops a repeated position
+*2026-10-27 · Active.*
+**Decision:** `v_play_by_play.fielding` (`20261027000400`) is built from the play's `fielding_credits` in `sequence` order: a putout or assist is the position's scorebook number, an error is `E<number>`, joined with `-`. A putout or assist at the same position as the credit just before it is left out, so a 6-4-3 double play, stored as SS assist, 2B putout, 2B assist, 1B putout, reads `6-4-3`, not `6-4-4-3`. The server builds the text; the app shows it as is.
+
+**Why:**
+- A fielder who takes a throw for one out and then throws for the next is one link in the chain a scorebook writes; storing his putout and assist as two credits is right for `po` and `a` but would print him twice.
+- One server-side rule keeps the live feed, the box score and any later export identical, and the app needs no copy of it.
+
+**Trade-off:**
+- Two credits in a row for one fielder always print once, even when he handled the ball twice; `po` and `a` in the stats views still count both.
+- An error is never merged: an assist then an error elsewhere reads `6-E3`, and an error next to a putout at the same position shows both.
 
 ## Sources
 

@@ -3,6 +3,7 @@ import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-q
 import { FriendlyError } from '@/lib/friendly-error';
 import { gamePlayersKey, gameStateKey, gameTeamsKey, lineupsKey } from '@/lib/game-api';
 import { gamesKey } from '@/lib/games-api';
+import { invalidateGameDerived } from '@/lib/stats-api';
 import { useLeague } from '@/lib/league-context';
 import {
   allowedStatusActions,
@@ -58,11 +59,12 @@ function checkedSchedule(
 
 /** A game's list entry, its overview (teams, status, time) and its state all change together. */
 function invalidateGame(queryClient: QueryClient, leagueId: string, gameId: string) {
-  return Promise.all(
-    [gamesKey(leagueId), gameTeamsKey(gameId), gameStateKey(gameId)].map((queryKey) =>
+  return Promise.all([
+    ...[gamesKey(leagueId), gameTeamsKey(gameId), gameStateKey(gameId)].map((queryKey) =>
       queryClient.invalidateQueries({ queryKey })
-    )
-  );
+    ),
+    invalidateGameDerived(queryClient, leagueId),
+  ]);
 }
 
 export type ScheduleGameInput = ScheduleInput & {

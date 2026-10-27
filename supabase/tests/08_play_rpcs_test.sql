@@ -80,13 +80,13 @@ set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","r
 -- Privileges
 -- ------------------------------------------------------------
 select ok(has_function_privilege('authenticated',
-  'public.record_ball_in_play(uuid,text,text,numeric,numeric,numeric,numeric,jsonb,int,bigint)', 'execute'),
+  'public.record_ball_in_play(uuid,text,text,numeric,numeric,numeric,numeric,jsonb,int,bigint,jsonb)', 'execute'),
   'authenticated can execute record_ball_in_play');
 select ok(has_function_privilege('authenticated',
   'public.record_free_base(uuid,text,numeric,numeric,bigint)', 'execute'),
   'authenticated can execute record_free_base');
 select ok(not has_function_privilege('anon',
-  'public.record_ball_in_play(uuid,text,text,numeric,numeric,numeric,numeric,jsonb,int,bigint)', 'execute'),
+  'public.record_ball_in_play(uuid,text,text,numeric,numeric,numeric,numeric,jsonb,int,bigint,jsonb)', 'execute'),
   'anon cannot execute record_ball_in_play');
 select ok(not has_function_privilege('anon',
   'public.record_free_base(uuid,text,numeric,numeric,bigint)', 'execute'),

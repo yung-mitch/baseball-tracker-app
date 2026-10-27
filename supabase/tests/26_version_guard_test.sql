@@ -188,9 +188,10 @@ select is(
     where p.pronamespace = 'public'::regnamespace
       and p.proname in ('record_pitch', 'record_ball_in_play', 'record_free_base', 'substitute',
                         'undo_last', 'end_game')
-      -- Last, except on substitute, where Task 4's p_rest_override_reason follows it.
-      and p.proargnames[p.pronargs - (p.proname = 'substitute')::int] = 'p_expected_version'
-      and p.proargtypes[p.pronargs - 1 - (p.proname = 'substitute')::int] = 'bigint'::regtype
+      -- Last, except on substitute, where Task 4's p_rest_override_reason follows it,
+      -- and record_ball_in_play, where Phase 5's p_fielding follows it (20261027000100).
+      and p.proargnames[p.pronargs - (p.proname in ('substitute', 'record_ball_in_play'))::int] = 'p_expected_version'
+      and p.proargtypes[p.pronargs - 1 - (p.proname in ('substitute', 'record_ball_in_play'))::int] = 'bigint'::regtype
       and p.pronargdefaults >= 1
       and not p.prosecdef
       and p.proconfig @> array['search_path=public, pg_temp']

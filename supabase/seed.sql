@@ -9,7 +9,8 @@
 -- record_pitch and end_game, so its log is real. The Tigers' starter (jersey
 -- 1, P) threw 70 pitches, so with the seed ladder (66+ pitches: 4 rest days)
 -- he may pitch again on yesterday + 5, and the Tigers' game tomorrow shows his
--- rest.
+-- rest. Three more games follow at the end, scored as their scorers: a final
+-- (Hawks 1, Sharks 0), a forfeited one and one left in progress today.
 --
 -- Every login uses the password:  devtest123   (local test-only accounts)
 --
@@ -303,4 +304,179 @@ begin
   end loop;
 
   perform public.end_game(v_game);
+end $$;
+
+-- ---- Three more games, scored through the RPCs as each game's scorer ---------
+-- The acting user is set through request.jwt.claims (what auth.uid() reads),
+-- so game_events.created_by and games_update_guard see the real persona; the
+-- script still runs as postgres, so RLS does not apply. Every pitcher throws
+-- fewer than 21 pitches in each game, so none of them owes rest under the
+-- seed ladder and the scheduled games can start as before.
+--
+--   2 days ago, final: Hawks 1, Sharks 0 (scored by scorer.hawks). Six
+--     innings of one-pitch fly outs, except: top 1st, the Sharks' leadoff
+--     man grounds out 6-3 (fielding credits) and the second singles; bottom
+--     1st, the Hawks' leadoff man walks, steals second and scores on a
+--     single. Ended after the top of the 6th, the home team ahead.
+--   4 days ago, forfeited: Eagles vs Sharks, started (scored by
+--     scorer.eagles): a single and three outs in the top of the 1st and a
+--     single in the bottom, then forfeited to the Eagles by the commissioner.
+--   today, in progress: Eagles 1 at Sharks 0 (scored by scorer.sharks).
+--     Top 1st: a double, an RBI single, three fly outs. Bottom 1st: a walk,
+--     then the next batter has a 1-1 count. Left in the bottom of the 1st.
+
+-- Acts as a seed login (null clears it).
+create function pg_temp.seed_as(p_email text)
+returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims',
+    coalesce((select jsonb_build_object('sub', u.id, 'role', 'authenticated')::text
+                from auth.users u where u.email = p_email), ''), false);
+end;
+$$;
+
+-- A scheduled game at 18:00 league-local, p_days from today, with jerseys 1
+-- to 9 of each team in the lineup at their primary positions (jersey 1
+-- pitches).
+create function pg_temp.seed_game(p_home text, p_away text, p_days int, p_venue text)
+returns uuid language plpgsql as $$
+declare
+  v_league uuid;
+  v_season uuid;
+  v_tz     text;
+  v_home   uuid;
+  v_away   uuid;
+  v_game   uuid := gen_random_uuid();
+begin
+  select l.id, l.timezone into v_league, v_tz from public.leagues l where l.slug = 'mllb-demo';
+  select s.id into v_season from public.seasons s where s.league_id = v_league and s.is_current;
+  select t.id into v_home from public.teams t where t.league_id = v_league and t.name = p_home;
+  select t.id into v_away from public.teams t where t.league_id = v_league and t.name = p_away;
+
+  insert into public.games (id, league_id, season_id, home_team_id, away_team_id, scheduled_at, venue, status)
+  values (v_game, v_league, v_season, v_home, v_away,
+          ((now() at time zone v_tz)::date + p_days + time '18:00') at time zone v_tz,
+          p_venue, 'scheduled');
+
+  insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+  select v_game, r.team_id, r.jersey_number::int, r.player_id, r.primary_position
+    from public.roster_entries r
+   where r.season_id = v_season and r.team_id in (v_home, v_away)
+     and r.jersey_number in ('1', '2', '3', '4', '5', '6', '7', '8', '9');
+  return v_game;
+end;
+$$;
+
+-- The batter now up, the runner on a base, and an advance row (p_to null:
+-- out).
+create function pg_temp.seed_batter(p_game uuid) returns uuid language sql as $$
+  select player_id from public._current_batter(p_game);
+$$;
+create function pg_temp.seed_runner(p_game uuid, p_base int) returns uuid language sql as $$
+  select (public._runners(p_game))[p_base];
+$$;
+create function pg_temp.seed_adv(p_runner uuid, p_from int, p_to int, p_reason text) returns jsonb
+language sql as $$
+  select case when p_to is null
+    then jsonb_build_object('runner_id', p_runner, 'from_base', p_from, 'is_out', true,
+                            'advance_reason', p_reason)
+    else jsonb_build_object('runner_id', p_runner, 'from_base', p_from, 'to_base', p_to,
+                            'is_out', false, 'advance_reason', p_reason) end;
+$$;
+
+-- p_n one-pitch fly outs (runners stay where they are).
+create function pg_temp.seed_flyouts(p_game uuid, p_n int) returns void language plpgsql as $$
+begin
+  for i in 1..p_n loop
+    perform public.record_ball_in_play(p_game, 'flyout', 'fly', null, null, null, null,
+      jsonb_build_array(pg_temp.seed_adv(pg_temp.seed_batter(p_game), 0, null, 'tag_up')));
+  end loop;
+end;
+$$;
+
+-- A one-pitch single, the bases empty.
+create function pg_temp.seed_single(p_game uuid) returns void language plpgsql as $$
+begin
+  perform public.record_ball_in_play(p_game, 'single', 'line', null, null, null, null,
+    jsonb_build_array(pg_temp.seed_adv(pg_temp.seed_batter(p_game), 0, 1, 'hit')));
+end;
+$$;
+
+-- 2 days ago, final: Hawks 1, Sharks 0.
+do $$
+declare
+  v_game uuid := pg_temp.seed_game('Hawks', 'Sharks', -2, 'Riverside Park');
+begin
+  perform pg_temp.seed_as('scorer.hawks@example.test');
+  perform public.start_game(v_game);
+
+  -- Top 1st: a 6-3 ground out, a single, two fly outs.
+  perform public.record_ball_in_play(v_game, 'groundout', 'ground', null, null, null, null,
+    jsonb_build_array(pg_temp.seed_adv(pg_temp.seed_batter(v_game), 0, null, 'forced')), 0, null,
+    '[{"position":6,"credit":"assist"},{"position":3,"credit":"putout"}]'::jsonb);
+  perform pg_temp.seed_single(v_game);
+  perform pg_temp.seed_flyouts(v_game, 2);
+
+  -- Bottom 1st: a walk, a steal of second, an RBI single, three fly outs.
+  for i in 1..4 loop
+    perform public.record_pitch(v_game, 'ball');
+  end loop;
+  perform public.record_runner_event(v_game, 'stolen_base',
+    jsonb_build_array(pg_temp.seed_adv(pg_temp.seed_runner(v_game, 1), 1, 2, 'steal')));
+  perform public.record_ball_in_play(v_game, 'single', 'line', null, null, null, null,
+    jsonb_build_array(pg_temp.seed_adv(pg_temp.seed_runner(v_game, 2), 2, 4, 'hit'),
+                      pg_temp.seed_adv(pg_temp.seed_batter(v_game), 0, 1, 'hit')), 1);
+  perform pg_temp.seed_flyouts(v_game, 3);
+
+  -- 2nd to 5th, and the top of the 6th: three fly outs a half.
+  perform pg_temp.seed_flyouts(v_game, 27);
+
+  perform public.end_game(v_game);
+  perform pg_temp.seed_as(null);
+end $$;
+
+-- 4 days ago, forfeited to the Eagles after it started.
+do $$
+declare
+  v_game   uuid := pg_temp.seed_game('Eagles', 'Sharks', -4, 'Oak Street Diamond');
+  v_eagles uuid;
+begin
+  select home_team_id into v_eagles from public.games where id = v_game;
+
+  perform pg_temp.seed_as('scorer.eagles@example.test');
+  perform public.start_game(v_game);
+  perform pg_temp.seed_single(v_game);
+  perform pg_temp.seed_flyouts(v_game, 3);
+  perform pg_temp.seed_single(v_game);
+
+  perform pg_temp.seed_as('commish@example.test');
+  update public.games set status = 'forfeited', forfeit_winner_team_id = v_eagles where id = v_game;
+  perform pg_temp.seed_as(null);
+end $$;
+
+-- Today, in progress: Eagles 1 at Sharks 0, bottom of the 1st.
+do $$
+declare
+  v_game uuid := pg_temp.seed_game('Sharks', 'Eagles', 0, 'Riverside Park');
+begin
+  -- It started an hour ago (18:00 today may still be ahead).
+  update public.games set scheduled_at = now() - interval '1 hour' where id = v_game;
+
+  perform pg_temp.seed_as('scorer.sharks@example.test');
+  perform public.start_game(v_game);
+
+  -- Top 1st: a double, an RBI single, three fly outs.
+  perform public.record_ball_in_play(v_game, 'double', 'line', null, null, null, null,
+    jsonb_build_array(pg_temp.seed_adv(pg_temp.seed_batter(v_game), 0, 2, 'hit')));
+  perform public.record_ball_in_play(v_game, 'single', 'line', null, null, null, null,
+    jsonb_build_array(pg_temp.seed_adv(pg_temp.seed_runner(v_game, 2), 2, 4, 'hit'),
+                      pg_temp.seed_adv(pg_temp.seed_batter(v_game), 0, 1, 'hit')), 1);
+  perform pg_temp.seed_flyouts(v_game, 3);
+
+  -- Bottom 1st: a walk, then a ball and a called strike.
+  for i in 1..5 loop
+    perform public.record_pitch(v_game, 'ball');
+  end loop;
+  perform public.record_pitch(v_game, 'called_strike');
+  perform pg_temp.seed_as(null);
 end $$;

@@ -74,6 +74,12 @@ isOneToOne: false
       referencedRelation: "game_events"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "game_events_corrects_event_id_fkey"
+      columns: ["corrects_event_id"]
+isOneToOne: false
+      referencedRelation: "v_play_by_play"
+      referencedColumns: ["event_id"]
+    },{
       foreignKeyName: "game_events_created_by_fkey"
       columns: ["created_by"]
 isOneToOne: false
@@ -85,6 +91,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "games"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "game_events_game_id_fkey"
+      columns: ["game_id"]
+isOneToOne: false
+      referencedRelation: "v_game_totals"
+      referencedColumns: ["game_id"]
     },{
       foreignKeyName: "game_events_half_inning_id_game_id_fkey"
       columns: ["half_inning_id","game_id"]
@@ -112,11 +124,29 @@ isOneToOne: false
       referencedRelation: "teams"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "games_away_team_id_fkey"
+      columns: ["away_team_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "games_away_team_id_fkey"
+      columns: ["away_team_id"]
+isOneToOne: false
+      referencedRelation: "v_team_season_stats"
+      referencedColumns: ["team_id"]
+    },{
       foreignKeyName: "games_away_team_in_league"
       columns: ["away_team_id","league_id"]
 isOneToOne: false
       referencedRelation: "teams"
       referencedColumns: ["id","league_id"]
+    },{
+      foreignKeyName: "games_away_team_in_league"
+      columns: ["away_team_id","league_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id","league_id"]
     },{
       foreignKeyName: "games_created_by_fkey"
       columns: ["created_by"]
@@ -130,11 +160,29 @@ isOneToOne: false
       referencedRelation: "teams"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "games_home_team_id_fkey"
+      columns: ["home_team_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "games_home_team_id_fkey"
+      columns: ["home_team_id"]
+isOneToOne: false
+      referencedRelation: "v_team_season_stats"
+      referencedColumns: ["team_id"]
+    },{
       foreignKeyName: "games_home_team_in_league"
       columns: ["home_team_id","league_id"]
 isOneToOne: false
       referencedRelation: "teams"
       referencedColumns: ["id","league_id"]
+    },{
+      foreignKeyName: "games_home_team_in_league"
+      columns: ["home_team_id","league_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id","league_id"]
     },{
       foreignKeyName: "games_league_id_fkey"
       columns: ["league_id"]
@@ -174,17 +222,47 @@ isOneToOne: false
       referencedRelation: "teams"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "half_innings_batting_team_id_fkey"
+      columns: ["batting_team_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "half_innings_batting_team_id_fkey"
+      columns: ["batting_team_id"]
+isOneToOne: false
+      referencedRelation: "v_team_season_stats"
+      referencedColumns: ["team_id"]
+    },{
       foreignKeyName: "half_innings_fielding_team_id_fkey"
       columns: ["fielding_team_id"]
 isOneToOne: false
       referencedRelation: "teams"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "half_innings_fielding_team_id_fkey"
+      columns: ["fielding_team_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "half_innings_fielding_team_id_fkey"
+      columns: ["fielding_team_id"]
+isOneToOne: false
+      referencedRelation: "v_team_season_stats"
+      referencedColumns: ["team_id"]
+    },{
       foreignKeyName: "half_innings_game_id_fkey"
       columns: ["game_id"]
 isOneToOne: false
       referencedRelation: "games"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "half_innings_game_id_fkey"
+      columns: ["game_id"]
+isOneToOne: false
+      referencedRelation: "v_game_totals"
+      referencedColumns: ["game_id"]
     }
                   ]
                 },"hit_locations": {
@@ -243,6 +321,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "teams"
       referencedColumns: ["id","league_id"]
+    },{
+      foreignKeyName: "invites_team_in_league"
+      columns: ["team_id","league_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id","league_id"]
     }
                   ]
                 },"league_accounts": {
@@ -336,6 +420,12 @@ isOneToOne: false
       referencedRelation: "games"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "lineup_slots_game_id_fkey"
+      columns: ["game_id"]
+isOneToOne: false
+      referencedRelation: "v_game_totals"
+      referencedColumns: ["game_id"]
+    },{
       foreignKeyName: "lineup_slots_player_id_fkey"
       columns: ["player_id"]
 isOneToOne: false
@@ -347,6 +437,18 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "teams"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lineup_slots_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "lineup_slots_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "v_team_season_stats"
+      referencedColumns: ["team_id"]
     }
                   ]
                 },"pitcher_rest_overrides": {
@@ -374,6 +476,12 @@ isOneToOne: false
       referencedRelation: "games"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "pitcher_rest_overrides_game_id_fkey"
+      columns: ["game_id"]
+isOneToOne: false
+      referencedRelation: "v_game_totals"
+      referencedColumns: ["game_id"]
+    },{
       foreignKeyName: "pitcher_rest_overrides_pitcher_id_fkey"
       columns: ["pitcher_id"]
 isOneToOne: false
@@ -385,6 +493,18 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "teams"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pitcher_rest_overrides_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "pitcher_rest_overrides_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "v_team_season_stats"
+      referencedColumns: ["team_id"]
     }
                   ]
                 },"pitches": {
@@ -405,6 +525,12 @@ isOneToOne: false
 isOneToOne: true
       referencedRelation: "game_events"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pitches_event_id_fkey"
+      columns: ["event_id"]
+isOneToOne: true
+      referencedRelation: "v_play_by_play"
+      referencedColumns: ["event_id"]
     },{
       foreignKeyName: "pitches_plate_appearance_id_fkey"
       columns: ["plate_appearance_id"]
@@ -438,17 +564,35 @@ isOneToOne: false
       referencedRelation: "game_events"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "pitching_appearances_entered_event_id_fkey"
+      columns: ["entered_event_id"]
+isOneToOne: false
+      referencedRelation: "v_play_by_play"
+      referencedColumns: ["event_id"]
+    },{
       foreignKeyName: "pitching_appearances_exited_event_id_fkey"
       columns: ["exited_event_id"]
 isOneToOne: false
       referencedRelation: "game_events"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "pitching_appearances_exited_event_id_fkey"
+      columns: ["exited_event_id"]
+isOneToOne: false
+      referencedRelation: "v_play_by_play"
+      referencedColumns: ["event_id"]
+    },{
       foreignKeyName: "pitching_appearances_game_id_fkey"
       columns: ["game_id"]
 isOneToOne: false
       referencedRelation: "games"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pitching_appearances_game_id_fkey"
+      columns: ["game_id"]
+isOneToOne: false
+      referencedRelation: "v_game_totals"
+      referencedColumns: ["game_id"]
     },{
       foreignKeyName: "pitching_appearances_pitcher_id_fkey"
       columns: ["pitcher_id"]
@@ -461,6 +605,18 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "teams"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pitching_appearances_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "pitching_appearances_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "v_team_season_stats"
+      referencedColumns: ["team_id"]
     }
                   ]
                 },"plate_appearances": {
@@ -488,6 +644,12 @@ isOneToOne: false
       referencedRelation: "games"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "plate_appearances_game_id_fkey"
+      columns: ["game_id"]
+isOneToOne: false
+      referencedRelation: "v_game_totals"
+      referencedColumns: ["game_id"]
+    },{
       foreignKeyName: "plate_appearances_half_inning_id_game_id_fkey"
       columns: ["half_inning_id","game_id"]
 isOneToOne: false
@@ -506,11 +668,23 @@ isOneToOne: true
       referencedRelation: "game_events"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "plate_appearances_result_event_id_fkey"
+      columns: ["result_event_id"]
+isOneToOne: true
+      referencedRelation: "v_play_by_play"
+      referencedColumns: ["event_id"]
+    },{
       foreignKeyName: "plate_appearances_start_event_id_game_id_fkey"
       columns: ["start_event_id","game_id"]
 isOneToOne: false
       referencedRelation: "game_events"
       referencedColumns: ["id","game_id"]
+    },{
+      foreignKeyName: "plate_appearances_start_event_id_game_id_fkey"
+      columns: ["start_event_id","game_id"]
+isOneToOne: false
+      referencedRelation: "v_play_by_play"
+      referencedColumns: ["event_id","game_id"]
     }
                   ]
                 },"players": {
@@ -552,11 +726,23 @@ isOneToOne: false
       referencedRelation: "game_events"
       referencedColumns: ["id","game_id"]
     },{
+      foreignKeyName: "plays_event_id_game_id_fkey"
+      columns: ["event_id","game_id"]
+isOneToOne: false
+      referencedRelation: "v_play_by_play"
+      referencedColumns: ["event_id","game_id"]
+    },{
       foreignKeyName: "plays_game_id_fkey"
       columns: ["game_id"]
 isOneToOne: false
       referencedRelation: "games"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "plays_game_id_fkey"
+      columns: ["game_id"]
+isOneToOne: false
+      referencedRelation: "v_game_totals"
+      referencedColumns: ["game_id"]
     },{
       foreignKeyName: "plays_plate_appearance_id_fkey"
       columns: ["plate_appearance_id"]
@@ -615,6 +801,18 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "teams"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "roster_entries_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "roster_entries_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "v_team_season_stats"
+      referencedColumns: ["team_id"]
     }
                   ]
                 },"rulesets": {
@@ -708,11 +906,23 @@ isOneToOne: false
       referencedRelation: "game_events"
       referencedColumns: ["id","game_id"]
     },{
+      foreignKeyName: "substitutions_event_id_game_id_fkey"
+      columns: ["event_id","game_id"]
+isOneToOne: false
+      referencedRelation: "v_play_by_play"
+      referencedColumns: ["event_id","game_id"]
+    },{
       foreignKeyName: "substitutions_game_id_fkey"
       columns: ["game_id"]
 isOneToOne: false
       referencedRelation: "games"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "substitutions_game_id_fkey"
+      columns: ["game_id"]
+isOneToOne: false
+      referencedRelation: "v_game_totals"
+      referencedColumns: ["game_id"]
     },{
       foreignKeyName: "substitutions_player_in_id_fkey"
       columns: ["player_in_id"]
@@ -731,6 +941,18 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "teams"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "substitutions_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "substitutions_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "v_team_season_stats"
+      referencedColumns: ["team_id"]
     }
                   ]
                 },"team_memberships": {
@@ -751,6 +973,18 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "teams"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "team_memberships_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "team_memberships_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "v_team_season_stats"
+      referencedColumns: ["team_id"]
     },{
       foreignKeyName: "team_memberships_user_id_fkey"
       columns: ["user_id"]
@@ -777,6 +1011,18 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "teams"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "team_staff_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "team_staff_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "v_team_season_stats"
+      referencedColumns: ["team_id"]
     }
                   ]
                 },"teams": {
@@ -810,6 +1056,34 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"v_career_batting": {
+                  Row: {
+                    "ab": number | null,"avg": number | null,"bb": number | null,"cs": number | null,"doubles": number | null,"g": number | null,"h": number | null,"hbp": number | null,"hr": number | null,"k": number | null,"league_id": string,"obp": number | null,"ops": number | null,"pa": number | null,"player_id": string | null,"rbi": number | null,"sb": number | null,"sf": number | null,"singles": number | null,"slg": number | null,"triples": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "games_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"v_career_pitching": {
+                  Row: {
+                    "bb": number | null,"bf": number | null,"bk": number | null,"er": number | null,"era": number | null,"g": number | null,"gs": number | null,"h": number | null,"ip": number | null,"k": number | null,"league_id": string,"outs_recorded": number | null,"pitches": number | null,"player_id": string | null,"r": number | null,"whip": number | null,"wp": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "games_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"v_fielding_stats": {
                   Row: {
                     "a": number | null,"e": number | null,"fielding_pct": number | null,"game_id": string,"player_id": string,"po": number | null,"position": string
@@ -828,6 +1102,158 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "games"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "plays_game_id_fkey"
+      columns: ["game_id"]
+isOneToOne: false
+      referencedRelation: "v_game_totals"
+      referencedColumns: ["game_id"]
+    }
+                  ]
+                },"v_game_batting_log": {
+                  Row: {
+                    "ab": number | null,"avg": number | null,"bb": number | null,"cs": number | null,"doubles": number | null,"game_date": string | null,"game_id": string | null,"h": number | null,"hbp": number | null,"hr": number | null,"is_home": boolean | null,"k": number | null,"league_id": string,"obp": number | null,"opponent_team_id": string | null,"ops": number | null,"pa": number | null,"player_id": string | null,"rbi": number | null,"sb": number | null,"season_id": string,"sf": number | null,"singles": number | null,"slg": number | null,"status": string,"team_id": string | null,"triples": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "games_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_id_fkey"
+      columns: ["season_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_in_league"
+      columns: ["season_id","league_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id","league_id"]
+    }
+                  ]
+                },"v_game_pitching_log": {
+                  Row: {
+                    "bb": number | null,"bf": number | null,"bk": number | null,"er": number | null,"era": number | null,"game_date": string | null,"game_id": string | null,"h": number | null,"ip": number | null,"is_home": boolean | null,"k": number | null,"league_id": string,"opponent_team_id": string | null,"outs_recorded": number | null,"pitches": number | null,"player_id": string | null,"r": number | null,"season_id": string,"status": string,"team_id": string | null,"whip": number | null,"wp": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "games_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_id_fkey"
+      columns: ["season_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_in_league"
+      columns: ["season_id","league_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id","league_id"]
+    }
+                  ]
+                },"v_game_player_team": {
+                  Row: {
+                    "game_id": string | null,"player_id": string | null,"team_id": string | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"v_game_totals": {
+                  Row: {
+                    "away_errors": number | null,"away_hits": number | null,"away_runs": number | null,"away_team_id": string,"forfeit_winner_team_id": string | null,"game_id": string,"home_errors": number | null,"home_hits": number | null,"home_runs": number | null,"home_team_id": string,"innings": number | null,"league_id": string,"season_id": string,"status": string
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "games_away_team_id_fkey"
+      columns: ["away_team_id"]
+isOneToOne: false
+      referencedRelation: "teams"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_away_team_id_fkey"
+      columns: ["away_team_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "games_away_team_id_fkey"
+      columns: ["away_team_id"]
+isOneToOne: false
+      referencedRelation: "v_team_season_stats"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "games_away_team_in_league"
+      columns: ["away_team_id","league_id"]
+isOneToOne: false
+      referencedRelation: "teams"
+      referencedColumns: ["id","league_id"]
+    },{
+      foreignKeyName: "games_away_team_in_league"
+      columns: ["away_team_id","league_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id","league_id"]
+    },{
+      foreignKeyName: "games_home_team_id_fkey"
+      columns: ["home_team_id"]
+isOneToOne: false
+      referencedRelation: "teams"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_home_team_id_fkey"
+      columns: ["home_team_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "games_home_team_id_fkey"
+      columns: ["home_team_id"]
+isOneToOne: false
+      referencedRelation: "v_team_season_stats"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "games_home_team_in_league"
+      columns: ["home_team_id","league_id"]
+isOneToOne: false
+      referencedRelation: "teams"
+      referencedColumns: ["id","league_id"]
+    },{
+      foreignKeyName: "games_home_team_in_league"
+      columns: ["home_team_id","league_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id","league_id"]
+    },{
+      foreignKeyName: "games_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_id_fkey"
+      columns: ["season_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_in_league"
+      columns: ["season_id","league_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id","league_id"]
     }
                   ]
                 },"v_invites": {
@@ -854,6 +1280,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "teams"
       referencedColumns: ["id","league_id"]
+    },{
+      foreignKeyName: "invites_team_in_league"
+      columns: ["team_id","league_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id","league_id"]
     }
                   ]
                 },"v_linescore": {
@@ -869,11 +1301,29 @@ isOneToOne: false
       referencedRelation: "teams"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "half_innings_batting_team_id_fkey"
+      columns: ["batting_team_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "half_innings_batting_team_id_fkey"
+      columns: ["batting_team_id"]
+isOneToOne: false
+      referencedRelation: "v_team_season_stats"
+      referencedColumns: ["team_id"]
+    },{
       foreignKeyName: "half_innings_game_id_fkey"
       columns: ["game_id"]
 isOneToOne: false
       referencedRelation: "games"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "half_innings_game_id_fkey"
+      columns: ["game_id"]
+isOneToOne: false
+      referencedRelation: "v_game_totals"
+      referencedColumns: ["game_id"]
     }
                   ]
                 },"v_pitch_pitcher": {
@@ -888,6 +1338,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "games"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "game_events_game_id_fkey"
+      columns: ["game_id"]
+isOneToOne: false
+      referencedRelation: "v_game_totals"
+      referencedColumns: ["game_id"]
     },{
       foreignKeyName: "pitches_plate_appearance_id_fkey"
       columns: ["plate_appearance_id"]
@@ -908,6 +1364,50 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"v_pitcher_eligibility": {
+                  Row: {
+                    "available_today": boolean | null,"eligible_on": string | null,"last_pitched_on": string | null,"last_pitches": number | null,"league_id": string,"player_id": string,"season_id": string,"team_id": string,"today": string | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "roster_entries_player_id_fkey"
+      columns: ["player_id"]
+isOneToOne: false
+      referencedRelation: "players"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "roster_entries_season_id_fkey"
+      columns: ["season_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "roster_entries_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "teams"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "roster_entries_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "roster_entries_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "v_team_season_stats"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "seasons_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"v_pitcher_workload": {
                   Row: {
                     "eligible_to_pitch_on": string | null,"game_date": string | null,"game_id": string,"pitcher_id": string,"pitches_thrown": number | null,"rest_days_required": number | null
@@ -920,6 +1420,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "games"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pitching_appearances_game_id_fkey"
+      columns: ["game_id"]
+isOneToOne: false
+      referencedRelation: "v_game_totals"
+      referencedColumns: ["game_id"]
     },{
       foreignKeyName: "pitching_appearances_pitcher_id_fkey"
       columns: ["pitcher_id"]
@@ -935,6 +1441,68 @@ isOneToOne: false
                   ComputedFields: never
                   Relationships: [
                     
+                  ]
+                },"v_play_by_play": {
+                  Row: {
+                    "batter_id": string | null,"batting_team_id": string | null,"event_id": string,"event_type": string,"fielding": string | null,"game_id": string,"half": string | null,"inning_number": number | null,"new_position": string | null,"outs_recorded": number | null,"pitcher_id": string | null,"player_in_id": string | null,"player_out_id": string | null,"result": string | null,"runs_scored": number | null,"score_away": number | null,"score_home": number | null,"seq": number
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "game_events_game_id_fkey"
+      columns: ["game_id"]
+isOneToOne: false
+      referencedRelation: "games"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "game_events_game_id_fkey"
+      columns: ["game_id"]
+isOneToOne: false
+      referencedRelation: "v_game_totals"
+      referencedColumns: ["game_id"]
+    },{
+      foreignKeyName: "half_innings_batting_team_id_fkey"
+      columns: ["batting_team_id"]
+isOneToOne: false
+      referencedRelation: "teams"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "half_innings_batting_team_id_fkey"
+      columns: ["batting_team_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "half_innings_batting_team_id_fkey"
+      columns: ["batting_team_id"]
+isOneToOne: false
+      referencedRelation: "v_team_season_stats"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "pitching_appearances_pitcher_id_fkey"
+      columns: ["pitcher_id"]
+isOneToOne: false
+      referencedRelation: "players"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "plate_appearances_batter_id_fkey"
+      columns: ["batter_id"]
+isOneToOne: false
+      referencedRelation: "players"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "substitutions_player_in_id_fkey"
+      columns: ["player_in_id"]
+isOneToOne: false
+      referencedRelation: "players"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "substitutions_player_out_id_fkey"
+      columns: ["player_out_id"]
+isOneToOne: false
+      referencedRelation: "players"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"v_play_pitcher": {
                   Row: {
@@ -954,6 +1522,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "games"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "plays_game_id_fkey"
+      columns: ["game_id"]
+isOneToOne: false
+      referencedRelation: "v_game_totals"
+      referencedColumns: ["game_id"]
     }
                   ]
                 },"v_scored_plate_appearances": {
@@ -975,6 +1549,12 @@ isOneToOne: false
       referencedRelation: "games"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "plate_appearances_game_id_fkey"
+      columns: ["game_id"]
+isOneToOne: false
+      referencedRelation: "v_game_totals"
+      referencedColumns: ["game_id"]
+    },{
       foreignKeyName: "plate_appearances_half_inning_id_game_id_fkey"
       columns: ["half_inning_id","game_id"]
 isOneToOne: false
@@ -993,12 +1573,130 @@ isOneToOne: true
       referencedRelation: "game_events"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "plate_appearances_result_event_id_fkey"
+      columns: ["result_event_id"]
+isOneToOne: true
+      referencedRelation: "v_play_by_play"
+      referencedColumns: ["event_id"]
+    },{
       foreignKeyName: "plate_appearances_start_event_id_game_id_fkey"
       columns: ["start_event_id","game_id"]
 isOneToOne: false
       referencedRelation: "game_events"
       referencedColumns: ["id","game_id"]
+    },{
+      foreignKeyName: "plate_appearances_start_event_id_game_id_fkey"
+      columns: ["start_event_id","game_id"]
+isOneToOne: false
+      referencedRelation: "v_play_by_play"
+      referencedColumns: ["event_id","game_id"]
     }
+                  ]
+                },"v_season_batting": {
+                  Row: {
+                    "ab": number | null,"avg": number | null,"bb": number | null,"cs": number | null,"doubles": number | null,"g": number | null,"h": number | null,"hbp": number | null,"hr": number | null,"k": number | null,"league_id": string,"obp": number | null,"ops": number | null,"pa": number | null,"player_id": string | null,"qualified": boolean | null,"rbi": number | null,"sb": number | null,"season_id": string,"sf": number | null,"singles": number | null,"slg": number | null,"team_id": string | null,"triples": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "games_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_id_fkey"
+      columns: ["season_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_in_league"
+      columns: ["season_id","league_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id","league_id"]
+    }
+                  ]
+                },"v_season_fielding": {
+                  Row: {
+                    "a": number | null,"e": number | null,"fielding_pct": number | null,"league_id": string,"player_id": string,"po": number | null,"season_id": string,"team_id": string | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "fielding_credits_player_id_fkey"
+      columns: ["player_id"]
+isOneToOne: false
+      referencedRelation: "players"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_id_fkey"
+      columns: ["season_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_in_league"
+      columns: ["season_id","league_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id","league_id"]
+    }
+                  ]
+                },"v_season_pitching": {
+                  Row: {
+                    "bb": number | null,"bf": number | null,"bk": number | null,"er": number | null,"era": number | null,"g": number | null,"gs": number | null,"h": number | null,"ip": number | null,"k": number | null,"league_id": string,"outs_recorded": number | null,"pitches": number | null,"player_id": string | null,"qualified": boolean | null,"r": number | null,"season_id": string,"team_id": string | null,"whip": number | null,"wp": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "games_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_id_fkey"
+      columns: ["season_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_in_league"
+      columns: ["season_id","league_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id","league_id"]
+    }
+                  ]
+                },"v_standings": {
+                  Row: {
+                    "away_l": number | null,"away_t": number | null,"away_w": number | null,"gb": number | null,"gp": number | null,"home_l": number | null,"home_t": number | null,"home_w": number | null,"l": number | null,"league_id": string,"pct": number | null,"ra": number | null,"rank": number | null,"rs": number | null,"run_diff": number | null,"season_id": string | null,"streak": string | null,"t": number | null,"team_id": string,"w": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "teams_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"v_team_season_stats": {
+                  Row: {
+                    "ab": number | null,"avg": number | null,"bb": number | null,"gp": number | null,"h": number | null,"hr": number | null,"k": number | null,"obp": number | null,"ra": number | null,"rs": number | null,"sb": number | null,"season_id": string | null,"slg": number | null,"team_e": number | null,"team_er": number | null,"team_era": number | null,"team_id": string,"team_outs_pitched": number | null,"team_whip": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
                   ]
                 }
           }
@@ -1135,7 +1833,7 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
 "record_ball_in_play":
-{ Args: { "p_advances": Json,"p_batted_ball_type": string,"p_expected_version"?: number,"p_game_id": string,"p_landing_x": number,"p_landing_y": number,"p_rbi"?: number,"p_result": string,"p_zone_x": number,"p_zone_y": number }; Returns: Json
+{ Args: { "p_advances": Json,"p_batted_ball_type": string,"p_expected_version"?: number,"p_fielding"?: Json,"p_game_id": string,"p_landing_x": number,"p_landing_y": number,"p_rbi"?: number,"p_result": string,"p_zone_x": number,"p_zone_y": number }; Returns: Json
                            },
 "record_free_base":
 { Args: { "p_expected_version"?: number,"p_game_id": string,"p_kind": string,"p_zone_x"?: number,"p_zone_y"?: number }; Returns: Json
@@ -1144,7 +1842,7 @@ isOneToOne: false
 { Args: { "p_expected_version"?: number,"p_game_id": string,"p_outcome": string,"p_zone_x"?: number,"p_zone_y"?: number }; Returns: Json
                            },
 "record_runner_event":
-{ Args: { "p_advances": Json,"p_expected_version"?: number,"p_game_id": string,"p_kind": string }; Returns: Json
+{ Args: { "p_advances": Json,"p_expected_version"?: number,"p_fielding"?: Json,"p_game_id": string,"p_kind": string }; Returns: Json
                            },
 "redeem_invite":
 { Args: { "p_code": string }; Returns: Json

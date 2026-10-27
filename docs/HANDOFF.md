@@ -51,10 +51,10 @@ The user asked Claude to **own the design and build end to end, using best judgm
   - `task-brief PLAN N`
   - `review-package PLAN BASE HEAD`, which prints the diff path
   - `sdd-workspace PLAN`
-- **Handbook rule.** Every task updates the `docs/handbook/` pages it affects, in the same commit. `src/lib/__tests__/handbook.test.ts` fails if a migration, public function or public view is undocumented. Reviewers treat a missing or wrong handbook update as Important. Rulings that settle a design question also become `decisions.md` entries; the next number is D-44.
+- **Handbook rule.** Every task updates the `docs/handbook/` pages it affects, in the same commit. `src/lib/__tests__/handbook.test.ts` fails if a migration, public function or public view is undocumented. Reviewers treat a missing or wrong handbook update as Important. Rulings that settle a design question also become `decisions.md` entries; the next number is D-67.
 - **Branches.** There is no git remote and no `gh`, so phases live on local branches and no PRs are possible.
-  - `master` holds Phases 1–3 plus the handbook (merge `ddb6fc9`).
-  - Phase 3 (`feat/league-ops`) was merged into `master` on 2026-10-26 and the branch deleted.
+  - `master` holds Phases 1–5 plus the handbook.
+  - Phase 3 (`feat/league-ops`, merge `ddb6fc9`), Phase 4 (`feat/scoring-depth`, merge `bd73d51`) and Phase 5 (`feat/stats-viewers`) were merged into `master` and their branches deleted.
   - The old branches `feat/db-schema`, `feat/frontend-scoring` and `feat/league-tenancy` are fully merged and still exist.
 - **Local stack:** start Docker Desktop, then `npx supabase start`.
   - `supabase/config.toml` changes take effect only after `npx supabase stop && npx supabase start`.
@@ -137,54 +137,46 @@ Verification on `master`: Jest 829, pgTAP 1053, `tsc` and lint clean.
 - **Deferred:** no pitch-less walk button (D-54); fielding credits and deep event editing (D-55); the `_` helpers stay in `public` (D-46).
 - **Models:** sonnet ran the app tasks and most reviews; opus ran the DB tasks and the final review. [a subtle app bug could slip; the final review was the backstop]
 
+### Phase 5: stats and viewers. Merged to `master` on 2026-10-27 (`2bd7534..5d101f7`).
+- Migrations `20261027000100`–`000400`. Plan `docs/superpowers/plans/2026-10-27-phase5-stats-viewers.md`. Decisions D-57 to D-66.
+- Shipped:
+  - **Fielding credits:** `p_fielding` on `record_ball_in_play` and `record_runner_event`; "Fielded by" / "Error by" pickers in the scoring UI (D-57).
+  - **Stats views:** `v_game_totals`, `v_standings`, `v_team_season_stats`, `v_game_player_team`, season and career batting, pitching and fielding, game logs, `v_pitcher_eligibility`, `v_play_by_play`. Only final and forfeited games count; a forfeit is W/L without runs (D-58). 9.16(h) walks after a mid-at-bat change (D-61).
+  - **App:** Stats tab (standings, leaders), team and player pages with game logs, pitcher availability board, live game view (Realtime on `game_events`, play-by-play), Home tab first (D-65). Pull-to-refresh on Home and every Stats screen.
+  - **Seed:** a second final, a started-then-forfeited game and a game in progress.
+- **Verification at `5d101f7`:** pgTAP 35 files, 2403 tests; Jest 89 suites, 1938 tests; tsc and lint clean. Realtime smoke test (node, local stack): a viewer receives the pitch INSERT and the undo UPDATE; a user of another league receives nothing.
+
+**Phase 5 rulings** (cost if wrong in brackets):
+- Strikeout putouts are not credited to the catcher; a double play credits only the last fielder's putout (D-57). [catchers' PO low; DP putouts undercounted]
+- Forfeited games: their plays count in player stats; runs stay out of RS/RA (D-58). [MLB voids stats of a pre-regulation forfeit]
+- Qualification: 2 PA and half an inning per team game (D-60). [leaders list may be longer or shorter than a league expects]
+- 9.16(h) applied to walks only; a two-strike strikeout after a change goes to the reliever (D-61). [box-score purists]
+- Season lines per team stint; no pitcher W/L/SV (D-62). [a transferred player's season is split]
+- Stats season picker open to every member; the pitcher board shows the current season only. [none]
+- Baserunning play-by-play text is generic ("Stolen base"), as the view carries no runner or base. [less descriptive feed]
+- During play only game totals refresh per write; standings and stats refresh on game end, status moves and pull-to-refresh (D-64, D-65). [standings lag while a game is live, by design]
+- Suspend, forfeit and postpone write no game event, so a live view shows them only on refetch (D-64). [a viewer may see a stale status until pull-to-refresh]
+- **Models:** opus ran the DB tasks, the DB reviews of Tasks 1 and 3 and the final review; sonnet ran the app tasks and the other reviews. [the final review was the backstop]
 ## 4. Running right now: the exact next action
 
-**Phase 4 (scoring depth) is merged into `master` (2026-10-27, `bd73d51`).** The next step is to write the **Phase 5 plan** (stats and viewers) from the spec (`docs/superpowers/specs/2026-10-23-mllb-platform-design.md`, Phase 5), the carry-overs in §5 and the Phase 4 deferrals below.
+**Phase 5 (stats and viewers) is merged into `master` (2026-10-27).** The next step is to write the **Phase 6 plan** (quality and ops) from the spec, Phase 6, and the carry-overs in §5. CI needs a git remote, which does not exist yet: ask the user for one, or plan CI as a workflow file that is checked locally.
 
-Verification: re-run `npx tsc --noEmit`, `npm run lint`, `npm test`, `npx supabase db reset && npx supabase test db` on the branch tip.
+Verification: `npx tsc --noEmit`, `npm run lint`, `npx jest --maxWorkers=2`, `npx supabase db reset && npx supabase test db`.
 
 ## 5. Still to do
 
-### Phase 4: scoring depth. Done on `feat/scoring-depth`
-Every Phase 4 carry-over is done or deferred:
-
-| Carry-over | Status |
-|---|---|
-| Baserunning events, sac fly, pitch and rest rules with staff override, auto-end, version guard | Done (Tasks 2 to 8; D-48 to D-52) |
-| `useSubstitute` timeout; in-play draft lost after a committed write | Done (Task 6) |
-| `substitute` roster check; player league checks; hit-location origin | Done (Task 1) |
-| Foul-tip and re-entry controls | Done (Task 7; the re-entry DB rule is in Task 1) |
-| Walk control | Not added (D-54) |
-| Forfeiting a started game | Done (Task 5 in the DB, Task 8 in the app; D-53) |
-| Plain-update start bypass; duplicate lineup player; `btrim` and NBSP; staff updating `seasons` directly | Done (Task 1) |
-| `v_pitcher_workload` UTC date | Done (Task 4) |
-| Lineup draft overwrite | Done (Task 2 in the DB, Task 6 in the app) |
-| Archived-season overview controls; games list re-scroll; onboarding error mappers; keyboard wrapper; forgot-password test | Done (Task 9) |
-| `_` helpers to `private` | Stay in `public` (D-46) |
-| Fielding credits | **Deferred to Phase 5** (D-55) |
-| Editing an event deep in the log | **Deferred** (D-55); undo plus reopen cover corrections during play. Reopen stays as D-27 |
-| Final review: walk-off or mercy end mid at-bat; pitches credited to who threw them; minors M1 to M3 | Done (final fix wave; D-52 corrected, D-56) |
-
-### Carry-overs into Phase 5
-- **Fielding credits:** write them in the stats work that first reads `v_fielding_stats` (D-55).
-- **Forfeits in stats:** how standings and stats treat a forfeited game, including a started one whose plays are kept (D-53).
-- **Minor review findings deferred in Phase 4.** Each is listed here in full (the build workspace that held the reviews is deleted after the phase):
-  - Task 2: the lineup (`LIN`) tests lack the super admin and league admin personas, and no test has a team admin call `start_game`.
-  - Task 3: no pgTAP test undoes a run-scoring runner event, or makes a third out on the bases with no at-bat open (both were probe-proven in the final review).
-  - Task 4: `substitute` and direct-insert RLS have no viewer, other-league or super-admin cases; the `22023` for a rest override reason on a non-pitching substitution comes before the game-visibility check (it leaks nothing).
-  - Task 5: no super-admin forfeit test for suspended or final games; the handbook's `Last verified` stamps name the task's base commit, not its own.
-  - Task 6: no `PitchScreen` or `SubstitutionsScreen` test renders the `40001` (changed on another device) text.
-  - Task 7: the Undo screen test uses hand-made state (the pgTAP in `27_baserunning_test.sql` covers the restore); `isStaleStateError` matches by message equality; re-entry defaults to the replaced player's position.
-  - Task 8: no test that "Runners…" stays enabled while a pitching change is required.
-  - Task 9: the comment in `28_pitch_rules_test.sql` cites `lineup.ts` and `substitution.ts`; the constants are now in `pitch-rules.ts`.
-  - Final review: nothing deferred. I1 (end a walk-off or mercy mid at-bat), I2 (pitches credited to who threw them, D-56) and M1 to M3 (the at-limit pitcher's error text, the steal-of-home suggestion, the "Something went wrong" fallback for unmapped refusals) were fixed in `fix(db,app): Phase 4 final review fixes`. The pitching line's `bf`, `h`, `bb` and `k` still follow the plate appearance's pitcher after a mid at-bat change (rule 9.16(h) is not applied); that belongs with the Phase 5 stats work (D-56).
-
-### Phase 5: stats and viewers
-- season and career stats, standings, leaderboards, team stats;
-- a pitcher eligibility board;
-- a live game view through Realtime;
-- a Home tab;
-- seed one finished game.
+### Carry-overs into Phase 6
+- **Minor findings deferred in Phase 5** (the build workspace is deleted, so they are listed in full):
+  - Task 1: no test resolves position 1 after a pitching change or its undo.
+  - Task 2: no anon-denied test on the new views; no streak test across a forfeit.
+  - Task 3: D-61 says "only the last change is considered" (the code charges the last pitcher who threw a pitch); a `limit 1` without `order by` in `20261027000300`.
+  - Task 5: `architecture.md` slightly overclaims the scoring error mapping.
+  - Task 6: no direct tests for `stats-api.ts`; the 60-second player-name cache can show "Unknown player" for a just-added player.
+  - Task 7: no test that the status filter reaches the game-log query; the pitcher board's team filter is read from the link only once.
+  - Task 9: postponed games dated today or earlier, and past scheduled games never started, appear in no Home section; finals are grouped by scheduled date; create/join league still land on Games.
+  - Final review: a suspended game disappears from Home; the pitcher board lags during play until refreshed.
+- **Phase 4 minors still open** (test gaps): `LIN` tests lack super admin and league admin; no team admin `start_game` test; no pgTAP undo of a run-scoring runner event or third out on the bases with no at-bat; `substitute` RLS lacks viewer, other-league and super-admin cases; no super-admin forfeit test for suspended or final games; no `40001` text test on Pitch or Substitutions; `isStaleStateError` matches by message equality; re-entry defaults to the replaced player's position; no test that "Runners…" stays enabled while a change is required; `28_pitch_rules_test.sql` cites old constant files.
+- **Deferred features:** pitcher W/L/SV (D-62); deep event editing (D-55); a pitch-less walk button (D-54).
 
 ### Phase 6
 GitHub Actions CI (needs a remote), a README rewrite, and web layout fixes.

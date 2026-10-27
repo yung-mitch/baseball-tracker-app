@@ -6,8 +6,9 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { ListError, LoadingState } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { useLiveGame } from '@/hooks/use-live-game';
 import { friendlyLoadError } from '@/lib/friendly-error';
-import { useBoxScore } from '@/lib/game-api';
+import { useBoxScore, useGameState } from '@/lib/game-api';
 import type { BattingLine, BattingTotals, PitchingLine } from '@/lib/box-score';
 import { sumBatting } from '@/lib/box-score';
 
@@ -37,6 +38,9 @@ function Section({
 export default function BoxScoreScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const box = useBoxScore(id);
+  // A box score opened mid-game follows it live (D-64).
+  const status = useGameState(id).data?.status;
+  useLiveGame(id, status === 'in_progress');
 
   let body;
   if (box.isPending) {

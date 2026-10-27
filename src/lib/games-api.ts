@@ -98,3 +98,54 @@ export function useGames(seasonId: string | null, { enabled = true }: { enabled?
     },
   });
 }
+
+export const gameTotalsKey = (leagueId: string, seasonId: string | null) =>
+  ['game-totals', leagueId, seasonId ?? 'all'] as const;
+
+/** A game's runs, hits and errors by side (`v_game_totals`). */
+export type GameTotals = {
+  gameId: string;
+  status: string;
+  homeTeamId: string;
+  awayTeamId: string;
+  homeRuns: number;
+  awayRuns: number;
+  homeHits: number;
+  awayHits: number;
+  homeErrors: number;
+  awayErrors: number;
+  forfeitWinnerTeamId: string | null;
+  innings: number;
+};
+
+/**
+ * The totals of the active league's games in one season, or in every season when `seasonId` is
+ * null. Idle while there is no active league, or while `enabled` is false.
+ */
+export function useGameTotals(seasonId: string | null, { enabled = true }: { enabled?: boolean } = {}) {
+  const leagueId = useLeague().activeLeague?.id ?? null;
+  return useQuery({
+    queryKey: gameTotalsKey(leagueId ?? '', seasonId),
+    enabled: enabled && leagueId !== null,
+    queryFn: async (): Promise<GameTotals[]> => {
+      let query = supabase.from('v_game_totals').select('*').eq('league_id', leagueId ?? '');
+      if (seasonId) query = query.eq('season_id', seasonId);
+      const { data, error } = await query;
+      if (error) throw error;
+      return data.map((r) => ({
+        gameId: r.game_id,
+        status: r.status,
+        homeTeamId: r.home_team_id,
+        awayTeamId: r.away_team_id,
+        homeRuns: r.home_runs ?? 0,
+        awayRuns: r.away_runs ?? 0,
+        homeHits: r.home_hits ?? 0,
+        awayHits: r.away_hits ?? 0,
+        homeErrors: r.home_errors ?? 0,
+        awayErrors: r.away_errors ?? 0,
+        forfeitWinnerTeamId: r.forfeit_winner_team_id,
+        innings: r.innings ?? 0,
+      }));
+    },
+  });
+}
