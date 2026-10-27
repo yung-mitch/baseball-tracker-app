@@ -32,6 +32,7 @@ import {
 import { formatHalfInning, isMidAtBat, type GameState } from '@/lib/game-state';
 import { STATUS_LABELS } from '@/lib/games-api';
 import { useLeague } from '@/lib/league-context';
+import { scoringErrorText } from '@/lib/scoring-errors';
 import { usePermissions } from '@/lib/permissions';
 
 const END_GAME_BLOCKED = 'Finish or undo the current at-bat first.';
@@ -97,7 +98,7 @@ function Overview({
 }) {
   const router = useRouter();
   const theme = useTheme();
-  const endGame = useEndGame();
+  const endGame = useEndGame(gameId);
   // Scoring controls are for league staff and the scoring team's staff; the DB enforces it too.
   // A game of another league (a deep link, or a screen left open across a league switch) is
   // read-only: canScoreGame refuses it, and a note says why.
@@ -142,7 +143,11 @@ function Overview({
         message: 'The game becomes final and no more pitches can be scored.',
         confirmLabel: 'End game',
       },
-      () => endGame.mutate(gameId, { onSuccess: () => router.replace('/games' as Href) })
+      () =>
+        endGame.mutate(
+          { expectedVersion: state.version },
+          { onSuccess: () => router.replace('/games' as Href) }
+        )
     );
   };
 
@@ -238,7 +243,7 @@ function Overview({
               {END_GAME_BLOCKED}
             </ThemedText>
           ) : null}
-          {endGame.isError ? <ErrorText>{endGame.error.message}</ErrorText> : null}
+          {endGame.isError ? <ErrorText>{scoringErrorText(endGame.error)}</ErrorText> : null}
         </View>
       ) : null}
     </ScrollView>

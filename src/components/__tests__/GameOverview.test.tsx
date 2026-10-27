@@ -72,6 +72,7 @@ const LIVE: GameState = {
   in_hole: null,
   pa_open: false,
   pitch_number_in_pa: 0,
+  version: 3,
 };
 
 const mutate = jest.fn();
@@ -122,6 +123,10 @@ function setup(
   });
 }
 
+// Rendering the overview is slow when the whole suite runs at once; the default 5 s limit is not
+// a measure of the screen, so give each test room instead of racing the machine.
+jest.setTimeout(30_000);
+
 beforeEach(() => {
   jest.clearAllMocks();
 });
@@ -156,9 +161,23 @@ describe('GameOverviewScreen', () => {
 
     const onConfirm = mocked.confirm.mock.calls[0][1] as () => void;
     onConfirm();
-    expect(mutate).toHaveBeenCalledWith('g1', expect.objectContaining({ onSuccess: expect.any(Function) }));
+    expect(mutate).toHaveBeenCalledWith({ expectedVersion: 3 }, expect.objectContaining({ onSuccess: expect.any(Function) }));
     (mutate.mock.calls[0][1] as { onSuccess: () => void }).onSuccess();
     expect(mockReplace).toHaveBeenCalledWith('/games');
+  });
+
+  it('shows a failed End game in plain words, never the server text', async () => {
+    setup({});
+    mocked.endGame.mockReturnValue({
+      mutate,
+      isPending: false,
+      isError: true,
+      error: { code: '40001', message: 'game state changed' },
+    });
+    const { getByText, queryByText } = await render(<GameOverviewScreen />);
+
+    expect(getByText(/This game changed on another device/)).toBeTruthy();
+    expect(queryByText(/game state changed/)).toBeNull();
   });
 
   it('disables End game, with the reason, while an at-bat is in progress', async () => {

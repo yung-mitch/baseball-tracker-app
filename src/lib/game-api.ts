@@ -22,7 +22,7 @@ import {
   type LineupSlot,
 } from '@/lib/lineup';
 import { requireSeasonScope, type SeasonScope } from '@/lib/season';
-import { SCORING_TIMEOUT_MS, ScoringTimeoutError } from '@/lib/scoring-errors';
+import { SCORING_TIMEOUT_MS, ScoringTimeoutError, scoringErrorMessage } from '@/lib/scoring-errors';
 import { substitutionErrorMessage, type SubType } from '@/lib/substitution';
 import { supabase } from '@/lib/supabase';
 import { teamLook, type TeamLook } from '@/lib/team';
@@ -369,23 +369,6 @@ export function usePlayerMap(gameId: string): UseQueryResult<PlayerMap> {
 // Ending a game
 // ---------------------------------------------------------------------------
 
-export async function endGame(gameId: string): Promise<void> {
-  const { error } = await supabase.rpc('end_game', { p_game_id: gameId });
-  if (error) throw new Error(`Could not end the game. ${messageOf(error)}`);
-}
-
-export function useEndGame() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: endGame,
-    onSuccess: (_data, gameId) =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: gameStateKey(gameId) }),
-        queryClient.invalidateQueries({ queryKey: allGamesKey }),
-      ]),
-  });
-}
-
 // ---------------------------------------------------------------------------
 // Scoring: pitches, free bases, undo
 // ---------------------------------------------------------------------------
@@ -440,35 +423,51 @@ function settleWithin(work: Promise<unknown>, ms: number): Promise<void> {
   ]).finally(() => clearTimeout(timer));
 }
 
+/**
+ * Every scoring write names the state version its screen was showing; the database refuses
+ * a stale one (40001) and writes nothing, so a second device or a repeated tap cannot double-score.
+ */
 export async function recordPitch(
   gameId: string,
   outcome: PitchOutcome,
-  zone: PitchZone | null
+  zone: PitchZone | null,
+  expectedVersion: number
 ): Promise<GameState> {
-  const args = { p_game_id: gameId, p_outcome: outcome, ...zoneParams(zone) };
+  const args = {
+    p_game_id: gameId,
+    p_outcome: outcome,
+    ...zoneParams(zone),
+    p_expected_version: expectedVersion,
+  };
   const { data, error } = await withTimeout(
     supabase.rpc(
       'record_pitch',
       args as unknown as Parameters<typeof supabase.rpc<'record_pitch'>>[1]
     )
   );
-  if (error) throw new Error(`Could not record the pitch. ${messageOf(error)}`);
+  if (error) throw new FriendlyError(scoringErrorMessage(error));
   return parseGameState(data);
 }
 
 export async function recordFreeBase(
   gameId: string,
   kind: FreeBaseKind,
-  zone: PitchZone | null
+  zone: PitchZone | null,
+  expectedVersion: number
 ): Promise<GameState> {
-  const args = { p_game_id: gameId, p_kind: kind, ...zoneParams(zone) };
+  const args = {
+    p_game_id: gameId,
+    p_kind: kind,
+    ...zoneParams(zone),
+    p_expected_version: expectedVersion,
+  };
   const { data, error } = await withTimeout(
     supabase.rpc(
       'record_free_base',
       args as unknown as Parameters<typeof supabase.rpc<'record_free_base'>>[1]
     )
   );
-  if (error) throw new Error(`Could not record that. ${messageOf(error)}`);
+  if (error) throw new FriendlyError(scoringErrorMessage(error));
   return parseGameState(data);
 }
 
@@ -486,7 +485,11 @@ export type BallInPlayArgs = {
   rbi: number;
 };
 
-export async function recordBallInPlay(gameId: string, play: BallInPlayArgs): Promise<GameState> {
+export async function recordBallInPlay(
+  gameId: string,
+  play: BallInPlayArgs,
+  expectedVersion: number
+): Promise<GameState> {
   const args = {
     p_game_id: gameId,
     p_result: play.result,
@@ -496,6 +499,7 @@ export async function recordBallInPlay(gameId: string, play: BallInPlayArgs): Pr
     p_landing_y: play.landing?.landing_y ?? null,
     p_advances: play.advances,
     p_rbi: play.rbi,
+    p_expected_version: expectedVersion,
   };
   const { data, error } = await withTimeout(
     supabase.rpc(
@@ -503,13 +507,23 @@ export async function recordBallInPlay(gameId: string, play: BallInPlayArgs): Pr
       args as unknown as Parameters<typeof supabase.rpc<'record_ball_in_play'>>[1]
     )
   );
-  if (error) throw new Error(`Could not record the at-bat. ${messageOf(error)}`);
+  if (error) throw new FriendlyError(scoringErrorMessage(error));
   return parseGameState(data);
 }
 
-export async function undoLast(gameId: string): Promise<GameState> {
-  const { data, error } = await withTimeout(supabase.rpc('undo_last', { p_game_id: gameId }));
-  if (error) throw new Error(`Could not undo. ${messageOf(error)}`);
+export async function undoLast(gameId: string, expectedVersion: number): Promise<GameState> {
+  const { data, error } = await withTimeout(
+    supabase.rpc('undo_last', { p_game_id: gameId, p_expected_version: expectedVersion })
+  );
+  if (error) throw new FriendlyError(scoringErrorMessage(error));
+  return parseGameState(data);
+}
+
+export async function endGame(gameId: string, expectedVersion: number): Promise<GameState> {
+  const { data, error } = await withTimeout(
+    supabase.rpc('end_game', { p_game_id: gameId, p_expected_version: expectedVersion })
+  );
+  if (error) throw new FriendlyError(scoringErrorMessage(error));
   return parseGameState(data);
 }
 
@@ -544,28 +558,45 @@ function useStateMutation<TVars>(
   });
 }
 
+/** `expectedVersion` is the version the screen's input began from, not whatever the cache holds now. */
 export function useRecordPitch(gameId: string) {
-  return useStateMutation(gameId, (vars: { outcome: PitchOutcome; zone: PitchZone | null }) =>
-    recordPitch(gameId, vars.outcome, vars.zone)
+  return useStateMutation(
+    gameId,
+    (vars: { outcome: PitchOutcome; zone: PitchZone | null; expectedVersion: number }) =>
+      recordPitch(gameId, vars.outcome, vars.zone, vars.expectedVersion)
   );
 }
 
 export function useRecordFreeBase(gameId: string) {
-  return useStateMutation(gameId, (vars: { kind: FreeBaseKind; zone: PitchZone | null }) =>
-    recordFreeBase(gameId, vars.kind, vars.zone)
+  return useStateMutation(
+    gameId,
+    (vars: { kind: FreeBaseKind; zone: PitchZone | null; expectedVersion: number }) =>
+      recordFreeBase(gameId, vars.kind, vars.zone, vars.expectedVersion)
   );
 }
 
 export function useRecordBallInPlay(gameId: string) {
-  return useStateMutation(gameId, (play: BallInPlayArgs) => recordBallInPlay(gameId, play));
+  return useStateMutation(
+    gameId,
+    (vars: { play: BallInPlayArgs; expectedVersion: number }) =>
+      recordBallInPlay(gameId, vars.play, vars.expectedVersion)
+  );
 }
 
 /** Undo can take back a substitution, so the lineups and the game roster refresh too. */
 export function useUndoLast(gameId: string) {
-  return useStateMutation(gameId, () => undoLast(gameId), [
-    lineupsKey(gameId),
-    gamePlayersKey(gameId),
-  ]);
+  return useStateMutation(
+    gameId,
+    (vars: { expectedVersion: number }) => undoLast(gameId, vars.expectedVersion),
+    [lineupsKey(gameId), gamePlayersKey(gameId)]
+  );
+}
+
+/** Ending the game refreshes the games list too (its status changes). */
+export function useEndGame(gameId: string) {
+  return useStateMutation(gameId, (vars: { expectedVersion: number }) =>
+    endGame(gameId, vars.expectedVersion)
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -690,8 +721,13 @@ export type SubstituteArgs = {
   newPosition: string | null;
 };
 
-export async function substitute(gameId: string, sub: SubstituteArgs): Promise<GameState> {
+export async function substitute(
+  gameId: string,
+  sub: SubstituteArgs,
+  expectedVersion: number
+): Promise<GameState> {
   const args = {
+    p_expected_version: expectedVersion,
     p_game_id: gameId,
     p_team_id: sub.teamId,
     p_player_out: sub.playerOut,
@@ -699,26 +735,24 @@ export async function substitute(gameId: string, sub: SubstituteArgs): Promise<G
     p_sub_type: sub.subType,
     p_new_position: sub.newPosition,
   };
-  const { data, error } = await supabase.rpc(
-    'substitute',
-    args as unknown as Parameters<typeof supabase.rpc<'substitute'>>[1]
+  const { data, error } = await withTimeout(
+    supabase.rpc(
+      'substitute',
+      args as unknown as Parameters<typeof supabase.rpc<'substitute'>>[1]
+    )
   );
-  if (error) throw new Error(substitutionErrorMessage(error));
+  if (error) throw new FriendlyError(substitutionErrorMessage(error));
   return parseGameState(data);
 }
 
+/** Like the other writes: versioned, time-limited, and it settles only after the state is refetched. */
 export function useSubstitute(gameId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (sub: SubstituteArgs) => substitute(gameId, sub),
-    onSuccess: (state) => {
-      queryClient.setQueryData(gameStateKey(gameId), state);
-      void queryClient.invalidateQueries({ queryKey: gameStateKey(gameId) });
-      void queryClient.invalidateQueries({ queryKey: gamePlayersKey(gameId) });
-      void queryClient.invalidateQueries({ queryKey: boxScoreKey(gameId) });
-      void queryClient.invalidateQueries({ queryKey: lineupsKey(gameId) });
-    },
-  });
+  return useStateMutation(
+    gameId,
+    (vars: { sub: SubstituteArgs; expectedVersion: number }) =>
+      substitute(gameId, vars.sub, vars.expectedVersion),
+    [gamePlayersKey(gameId), lineupsKey(gameId)]
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -762,11 +796,13 @@ export function useLineupSlots(gameId: string): UseQueryResult<LineupSlotsByTeam
 export function useSaveLineup(gameId: string, teamId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (slots: LineupSlot[]) => {
+    // `expectedSlots` is the lineup the edit began from; the database refuses (40001) if it changed since.
+    mutationFn: async (vars: { slots: LineupSlot[]; expectedSlots: LineupSlot[] }) => {
       const { error } = await supabase.rpc('save_lineup', {
         p_game_id: gameId,
         p_team_id: teamId,
-        p_slots: slots,
+        p_slots: vars.slots,
+        p_expected_slots: vars.expectedSlots,
       });
       if (error) throw error;
     },

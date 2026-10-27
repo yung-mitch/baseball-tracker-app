@@ -62,6 +62,7 @@ const NOT_STARTED: GameState = {
   in_hole: null,
   pa_open: false,
   pitch_number_in_pa: 0,
+  version: 3,
 };
 
 const NINE = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];

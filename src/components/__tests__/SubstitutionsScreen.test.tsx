@@ -4,11 +4,14 @@ import SubstitutionsScreen from '@/app/game/[id]/substitutions';
 import {
   useCurrentPitcher,
   useGameRoster,
+  useGameState,
   useGameTeams,
   useLineup,
   useSubstitute,
 } from '@/lib/game-api';
+import { FriendlyError } from '@/lib/friendly-error';
 import { useLeague } from '@/lib/league-context';
+import { ScoringTimeoutError } from '@/lib/scoring-errors';
 import { usePlayers, type RosterEntry } from '@/lib/roster-api';
 import { leagueContext, type PersonaName } from '@/test/personas';
 
@@ -23,6 +26,7 @@ jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
 jest.mock('@/lib/game-api', () => ({
   useGameTeams: jest.fn(),
+  useGameState: jest.fn(),
   useGameRoster: jest.fn(),
   useLineup: jest.fn(),
   useCurrentPitcher: jest.fn(),
@@ -35,6 +39,7 @@ jest.mock('@/lib/roster-api', () => ({
 
 const mocked = {
   teams: useGameTeams as jest.Mock,
+  state: useGameState as jest.Mock,
   roster: useGameRoster as jest.Mock,
   lineup: useLineup as jest.Mock,
   pitcher: useCurrentPitcher as jest.Mock,
@@ -83,6 +88,7 @@ function setup(sub: Record<string, unknown> = {}, persona: PersonaName = 'commis
       seasonId: 's-game',
     },
   });
+  mocked.state.mockReturnValue({ isPending: false, isError: false, data: { version: 4 } });
   mocked.roster.mockReturnValue({
     isPending: false,
     isError: false,
@@ -220,7 +226,10 @@ describe('SubstitutionsScreen', () => {
 
     expect(mutate).toHaveBeenCalledTimes(1);
     expect(mutate).toHaveBeenCalledWith(
-      { teamId: 'away', playerOut: 'a-2', playerIn: 'b-2', subType: 'defensive', newPosition: 'CF' },
+      {
+        sub: { teamId: 'away', playerOut: 'a-2', playerIn: 'b-2', subType: 'defensive', newPosition: 'CF' },
+        expectedVersion: 4,
+      },
       expect.objectContaining({ onSuccess: expect.any(Function), onSettled: expect.any(Function) })
     );
 
@@ -244,17 +253,36 @@ describe('SubstitutionsScreen', () => {
     await fireEvent.press(getByLabelText('Make substitution'));
 
     expect(mutate).toHaveBeenCalledWith(
-      expect.objectContaining({ teamId: 'home', subType: 'pinch_hit', newPosition: null }),
+      expect.objectContaining({
+        sub: expect.objectContaining({ teamId: 'home', subType: 'pinch_hit', newPosition: null }),
+      }),
       expect.anything()
     );
   });
 
   it('shows the error text from a failed substitution', async () => {
-    setup({ isError: true, error: new Error('That player is already in the lineup.') });
+    setup({ isError: true, error: new FriendlyError('That player is already in the lineup.') });
     const { getByLabelText, getByText } = await render(<SubstitutionsScreen />);
     await fireEvent.press(getByLabelText('Team Tigers (away)'));
 
     expect(getByText('That player is already in the lineup.')).toBeTruthy();
+  });
+
+  it('shows the timeout text when the substitution took too long', async () => {
+    setup({ isError: true, error: new ScoringTimeoutError() });
+    const { getByLabelText, getByText } = await render(<SubstitutionsScreen />);
+    await fireEvent.press(getByLabelText('Team Tigers (away)'));
+
+    expect(getByText('That took too long. Check the count before trying again.')).toBeTruthy();
+  });
+
+  it('never shows raw server text for an unmapped failure', async () => {
+    setup({ isError: true, error: new Error('FetchError: boom') });
+    const { getByLabelText, getByText, queryByText } = await render(<SubstitutionsScreen />);
+    await fireEvent.press(getByLabelText('Team Tigers (away)'));
+
+    expect(queryByText(/boom/)).toBeNull();
+    expect(getByText("Couldn't reach the server. Check the count before trying again.")).toBeTruthy();
   });
 
   it('explains when nobody is left on the bench', async () => {
@@ -290,7 +318,10 @@ describe('SubstitutionsScreen', () => {
       await fireEvent.press(getByLabelText('Player coming in Ann Player'));
       await fireEvent.press(getByLabelText('Make substitution'));
       expect(mutate).toHaveBeenCalledWith(
-        { teamId: 'away', playerOut: 'p-9', playerIn: 'a-1', subType: 'pitching_change', newPosition: 'P' },
+        {
+          sub: { teamId: 'away', playerOut: 'p-9', playerIn: 'a-1', subType: 'pitching_change', newPosition: 'P' },
+          expectedVersion: 4,
+        },
         expect.anything()
       );
     });

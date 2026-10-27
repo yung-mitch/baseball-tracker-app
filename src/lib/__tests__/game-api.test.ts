@@ -30,11 +30,12 @@ import {
   useSaveLineup,
   useStartGame,
   useStartScheduledGame,
+  useSubstitute,
   useUndoLast,
 } from '@/lib/game-api';
 import { FriendlyError } from '@/lib/friendly-error';
 import { CREATE_GAME_FALLBACK, type LineupSlot } from '@/lib/lineup';
-import { SCORING_TIMEOUT_MS, ScoringTimeoutError } from '@/lib/scoring-errors';
+import { SCORING_TIMEOUT_MS, ScoringTimeoutError, STALE_STATE_MESSAGE } from '@/lib/scoring-errors';
 import { allGamesKey } from '@/lib/games-api';
 import { useLeague } from '@/lib/league-context';
 import { currentSeasonKey, NO_LEAGUE_MESSAGE, NO_SEASON_MESSAGE } from '@/lib/season';
@@ -464,7 +465,7 @@ describe('lineups of a scheduled game', () => {
 
     const { result } = await renderHook(() => useSaveLineup('g1', 'away'), { wrapper: Wrapper });
     await act(async () => {
-      await result.current.mutateAsync(slots);
+      await result.current.mutateAsync({ slots, expectedSlots: slots });
       await flushNotifications();
     });
 
@@ -472,6 +473,7 @@ describe('lineups of a scheduled game', () => {
       p_game_id: 'g1',
       p_team_id: 'away',
       p_slots: slots,
+      p_expected_slots: slots,
     });
     const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
     expect(keys).toEqual(expect.arrayContaining([['lineup', 'g1'], gamePlayersKey('g1')]));
@@ -483,11 +485,16 @@ describe('lineups of a scheduled game', () => {
 
     const { result } = await renderHook(() => useSaveLineup('g1', 'away'), { wrapper: Wrapper });
     await act(async () => {
-      await result.current.mutateAsync([]);
-      await expect(result.current.mutateAsync([])).rejects.toBe(error);
+      await result.current.mutateAsync({ slots: [], expectedSlots: [] });
+      await expect(result.current.mutateAsync({ slots: [], expectedSlots: [] })).rejects.toBe(error);
       await flushNotifications();
     });
-    expect(client.rpc).toHaveBeenCalledWith('save_lineup', { p_game_id: 'g1', p_team_id: 'away', p_slots: [] });
+    expect(client.rpc).toHaveBeenCalledWith('save_lineup', {
+      p_game_id: 'g1',
+      p_team_id: 'away',
+      p_slots: [],
+      p_expected_slots: [],
+    });
   });
 });
 
@@ -591,6 +598,7 @@ const FRESH_STATE = {
   in_hole: { player_id: 'a-3', batting_order: 3 },
   pa_open: false,
   pitch_number_in_pa: 0,
+  version: 7,
 };
 
 describe('fetchGameState', () => {
@@ -612,12 +620,14 @@ describe('fetchGameState', () => {
 
 describe('endGame', () => {
   it('calls end_game and surfaces a server error', async () => {
-    client.rpc.mockResolvedValueOnce({ data: {}, error: null });
-    await expect(endGame('g1')).resolves.toBeUndefined();
-    expect(client.rpc).toHaveBeenCalledWith('end_game', { p_game_id: 'g1' });
+    client.rpc.mockReturnValueOnce(rpcBuilder({ data: FRESH_STATE, error: null }));
+    await expect(endGame('g1', 7)).resolves.toEqual(FRESH_STATE);
+    expect(client.rpc).toHaveBeenCalledWith('end_game', { p_game_id: 'g1', p_expected_version: 7 });
 
-    client.rpc.mockResolvedValueOnce({ data: null, error: { message: 'game is final' } });
-    await expect(endGame('g1')).rejects.toThrow('Could not end the game. game is final');
+    client.rpc.mockReturnValueOnce(
+      rpcBuilder({ data: null, error: { code: '55000', message: 'game g1 is final and cannot be ended' } })
+    );
+    await expect(endGame('g1', 7)).rejects.toThrow("This game isn't being scored right now.");
   });
 });
 
@@ -875,7 +885,7 @@ describe('substitutions', () => {
   });
 
   it('substitute sends every argument, with a null position when unset, and returns the parsed state', async () => {
-    client.rpc.mockResolvedValue({ data: FRESH_STATE, error: null });
+    client.rpc.mockImplementation(() => rpcBuilder({ data: FRESH_STATE, error: null }));
 
     await expect(
       substitute('g1', {
@@ -884,9 +894,10 @@ describe('substitutions', () => {
         playerIn: 'p-in',
         subType: 'pinch_hit',
         newPosition: null,
-      })
+      }, 7)
     ).resolves.toEqual(FRESH_STATE);
     expect(client.rpc).toHaveBeenLastCalledWith('substitute', {
+      p_expected_version: 7,
       p_game_id: 'g1',
       p_team_id: 't1',
       p_player_out: 'p-out',
@@ -901,7 +912,7 @@ describe('substitutions', () => {
       playerIn: 'p-in',
       subType: 'defensive',
       newPosition: 'SS',
-    });
+    }, 7);
     expect(client.rpc).toHaveBeenLastCalledWith(
       'substitute',
       expect.objectContaining({ p_sub_type: 'defensive', p_new_position: 'SS' })
@@ -916,28 +927,28 @@ describe('substitutions', () => {
       subType: 'pitching_change',
       newPosition: 'P',
     } as const;
-    client.rpc.mockResolvedValueOnce({
+    client.rpc.mockReturnValueOnce(rpcBuilder({
       data: null,
       error: { code: '22023', message: 'player x is already in the lineup' },
-    });
-    await expect(substitute('g1', sub)).rejects.toThrow('That player is already in the lineup.');
+    }));
+    await expect(substitute('g1', sub, 7)).rejects.toThrow('That player is already in the lineup.');
 
-    client.rpc.mockResolvedValueOnce({
+    client.rpc.mockReturnValueOnce(rpcBuilder({
       data: null,
       error: { code: '55000', message: 'game g1 is final and is not being scored' },
-    });
-    await expect(substitute('g1', sub)).rejects.toThrow('not in progress');
+    }));
+    await expect(substitute('g1', sub, 7)).rejects.toThrow('not in progress');
 
-    client.rpc.mockResolvedValueOnce({
+    client.rpc.mockReturnValueOnce(rpcBuilder({
       data: null,
       error: { code: 'XX000', message: 'odd failure' },
-    });
-    await expect(substitute('g1', sub)).rejects.toThrow(
-      'Could not make the substitution. odd failure'
+    }));
+    await expect(substitute('g1', sub, 7)).rejects.toThrow(
+      "Couldn't reach the server. Check the count before trying again."
     );
 
-    client.rpc.mockResolvedValueOnce({ data: { status: 'in_progress' }, error: null });
-    await expect(substitute('g1', sub)).rejects.toThrow('Invalid game state');
+    client.rpc.mockReturnValueOnce(rpcBuilder({ data: { status: 'in_progress' }, error: null }));
+    await expect(substitute('g1', sub, 7)).rejects.toThrow('Invalid game state');
   });
 });
 
@@ -947,72 +958,77 @@ describe('scoring RPCs', () => {
   it('recordPitch sends null zone params when no location was chosen and returns the parsed state', async () => {
     client.rpc.mockReturnValueOnce(rpcBuilder({ data: STATE_AFTER, error: null }));
 
-    await expect(recordPitch('g1', 'ball', null)).resolves.toEqual(STATE_AFTER);
+    await expect(recordPitch('g1', 'ball', null, 7)).resolves.toEqual(STATE_AFTER);
     expect(client.rpc).toHaveBeenCalledWith('record_pitch', {
       p_game_id: 'g1',
       p_outcome: 'ball',
       p_zone_x: null,
       p_zone_y: null,
+      p_expected_version: 7,
     });
   });
 
   it('recordPitch passes the zone as given, including values outside 0..1', async () => {
     client.rpc.mockImplementation(() => rpcBuilder({ data: STATE_AFTER, error: null }));
 
-    await recordPitch('g1', 'swinging_strike', { zone_x: 1.2, zone_y: 0.5 });
+    await recordPitch('g1', 'swinging_strike', { zone_x: 1.2, zone_y: 0.5 }, 7);
     expect(client.rpc).toHaveBeenLastCalledWith('record_pitch', {
       p_game_id: 'g1',
       p_outcome: 'swinging_strike',
       p_zone_x: 1.2,
       p_zone_y: 0.5,
+      p_expected_version: 7,
     });
 
-    await recordPitch('g1', 'foul_tip', { zone_x: -0.5, zone_y: 1.5 });
+    await recordPitch('g1', 'foul_tip', { zone_x: -0.5, zone_y: 1.5 }, 7);
     expect(client.rpc).toHaveBeenLastCalledWith('record_pitch', {
       p_game_id: 'g1',
       p_outcome: 'foul_tip',
       p_zone_x: -0.5,
       p_zone_y: 1.5,
+      p_expected_version: 7,
     });
   });
 
   it('recordPitch surfaces a server error and a malformed payload', async () => {
     client.rpc.mockReturnValueOnce(rpcBuilder({ data: null, error: { message: 'no open game' } }));
-    await expect(recordPitch('g1', 'ball', null)).rejects.toThrow(
-      'Could not record the pitch. no open game'
+    await expect(recordPitch('g1', 'ball', null, 7)).rejects.toThrow(
+      "Couldn't reach the server. Check the count before trying again."
     );
 
     client.rpc.mockReturnValueOnce(rpcBuilder({ data: { status: 'in_progress' }, error: null }));
-    await expect(recordPitch('g1', 'ball', null)).rejects.toThrow('Invalid game state');
+    await expect(recordPitch('g1', 'ball', null, 7)).rejects.toThrow('Invalid game state');
   });
 
   it('recordFreeBase sends the kind and the zone (null when absent)', async () => {
     client.rpc.mockImplementation(() => rpcBuilder({ data: STATE_AFTER, error: null }));
 
-    await recordFreeBase('g1', 'intentional_walk', null);
+    await recordFreeBase('g1', 'intentional_walk', null, 7);
     expect(client.rpc).toHaveBeenLastCalledWith('record_free_base', {
       p_game_id: 'g1',
       p_kind: 'intentional_walk',
       p_zone_x: null,
       p_zone_y: null,
+      p_expected_version: 7,
     });
 
-    await recordFreeBase('g1', 'hbp', { zone_x: 0.1, zone_y: 0.9 });
+    await recordFreeBase('g1', 'hbp', { zone_x: 0.1, zone_y: 0.9 }, 7);
     expect(client.rpc).toHaveBeenLastCalledWith('record_free_base', {
       p_game_id: 'g1',
       p_kind: 'hbp',
       p_zone_x: 0.1,
       p_zone_y: 0.9,
+      p_expected_version: 7,
     });
   });
 
   it('undoLast calls undo_last and returns the parsed state', async () => {
     client.rpc.mockReturnValueOnce(rpcBuilder({ data: FRESH_STATE, error: null }));
-    await expect(undoLast('g1')).resolves.toEqual(FRESH_STATE);
-    expect(client.rpc).toHaveBeenCalledWith('undo_last', { p_game_id: 'g1' });
+    await expect(undoLast('g1', 7)).resolves.toEqual(FRESH_STATE);
+    expect(client.rpc).toHaveBeenCalledWith('undo_last', { p_game_id: 'g1', p_expected_version: 7 });
 
     client.rpc.mockReturnValueOnce(rpcBuilder({ data: null, error: { message: 'nothing to undo' } }));
-    await expect(undoLast('g1')).rejects.toThrow('Could not undo. nothing to undo');
+    await expect(undoLast('g1', 7)).rejects.toThrow("Couldn't reach the server. Check the count before trying again.");
   });
 });
 
@@ -1034,7 +1050,7 @@ describe('recordBallInPlay', () => {
         landing: { landing_x: 0.25, landing_y: 0.75 },
         advances: [...ADVANCES],
         rbi: 0,
-      })
+      }, 7)
     ).resolves.toEqual(STATE_AFTER);
 
     expect(client.rpc).toHaveBeenCalledWith('record_ball_in_play', {
@@ -1047,6 +1063,7 @@ describe('recordBallInPlay', () => {
       p_landing_y: 0.75,
       p_advances: ADVANCES,
       p_rbi: 0,
+      p_expected_version: 7,
     });
   });
 
@@ -1060,7 +1077,7 @@ describe('recordBallInPlay', () => {
       landing: null,
       advances: [],
       rbi: 1,
-    });
+    }, 7);
 
     expect(client.rpc).toHaveBeenLastCalledWith('record_ball_in_play', {
       p_game_id: 'g1',
@@ -1072,6 +1089,7 @@ describe('recordBallInPlay', () => {
       p_landing_y: null,
       p_advances: [],
       p_rbi: 1,
+      p_expected_version: 7,
     });
   });
 
@@ -1085,7 +1103,7 @@ describe('recordBallInPlay', () => {
       landing: null,
       advances: [],
       rbi: 0,
-    });
+    }, 7);
 
     expect(client.rpc).toHaveBeenLastCalledWith(
       'record_ball_in_play',
@@ -1103,12 +1121,12 @@ describe('recordBallInPlay', () => {
       rbi: 0,
     };
     client.rpc.mockReturnValueOnce(rpcBuilder({ data: null, error: { message: 'two runners cannot be on base 2' } }));
-    await expect(recordBallInPlay('g1', args)).rejects.toThrow(
-      'Could not record the at-bat. two runners cannot be on base 2'
+    await expect(recordBallInPlay('g1', args, 7)).rejects.toThrow(
+      "Couldn't reach the server. Check the count before trying again."
     );
 
     client.rpc.mockReturnValueOnce(rpcBuilder({ data: { status: 'in_progress' }, error: null }));
-    await expect(recordBallInPlay('g1', args)).rejects.toThrow('Invalid game state');
+    await expect(recordBallInPlay('g1', args, 7)).rejects.toThrow('Invalid game state');
   });
 });
 
@@ -1116,12 +1134,53 @@ describe('scoring timeout', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
+  it('useSubstitute times out and refetches the game state before it settles', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false, gcTime: Infinity } },
+    });
+    const wrapper = ({ children }: PropsWithChildren) =>
+      createElement(QueryClientProvider, { client: queryClient }, children);
+    const NEWER = { ...FRESH_STATE, version: 8 };
+    let stateCalls = 0;
+    client.rpc.mockImplementation((name: string) => {
+      if (name === 'substitute') return rpcBuilder(new Promise(() => {}));
+      stateCalls += 1;
+      return rpcBuilder({ data: stateCalls === 1 ? FRESH_STATE : NEWER, error: null });
+    });
+
+    const { result } = await renderHook(
+      () => ({ state: useGameState('g1'), sub: useSubstitute('g1') }),
+      { wrapper }
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.state.data).toEqual(FRESH_STATE);
+
+    let failure: unknown = null;
+    await act(async () => {
+      result.current.sub
+        .mutateAsync({
+          sub: { teamId: 't', playerOut: 'a', playerIn: 'b', subType: 'pinch_hit', newPosition: null },
+          expectedVersion: 7,
+        })
+        .catch((e: unknown) => {
+          failure = e;
+        });
+      await jest.advanceTimersByTimeAsync(SCORING_TIMEOUT_MS);
+    });
+    expect(failure).toBeInstanceOf(ScoringTimeoutError);
+    expect(stateCalls).toBe(2);
+    expect(queryClient.getQueryData(gameStateKey('g1'))).toEqual(NEWER);
+    queryClient.clear();
+  });
+
   it('gives up on a hung scoring call after the timeout and aborts the request', async () => {
     const hung = rpcBuilder(new Promise(() => {}));
     client.rpc.mockReturnValueOnce(hung);
 
     let settled = false;
-    const call = recordPitch('g1', 'ball', null).finally(() => {
+    const call = recordPitch('g1', 'ball', null, 7).finally(() => {
       settled = true;
     });
     const outcome = call.then(
@@ -1142,8 +1201,8 @@ describe('scoring timeout', () => {
 
   it('applies to every scoring write', async () => {
     for (const run of [
-      () => recordFreeBase('g1', 'hbp', null),
-      () => undoLast('g1'),
+      () => recordFreeBase('g1', 'hbp', null, 7),
+      () => undoLast('g1', 7),
       () =>
         recordBallInPlay('g1', {
           result: 'single',
@@ -1152,7 +1211,7 @@ describe('scoring timeout', () => {
           landing: null,
           advances: [],
           rbi: 0,
-        }),
+        }, 7),
     ]) {
       client.rpc.mockReturnValueOnce(rpcBuilder(new Promise(() => {})));
       const outcome = run().then(
@@ -1162,6 +1221,38 @@ describe('scoring timeout', () => {
       await jest.advanceTimersByTimeAsync(SCORING_TIMEOUT_MS);
       expect(await outcome).toBeInstanceOf(ScoringTimeoutError);
     }
+  });
+});
+
+describe('stale and refused writes', () => {
+  it('maps a 40001 to the changed-elsewhere text on every write', async () => {
+    const stale = { code: '40001', message: 'game state changed' };
+    for (const run of [
+      () => recordPitch('g1', 'ball', null, 7),
+      () => recordFreeBase('g1', 'hbp', null, 7),
+      () => undoLast('g1', 7),
+      () => endGame('g1', 7),
+      () => substitute('g1', { teamId: 't', playerOut: 'a', playerIn: 'b', subType: 'pinch_hit', newPosition: null }, 7),
+      () => recordBallInPlay('g1', { result: 'single', battedBallType: 'line', zone: null, landing: null, advances: [], rbi: 0 }, 7),
+    ]) {
+      client.rpc.mockReturnValueOnce(rpcBuilder({ data: null, error: stale }));
+      await expect(run()).rejects.toThrow(STALE_STATE_MESSAGE);
+    }
+  });
+
+  it('shows the pitch-limit and rest refusals in plain words, never the server text', async () => {
+    client.rpc.mockReturnValueOnce(
+      rpcBuilder({ data: null, error: { code: '55000', message: 'pitcher p has pitch limit reached (95)' } })
+    );
+    await expect(recordPitch('g1', 'ball', null, 7)).rejects.toThrow(
+      'Pitch limit reached. Make a pitching change before the next batter.'
+    );
+    client.rpc.mockReturnValueOnce(
+      rpcBuilder({ data: null, error: { code: '55000', message: 'pitcher p must rest 2 more days' } })
+    );
+    await expect(
+      substitute('g1', { teamId: 't', playerOut: 'a', playerIn: 'b', subType: 'pitching_change', newPosition: 'P' }, 7)
+    ).rejects.toThrow('That pitcher must rest today. Only league staff can override.');
   });
 });
 
@@ -1209,7 +1300,7 @@ describe('scoring mutations', () => {
     let failure: unknown = null;
     await act(async () => {
       result.current.pitch
-        .mutateAsync({ outcome: 'ball', zone: null })
+        .mutateAsync({ outcome: 'ball', zone: null, expectedVersion: 7 })
         .catch((e: unknown) => {
           failure = e;
         })
@@ -1226,10 +1317,44 @@ describe('scoring mutations', () => {
     await act(async () => releaseRefetch());
     await waitFor(() => expect(settled).toBe(true));
     expect((failure as Error).message).toBe(
-      'Could not record the pitch. FetchError: Network request failed'
+      "Couldn't reach the server. Check the count before trying again."
     );
     expect(queryClient.getQueryData(gameStateKey('g1'))).toEqual(SERVER_STATE);
     await waitFor(() => expect(result.current.pitch.isPending).toBe(false));
+  });
+
+  it('a 40001 refetches the game and the write rejects with the changed-elsewhere text', async () => {
+    const NEWER = { ...FRESH_STATE, version: 8, balls: 1, pa_open: true, pitch_number_in_pa: 1 };
+    let stateCalls = 0;
+    client.rpc.mockImplementation((name: string) => {
+      if (name === 'record_pitch') {
+        return rpcBuilder({ data: null, error: { code: '40001', message: 'game state changed' } });
+      }
+      stateCalls += 1;
+      return rpcBuilder({ data: stateCalls === 1 ? FRESH_STATE : NEWER, error: null });
+    });
+
+    const { result } = await renderHook(
+      () => ({ state: useGameState('g1'), pitch: useRecordPitch('g1') }),
+      { wrapper: Wrapper }
+    );
+    await waitFor(() => expect(result.current.state.data).toEqual(FRESH_STATE));
+
+    let failure: unknown = null;
+    await act(async () => {
+      await result.current.pitch
+        .mutateAsync({ outcome: 'ball', zone: null, expectedVersion: 7 })
+        .catch((e: unknown) => {
+          failure = e;
+        });
+      await flushNotifications();
+    });
+    expect((failure as Error).message).toBe(STALE_STATE_MESSAGE);
+    expect(client.rpc).toHaveBeenCalledWith(
+      'record_pitch',
+      expect.objectContaining({ p_expected_version: 7 })
+    );
+    expect(queryClient.getQueryData(gameStateKey('g1'))).toEqual(NEWER);
   });
 
   it('undo refreshes the lineups, the game roster and the box score', async () => {
@@ -1238,7 +1363,7 @@ describe('scoring mutations', () => {
 
     const { result } = await renderHook(() => useUndoLast('g1'), { wrapper: Wrapper });
     await act(async () => {
-      await result.current.mutateAsync(undefined);
+      await result.current.mutateAsync({ expectedVersion: 7 });
       await flushNotifications();
     });
 

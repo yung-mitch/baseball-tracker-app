@@ -41,6 +41,8 @@ export type GameState = {
   in_hole: LineupSpot | null;
   pa_open: boolean;
   pitch_number_in_pa: number;
+  /** Bumped by every scoring write; sent back as `p_expected_version` so a stale screen is refused. */
+  version: number;
 };
 
 const STATUSES: readonly GameStatus[] = [
@@ -173,6 +175,7 @@ export function parseGameState(json: unknown): GameState {
     in_hole: spot(get('in_hole'), 'in_hole'),
     pa_open: paOpen,
     pitch_number_in_pa: count(get('pitch_number_in_pa'), 'pitch_number_in_pa'),
+    version: count(get('version'), 'version'),
   };
 }
 

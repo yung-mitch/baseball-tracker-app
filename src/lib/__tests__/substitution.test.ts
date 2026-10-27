@@ -1,4 +1,6 @@
+import { FriendlyError } from '@/lib/friendly-error';
 import type { RosterPlayer } from '@/lib/roster-api';
+import { ScoringTimeoutError, STALE_STATE_MESSAGE } from '@/lib/scoring-errors';
 import {
   availableSubstitutes,
   canSubmitSubstitution,
@@ -162,10 +164,27 @@ describe('substitutionErrorMessage', () => {
     expect(substitutionErrorMessage({ code: '55000', message: 'something else' })).toBe(text);
   });
 
-  it('shows the server message for anything else', () => {
-    expect(substitutionErrorMessage({ code: 'XX000', message: 'boom' })).toBe(
-      'Could not make the substitution. boom'
+  it('uses the scoring refusals by code and the pinned phrases, and a general line for other 22023s', () => {
+    expect(substitutionErrorMessage({ code: '40001', message: 'changed' })).toBe(STALE_STATE_MESSAGE);
+    expect(substitutionErrorMessage({ code: '55000', message: 'pitch limit reached' })).toBe(
+      'Pitch limit reached. Make a pitching change before the next batter.'
     );
-    expect(substitutionErrorMessage(42)).toBe('Could not make the substitution. Unknown error.');
+    expect(substitutionErrorMessage({ code: '55000', message: 'pitcher must rest' })).toBe(
+      'That pitcher must rest today. Only league staff can override.'
+    );
+    expect(substitutionErrorMessage({ code: '22023', message: 'player x was substituted out' })).toBe(
+      "That substitution isn't allowed. Check the lineup and try again."
+    );
+  });
+
+  it('shows friendly errors as they are and never raw text for anything else', () => {
+    expect(substitutionErrorMessage(new FriendlyError('Plain words.'))).toBe('Plain words.');
+    expect(substitutionErrorMessage(new ScoringTimeoutError())).toBe(
+      'That took too long. Check the count before trying again.'
+    );
+    const fallback = "Couldn't reach the server. Check the count before trying again.";
+    expect(substitutionErrorMessage({ code: 'XX000', message: 'boom' })).toBe(fallback);
+    expect(substitutionErrorMessage(new Error('boom'))).toBe(fallback);
+    expect(substitutionErrorMessage(42)).toBe(fallback);
   });
 });

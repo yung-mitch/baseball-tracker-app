@@ -14,6 +14,7 @@ import {
   LoadingState,
   MIN_TOUCH,
   PrimaryButton,
+  SecondaryButton,
   StaleDataBanner,
 } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
@@ -88,6 +89,8 @@ function InPlayContent() {
   const router = useRouter();
   const state = useGameState(id);
   const players = usePlayerMap(id);
+  // Bumped by "Start over": the form remounts with a fresh draft and the current version.
+  const [formKey, setFormKey] = useState(0);
 
   // Both coordinates, or neither: a half-marked pitch location is not a location.
   const zoneX = numberParam(params.zone_x);
@@ -137,7 +140,15 @@ function InPlayContent() {
       (s.inning !== null && s.half !== null ? `${formatHalfInning(s.inning, s.half)} · ` : '') +
       `${s.outs} ${s.outs === 1 ? 'out' : 'outs'}`;
     body = (
-      <InPlayForm gameId={id} state={s} batter={batter} players={players.data} zone={zone} />
+      <InPlayForm
+        key={formKey}
+        gameId={id}
+        state={s}
+        batter={batter}
+        players={players.data}
+        zone={zone}
+        onStartOver={() => setFormKey((k) => k + 1)}
+      />
     );
   }
 
@@ -183,12 +194,14 @@ function InPlayForm({
   batter,
   players,
   zone,
+  onStartOver,
 }: {
   gameId: string;
   state: GameState;
   batter: LineupSpot;
   players: ReadonlyMap<string, PlayerInfo>;
   zone: PitchZone | null;
+  onStartOver: () => void;
 }) {
   const router = useRouter();
   const recordBallInPlay = useRecordBallInPlay(gameId);
@@ -199,6 +212,10 @@ function InPlayForm({
   const [skipped, setSkipped] = useState(false);
   const [advances, setAdvances] = useState<Advance[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // The game version this draft began from. It is what a write is checked against, and it never
+  // follows the cache: a draft built on an old at-bat must not be sent against a newer one.
+  const [draftVersion] = useState(state.version);
+  const [sendFailed, setSendFailed] = useState(false);
   // Set synchronously so a second press in the same tick cannot start a second request.
   const busy = useRef(false);
 
@@ -238,17 +255,25 @@ function InPlayForm({
     setError(null);
     recordBallInPlay.mutate(
       {
-        result: built.result,
-        battedBallType: ballType,
-        zone,
-        landing,
-        advances: built.advances,
-        rbi: built.rbi,
+        play: {
+          result: built.result,
+          battedBallType: ballType,
+          zone,
+          landing,
+          advances: built.advances,
+          rbi: built.rbi,
+        },
+        expectedVersion: draftVersion,
       },
       {
         // The cache already holds the new state; go back to the overview (two screens up).
         onSuccess: () => router.dismissTo(`/game/${gameId}` as Href),
-        onError: (e: Error) => setError(scoringErrorText(e)),
+        // The failed write has refetched the game by now (see useStateMutation): if the version
+        // moved, the at-bat may be recorded and the draft is not sent again.
+        onError: (e: Error) => {
+          setSendFailed(true);
+          setError(scoringErrorText(e));
+        },
         onSettled: () => {
           busy.current = false;
         },
@@ -258,6 +283,18 @@ function InPlayForm({
 
   // Room for the batter plus every occupied base, so choosing a result does not shift the layout.
   const rowCount = 1 + [state.runners.first, state.runners.second, state.runners.third].filter(Boolean).length;
+
+  if (sendFailed && state.version !== draftVersion) {
+    return (
+      <View style={styles.message}>
+        <ThemedText type="subtitle" style={styles.centered}>
+          This at-bat changed while it was being sent. It may already be recorded.
+        </ThemedText>
+        <PrimaryButton label="Back to game" onPress={() => router.dismissTo(`/game/${gameId}` as Href)} />
+        <SecondaryButton label="Start over" onPress={onStartOver} />
+      </View>
+    );
+  }
 
   return (
     <View style={styles.form}>

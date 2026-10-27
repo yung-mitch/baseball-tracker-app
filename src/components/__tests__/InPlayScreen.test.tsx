@@ -5,6 +5,7 @@ import { FIELD_LABEL, FIELD_VIEW } from '@/components/Field';
 import { useGameState, useGameTeams, usePlayerMap, useRecordBallInPlay } from '@/lib/game-api';
 import type { GameState } from '@/lib/game-state';
 import { useLeague } from '@/lib/league-context';
+import { FriendlyError } from '@/lib/friendly-error';
 import { leagueContext, type PersonaName } from '@/test/personas';
 
 const mockBack = jest.fn();
@@ -56,6 +57,7 @@ const LIVE: GameState = {
   in_hole: null,
   pa_open: true,
   pitch_number_in_pa: 2,
+  version: 5,
 };
 
 type Callbacks = {
@@ -99,7 +101,8 @@ function setup(
 }
 
 const callbacks = () => mutate.mock.calls[0][1] as Callbacks;
-const sentArgs = () => mutate.mock.calls[0][0];
+const sentArgs = () => mutate.mock.calls[0][0].play;
+const sentVersion = () => mutate.mock.calls[0][0].expectedVersion;
 
 type Utils = Awaited<ReturnType<typeof render>>;
 const tapField = (utils: Utils, x: number, y: number) =>
@@ -461,16 +464,111 @@ describe('InPlayScreen', () => {
 
     await act(async () => {
       const cb = callbacks();
-      cb.onError(new Error('Could not record the at-bat. boom'));
+      cb.onError(new FriendlyError('Pitch limit reached. Make a pitching change before the next batter.'));
       cb.onSettled();
     });
 
     expect(
-      utils.getByText('Could not record the at-bat. boom Check the count before trying again.')
+      utils.getByText('Pitch limit reached. Make a pitching change before the next batter.')
     ).toBeTruthy();
     await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
     expect(mutate).toHaveBeenCalledTimes(2);
     expect(mockDismissTo).not.toHaveBeenCalled();
+  });
+
+  it('sends the version the draft began from', async () => {
+    setup();
+    const utils = await render(<InPlayScreen />);
+    await tapField(utils, 100, 100);
+    await fireEvent.press(utils.getByLabelText('Single'));
+    await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+
+    expect(sentVersion()).toBe(5);
+  });
+
+  it('never shows raw server text for an unmapped failure', async () => {
+    setup();
+    const utils = await render(<InPlayScreen />);
+    await tapField(utils, 100, 100);
+    await fireEvent.press(utils.getByLabelText('Single'));
+    await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+    await act(async () => {
+      callbacks().onError(new Error('FetchError: boom'));
+      callbacks().onSettled();
+    });
+
+    expect(utils.queryByText(/boom/)).toBeNull();
+    expect(
+      utils.getByText("Couldn't reach the server. Check the count before trying again.")
+    ).toBeTruthy();
+  });
+
+  describe('after a failed write', () => {
+    async function failedSend() {
+      setup();
+      const utils = await render(<InPlayScreen />);
+      await tapField(utils, FIELD_VIEW.width * 0.25, FIELD_VIEW.height * 0.5);
+      await fireEvent.press(utils.getByLabelText('Single'));
+      await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+      await act(async () => {
+        callbacks().onError(new Error('FetchError: Network request failed'));
+        callbacks().onSettled();
+      });
+      return utils;
+    }
+
+    it('keeps the draft after a failed write that did not commit', async () => {
+      const utils = await failedSend();
+      // The refetch brought back the same version: nothing was recorded.
+      await utils.rerender(<InPlayScreen />);
+
+      expect(isSelected(utils.getByLabelText('Single'))).toBe(true);
+      expect(utils.queryByText(/changed while it was being sent/)).toBeNull();
+      await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+      expect(mutate).toHaveBeenCalledTimes(2);
+      expect(mutate.mock.calls[1][0].expectedVersion).toBe(5);
+    });
+
+    it('committed write is explained, not re-sent', async () => {
+      const utils = await failedSend();
+      // The refetch shows a newer version: the at-bat may already be recorded.
+      mocked.state.mockReturnValue({
+        isPending: false,
+        isError: false,
+        data: { ...LIVE, version: 6, balls: 0, strikes: 0, pa_open: false, pitch_number_in_pa: 0 },
+      });
+      await utils.rerender(<InPlayScreen />);
+
+      expect(
+        utils.getByText('This at-bat changed while it was being sent. It may already be recorded.')
+      ).toBeTruthy();
+      expect(utils.queryByLabelText('Confirm at-bat')).toBeNull();
+      expect(mutate).toHaveBeenCalledTimes(1);
+
+      await fireEvent.press(utils.getByLabelText('Back to game'));
+      expect(mockDismissTo).toHaveBeenCalledWith('/game/g1');
+      expect(mutate).toHaveBeenCalledTimes(1);
+    });
+
+    it('Start over gives a fresh draft that begins from the newer version', async () => {
+      const utils = await failedSend();
+      mocked.state.mockReturnValue({
+        isPending: false,
+        isError: false,
+        data: { ...LIVE, version: 6 },
+      });
+      await utils.rerender(<InPlayScreen />);
+
+      await fireEvent.press(utils.getByLabelText('Start over'));
+
+      expect(utils.getByLabelText('Confirm at-bat')).toBeTruthy();
+      expect(isSelected(utils.getByLabelText('Single'))).toBe(false);
+      await tapField(utils, 100, 100);
+      await fireEvent.press(utils.getByLabelText('Double'));
+      await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+      expect(mutate).toHaveBeenCalledTimes(2);
+      expect(mutate.mock.calls[1][0].expectedVersion).toBe(6);
+    });
   });
 
   it('explains a game that is not in progress and offers a way back', async () => {

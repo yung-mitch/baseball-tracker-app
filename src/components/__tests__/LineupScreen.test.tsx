@@ -127,7 +127,13 @@ describe('LineupScreen', () => {
     await fireEvent.press(ui.getByLabelText('Save lineup'));
 
     expect(mutate).toHaveBeenCalledTimes(1);
-    const [slots, options] = mutate.mock.calls[0] as [LineupSlot[], { onSuccess: () => void }];
+    const [vars, options] = mutate.mock.calls[0] as [
+      { slots: LineupSlot[]; expectedSlots: LineupSlot[] },
+      { onSuccess: () => void },
+    ];
+    const { slots } = vars;
+    // The save names the lineup the edit began from, so a change made elsewhere is refused.
+    expect(vars.expectedSlots).toEqual(SAVED);
     expect(slots[0]).toEqual({ batting_order: 1, player_id: 'a-10', fielding_position: 'P' });
     expect(slots).toHaveLength(9);
     options.onSuccess();
@@ -151,7 +157,7 @@ describe('LineupScreen', () => {
     const [options, onConfirm] = (confirmDestructive as jest.Mock).mock.calls[0];
     expect(options).toMatchObject({ title: 'Clear this lineup?', confirmLabel: 'Clear lineup' });
     await act(async () => onConfirm());
-    expect(mutate).toHaveBeenCalledWith([], expect.anything());
+    expect(mutate).toHaveBeenCalledWith({ slots: [], expectedSlots: SAVED }, expect.anything());
   });
 
   it('shows a refused save as plain text', async () => {
@@ -163,6 +169,15 @@ describe('LineupScreen', () => {
       ui.getByText('Lineups can be changed only while the game is scheduled. This game has started or been moved.')
     ).toBeTruthy();
     expect(ui.queryByText(/only while the game is scheduled$/)).toBeNull();
+  });
+
+  it('explains a lineup that was changed by someone else (40001)', async () => {
+    setup('awayTeamAdmin', {
+      save: { isError: true, error: { code: '40001', message: 'lineup changed' } },
+    });
+    const ui = await render(<LineupScreen />);
+    expect(ui.getByText('Someone else changed this lineup. Reload it and redo your changes.')).toBeTruthy();
+    expect(ui.queryByText(/lineup changed/)).toBeNull();
   });
 
   // The away lineup: its own staff and league staff edit it; the scorer (home) team's staff and a
@@ -211,7 +226,7 @@ describe('LineupScreen', () => {
     const [options, onConfirm] = (confirmDestructive as jest.Mock).mock.calls[0];
     expect(options).toMatchObject({ title: 'Clear this lineup?', confirmLabel: 'Clear lineup' });
     await act(async () => onConfirm());
-    expect(mutate).toHaveBeenCalledWith([]);
+    expect(mutate).toHaveBeenCalledWith({ slots: [], expectedSlots: SAVED });
   });
 
   it("offers no clear on a postponed game to someone who may not edit, or with nothing saved", async () => {

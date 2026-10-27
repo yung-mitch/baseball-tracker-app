@@ -68,6 +68,7 @@ const LIVE: GameState = {
   in_hole: null,
   pa_open: true,
   pitch_number_in_pa: 6,
+  version: 9,
 };
 
 type Callbacks = {
@@ -149,7 +150,10 @@ describe('PitchScreen', () => {
 
     await fireEvent.press(getByLabelText('Foul'));
 
-    expect(pitchMutate).toHaveBeenCalledWith({ outcome: 'foul', zone: null }, expect.any(Object));
+    expect(pitchMutate).toHaveBeenCalledWith(
+      { outcome: 'foul', zone: null, expectedVersion: 9 },
+      expect.any(Object)
+    );
   });
 
   it('commits the marked location with the outcome, then clears the marker', async () => {
@@ -299,12 +303,12 @@ describe('PitchScreen', () => {
     await fireEvent.press(getByLabelText('Ball'));
     await act(async () => {
       const cb = callbacksOf(pitchMutate);
-      cb.onError(new Error('Could not record the pitch. boom'));
+      cb.onError(new Error('FetchError: boom'));
       cb.onSettled();
     });
 
     expect(
-      getByText('Could not record the pitch. boom Check the count before trying again.')
+      getByText("Couldn't reach the server. Check the count before trying again.")
     ).toBeTruthy();
     await fireEvent.press(getByLabelText('Ball'));
     expect(pitchMutate).toHaveBeenCalledTimes(2);
@@ -382,7 +386,7 @@ describe('PitchScreen', () => {
     await fireEvent.press(getByLabelText(ZONE_LABEL), tap(130, 115));
     await fireEvent.press(getByLabelText('Intentional walk'));
     expect(freeBaseMutate).toHaveBeenLastCalledWith(
-      { kind: 'intentional_walk', zone: null },
+      { kind: 'intentional_walk', zone: null, expectedVersion: 9 },
       expect.any(Object)
     );
     await act(async () => {
@@ -391,7 +395,7 @@ describe('PitchScreen', () => {
 
     await fireEvent.press(getByLabelText('Hit by pitch'));
     expect(freeBaseMutate).toHaveBeenLastCalledWith(
-      { kind: 'hbp', zone: { zone_x: 0.5, zone_y: 0.5 } },
+      { kind: 'hbp', zone: { zone_x: 0.5, zone_y: 0.5 }, expectedVersion: 9 },
       expect.any(Object)
     );
   });
@@ -403,6 +407,7 @@ describe('PitchScreen', () => {
     await fireEvent.press(getByLabelText('Undo'));
 
     expect(undoMutate).toHaveBeenCalledTimes(1);
+    expect(undoMutate).toHaveBeenCalledWith({ expectedVersion: 9 }, expect.any(Object));
   });
 
   it('explains a game that is not in progress and offers a way back', async () => {

@@ -19,11 +19,13 @@ import { useTheme } from '@/hooks/use-theme';
 import {
   useCurrentPitcher,
   useGameRoster,
+  useGameState,
   useGameTeams,
   useLineup,
   useSubstitute,
 } from '@/lib/game-api';
 import { lineupCandidates } from '@/lib/lineup-candidates';
+import { scoringErrorText } from '@/lib/scoring-errors';
 import { POSITIONS, usePlayers, type RosterPlayer } from '@/lib/roster-api';
 import {
   canSubmitSubstitution,
@@ -126,12 +128,13 @@ function SubstitutionsContent() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const teams = useGameTeams(id);
   const roster = useGameRoster(id);
+  const state = useGameState(id);
 
   let body;
-  if (teams.isPending || roster.isPending) {
+  if (teams.isPending || roster.isPending || state.isPending) {
     body = <LoadingState />;
-  } else if (teams.isError || roster.isError || !teams.data || !roster.data) {
-    const failed = [teams, roster].filter((q) => q.isError);
+  } else if (teams.isError || roster.isError || state.isError || !teams.data || !roster.data || !state.data) {
+    const failed = [teams, roster, state].filter((q) => q.isError);
     body = (
       <ListError
         message={failed.find((q) => q.error)?.error?.message ?? 'Could not load the game.'}
@@ -139,7 +142,7 @@ function SubstitutionsContent() {
       />
     );
   } else {
-    body = <SubstitutionForm gameId={id} teams={teams.data} roster={roster.data} />;
+    body = <SubstitutionForm gameId={id} teams={teams.data} roster={roster.data} version={state.data.version} />;
   }
   return <ThemedView style={styles.flex}>{body}</ThemedView>;
 }
@@ -157,7 +160,20 @@ export default function SubstitutionsScreen() {
 type Teams = NonNullable<ReturnType<typeof useGameTeams>['data']>;
 type Roster = NonNullable<ReturnType<typeof useGameRoster>['data']>;
 
-function SubstitutionForm({ gameId, teams, roster }: { gameId: string; teams: Teams; roster: Roster }) {
+function SubstitutionForm({
+  gameId,
+  teams,
+  roster,
+  version,
+}: {
+  gameId: string;
+  teams: Teams;
+  roster: Roster;
+  /** The game version on screen when the form opened; sent with the write. */
+  version: number;
+}) {
+  // Fixed at the first render: later changes to the game must not slip through a stale form.
+  const [openedAt] = useState(version);
   const substitution = useSubstitute(gameId);
   const [teamId, setTeamId] = useState<string | null>(null);
 
@@ -192,6 +208,7 @@ function SubstitutionForm({ gameId, teams, roster }: { gameId: string; teams: Te
           seasonId={teams.seasonId}
           roster={roster}
           substitution={substitution}
+          expectedVersion={openedAt}
         />
       ) : null}
     </FormScreen>
@@ -204,6 +221,7 @@ function TeamSubstitution({
   seasonId,
   roster,
   substitution,
+  expectedVersion,
 }: {
   gameId: string;
   teamId: string;
@@ -211,6 +229,7 @@ function TeamSubstitution({
   seasonId: string;
   roster: Roster;
   substitution: ReturnType<typeof useSubstitute>;
+  expectedVersion: number;
 }) {
   const router = useRouter();
   const submitting = useRef(false);
@@ -273,7 +292,10 @@ function TeamSubstitution({
     if (submitting.current || !canSubmit || !outgoing || !incoming || !subType) return;
     submitting.current = true;
     substitution.mutate(
-      { teamId, playerOut: outgoing, playerIn: incoming, subType, newPosition: position },
+      {
+        sub: { teamId, playerOut: outgoing, playerIn: incoming, subType, newPosition: position },
+        expectedVersion,
+      },
       {
         onSuccess: () => {
           if (router.canGoBack()) router.back();
@@ -376,7 +398,7 @@ function TeamSubstitution({
         onChange={setPosition}
       />
 
-      {substitution.isError ? <ErrorText>{substitution.error.message}</ErrorText> : null}
+      {substitution.isError ? <ErrorText>{scoringErrorText(substitution.error)}</ErrorText> : null}
       <PrimaryButton
         label="Make substitution"
         disabled={!canSubmit}

@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-26 against 1de4b9a
+Last verified: 2026-10-26 against ecb12a3
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -528,7 +528,9 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 - Each game has a `state_version` (`games.state_version`, `20261026000200`). Trigger `game_events_bump_version` adds one for every event written and every change of an event's `undone_at`. Nothing else may change it: `games_update_guard` refuses any other write of it, league staff included (`42501`).
 - Every scoring RPC except `start_game` takes `p_expected_version` and, right after locking the game row, refuses a version that is not the current one with `40001` ("game changed: expected version X, now Y"), before it writes anything. `get_game_state`, and so every scoring RPC's result, returns `version`. Null skips the check.
 - `save_lineup` takes `p_expected_slots`, the lineup the editor started from, and refuses with `40001` ("lineup changed") when the team's stored slots are a different set of `{batting_order, player_id, fielding_position}`.
-- The app sends the version its input began from (Phase 4 Task 6): the version on screen when the scorer started the tap or the in-play draft, not one fetched just before sending.
+- The app sends the version its input began from (Phase 4 Task 6): the version on screen when the scorer started the tap or the in-play draft, not one fetched just before sending. The pitch, undo and End game taps send the version of the state on screen; the substitution form the version it opened at; the in-play form the version it mounted at (`draftVersion`).
+- The in-play screen never re-sends a draft whose at-bat may have been recorded. After a failed send, an unchanged refetched version keeps the draft for another try; a changed one replaces the form with an explanation and "Back to game" / "Start over". Substitutions and End game now share the other writes' 15 s timeout and settle only after the state is refetched.
+- Scoring screens show no raw server text: `scoringErrorMessage` maps `40001`, the two pinned `55000` phrases (pitch limit, rest), other `55000`, `22023` and `P0002`/`42501` by code, and anything else gets one fallback line.
 
 **Why:**
 - Two devices scoring one game (a manager and a team admin, or a scorer and league staff) could each send a pitch or an Undo based on the same screen; both were applied, so a second Undo took back a play nobody meant to undo. The row lock only serialises them, it does not tell the second that the game moved.
@@ -538,6 +540,7 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 
 **Trade-off:**
 - A client that sends no version gets the old last-write-wins behaviour; the protection is only as good as the app's use of it.
+- A substitution form keeps the version it opened at, so after a `40001` the scorer leaves and reopens it (it shows the latest then) rather than retrying the same form.
 - Any event moves the version, so a write from a device that has not refreshed is refused even when it would not have conflicted (for example a substitution on the fielding team while the other device records a pitch). The scorer reloads and taps again.
 - `games.updated_at` now changes on every event too (the bump is an update of the row).
 - `save_lineup` takes a transaction advisory lock per (game, team), so concurrent saves of one lineup queue instead of racing.

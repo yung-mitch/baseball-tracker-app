@@ -1,0 +1,55 @@
+import { FriendlyError } from '@/lib/friendly-error';
+import {
+  CHECK_COUNT_HINT,
+  ScoringTimeoutError,
+  STALE_STATE_MESSAGE,
+  scoringErrorMessage,
+  scoringErrorText,
+} from '@/lib/scoring-errors';
+
+const FALLBACK = `Couldn't reach the server. ${CHECK_COUNT_HINT}`;
+
+describe('scoringErrorMessage', () => {
+  it('shows a FriendlyError and a timeout as they are', () => {
+    expect(scoringErrorMessage(new FriendlyError('Plain words.'))).toBe('Plain words.');
+    expect(scoringErrorMessage(new ScoringTimeoutError())).toBe(`That took too long. ${CHECK_COUNT_HINT}`);
+  });
+
+  it('explains a stale write (40001)', () => {
+    expect(scoringErrorMessage({ code: '40001', message: 'game state changed' })).toBe(STALE_STATE_MESSAGE);
+    expect(STALE_STATE_MESSAGE).toBe(
+      'This game changed on another device, or your last tap already went through. The screen now shows the latest; check it before trying again.'
+    );
+  });
+
+  it('tells the 55000 refusals apart by their pinned phrases', () => {
+    expect(scoringErrorMessage({ code: '55000', message: 'pitcher x: pitch limit reached (95)' })).toBe(
+      'Pitch limit reached. Make a pitching change before the next batter.'
+    );
+    expect(scoringErrorMessage({ code: '55000', message: 'pitcher x must rest 2 more days' })).toBe(
+      'That pitcher must rest today. Only league staff can override.'
+    );
+    expect(scoringErrorMessage({ code: '55000', message: 'game g is final and is not being scored' })).toBe(
+      "This game isn't being scored right now."
+    );
+  });
+
+  it('explains an impossible play (22023) and a refusal of permission', () => {
+    expect(scoringErrorMessage({ code: '22023', message: 'runner r is not on base 2' })).toBe(
+      "That play isn't possible from the current situation. Check the runners and try again."
+    );
+    expect(scoringErrorMessage({ code: 'P0002', message: 'game not found' })).toBe("You can't score this game.");
+    expect(scoringErrorMessage({ code: '42501', message: 'not allowed' })).toBe("You can't score this game.");
+  });
+
+  it('gives anything else the fallback and never the raw text', () => {
+    for (const error of [new Error('boom'), { code: 'XX000', message: 'boom' }, 'boom', null, undefined, 42]) {
+      expect(scoringErrorMessage(error)).toBe(FALLBACK);
+    }
+  });
+
+  it('scoringErrorText is the same mapper', () => {
+    expect(scoringErrorText({ code: '40001', message: 'x' })).toBe(STALE_STATE_MESSAGE);
+    expect(scoringErrorText(new Error('boom'))).toBe(FALLBACK);
+  });
+});

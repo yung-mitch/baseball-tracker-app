@@ -26,6 +26,7 @@ const FRESH: Record<string, unknown> = {
   in_hole: { player_id: 'a0000000-0000-0000-0000-000000000003', batting_order: 3 },
   pa_open: false,
   pitch_number_in_pa: 0,
+  version: 12,
 };
 
 // get_game_state for a game that is created but not started: no half inning exists,
@@ -65,6 +66,14 @@ describe('parseGameState', () => {
     expect(scheduled.status).toBe('scheduled');
     expect(scheduled.inning).toBeNull();
     expect(scheduled.half).toBeNull();
+  });
+
+  it('reads the version, and refuses a state without one or with a bad one', () => {
+    expect(parseGameState(FRESH).version).toBe(12);
+    const { version: _version, ...withoutVersion } = FRESH;
+    expect(() => parseGameState(withoutVersion)).toThrow('missing "version"');
+    expect(() => parseGameState({ ...FRESH, version: -1 })).toThrow('"version"');
+    expect(() => parseGameState({ ...FRESH, version: '12' })).toThrow('"version"');
   });
 
   it.each(['status', 'outs', 'score', 'linescore', 'runners', 'pa_open', 'batter', 'inning'])(

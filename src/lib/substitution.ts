@@ -1,4 +1,6 @@
+import { FriendlyError } from '@/lib/friendly-error';
 import type { RosterPlayer } from '@/lib/roster-api';
+import { ScoringTimeoutError, scoringErrorMessage } from '@/lib/scoring-errors';
 
 export const SUB_TYPES = [
   { value: 'pinch_hit', label: 'Pinch hitter' },
@@ -89,17 +91,17 @@ const SUB_ERRORS: readonly { match: RegExp; text: string }[] = [
 ];
 
 /**
- * Plain-language text for a failed `substitute` call. Known rule violations (22023) and a
- * game that is not in progress (55000) are rewritten; anything else shows the server's
- * own message.
+ * Plain-language text for a failed `substitute` call. Known rule violations are rewritten by
+ * their message, the scoring refusals (stale game, pitch limit, rest, permissions) by their code
+ * through `scoringErrorMessage`; a roster or re-entry problem (22023) that is not listed gets a
+ * general line. Raw server text is never shown.
  */
 export function substitutionErrorMessage(error: unknown): string {
+  if (error instanceof FriendlyError || error instanceof ScoringTimeoutError) return error.message;
   const raw =
-    error instanceof Error
-      ? error.message
-      : typeof error === 'object' && error !== null && 'message' in error
-        ? String((error as { message: unknown }).message)
-        : 'Unknown error.';
+    typeof error === 'object' && error !== null && 'message' in error
+      ? String((error as { message: unknown }).message)
+      : '';
   for (const { match, text } of SUB_ERRORS) {
     if (match.test(raw)) return text;
   }
@@ -107,6 +109,7 @@ export function substitutionErrorMessage(error: unknown): string {
     typeof error === 'object' && error !== null && 'code' in error
       ? String((error as { code: unknown }).code)
       : '';
-  if (code === '55000') return NOT_IN_PROGRESS;
-  return `Could not make the substitution. ${raw}`;
+  if (code === '55000' && !/pitch limit reached|must rest/i.test(raw)) return NOT_IN_PROGRESS;
+  if (code === '22023') return "That substitution isn't allowed. Check the lineup and try again.";
+  return scoringErrorMessage(error);
 }

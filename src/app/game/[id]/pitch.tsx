@@ -193,12 +193,15 @@ function PitchEntry({
   }
 
   const onOutcome = (outcome: PitchOutcome) =>
-    submit({ pitch: outcome }, (cb) => recordPitch.mutate({ outcome, zone }, cb));
+    submit({ pitch: outcome }, (cb) => recordPitch.mutate({ outcome, zone, expectedVersion: state.version }, cb));
   const onFreeBase = (kind: FreeBaseKind) =>
     submit({ freeBase: kind }, (cb) =>
-      recordFreeBase.mutate({ kind, zone: kind === 'hbp' ? zone : null }, cb)
+      recordFreeBase.mutate(
+        { kind, zone: kind === 'hbp' ? zone : null, expectedVersion: state.version },
+        cb
+      )
     );
-  const onUndo = () => submit(null, (cb) => undoLast.mutate(undefined, cb));
+  const onUndo = () => submit(null, (cb) => undoLast.mutate({ expectedVersion: state.version }, cb));
 
   const onInPlay = () => {
     if (busy.current || locked) return;
