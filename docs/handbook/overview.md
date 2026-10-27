@@ -233,7 +233,7 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 - `docs/superpowers/specs/2026-10-16-frontend-scoring-core-design.md` (scoring core)
 - `docs/HANDOFF.md` (what is done and what is next)
 - `src/lib/game-state.ts`, `src/lib/advances.ts`, `src/lib/substitution.ts`, `src/lib/lineup.ts`, `src/lib/format.ts`, `src/lib/permissions.ts`, `src/lib/memberships.ts`, `src/lib/invites.ts`
-- `src/app/game/[id]/pitch.tsx`, `src/app/game/[id]/in-play.tsx`, `src/app/(tabs)/stats.tsx`
+- `src/app/game/[id]/pitch.tsx`, `src/app/game/[id]/in-play.tsx`, `src/app/(tabs)/stats/index.tsx`
 - `src/lib/schedule.ts`, `src/app/(tabs)/games/index.tsx`, `src/components/ScheduleGameScreen.tsx`, `src/components/GameScheduleActions.tsx` (the schedule and game statuses)
 - `supabase/migrations/20260918000100_identity_rules_org.sql` (rulesets)
 - `supabase/migrations/20260918000300_event_spine.sql`, `supabase/migrations/20260918000400_play_resolution.sql`, `supabase/migrations/20260918000500_stats_views.sql`
