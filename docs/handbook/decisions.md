@@ -795,6 +795,18 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 - Each hook instance uses its own channel topic (`game:<id>:<instance>`), because realtime-js returns the existing channel for a repeated topic; the overview and the box score of one game therefore hold two channels.
 - A dropped connection misses events; pull-to-refresh and the foreground refetch are the fallback.
 
+### D-65 · Home is the first tab
+*2026-10-27 · Active.*
+**Decision:** The tabs are Home, Games, Rosters, Stats and Settings, and the app opens on Home (`src/app/index.tsx` redirects to `/home`). Home lists the current season's games for the league's local days: "Live now", "Today", "Coming up" (the next 7 days, at most 10) and "Recent results" (the last 7 days, newest first, at most 10, with scores; a forfeit shows W or L instead). It is built by `groupHomeGames` (`src/lib/home.ts`) from `useGames` and `useGameTotals` (`v_game_totals`). Native tabs open on their first trigger, so Home is declared first. League staff also get a "Schedule a game" shortcut.
+
+**Why:**
+- Viewers are the largest group and come to see what is on and how games ended; the Games list, built for the schedule, answers that less quickly.
+
+**Trade-off:**
+- Scorers take one tap more to reach the Games list.
+- Home does not subscribe to Realtime; it refreshes on pull-down and when reopened, so a live score there can lag behind the game's own view.
+- When the device cannot use the league's time zone, Home drops the day windows and shows the next scheduled games and latest results under the same banner as the Games list.
+
 ### D-66 · Play-by-play fielding text drops a repeated position
 *2026-10-27 · Active.*
 **Decision:** `v_play_by_play.fielding` (`20261027000400`) is built from the play's `fielding_credits` in `sequence` order: a putout or assist is the position's scorebook number, an error is `E<number>`, joined with `-`. A putout or assist at the same position as the credit just before it is left out, so a 6-4-3 double play, stored as SS assist, 2B putout, 2B assist, 1B putout, reads `6-4-3`, not `6-4-4-3`. The server builds the text; the app shows it as is.

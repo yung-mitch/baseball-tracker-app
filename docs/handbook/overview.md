@@ -189,6 +189,8 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Sac fly (sacrifice fly, SF).** A fly ball or line drive caught for an out, with fewer than two out, on which a runner tags up and scores. It is not an at-bat. The server decides it (D-49): a flyout or lineout of batted ball type fly or line, the batter the only out, a runner scoring, is stored as `sac_fly` whatever the app sent, and a `sac_fly` that is not one is refused.
 
+**Home.** The first tab, which the app opens on. It shows the league's games around today in the league's time zone: "Live now", "Today", "Coming up" (the next 7 days), and "Recent results" (the last 7 days, with scores; a forfeit shows W or L). Anyone in the league sees it; league staff also get a "Schedule a game" shortcut (D-65).
+
 **Schedule.** A league's games over its seasons, each with a date and time (shown in the league's time zone, whatever the device's) and an optional venue. The Games tab lists games in progress or suspended first, under "Live now", then the rest by date, opens at today's games, and has a team filter. League staff schedule a game with "+" then "Schedule a game" (two teams, the scoring team, the season, date, time and venue), and edit, postpone, cancel, forfeit, restore, reschedule or reopen it from its page. A game with no time is listed under "Unscheduled".
 
 **Scorer team (`scorer_team_id`).** The team whose staff may score a game, for both sides. It defaults to the home team. League staff may always score.

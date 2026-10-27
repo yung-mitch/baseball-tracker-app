@@ -13,6 +13,12 @@ export default function TabsLayout() {
       tintColor={theme.accent}
       backgroundColor={theme.background}
       indicatorColor={theme.backgroundElement}>
+      {/* Home is first, so it is the initial tab (native tabs open on the first trigger). */}
+      <NativeTabs.Trigger name="home">
+        <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="house" md="home" />
+      </NativeTabs.Trigger>
+
       <NativeTabs.Trigger name="games">
         <NativeTabs.Trigger.Label>Games</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="baseball" md="sports_baseball" />
