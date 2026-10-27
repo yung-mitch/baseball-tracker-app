@@ -780,6 +780,18 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 - A rest override is granted per game (`pitcher_rest_overrides`) and is not shown on the board: a pitcher shown as unavailable can still pitch in a game where league staff override his rest.
 - The board takes every game in the league, including in-progress ones, and is not limited to games on or before today, as scoring is for a given game.
 
+### D-66 · Play-by-play fielding text drops a repeated position
+*2026-10-27 · Active.*
+**Decision:** `v_play_by_play.fielding` (`20261027000400`) is built from the play's `fielding_credits` in `sequence` order: a putout or assist is the position's scorebook number, an error is `E<number>`, joined with `-`. A putout or assist at the same position as the credit just before it is left out, so a 6-4-3 double play, stored as SS assist, 2B putout, 2B assist, 1B putout, reads `6-4-3`, not `6-4-4-3`. The server builds the text; the app shows it as is.
+
+**Why:**
+- A fielder who takes a throw for one out and then throws for the next is one link in the chain a scorebook writes; storing his putout and assist as two credits is right for `po` and `a` but would print him twice.
+- One server-side rule keeps the live feed, the box score and any later export identical, and the app needs no copy of it.
+
+**Trade-off:**
+- Two credits in a row for one fielder always print once, even when he handled the ball twice; `po` and `a` in the stats views still count both.
+- An error is never merged: an assist then an error elsewhere reads `6-E3`, and an error next to a putout at the same position shows both.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

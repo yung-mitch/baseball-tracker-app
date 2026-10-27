@@ -235,6 +235,12 @@ There is no global state store. Server data lives in the React Query cache; sess
 - **Refetch on return to the app.** On native, an `AppState` listener tells React Query's `focusManager` when the app comes to the foreground, so stale queries (above all the memberships, which every permission comes from) refetch. The web build keeps React Query's own window-focus listener.
 - **The cache is cleared** on sign-out, when the session ends any other way, and when a different user signs in without a sign-out in between. Nothing cached for one user is shown to the next.
 
+### Live updates
+
+Supabase Realtime streams database changes to subscribed clients. Since `20261027000400`, `public.game_events` is in the `supabase_realtime` publication, so every scoring write (each one appends at least one event) and every undo (which sets `undone_at`) reaches a client subscribed to that game's events (filter `game_id=eq.<id>`). Only `game_events` is published: a change notice only says "this game moved on", and a client is expected to refetch the per-game keys (`['game-state', gameId]`, `['play-by-play', gameId]`, the box score) rather than rebuild state from the change itself. The database side is in place; the app's subscription comes with the live game view later in Phase 5. The feed it shows comes from the `v_play_by_play` view, one row per live play, substitution, inning end and game start or end with the running score.
+
+**Who receives what.** Realtime checks each subscriber's row-level security before delivering a change: `game_events_select` lets only members of the game's league read its events, so a member of another league (or a signed-out client) receives nothing, exactly as a `select` would return nothing. Nothing about the publication widens access.
+
 ### The active league
 
 - `LeagueProvider` loads the user's leagues and roles with the `my_memberships` RPC (only while signed in).
