@@ -8,7 +8,11 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: 'g1' }),
 }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
-jest.mock('@/lib/game-api', () => ({ useBoxScore: jest.fn() }));
+jest.mock('@/lib/game-api', () => ({
+  useBoxScore: jest.fn(),
+  useGameState: () => ({ data: { status: 'final' } }),
+}));
+jest.mock('@/hooks/use-live-game', () => ({ useLiveGame: jest.fn() }));
 
 const mockedBox = useBoxScore as jest.Mock;
 

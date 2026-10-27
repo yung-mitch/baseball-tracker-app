@@ -127,6 +127,8 @@ The database column is what actually protects the data. The app column shows whi
 | Edit own profile name | `profiles_update_self` (own row), UPDATE granted on `display_name` only, `profiles_display_name_guard`; `update_my_profile` | Settings profile section; no predicate |
 | Make someone a super admin | No client privilege on `profiles.is_super_admin` | None (SQL or service role only) |
 
+A viewer (or any member) can open a live game: the overview shows the scoreboard, situation, pitcher, batter and a play-by-play feed that updates over Realtime, with a link to the box score and no scoring controls. Nothing here is a new right: `v_play_by_play` and the Realtime events are limited by the same RLS as the game's events (league members only, D-64), so a member of another league receives nothing.
+
 `isViewerOnly` in `src/lib/permissions.ts` (a league or team viewer with no other role) is used by the Games tab: the header shows the "View only" badge in place of "+" (`src/app/(tabs)/games/index.tsx`).
 
 ## Invites

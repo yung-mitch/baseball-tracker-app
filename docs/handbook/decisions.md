@@ -780,6 +780,19 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 - A rest override is granted per game (`pitcher_rest_overrides`) and is not shown on the board: a pitcher shown as unavailable can still pitch in a game where league staff override his rest.
 - The board takes every game in the league, including in-progress ones, and is not limited to games on or before today, as scoring is for a given game.
 
+### D-64 · Live updates invalidate queries rather than patch state
+*2026-10-27 · Active.*
+**Decision:** The live game view subscribes to `game_events` over Realtime (`useLiveGame`) and, on any change for the game, invalidates the game state, box score and play-by-play queries. The change payload itself is ignored. The subscription is on only while the game is `in_progress`.
+
+**Why:**
+- One source of truth: `get_game_state` and the views already compute the situation, score and feed, with the undo and substitution rules in them. Rebuilding that from event rows in the client would be a second copy to keep right.
+- An event only has to say "this game moved on", which is also all RLS lets a viewer be told.
+
+**Trade-off:**
+- Every event costs a refetch of three queries on every watching device, which adds up on a busy game.
+- The scorer's own write is invalidated by the write and again by its event.
+- A dropped connection misses events; pull-to-refresh and the foreground refetch are the fallback.
+
 ### D-66 · Play-by-play fielding text drops a repeated position
 *2026-10-27 · Active.*
 **Decision:** `v_play_by_play.fielding` (`20261027000400`) is built from the play's `fielding_credits` in `sequence` order: a putout or assist is the position's scorebook number, an error is `E<number>`, joined with `-`. A putout or assist at the same position as the credit just before it is left out, so a 6-4-3 double play, stored as SS assist, 2B putout, 2B assist, 1B putout, reads `6-4-3`, not `6-4-4-3`. The server builds the text; the app shows it as is.

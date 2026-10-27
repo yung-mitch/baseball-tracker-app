@@ -1,6 +1,6 @@
 import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useEffect, useRef } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { BattingOrderList } from '@/components/BattingOrderList';
 import { CountBadge } from '@/components/CountBadge';
@@ -9,6 +9,7 @@ import { EndGameBanner, END_GAME_BLOCKED, useEndGameFlow } from '@/components/En
 import { GameScheduleActions } from '@/components/GameScheduleActions';
 import { ScheduledGameLineups } from '@/components/ScheduledGameLineups';
 import { Scoreboard } from '@/components/Scoreboard';
+import { PlayByPlay } from '@/components/PlayByPlay';
 import { OTHER_LEAGUE_BODY, OTHER_LEAGUE_TITLE, ViewOnlyBadge } from '@/components/role-ui';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -21,9 +22,11 @@ import {
   StaleDataBanner,
 } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { useLiveGame } from '@/hooks/use-live-game';
 import { useTheme } from '@/hooks/use-theme';
 import {
   useGameState,
+  usePlayByPlay,
   useGameTeams,
   usePlayerMap,
   useRestOverrides,
@@ -113,6 +116,15 @@ function Overview({
     <GameScheduleActions gameId={gameId} game={teams} canManage={canManageLeague && !otherLeague} />
   );
   const live = state.status === 'in_progress';
+  // Live games update by Realtime; pull-to-refresh below stays as the fallback (D-64).
+  useLiveGame(gameId, live);
+  const feed = usePlayByPlay(gameId);
+  const gameQuery = useGameState(gameId);
+  const refreshing = gameQuery.isRefetching || feed.isRefetching;
+  const onRefresh = () => {
+    void gameQuery.refetch();
+    void feed.refetch();
+  };
 
   // The end-of-game question is asked once, when the suggestion appears (mercy or regulation
   // complete), mid at-bat included: a runner event can bring in the winning run with the batter
@@ -173,6 +185,7 @@ function Overview({
   return (
     <ScrollView
       contentInsetAdjustmentBehavior="automatic"
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       contentContainerStyle={styles.content}>
       {!canScore ? <ViewOnlyBadge /> : null}
       {otherLeague ? (
@@ -241,6 +254,12 @@ function Overview({
             <Diamond runners={state.runners} />
           </View>
 
+          {state.pitcher ? (
+            <ThemedText type="small" themeColor="textSecondary">
+              {`Pitching: ${players.get(state.pitcher.player_id)?.name ?? 'Unknown player'} (${state.pitcher.pitches} pitches)`}
+            </ThemedText>
+          ) : null}
+
           <View style={styles.section}>
             <ThemedText type="smallBold" themeColor="textSecondary">
               {battingName} batting
@@ -263,6 +282,8 @@ function Overview({
           <SecondaryButton label="Substitutions" onPress={() => open('substitutions')} />
         ) : null}
       </View>
+
+      <PlayByPlay gameId={gameId} players={players} />
 
       {/* A postponed game's lineups can still be cleared, so its teams can change. */}
       {state.status === 'postponed' ? <ScheduledGameLineups gameId={gameId} game={teams} /> : null}

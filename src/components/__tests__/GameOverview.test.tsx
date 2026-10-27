@@ -7,8 +7,10 @@ import {
   useGameState,
   useGameTeams,
   usePlayerMap,
+  usePlayByPlay,
   useRestOverrides,
 } from '@/lib/game-api';
+import { useLiveGame } from '@/hooks/use-live-game';
 import type { GameState } from '@/lib/game-state';
 import { OTHER_LEAGUE_TITLE } from '@/components/role-ui';
 import { useLeagueDetails } from '@/lib/league-api';
@@ -35,11 +37,13 @@ jest.mock('@/lib/game-api', () => ({
   usePlayerMap: jest.fn(),
   useEndGame: jest.fn(),
   useRestOverrides: jest.fn(),
+  usePlayByPlay: jest.fn(),
   useGamePitcherRest: () => ({ isPending: false, isError: false, data: new Map() }),
   // A scheduled game's lineups (ScheduledGameScreen.test.tsx covers them): none saved here.
   useLineupSlots: () => ({ isPending: false, isError: false, data: {} }),
   useStartScheduledGame: () => ({ mutate: jest.fn(), isPending: false, isError: false, error: null }),
 }));
+jest.mock('@/hooks/use-live-game', () => ({ useLiveGame: jest.fn() }));
 jest.mock('@/lib/roster-api', () => ({
   ...jest.requireActual('@/lib/roster-api'),
   usePlayers: () => ({ isPending: false, isError: false, data: [] }),
@@ -89,6 +93,18 @@ const LIVE: GameState = {
   end_reason: null,
 };
 
+const pbp = (seq: number, over: Record<string, unknown>) => ({
+  game_id: 'g1', seq, event_id: 'e' + seq, event_type: 'pa_end', inning_number: 1, half: 'top',
+  batting_team_id: 'away', batter_id: 'h-4', pitcher_id: null, result: 'single', outs_recorded: 0,
+  runs_scored: 0, fielding: null, player_in_id: null, player_out_id: null, new_position: null,
+  score_home: 0, score_away: 0, ...over,
+});
+const FEED = [
+  pbp(3, { inning_number: 1, half: 'bottom', result: 'groundout', fielding: '6-3', outs_recorded: 1 }),
+  pbp(2, { event_type: 'inning_end', result: null }),
+  pbp(1, { result: 'home_run', runs_scored: 1 }),
+];
+
 const mutate = jest.fn();
 const setStatus = jest.fn();
 
@@ -128,6 +144,7 @@ function setup(
       ['h-5', { name: 'Ida Ink', jersey: null }],
     ]),
   });
+  (usePlayByPlay as jest.Mock).mockReturnValue({ isPending: false, isError: false, data: FEED, refetch: jest.fn() });
   mocked.endGame.mockReturnValue({ mutate, isPending: false, isError: false, error: null });
   mocked.overrides.mockReturnValue({ isPending: false, isError: false, data: [] });
   mocked.setStatus.mockReturnValue({ mutate: setStatus, isPending: false, isError: false, error: null });
@@ -147,6 +164,39 @@ beforeEach(() => {
 });
 
 describe('GameOverviewScreen', () => {
+  it('shows a viewer the situation, pitcher, play-by-play (newest first), box score link and no controls', async () => {
+    setup({}, 'viewer');
+    const { getByText, getByLabelText, queryByLabelText, getAllByRole } = await render(<GameOverviewScreen />);
+    expect(getByText('View only')).toBeTruthy();
+    expect(getByText('2 outs')).toBeTruthy();
+    expect(getByText('4. Hal Hitter #4')).toBeTruthy();
+    expect(getByText('Pitching: Unknown player (40 pitches)')).toBeTruthy();
+    expect(getByText('Play-by-play')).toBeTruthy();
+    expect(getByText('Hal Hitter grounded out 6-3')).toBeTruthy();
+    expect(getByText('Hal Hitter homered, 1 run scores')).toBeTruthy();
+    const headers = getAllByRole('header').map((h) => h.props.children).filter((c) => typeof c === 'string');
+    expect(headers.indexOf('Bottom 1st')).toBeLessThan(headers.indexOf('Top 1st'));
+    expect(getByLabelText('Box score')).toBeTruthy();
+    expect(queryByLabelText('Score at-bat')).toBeNull();
+    expect(queryByLabelText('End game')).toBeNull();
+    expect(useLiveGame).toHaveBeenCalledWith('g1', true);
+  });
+
+  it('shows a scorer the play-by-play and the controls', async () => {
+    setup({}, 'commissioner');
+    const { getByText, getByLabelText } = await render(<GameOverviewScreen />);
+    expect(getByText('Hal Hitter homered, 1 run scores')).toBeTruthy();
+    expect(getByLabelText('Score at-bat')).toBeTruthy();
+    expect(getByLabelText('End game')).toBeTruthy();
+  });
+
+  it('shows the play-by-play of a final game with no live subscription', async () => {
+    setup({ status: 'final', inning: null, half: null }, 'viewer');
+    const { getByText } = await render(<GameOverviewScreen />);
+    expect(getByText('Hal Hitter homered, 1 run scores')).toBeTruthy();
+    expect(useLiveGame).toHaveBeenCalledWith('g1', false);
+  });
+
   it('shows the situation, the batting team order, and navigates to scoring', async () => {
     setup({});
     const { getByText, getByLabelText } = await render(<GameOverviewScreen />);

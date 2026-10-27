@@ -13,6 +13,7 @@ import type { FieldingCredit } from '@/lib/fielding';
 import { parseGameState, type GameState, type PlayerInfo } from '@/lib/game-state';
 import { allGamesKey } from '@/lib/games-api';
 import { newId } from '@/lib/ids';
+import type { PlayByPlayRow } from '@/lib/play-by-play';
 import { useLeague } from '@/lib/league-context';
 import { FriendlyError } from '@/lib/friendly-error';
 import {
@@ -721,6 +722,23 @@ export function useBoxScore(gameId: string) {
     error: failed.find((q) => q.error)?.error ?? null,
     refetch: () => failed.forEach((q) => void q.refetch()),
   };
+}
+
+/** The play-by-play feed of a game (`v_play_by_play`); the live view invalidates it on every event. */
+export const playByPlayKey = (gameId: string) => ['play-by-play', gameId] as const;
+
+export async function fetchPlayByPlay(gameId: string): Promise<PlayByPlayRow[]> {
+  const { data, error } = await supabase
+    .from('v_play_by_play')
+    .select('*')
+    .eq('game_id', gameId)
+    .order('seq', { ascending: false });
+  if (error) throw new Error(`Could not load the play-by-play. ${messageOf(error)}`);
+  return data ?? [];
+}
+
+export function usePlayByPlay(gameId: string): UseQueryResult<PlayByPlayRow[]> {
+  return useQuery({ queryKey: playByPlayKey(gameId), queryFn: () => fetchPlayByPlay(gameId) });
 }
 
 // ---------------------------------------------------------------------------
