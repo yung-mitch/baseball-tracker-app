@@ -1546,7 +1546,11 @@ describe('scoring mutations', () => {
     );
     expect(queryClient.getQueryData(gameStateKey('g1'))).toEqual(AFTER);
     const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
-    expect(keys).toEqual(expect.arrayContaining([gameStateKey('g1'), boxScoreKey('g1')]));
+    expect(keys).toEqual(expect.arrayContaining([gameStateKey('g1'), boxScoreKey('g1'), ['game-totals']]));
+    // Play in a live game moves only the score: no standings or stats refetch per pitch.
+    expect(keys).not.toContainEqual(['standings']);
+    expect(keys).not.toContainEqual(['season-batting']);
+    expect(keys).not.toContainEqual(['pitcher-eligibility']);
   });
 
   it('ending a game refreshes game totals, standings and stats', async () => {

@@ -12,7 +12,7 @@ import type { FieldPoint } from '@/lib/coords';
 import type { FieldingCredit } from '@/lib/fielding';
 import { parseGameState, type GameState, type PlayerInfo } from '@/lib/game-state';
 import { allGamesKey } from '@/lib/games-api';
-import { invalidateGameDerived } from '@/lib/stats-api';
+import { invalidateGameDerived, invalidateGameTotals } from '@/lib/stats-api';
 import { newId } from '@/lib/ids';
 import type { PlayByPlayRow } from '@/lib/play-by-play';
 import { useLeague } from '@/lib/league-context';
@@ -585,7 +585,9 @@ export async function endGame(gameId: string, expectedVersion: number): Promise<
 function useStateMutation<TVars>(
   gameId: string,
   mutationFn: (vars: TVars) => Promise<GameState>,
-  extraKeys: readonly (readonly unknown[])[] = []
+  extraKeys: readonly (readonly unknown[])[] = [],
+  /** `totals`: a play in a game still going, which only moves the score. `all`: the game ended, so standings and stats move too. */
+  refresh: 'totals' | 'all' = 'totals'
 ) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -596,7 +598,8 @@ function useStateMutation<TVars>(
       for (const queryKey of [gameStateKey(gameId), allGamesKey, boxScoreKey(gameId), ...extraKeys]) {
         void queryClient.invalidateQueries({ queryKey });
       }
-      void invalidateGameDerived(queryClient);
+      // Season stats count only final and forfeited games, so play in a live game moves just the totals.
+      void (refresh === 'all' ? invalidateGameDerived(queryClient) : invalidateGameTotals(queryClient));
     },
     onError: () => {
       // The write may have gone through, so what hangs off it (the lineups after a substitution)
@@ -659,7 +662,9 @@ export function useUndoLast(gameId: string) {
 /** Ending the game refreshes the games list too (its status changes). */
 export function useEndGame(gameId: string) {
   return useStateMutation(gameId, (vars: { expectedVersion: number }) =>
-    endGame(gameId, vars.expectedVersion)
+    endGame(gameId, vars.expectedVersion),
+    [],
+    'all'
   );
 }
 

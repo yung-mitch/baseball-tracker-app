@@ -32,6 +32,7 @@ jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
 jest.mock('@/lib/confirm', () => ({ confirmDestructive: jest.fn(), confirmAction: jest.fn() }));
 jest.mock('@/lib/league-api', () => ({ useLeagueDetails: jest.fn() }));
 jest.mock('@/lib/schedule-api', () => ({ useSetGameStatus: jest.fn() }));
+jest.mock('@/hooks/use-live-game', () => ({ useLiveGame: jest.fn() }));
 jest.mock('@/lib/game-api', () => ({
   useGameState: jest.fn(),
   useGameTeams: jest.fn(),
@@ -41,6 +42,7 @@ jest.mock('@/lib/game-api', () => ({
   useGamePitcherRest: jest.fn(),
   useLineupSlots: jest.fn(),
   useStartScheduledGame: jest.fn(),
+  usePlayByPlay: () => ({ isPending: false, isError: false, data: [], isRefetching: false, refetch: jest.fn() }),
 }));
 jest.mock('@/lib/roster-api', () => ({
   ...jest.requireActual('@/lib/roster-api'),

@@ -545,3 +545,8 @@ export function invalidateGameDerived(queryClient: QueryClient, leagueId?: strin
     )
   );
 }
+
+/** Play in a game that is still going moves only its score: season stats count final and forfeited games. */
+export function invalidateGameTotals(queryClient: QueryClient): Promise<unknown> {
+  return queryClient.invalidateQueries({ queryKey: ['game-totals'] });
+}
