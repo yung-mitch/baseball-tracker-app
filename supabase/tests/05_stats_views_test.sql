@@ -348,7 +348,8 @@ select is(
   (select eligible_to_pitch_on from public.v_pitcher_workload
     where pitcher_id = '55555555-5555-5555-5555-555555555555'
       and game_id = '66666666-6666-6666-6666-666666666666'),
-  '2026-05-04'::date,
+  -- 3 full rest days after 05-01: eligible on the 5th (D-51).
+  '2026-05-05'::date,
   'v_pitcher_workload projects the next eligible pitching date'
 );
 
@@ -486,7 +487,8 @@ select is(
   (select game_date from public.v_pitcher_workload
     where game_id = '66666666-6666-6666-6666-666666666668'
       and pitcher_id = 'aaaaaaaa-0000-0000-0000-000000000005'),
-  (select created_at::date from public.games where id = '66666666-6666-6666-6666-666666666668'),
+  -- The league-local date (the league is in America/New_York), not the UTC one.
+  (select (created_at at time zone 'America/New_York')::date from public.games where id = '66666666-6666-6666-6666-666666666668'),
   'game_date falls back to created_at when scheduled_at is null'
 );
 
@@ -497,7 +499,7 @@ select is(
   (select eligible_to_pitch_on from public.v_pitcher_workload
     where game_id = '66666666-6666-6666-6666-666666666668'
       and pitcher_id = 'aaaaaaaa-0000-0000-0000-000000000005'),
-  (select created_at::date + 3 from public.games where id = '66666666-6666-6666-6666-666666666668'),
+  (select (created_at at time zone 'America/New_York')::date + 3 + 1 from public.games where id = '66666666-6666-6666-6666-666666666668'),
   'eligible_to_pitch_on is still computed when scheduled_at is null'
 );
 

@@ -13,6 +13,7 @@ import {
 } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { friendlyLoadError } from '@/lib/friendly-error';
 import { useNewGame } from '@/lib/new-game-store';
 import { useTeams, type Team } from '@/lib/roster-api';
 
@@ -67,6 +68,8 @@ function TeamChoice({
   );
 }
 
+const TEAMS_LOAD_ERROR = "Couldn't load the teams. Check your connection and try again.";
+
 export default function NewGameTeams() {
   const router = useRouter();
   const { homeTeamId, awayTeamId, setHomeTeamId, setAwayTeamId } = useNewGame();
@@ -76,7 +79,7 @@ export default function NewGameTeams() {
   if (isPending) {
     body = <LoadingState />;
   } else if (isError) {
-    body = <ListError message={error.message} onRetry={() => void refetch()} />;
+    body = <ListError message={friendlyLoadError(error, TEAMS_LOAD_ERROR)} onRetry={() => void refetch()} />;
   } else if (data.length < 2) {
     body = (
       <EmptyState

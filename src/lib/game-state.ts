@@ -23,6 +23,13 @@ export type LinescoreEntry = { inning: number; half: Half; runs: number };
 export type PlayerInfo = { name: string; jersey: string | null };
 export type Runners = { first: string | null; second: string | null; third: string | null };
 
+/** Why the game could be ended now: the mercy rule, or regulation play is complete. */
+export type EndReason = 'mercy' | 'regulation';
+/** The fielding team's pitcher and his pitches in this game. */
+export type PitcherLine = { player_id: string; pitches: number };
+/** One tier of the rest ladder in the game's ruleset snapshot: throw `min_pitches` or more, rest `rest_days`. */
+export type RestRule = { min_pitches: number; rest_days: number };
+
 export type GameState = {
   status: GameStatus;
   inning: number | null;
@@ -41,6 +48,18 @@ export type GameState = {
   in_hole: LineupSpot | null;
   pa_open: boolean;
   pitch_number_in_pa: number;
+  /** Bumped by every scoring write; sent back as `p_expected_version` so a stale screen is refused. */
+  version: number;
+  /** The fielding team's pitcher; null before the game starts. */
+  pitcher: PitcherLine | null;
+  /** The game's pitches-per-outing limit (from its ruleset snapshot); null when there is none. */
+  pitch_limit: number | null;
+  /** The rest ladder from the ruleset snapshot, highest pitch count first as stored; empty when there is none. */
+  rest_rules: RestRule[];
+  /** True once the pitcher is at the limit and no at-bat is open: the next pitch needs a pitching change. */
+  pitcher_change_required: boolean;
+  /** Set when the game could be ended; nothing is ended automatically. */
+  end_reason: EndReason | null;
 };
 
 const STATUSES: readonly GameStatus[] = [
@@ -53,6 +72,7 @@ const STATUSES: readonly GameStatus[] = [
   'cancelled',
 ];
 const HALVES: readonly Half[] = ['top', 'bottom'];
+const END_REASONS: readonly EndReason[] = ['mercy', 'regulation'];
 
 function fail(path: string, expected: string): never {
   throw new Error(`Invalid game state: "${path}" should be ${expected}.`);
@@ -108,6 +128,30 @@ function spot(value: unknown, path: string): LineupSpot | null {
   };
 }
 
+function pitcherLine(value: unknown): PitcherLine | null {
+  if (value === null) return null;
+  const obj = record(value, 'pitcher');
+  const playerId = field(obj, 'player_id', 'pitcher.');
+  if (typeof playerId !== 'string') fail('pitcher.player_id', 'a string');
+  return { player_id: playerId, pitches: count(field(obj, 'pitches', 'pitcher.'), 'pitcher.pitches') };
+}
+
+const isWhole = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0;
+
+/**
+ * The ladder is the snapshot's JSON, which the database does not shape-check, so an entry that is
+ * not a pair of whole numbers is dropped (as `parseRestTiers` does for the rules screen). The key
+ * itself must be an array: `get_game_state` always sends one.
+ */
+function restRules(value: unknown): RestRule[] {
+  if (!Array.isArray(value)) fail('rest_rules', 'an array');
+  return value.flatMap((tier: unknown): RestRule[] => {
+    if (!isRecord(tier)) return [];
+    const { min_pitches, rest_days } = tier;
+    return isWhole(min_pitches) && isWhole(rest_days) ? [{ min_pitches, rest_days }] : [];
+  });
+}
+
 /**
  * Validates the JSON returned by `get_game_state` and returns it typed. Throws an
  * Error naming the first missing or invalid key, so a server/client mismatch fails
@@ -155,6 +199,13 @@ export function parseGameState(json: unknown): GameState {
   const paOpen = get('pa_open');
   if (typeof paOpen !== 'boolean') fail('pa_open', 'true or false');
 
+  const limitRaw = get('pitch_limit');
+  const pitchLimit = limitRaw === null ? null : count(limitRaw, 'pitch_limit');
+  const changeRequired = get('pitcher_change_required');
+  if (typeof changeRequired !== 'boolean') fail('pitcher_change_required', 'true or false');
+  const endReasonRaw = get('end_reason');
+  const endReason = endReasonRaw === null ? null : oneOf(endReasonRaw, END_REASONS, 'end_reason');
+
   return {
     status,
     inning,
@@ -173,6 +224,12 @@ export function parseGameState(json: unknown): GameState {
     in_hole: spot(get('in_hole'), 'in_hole'),
     pa_open: paOpen,
     pitch_number_in_pa: count(get('pitch_number_in_pa'), 'pitch_number_in_pa'),
+    version: count(get('version'), 'version'),
+    pitcher: pitcherLine(get('pitcher')),
+    pitch_limit: pitchLimit,
+    rest_rules: restRules(get('rest_rules')),
+    pitcher_change_required: changeRequired,
+    end_reason: endReason,
   };
 }
 

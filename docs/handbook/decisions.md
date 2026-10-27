@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-26 against d145c51
+Last verified: 2026-10-27 against 33148de
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -184,7 +184,7 @@ Phase 3's seasons work must design for this.
 ## Data and backend, continued (Phase 3)
 
 ### D-25 · `_`-prefixed scoring helpers stay in `public`
-*2026-10-24 · Active · Revisit in Phase 4*
+*2026-10-24 · Superseded by D-46*
 **Decision:** the internal scoring helpers (`_next_seq`, `_new_event`, `_lineup`, `_outs`, `_runners` and the rest) stay in the `public` schema, executable by `authenticated`. Moving them to a private schema is deferred to the Phase 4 scoring work.
 **Why:**
 - They are security invoker, so they run with the caller's own rights and RLS. They can do nothing a caller couldn't already do with direct table writes.
@@ -225,7 +225,7 @@ Phase 3's seasons work must design for this.
 - League staff can still reopen a final game (`final` to `in_progress`), so a mistaken "End game" never strands a game; correction tooling comes in Phase 4. A final game can't be moved back to `scheduled`, and a forfeit can't be turned back into a game by anyone but the service role.
 - Reopening is still a plain status update, but since `20261025000800_reopen_and_lineup_team_guard.sql` the same transaction marks the game's latest live `game_end` undone (`games_reopen_undo_game_end`, the marker Undo uses), so the next Undo takes back the last real play and ending the game again writes a fresh `game_end`. Before that, the stale `game_end` sat in the undo stack and one Undo press appeared to do nothing.
 - Adding a status means changing the trigger, the CHECK and the app's mirror together.
-- A forfeit is possible only from `scheduled`. A game that is in progress (a team walks off or runs out of players) or final (a protest is upheld, an ineligible player is found) can't be forfeited, by staff or anyone else. Forfeiting an in-progress or final game is left to the Phase 4 correction tooling, which also has to decide what happens to its events and statistics.
+- A forfeit was possible only from `scheduled`. **Revised by D-53** (`20261026000500`): league staff may now forfeit an in-progress, suspended or final game too, keeping its events; how standings and stats treat them is Phase 5's call.
 
 ## App, continued (Phase 3)
 
@@ -487,6 +487,202 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 - The rule, the app's mirror and the pgTAP personas (`06_permission_matrix_test.sql`, `16_phase3_league_ops_test.sql`, `23_lineups_start_test.sql`) change together.
 
 *Revised before merge:* first recorded as "the scorer team's staff may edit the opponent's pre-game lineup", pending the product owner's confirmation. They chose the narrower rule above.
+
+## Data and backend, continued (Phase 4)
+
+### D-44 · A game starts only through `start_game`'s checks, enforced by trigger; one roster-eligibility helper
+*2026-10-26 · Active*
+**Decision:**
+- Trigger `games_start_guard` (`20261026000100`) refuses any `scheduled` to `in_progress` move unless the game has a live `game_start` event, a `P` in each lineup and only eligible lineup players. It binds every writer, league staff and the service role included, so a plain status update can no longer start a game. `start_game` writes `game_start` first and keeps its own pre-checks, which give the clearer error.
+- The roster half of `private.lineup_player_problem` is its own helper, `private.roster_player_problem`. `save_lineup`, `start_game`, the guard and `substitute` (for the incoming player) all use it.
+- `substitute` enforces the re-entry rule: only a starter, only at the batting order he started in, and only once per game.
+
+**Why:**
+- Before, league staff (and the scorer, through `games_update_guard`) could start a game with a plain update: no starting pitchers entered, no first half inning, no lineup check. Every scoring RPC then failed on the half-started game. The rule belongs where every writer meets it, like `games_archived_start_guard`.
+- One helper means a lineup slot and a substitution can't disagree about who is "on the roster". Before, `substitute` checked only the league, so a player from another team could come in.
+- The re-entry rule is what makes a re-entry different from a pinch hitter. The app's re-entry control (Phase 4 Task 7) relies on the database refusing the rest.
+
+**Trade-off:**
+- Tests and tooling that started games by a status update must now write a `game_start` event and valid lineups first (the pgTAP fixtures in `06`, `09`, `10`, `13`, `16`, `21` and `24` were updated with this change).
+- The lineup is checked twice on every start (in `start_game` and again by the guard). It is a handful of rows.
+- A player transferred mid-game can no longer come back in for his old team, even by re-entry or as a pitcher: the roster check applies to every incoming player.
+
+### D-45 · Hit locations use the drawing-relative convention
+*2026-10-26 · Active*
+**Decision:** `hit_locations.landing_x` and `landing_y` are 0 to 1 across and down the field drawing: origin at the top left, y grows downward, home plate about (0.5, 1). The column comments say so (`20261026000100`), replacing the original "home plate at origin" note.
+**Why:** the app has stored this since Phase 0 (`fieldFromTap` in `src/lib/coords.ts`), and `record_ball_in_play` clamps to 0 to 1. Changing the stored data to match the old comment would mean a data migration and a new mapping in the app, for no gain.
+**Trade-off:** spray charts must map from the drawing, not from home plate. A field drawn with different proportions would need its own mapping; there is one drawing today.
+
+### D-46 · `_` scoring helpers stay in `public` for good
+*2026-10-26 · Active · Supersedes D-25*
+**Decision:** the `_`-prefixed scoring helpers (`_next_seq`, `_new_event`, `_lineup`, `_outs`, `_runners` and the rest) stay in `public`, executable by `authenticated`. The move to a private schema that D-25 deferred to Phase 4 is dropped.
+**Why:**
+- They are security invoker, so moving them gains no security: a caller can do nothing through them that RLS doesn't already let them do with direct writes.
+- The move would touch every scoring function, and the app's direct `_lineup` call, in the phase that is changing those functions the most.
+
+**Trade-off:** the helpers stay in the generated API types and the public function list, where a reader may mistake them for RPCs. The data model page lists them as internal.
+
+### D-47 · Optimistic concurrency by a per-game state version
+*2026-10-26 · Active*
+**Decision:**
+- Each game has a `state_version` (`games.state_version`, `20261026000200`). Trigger `game_events_bump_version` adds one for every event written and every change of an event's `undone_at`. Nothing else may change it: `games_update_guard` refuses any other write of it, league staff included (`42501`).
+- Every scoring RPC except `start_game` takes `p_expected_version` and, right after locking the game row, refuses a version that is not the current one with `40001` ("game changed: expected version X, now Y"), before it writes anything. `get_game_state`, and so every scoring RPC's result, returns `version`. Null skips the check.
+- `save_lineup` takes `p_expected_slots`, the lineup the editor started from, and refuses with `40001` ("lineup changed") when the team's stored slots are a different set of `{batting_order, player_id, fielding_position}`.
+- The app sends the version its input began from (Phase 4 Task 6): the version on screen when the scorer started the tap or the in-play draft, not one fetched just before sending. The pitch, undo and End game taps send the version of the state on screen; the substitution form the version it opened at; the in-play form the version it mounted at (`draftVersion`).
+- The in-play screen never re-sends a draft whose at-bat may have been recorded. After a failed send, an unchanged refetched version keeps the draft for another try; a changed one replaces the form with an explanation and "Back to game" / "Start over". Substitutions and End game now share the other writes' 15 s timeout and settle only after the state is refetched.
+- Scoring screens show no raw server text: `scoringErrorMessage` maps `40001`, the two pinned `55000` phrases (pitch limit, rest), other `55000`, `22023` and `P0002`/`42501` by code, and anything else gets a fallback line: "Something went wrong." when the error carries a code (the server answered, for example a `23514`), "Couldn't reach the server." only when it has none (a network failure), each followed by "Check the count before trying again." (final review M3; it had been one network line for both). `substitutionErrorMessage` tells a pitcher brought back at his limit ("pitch limit reached: …" from the rules guard) that he can't pitch again, instead of the scoring line's "make a pitching change" (M1).
+
+**Why:**
+- Two devices scoring one game (a manager and a team admin, or a scorer and league staff) could each send a pitch or an Undo based on the same screen; both were applied, so a second Undo took back a play nobody meant to undo. The row lock only serialises them, it does not tell the second that the game moved.
+- A trigger bumps the version, so no write path can forget it: every RPC, a future one, a reopen (through `games_reopen_undo_game_end`) and a direct write by a scorer all move it.
+- `40001` is Postgres's `serialization_failure`, the standard SQLSTATE for "your transaction saw stale data; retry on fresh data". It is distinct from every refusal the app already maps, so the app can tell "reload and decide again" from "not allowed" or "impossible play" by code alone.
+- Lineups compare slot sets of one team, not the game version: lineup writes create no events, and a game-wide version would let one team's save block the other team's editor for no reason.
+
+**Trade-off:**
+- A client that sends no version gets the old last-write-wins behaviour; the protection is only as good as the app's use of it.
+- A substitution form keeps the version it opened at, except after a `40001`: nothing was written and the game was refetched, so it takes the version the screen now shows and the scorer, who was told to look, can send again. Any other failure keeps the old version. The lineup editor keeps its starting slots, because refreshing them would overwrite the other person's change; its message says to go back, open the lineup again and redo the changes.
+- Any event moves the version, so a write from a device that has not refreshed is refused even when it would not have conflicted (for example a substitution on the fielding team while the other device records a pitch). The scorer reloads and taps again.
+- `games.updated_at` now changes on every event too (the bump is an update of the row).
+- `save_lineup` takes a transaction advisory lock per (game, team), so concurrent saves of one lineup queue instead of racing.
+
+### D-48 · One kind per runner event; a mixed play is two events
+*2026-10-26 · Active*
+**Decision:**
+- `record_runner_event` (`20261026000300`) records one baserunning kind per call: `stolen_base`, `caught_stealing`, `wild_pitch`, `passed_ball`, `pickoff`, `balk`, `defensive_indifference` or `advance_on_error`. Each kind has a fixed row shape: steals, wild and passed balls, indifference and error advances move runners safely; a caught stealing or a pickoff puts out exactly one runner; a balk moves every runner up exactly one base. A play that mixes them (a runner caught stealing while another takes a base on the throw) is scored as two events.
+- A third out on the bases during an at-bat ends that at-bat unfinished: it closes as `inning_ended` on the baserunning event, is not charged as a plate appearance or a batter faced, and the same batter leads off when his team next bats with a fresh count (`_current_batter`). Undo takes back the event and its `inning_end`, which reopens the at-bat with its count.
+- An advance on an error between pitches is its own play type, `advance_on_error`, with the reason `error`. A run scored on it, or on a passed ball, is unearned in `v_pitching_stats` without any fielding credit.
+
+**Why:**
+- One kind per event gives each event one meaning in the stats (`sb`, `cs`, `wp`, `bk`) and one rule the database can check exactly, and keeps the runner sheet in the app (Phase 4 Task 7) to one choice and one set of rows.
+- Leading off with the batter whose turn was cut short is the scorebook rule, and closing his at-bat with its own result keeps the plate-appearance count honest without a special case in every view: they already leave `inning_ended` out.
+- The app records no fielding credits yet, so "the play carried an error credit" could never mark an error advance unearned; the play type has to say it.
+
+**Trade-off:**
+- A mixed play takes the scorer two taps, and Undo takes it back one event at a time.
+- The batter of an `inning_ended` at-bat keeps his pitches on the pitcher's count but gets no plate appearance, as official scoring has it; a box score reader may see a batter with pitches but no appearance.
+- The error itself is not charged to a fielder; that waits for fielding credits.
+
+### D-49 · Sac fly is classified by the server
+*2026-10-26 · Active*
+**Decision:** `record_ball_in_play` stores the result `sac_fly` whenever the play is one, whatever the app sent: `p_result` is `flyout` or `lineout` (or `sac_fly`), the batted ball type is `fly` or `line`, there were fewer than two out, the batter is the play's only out, and a runner other than the batter scores. A sent `sac_fly` that does not meet those is refused (`22023`, "a sacrifice fly needs a run to score with fewer than two out").
+**Why:** a sac fly changes the batting line (no at-bat, a sacrifice fly for OBP), so it must not depend on the scorer remembering to pick it. Every fact it needs is already in the call, and the database is the authority on values (D-11).
+**Trade-off:** there is no fielder position on a play yet, so the test uses the batted ball type alone: an infield fly marked `fly`, caught with a runner tagging and scoring, counts as a sac fly. Fixing that needs fielding credits or a fielder on the play.
+
+### D-50 · The pitch limit counts a pitcher's whole game and lets him finish the batter
+*2026-10-26 · Active*
+**Decision:**
+- `max_pitches_per_outing` (from the game's `ruleset_snapshot`) counts every pitch a pitcher throws in the game, over all his stints (`20261026000400`, `private.pitcher_game_pitches`).
+- It is enforced at two points. When the next at-bat would open, `_ensure_pa` refuses it once the pitcher on the mound is at or over the limit (`55000` "pitch limit reached: change pitchers before the next batter"); that covers pitches, balls in play and both free bases. When a pitcher enters, `pitching_appearances_rules_guard` refuses one who has already thrown the limit in this game ("pitch limit reached: …").
+- The batter at the plate when the limit is reached is finished, however many pitches that takes. Runner events are never blocked. Undoing the pitching change puts the tired pitcher back and the block with him. There is no override.
+- Letting him finish the batter does not make him the owner of that at-bat's later pitches. If he is relieved mid at-bat, the reliever's pitches count for the reliever, toward his limit and rest, not for the pitcher he replaced (`v_pitch_pitcher`, D-56, since `20261026000600`; before that they went to the plate appearance's pitcher).
+- The app warns 10 pitches before the limit (Phase 4 Task 8, from `get_game_state`'s `pitcher` and `pitch_limit`).
+
+**Why:**
+- Little League's limit lets a pitcher who reaches it mid-batter finish that batter, so the check belongs where an at-bat opens, not on each pitch.
+- Counting the whole game means taking a pitcher out and bringing him back cannot reset his count, and the same count drives his rest days (`v_pitcher_workload`).
+- Checking at the at-bat and at entry covers every write path (each RPC opens its at-bat through `_ensure_pa`; every appearance is an insert), so neither the app nor a direct write can slip past it.
+
+**Trade-off:**
+- Nothing caps the at-bat in progress: a pitcher at 85 who is fouled off ten times throws 95.
+- The limit can't be waived for one game; a league that wants a higher limit changes its ruleset before the game starts.
+- The name says "per outing" but it is per game; the column keeps its old name.
+
+### D-51 · Rest is checked on the league-local date, as full calendar days off
+*2026-10-26 · Active*
+**Decision:**
+- A game's date is its league-local date: `(coalesce(scheduled_at, created_at) at time zone leagues.timezone)::date` (`private.game_local_date`, inlined in `v_pitcher_workload`).
+- Rest days are full calendar days off, as Little League counts them: `eligible_to_pitch_on = game_date + rest_days_required + 1`. Four days after pitching on the 10th, he may pitch on the 15th.
+- **The same-day rule (revised in `20261026000500`).** The "+ 1" applies only when that game's `ruleset_snapshot` has pitch rules (a non-empty ladder or a `max_pitches_per_outing`; `private.snapshot_has_pitch_rules`) and the pitcher threw at least one pitch in it. Then, even at 0 rest days, he may not pitch another game the same day. With no pitch rules, or no pitch thrown (a starter relieved before his first pitch), he may pitch again that day: `eligible_to_pitch_on = game_date + rest_days_required`. The earlier game's snapshot decides, because it is the game whose pitches are being rested.
+- A pitcher is resting for a game when the latest `eligible_to_pitch_on` of his other live games on or before that game's date is after it (`private.pitcher_rest_until`; soft-deleted games don't count). It is enforced by `pitching_appearances_rules_guard`, before insert, for every writer, so a start, a pitching change and a direct SQL write are all checked.
+- League staff (commissioner, league admin, super admin) may override it for one game with a reason: `start_game` or `substitute` with `p_rest_override_reason` writes a `pitcher_rest_overrides` row (reason trimmed, 1 to 200 characters, with who and when). The row is the override: it shows in the record, and it covers the same pitcher re-entering that game after an undo. Rows are never updated or deleted.
+
+**Why:**
+- A 7 pm game in Los Angeles is 02:00 UTC the next day. Dating by UTC moved it a day and could clear a pitcher a day early.
+- "Full calendar days" is how the Little League rest table reads, and it gives the same-day rule for free.
+- A league that turned off pitch rules has said it doesn't count pitching, so blocking a pickup double-header there (and needing a staff override for it) was a rule users would feel with no rule behind it. A pitcher who never threw a pitch did no work to rest from.
+- A trigger on `pitching_appearances` is the one place every way of entering a game goes through.
+- A row with a reason, not a flag on the call, makes the override part of the game's record. Keeping it per game means an undo and redo, or a second entry, needs no second approval.
+
+**Trade-off:**
+- With pitch rules, the same-day rule holds even for a pitcher who threw one pitch. Without them a pitcher may pitch any number of games in a day, and nothing warns about it.
+- The earlier game's snapshot decides. A league that adds pitch rules mid-day doesn't block a pitcher who pitched earlier that day under no rules.
+- A pitcher who pitched a later-dated game (a game scored out of order) does not block an earlier one; only games on or before this one's date count.
+- An override is for one game and one pitcher, and the scorer team's own staff can't give one; a tournament weekend needs league staff on hand.
+
+**The app half (Phase 4 Task 8).** The app lines its controls up with the database's refusal instead of letting a scorer hit it. A pitcher who must rest is listed with "Can pitch on <date>" (`game_pitcher_rest`); for anyone but league staff he cannot be selected, and a start with such a starter is blocked ("<name> can't pitch until <date>. Change the pitcher, or ask league staff to override."). League staff must type a reason (1 to 200 characters after trimming, checked before sending) and every override is listed on the overview for all members. The start's reason field sits above the Start button rather than in the confirmation dialog, because a native alert cannot hold a text field. The cost is that the rest list is a separate read: while it loads the form cannot be sent, and if it fails the app sends anyway and relies on the database's "must rest" refusal. The pitch limit has no override (D-50): at the limit the outcome buttons lock between batters and "Pitching change" opens the form preselected.
+
+### D-52 · The server suggests the end; only the scorer ends the game
+*2026-10-26 · Active*
+**Decision:** `get_game_state` returns `end_reason` (`private.game_end_reason`): `mercy`, `regulation` or null, from the game's `ruleset_snapshot`, and null unless the game is in progress. Nothing ends a game automatically: `end_game` is unchanged. R is `regulation_innings` (6 when missing). Mercy is on only when `mercy_rule_enabled` is true, with D = `mercy_run_differential` and A = `mercy_after_inning`. With h and a the home and away runs, in inning N:
+- **In the bottom of N** (the top is over): **mercy** when N ≥ A and h − a ≥ D; **regulation** when N ≥ R and h > a. This covers the home team leading after the top half, and a walk-off.
+- **In the top of N** (the bottom of N − 1 is over), judged on the score that inning ended on (the away runs of the current half taken off): **mercy** when N − 1 ≥ A and the lead is at least D, either way; **regulation** when N − 1 ≥ R and the score is not tied.
+- **In the bottom of N, N > 1**, the top-half rules for N − 1 also apply, on the score inning N − 1 ended on (this inning's runs, both halves, taken off). So an end reached when an inning ended stands through the whole next inning, top and bottom, whichever team leads; each later inning is judged on the score the one before it ended on.
+- Mercy is checked first. A tie after regulation is null (extra innings).
+
+**Why:**
+- Real games end early for reasons the database can't see (time limits, darkness, an umpire's call), and they sometimes go on past a mercy end (a league playing the inning out). The scorer is at the field, so the scorer decides; the server only says when the rules say it's over, so every device agrees.
+- Judging a top half by the score its inning ended on means an away lead taken in the top of an extra inning isn't an end (the home team still bats), and a suggestion the scorer declined still stands while the next inning is scored. Without the bottom-half check, an away-lead end declined at the top of the next inning would vanish once its bottom half began (fix round 1). Read literally, "the bottom of an inning ≥ R is over and h ≠ a" would call a tie game over the moment the away team scores in the 7th.
+- Computing it on the server keeps one definition for every client, tested in pgTAP ("end_reason table").
+
+**Trade-off:**
+- A scorer can keep scoring past a mercy or regulation end, and the extra plays count. The app asks once and then shows an "End game" banner (Task 8).
+- `end_reason` doesn't look at the time limit or a suspended game's resume rules; those stay with the scorer and league staff.
+
+**The app half (Phase 4 Task 8).**
+- **Prompt once, banner after.** The overview asks the scorer once, when the suggestion appears (`shouldPromptEnd(state, asked)`: `end_reason` set, not asked yet), with `endPromptCopy` in a `confirmAction`. That includes mid at-bat (corrected in the final review, I1): a wild pitch, passed ball, balk or steal of home can bring in a walk-off or mercy run with the batter still up, and Task 8 had held the question until the at-bat closed, which never happens in a game that is over. Declining leaves an `EndGameBanner` ("End game" button, same words) on the overview and the pitch screen for as long as `end_reason` is set. Opening a game that already has one, or any later write while it stands, does not ask again; the suggestion going away (an undo) and returning does. There is one prompt path, the overview's; the pitch screen only shows the banner.
+- **Scorers only.** The prompt and the banner are for someone who may score (`canScoreGame`) a game in progress; a viewer sees neither.
+- **Mid at-bat (corrected in the final review, I1).** Task 8 disabled the banner's button mid at-bat on the belief that `end_game` refuses an open at-bat. It doesn't: `end_game` ends the game and leaves the open at-bat open with no result, so the batter is charged with no plate appearance, which is the right scoring for a walk-off (pinned in `30_pitch_credit_test.sql`). With the button disabled, a walk-off on a runner event could only be ended by undoing the winning run or recording made-up pitches. So with an end suggested, the prompt and the banner's "End game" work mid at-bat. The plain "End game" (no end suggested) still waits for the at-bat to close ("Finish or undo the current at-bat first.").
+- **Why the app does not just end it.** The scorer is at the field and may play the inning out; the suggestion must be impossible to lose, not impossible to refuse.
+- **What it costs.** Any mounted scorer overview is asked, on whichever device, so two scorers' devices can each be asked once; the end is versioned, so the second `end_game` is refused as stale. A prompt dismissed by closing the app is not asked again (the banner is there).
+
+### D-53 · A started or final game can be forfeited by league staff; its plays are kept
+*2026-10-26 · Active*
+**Decision:** `games_update_guard` lets league staff (commissioner, league admin, super admin) move a game from `in_progress`, `suspended` or `final` to `forfeited`, naming the winner in the same update (`games_forfeit_winner_iff_forfeited`, `23514`). The game's events are kept, and no `game_end` is written or undone: a final game keeps its `game_end`, and an in-progress one gets none. `forfeited` still has no way out (D-27). Scorers who are not league staff can't forfeit (`42501`).
+
+**Why:**
+- A team walks off or runs out of players in the middle of a game, a protest is upheld, or an ineligible player is found after the game. These are league decisions, made after the fact, and D-27 had left them nowhere to go.
+- Keeping the plays keeps the record of what happened on the field. Deleting or undoing them would lose it, and a forfeit can't be undone to get them back.
+
+**Trade-off:**
+- This revises D-27's trade-off: the plays of a forfeited game are still in the stats views. How standings and stats treat them (count them, drop them, or count the forfeit as a fixed score) is Phase 5's call.
+- A forfeit is still final for everyone but the service role, so a mistaken forfeit of a started game can't be taken back in the app.
+
+**The app half (Phase 4 Task 8).** League staff get "Forfeit" on an in-progress, suspended and final game (`allowedStatusActions`, pinned against a hand-copied transition table). The confirmation says what the database does: "The plays recorded so far are kept, but it can't be scored or reopened." A scheduled game's forfeit keeps its older wording.
+
+### D-54 · No pitch-less Walk button
+*2026-10-26 · Active*
+**Decision:** The pitch screen has no Walk button. A walk is recorded by ball four (`record_pitch`), and the app offers only the two free bases that really have no pitch to count: Hit by pitch and Intentional walk. This closes the "walk control" carry-over.
+
+**Why:**
+- A walk without pitches would under-count the pitcher's pitches. The pitch limit and the rest days that Phase 4 enforces (D-50, D-51) count pitches, so a scorer who tapped Walk instead of four Balls would let a pitcher throw past his limit or skip a rest day without anyone noticing.
+- An intentional walk is awarded with no pitches under the rules in use, so it cannot under-count; a hit by pitch is a pitch and takes one.
+
+**Trade-off:**
+- Scoring a walk takes four taps instead of one. The scorer is already tapping every pitch, so it is the same work as any other plate appearance.
+
+### D-55 · Deferred from Phase 4
+*2026-10-27 · Active*
+**Decision:** Two items from the Phase 4 carry-over list are not built in Phase 4:
+- **Writing fielding credits** waits for the Phase 5 stats work that first reads `v_fielding_stats`. Nothing reads them today, so what to record (and how an error is scored) is settled when a reader exists.
+- **Correcting an event deep in the log.** Undo (the last event) plus reopening a final game covers corrections during play. Editing an older event would mean replaying every later event, and is left until real use shows it is needed.
+
+**Why:**
+- Both are large and neither blocks scoring a game. Building them without a reader or a real case would fix a guess.
+
+**Trade-off:**
+- A mistake several plays back means undoing back to it and re-scoring the plays since. The other Phase 4 deferrals are listed in `docs/HANDOFF.md` §5.
+
+### D-56 · A pitch counts for the pitcher who threw it, found by event order
+*2026-10-27 · Active*
+**Decision:** Every pitch count (the pitch limit, the rules guard on re-entry, `get_game_state`'s `pitcher.pitches`, `v_pitcher_workload` and so rest days, and `v_pitching_stats.pitches`) credits each live pitch to the pitcher whose appearance for the fielding team was open when it was thrown: the appearance whose entry event's `seq` is at or before the pitch event's and whose exit is after it or absent (`v_pitch_pitcher`, `20261026000600`). It is the rule `v_play_pitcher` already uses for plays. The plate appearance's `pitcher_id` is unchanged: it still names the pitcher charged with the batter (`bf`, `h`, `bb`, `k`).
+
+**Why:**
+- `substitute` keeps the plate appearance on the old pitcher once a pitch has been thrown, so counting by `plate_appearances.pitcher_id` gave the reliever's pitches to the pitcher he replaced (final review I2). Phase 4 made that count rule enforcement: the old pitcher's rest tier could cross a threshold (49 becoming 52 is 3 rest days, not 2), and the reliever's limit and rest were understated by the same number. The thresholds protect youth pitchers, so even one at-bat's pitches matter.
+- **Event order rather than a `pitches.pitcher_id` column.** Every pitch already has its own event, and the appearances already record their entry and exit events, so who threw a pitch is fully determined by data that exists. A derived view needs no backfill, no change to the three RPCs that insert pitches (`record_pitch`, `record_ball_in_play`, `record_free_base`), and nothing a future writer or a direct insert could forget to set. Undo needs no extra handling either: an undone pitching change already drops out of the window (its entry) or reopens the old one (its exit), exactly as for plays. A stored column would duplicate that fact and could disagree with it after an undo.
+
+**Trade-off:**
+- Each count joins the appearances and events per pitch instead of reading a column. Games are small (a few hundred pitches), and `get_game_state` counts one pitcher.
+- The batter's result still goes to the first pitcher whatever the count when he left. Official scoring rule 9.16(h) charges a walk to him only from a ball-heavy count and anything else to the reliever; `bf`, `h`, `bb` and `k` don't follow that yet (Phase 5 stats).
 
 ## Sources
 

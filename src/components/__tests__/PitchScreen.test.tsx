@@ -2,7 +2,9 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 
 import PitchScreen, { RESULT_BANNER_MS } from '@/app/game/[id]/pitch';
 import { ZONE_LABEL } from '@/components/StrikeZone';
+import { confirmDestructive } from '@/lib/confirm';
 import {
+  useEndGame,
   useGameState,
   useGameTeams,
   usePlayerMap,
@@ -32,7 +34,9 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
+jest.mock('@/lib/confirm', () => ({ confirmDestructive: jest.fn(), confirmAction: jest.fn() }));
 jest.mock('@/lib/game-api', () => ({
+  useEndGame: jest.fn(),
   useGameState: jest.fn(),
   useGameTeams: jest.fn(),
   usePlayerMap: jest.fn(),
@@ -48,6 +52,8 @@ const mocked = {
   pitch: useRecordPitch as jest.Mock,
   freeBase: useRecordFreeBase as jest.Mock,
   undo: useUndoLast as jest.Mock,
+  endGame: useEndGame as jest.Mock,
+  confirm: confirmDestructive as jest.Mock,
 };
 
 const LIVE: GameState = {
@@ -68,6 +74,12 @@ const LIVE: GameState = {
   in_hole: null,
   pa_open: true,
   pitch_number_in_pa: 6,
+  version: 9,
+  pitcher: { player_id: 'h-1', pitches: 40 },
+  pitch_limit: null,
+  rest_rules: [],
+  pitcher_change_required: false,
+  end_reason: null,
 };
 
 type Callbacks = {
@@ -79,6 +91,7 @@ type Callbacks = {
 const pitchMutate = jest.fn();
 const freeBaseMutate = jest.fn();
 const undoMutate = jest.fn();
+const endMutate = jest.fn();
 
 function setup(
   state: Partial<GameState> = {},
@@ -98,6 +111,7 @@ function setup(
       awayName: 'Tigers',
     },
   });
+  mocked.endGame.mockReturnValue({ mutate: endMutate, isPending: false, isError: false, error: null });
   mocked.state.mockReturnValue({ isPending: false, isError: false, data: { ...LIVE, ...state } });
   mocked.players.mockReturnValue({
     isPending: false,
@@ -149,7 +163,10 @@ describe('PitchScreen', () => {
 
     await fireEvent.press(getByLabelText('Foul'));
 
-    expect(pitchMutate).toHaveBeenCalledWith({ outcome: 'foul', zone: null }, expect.any(Object));
+    expect(pitchMutate).toHaveBeenCalledWith(
+      { outcome: 'foul', zone: null, expectedVersion: 9 },
+      expect.any(Object)
+    );
   });
 
   it('commits the marked location with the outcome, then clears the marker', async () => {
@@ -189,6 +206,8 @@ describe('PitchScreen', () => {
       'Undo',
       'Hit by pitch',
       'Intentional walk',
+      'Foul tip',
+      'Runners…',
     ]) {
       expect(getByLabelText(label).props.accessibilityState).toEqual(
         expect.objectContaining({ disabled: true })
@@ -299,12 +318,12 @@ describe('PitchScreen', () => {
     await fireEvent.press(getByLabelText('Ball'));
     await act(async () => {
       const cb = callbacksOf(pitchMutate);
-      cb.onError(new Error('Could not record the pitch. boom'));
+      cb.onError(new Error('FetchError: boom'));
       cb.onSettled();
     });
 
     expect(
-      getByText('Could not record the pitch. boom Check the count before trying again.')
+      getByText("Couldn't reach the server. Check the count before trying again.")
     ).toBeTruthy();
     await fireEvent.press(getByLabelText('Ball'));
     expect(pitchMutate).toHaveBeenCalledTimes(2);
@@ -382,7 +401,7 @@ describe('PitchScreen', () => {
     await fireEvent.press(getByLabelText(ZONE_LABEL), tap(130, 115));
     await fireEvent.press(getByLabelText('Intentional walk'));
     expect(freeBaseMutate).toHaveBeenLastCalledWith(
-      { kind: 'intentional_walk', zone: null },
+      { kind: 'intentional_walk', zone: null, expectedVersion: 9 },
       expect.any(Object)
     );
     await act(async () => {
@@ -391,7 +410,7 @@ describe('PitchScreen', () => {
 
     await fireEvent.press(getByLabelText('Hit by pitch'));
     expect(freeBaseMutate).toHaveBeenLastCalledWith(
-      { kind: 'hbp', zone: { zone_x: 0.5, zone_y: 0.5 } },
+      { kind: 'hbp', zone: { zone_x: 0.5, zone_y: 0.5 }, expectedVersion: 9 },
       expect.any(Object)
     );
   });
@@ -403,6 +422,132 @@ describe('PitchScreen', () => {
     await fireEvent.press(getByLabelText('Undo'));
 
     expect(undoMutate).toHaveBeenCalledTimes(1);
+    expect(undoMutate).toHaveBeenCalledWith({ expectedVersion: 9 }, expect.any(Object));
+  });
+
+  describe('Foul tip', () => {
+    it('sends foul_tip with the marked zone', async () => {
+      setup({ strikes: 1 });
+      const { getByLabelText } = await render(<PitchScreen />);
+      await fireEvent.press(getByLabelText(ZONE_LABEL), tap(130, 115));
+      await fireEvent.press(getByLabelText('Foul tip'));
+
+      expect(pitchMutate).toHaveBeenCalledTimes(1);
+      expect(pitchMutate.mock.calls[0][0]).toEqual({
+        outcome: 'foul_tip',
+        zone: expect.any(Object),
+        expectedVersion: 9,
+      });
+    });
+
+    it('is a strike: with two strikes the banner says Strikeout', async () => {
+      setup();
+      const { getByLabelText, getByText } = await render(<PitchScreen />);
+      await fireEvent.press(getByLabelText('Foul tip'));
+      await act(async () => {
+        callbacksOf(pitchMutate).onSuccess({
+          ...LIVE,
+          version: 10,
+          outs: 2,
+          pa_open: false,
+          balls: 0,
+          strikes: 0,
+          fouls: 0,
+          pitch_number_in_pa: 0,
+        });
+      });
+
+      expect(getByText('Strikeout. Out 2.')).toBeTruthy();
+    });
+  });
+
+  describe('Runners…', () => {
+    it('is disabled with the bases empty, and opens nothing', async () => {
+      setup();
+      const { getByLabelText } = await render(<PitchScreen />);
+
+      expect(getByLabelText('Runners…').props.accessibilityState).toEqual(
+        expect.objectContaining({ disabled: true })
+      );
+      await fireEvent.press(getByLabelText('Runners…'));
+      expect(mockPush).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { first: 'r1', second: null, third: null },
+      { first: null, second: 'r2', third: null },
+      { first: null, second: null, third: 'r3' },
+    ])('opens the runner sheet with a runner on base (%j)', async (runners) => {
+      setup({ runners });
+      const { getByLabelText } = await render(<PitchScreen />);
+
+      expect(getByLabelText('Runners…').props.accessibilityState).toEqual(
+        expect.objectContaining({ disabled: false })
+      );
+      await fireEvent.press(getByLabelText('Runners…'));
+
+      expect(mockPush).toHaveBeenCalledWith({ pathname: '/game/[id]/runners', params: { id: 'g1' } });
+      expect(pitchMutate).not.toHaveBeenCalled();
+    });
+  });
+
+  it('undo after a runner event shows the restored count', async () => {
+    // Top 3rd, two out, Ann Ace at 1-2 with a runner on first. The runner is caught stealing for the
+    // third out: the at-bat is closed unfinished and the other team comes to bat with a fresh count.
+    const BEFORE: Partial<GameState> = {
+      outs: 2,
+      balls: 1,
+      strikes: 2,
+      fouls: 0,
+      pitch_number_in_pa: 3,
+      runners: { first: 'r1', second: null, third: null },
+    };
+    const AFTER_THIRD_OUT: Partial<GameState> = {
+      version: 10,
+      inning: 3,
+      half: 'bottom',
+      outs: 0,
+      balls: 0,
+      strikes: 0,
+      fouls: 0,
+      pitch_number_in_pa: 0,
+      runners: { first: null, second: null, third: null },
+      batting_team_id: 'home',
+      fielding_team_id: 'away',
+      batter: { player_id: 'h-1', batting_order: 1 },
+    };
+    setup(AFTER_THIRD_OUT);
+    mocked.players.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: new Map([
+        ['a-4', { name: 'Ann Ace', jersey: '4' }],
+        ['h-1', { name: 'Hal Home', jersey: null }],
+      ]),
+    });
+    const utils = await render(<PitchScreen />);
+    expect(utils.getByLabelText('Count: 0 balls, 0 strikes, 0 fouls')).toBeTruthy();
+    expect(utils.getByLabelText('At bat: 1, Hal Home')).toBeTruthy();
+
+    await fireEvent.press(utils.getByLabelText('Undo'));
+    expect(undoMutate).toHaveBeenCalledWith({ expectedVersion: 10 }, expect.any(Object));
+
+    // The undo brings back the closed at-bat with its count, and the runner.
+    const RESTORED = { ...LIVE, ...BEFORE, version: 11 };
+    mocked.state.mockReturnValue({ isPending: false, isError: false, data: RESTORED });
+    await act(async () => {
+      callbacksOf(undoMutate).onSuccess(RESTORED);
+      callbacksOf(undoMutate).onSettled();
+    });
+    await utils.rerender(<PitchScreen />);
+
+    expect(utils.getByLabelText('Count: 1 ball, 2 strikes, 0 fouls')).toBeTruthy();
+    expect(utils.getByLabelText('At bat: 4, Ann Ace, jersey 4')).toBeTruthy();
+    expect(utils.getByText(/2 outs$/)).toBeTruthy();
+    // No result banner: an undo is not a result, and the next tap is sent against the restored version.
+    expect(utils.queryByTestId('result-banner')).toBeNull();
+    await fireEvent.press(utils.getByLabelText('Ball'));
+    expect(pitchMutate.mock.calls[0][0].expectedVersion).toBe(11);
   });
 
   it('explains a game that is not in progress and offers a way back', async () => {
@@ -424,11 +569,27 @@ describe('PitchScreen', () => {
       error: new Error('Could not load the game. boom'),
       refetch,
     });
-    const { getByText, getByLabelText } = await render(<PitchScreen />);
+    const { getByText, getByLabelText, queryByText } = await render(<PitchScreen />);
 
-    expect(getByText('Could not load the game. boom')).toBeTruthy();
+    // Plain words, never the query's own text.
+    expect(queryByText(/boom/)).toBeNull();
+    expect(getByText("Couldn't load the game. Check your connection and try again.")).toBeTruthy();
     await fireEvent.press(getByLabelText('Try again'));
     expect(refetch).toHaveBeenCalled();
+  });
+
+  it('never shows a parse failure of the game state', async () => {
+    setup();
+    mocked.state.mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error('Invalid game state: missing "version".'),
+      refetch: jest.fn(),
+    });
+    const { getByText, queryByText } = await render(<PitchScreen />);
+
+    expect(queryByText(/Invalid game state/)).toBeNull();
+    expect(getByText("Couldn't load the game. Check your connection and try again.")).toBeTruthy();
   });
 });
 
@@ -492,9 +653,10 @@ describe('PitchScreen role gate', () => {
       data: undefined,
       refetch,
     });
-    const { getByText, getByLabelText } = await render(<PitchScreen />);
+    const { getByText, getByLabelText, queryByText } = await render(<PitchScreen />);
 
-    expect(getByText('Could not load the teams. offline')).toBeTruthy();
+    expect(queryByText(/offline/)).toBeNull();
+    expect(getByText("Couldn't load the game. Check your connection and try again.")).toBeTruthy();
     await fireEvent.press(getByLabelText('Try again'));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
@@ -578,4 +740,175 @@ describe('PitchScreen role gate', () => {
       expect(queryByLabelText('Ball')).toBeNull();
     }
   );
+});
+
+describe('PitchScreen pitch counts', () => {
+  const OUTCOME_LABELS = [
+    'Ball',
+    'Called strike',
+    'Swing and miss',
+    'Foul',
+    'In play',
+    'Hit by pitch',
+    'Intentional walk',
+    'Foul tip',
+  ];
+  const LADDER = [
+    { min_pitches: 66, rest_days: 4 },
+    { min_pitches: 51, rest_days: 3 },
+    { min_pitches: 36, rest_days: 2 },
+    { min_pitches: 21, rest_days: 1 },
+  ];
+  const LIMITED = { pitch_limit: 85, rest_rules: LADDER };
+  const CHANGE: Partial<GameState> = {
+    ...LIMITED,
+    pitcher: { player_id: 'h-1', pitches: 86 },
+    pitcher_change_required: true,
+    pa_open: false,
+    pitch_number_in_pa: 0,
+    balls: 0,
+    strikes: 0,
+    fouls: 0,
+  };
+
+  it('shows the warning banner at 78 of 85, and keeps the outcomes open', async () => {
+    setup({ ...LIMITED, pitcher: { player_id: 'h-1', pitches: 78 } });
+    const { getByTestId, getByLabelText } = await render(<PitchScreen />);
+
+    expect(getByTestId('pitch-count-banner')).toHaveTextContent(
+      "Pitch count 78 of 85 · 7 left · 4 days' rest if he stops now"
+    );
+    expect(getByLabelText('Ball').props.accessibilityState).toEqual(
+      expect.objectContaining({ disabled: false })
+    );
+  });
+
+  it('says the limit is reached, and still lets the batter be finished', async () => {
+    setup({ ...LIMITED, pitcher: { player_id: 'h-1', pitches: 85 } });
+    const { getByTestId, getByLabelText, queryByLabelText } = await render(<PitchScreen />);
+
+    expect(getByTestId('pitch-count-banner')).toHaveTextContent(
+      'Pitch limit reached (85). Finish this batter, then change pitchers.'
+    );
+    expect(queryByLabelText('Pitching change')).toBeNull();
+    await fireEvent.press(getByLabelText('Ball'));
+    expect(pitchMutate).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no banner below the warning', async () => {
+    setup({ ...LIMITED, pitcher: { player_id: 'h-1', pitches: 60 } });
+    const { queryByTestId } = await render(<PitchScreen />);
+    expect(queryByTestId('pitch-count-banner')).toBeNull();
+  });
+
+  it('shows no banner when the game has no limit', async () => {
+    setup({ pitcher: { player_id: 'h-1', pitches: 200 } });
+    const { queryByTestId } = await render(<PitchScreen />);
+    expect(queryByTestId('pitch-count-banner')).toBeNull();
+  });
+
+  it('outcomes locked when a change is required', async () => {
+    setup(CHANGE);
+    const { getByTestId, getByText, getByLabelText } = await render(<PitchScreen />);
+
+    expect(getByTestId('pitch-count-banner')).toBeTruthy();
+    expect(getByText('Change pitchers before the next batter.')).toBeTruthy();
+    for (const label of OUTCOME_LABELS) {
+      expect(getByLabelText(label).props.accessibilityState).toEqual(
+        expect.objectContaining({ disabled: true })
+      );
+      await fireEvent.press(getByLabelText(label));
+    }
+    expect(pitchMutate).not.toHaveBeenCalled();
+    expect(freeBaseMutate).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('keeps Undo available while a change is required, and sends it', async () => {
+    setup(CHANGE);
+    const { getByLabelText } = await render(<PitchScreen />);
+
+    expect(getByLabelText('Undo').props.accessibilityState).toEqual(
+      expect.objectContaining({ disabled: false })
+    );
+    await fireEvent.press(getByLabelText('Undo'));
+    expect(undoMutate).toHaveBeenCalledWith({ expectedVersion: 9 }, expect.any(Object));
+  });
+
+  it('offers a Pitching change that opens the fielding team preselected', async () => {
+    setup(CHANGE);
+    const { getByLabelText } = await render(<PitchScreen />);
+
+    await fireEvent.press(getByLabelText('Pitching change'));
+    expect(mockPush).toHaveBeenCalledWith(
+      '/game/g1/substitutions?teamId=home&type=pitching_change'
+    );
+  });
+
+  it.each(['commissioner', 'leagueAdmin', 'homeTeamAdmin'] as const)(
+    'shows the forced change to a %s who may score',
+    async (persona) => {
+      setup(CHANGE, {}, persona);
+      const { getByTestId, getByLabelText } = await render(<PitchScreen />);
+      expect(getByTestId('pitch-count-banner')).toBeTruthy();
+      expect(getByLabelText('Pitching change')).toBeTruthy();
+    }
+  );
+
+  it('shows a viewer neither the banner nor the controls', async () => {
+    setup(CHANGE, {}, 'viewer');
+    const { queryByTestId, queryByLabelText } = await render(<PitchScreen />);
+    expect(queryByTestId('pitch-count-banner')).toBeNull();
+    expect(queryByLabelText('Ball')).toBeNull();
+  });
+});
+
+describe('PitchScreen end of game banner', () => {
+  const MERCY: Partial<GameState> = {
+    end_reason: 'mercy',
+    score: { home: 12, away: 2 },
+    pa_open: false,
+    pitch_number_in_pa: 0,
+  };
+
+  it('shows the same copy with an End game button, which asks before ending', async () => {
+    setup(MERCY);
+    const { getByTestId, getByText, getByLabelText } = await render(<PitchScreen />);
+
+    expect(getByTestId('end-game-banner')).toBeTruthy();
+    expect(getByText('Mercy rule: Bears leads 12–2. End the game?')).toBeTruthy();
+    await fireEvent.press(getByLabelText('End game'));
+    expect(mocked.confirm).toHaveBeenCalledTimes(1);
+    (mocked.confirm.mock.calls[0][1] as () => void)();
+    expect(endMutate).toHaveBeenCalledWith({ expectedVersion: 9 }, expect.any(Object));
+    (endMutate.mock.calls[0][1] as { onSuccess: () => void }).onSuccess();
+    expect(mockReplace).toHaveBeenCalledWith('/games');
+  });
+
+  it('keeps scoring open while the suggestion stands', async () => {
+    setup(MERCY);
+    const { getByLabelText } = await render(<PitchScreen />);
+    await fireEvent.press(getByLabelText('Ball'));
+    expect(pitchMutate).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps End game enabled mid at-bat when the end is suggested (a walk-off on a runner event)', async () => {
+    setup({ end_reason: 'regulation', score: { home: 4, away: 3 }, pa_open: true, pitch_number_in_pa: 1 });
+    const { getByLabelText, queryByText } = await render(<PitchScreen />);
+
+    expect(queryByText('Finish or undo the current at-bat first.')).toBeNull();
+    expect(getByLabelText('End game').props.accessibilityState).not.toEqual(
+      expect.objectContaining({ disabled: true })
+    );
+    await fireEvent.press(getByLabelText('End game'));
+    expect(mocked.confirm).toHaveBeenCalledTimes(1);
+    (mocked.confirm.mock.calls[0][1] as () => void)();
+    expect(endMutate).toHaveBeenCalledWith({ expectedVersion: 9 }, expect.any(Object));
+  });
+
+  it('shows no banner without a suggestion', async () => {
+    setup();
+    const { queryByTestId } = await render(<PitchScreen />);
+    expect(queryByTestId('end-game-banner')).toBeNull();
+  });
 });

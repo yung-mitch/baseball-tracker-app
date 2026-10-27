@@ -3,6 +3,7 @@ import {
   applyOutsRule,
   buildAtBat,
   finalResult,
+  isSacFly,
   rbiFor,
   suggestAdvances,
   type Advance,
@@ -464,5 +465,79 @@ describe('buildAtBat', () => {
     expect(byId(built.advances, 'r3').advance_reason).toBe('tag_up');
     expect(byId(built.advances, 'b').advance_reason).toBe('forced');
     expect(built.rbi).toBe(1);
+  });
+});
+
+describe('isSacFly (D-49)', () => {
+  const scoring = [row('b', 0, null, true), row('r3', 3, 4)];
+
+  it('is true for a fly ball caught for the only out with a runner scoring and fewer than two out', () => {
+    expect(isSacFly('flyout', 'fly', scoring, 0)).toBe(true);
+    expect(isSacFly('flyout', 'fly', scoring, 1)).toBe(true);
+  });
+
+  it('counts a line drive too, but not a ground ball, a pop up or a bunt', () => {
+    expect(isSacFly('flyout', 'line', scoring, 0)).toBe(true);
+    expect(isSacFly('flyout', 'ground', scoring, 0)).toBe(false);
+    expect(isSacFly('flyout', 'popup', scoring, 0)).toBe(false);
+    expect(isSacFly('flyout', 'bunt', scoring, 0)).toBe(false);
+  });
+
+  it('is false with two outs before the play', () => {
+    expect(isSacFly('flyout', 'fly', scoring, 2)).toBe(false);
+  });
+
+  it('is false when nobody scores or only the batter does', () => {
+    expect(isSacFly('flyout', 'fly', [row('b', 0, null, true), row('r3', 3, 3)], 0)).toBe(false);
+    expect(isSacFly('flyout', 'fly', [row('b', 0, 4)], 0)).toBe(false);
+  });
+
+  it('is false when the batter is not out', () => {
+    expect(isSacFly('flyout', 'fly', [row('b', 0, 1), row('r3', 3, 4)], 0)).toBe(false);
+  });
+
+  it('is false when anyone else is out on the play', () => {
+    expect(
+      isSacFly('flyout', 'fly', [row('b', 0, null, true), row('r1', 1, null, true), row('r3', 3, 4)], 0)
+    ).toBe(false);
+  });
+
+  it('is false for any result but a fly out', () => {
+    for (const result of ['groundout', 'single', 'fielders_choice', 'reached_on_error'] as const) {
+      expect(isSacFly(result, 'fly', scoring, 0)).toBe(false);
+    }
+  });
+
+  it('is false when the ball type is not known', () => {
+    expect(isSacFly('flyout', null, scoring, 0)).toBe(false);
+  });
+});
+
+describe('sac fly in the at-bat that is sent', () => {
+  const scoring = [row('b', 0, null, true), row('r3', 3, 4)];
+
+  it('finalResult sends sac_fly for a qualifying fly out', () => {
+    expect(finalResult('flyout', scoring, 0, 'fly')).toBe('sac_fly');
+    expect(finalResult('flyout', scoring, 0, 'popup')).toBe('flyout');
+    expect(finalResult('flyout', scoring)).toBe('flyout');
+  });
+
+  it('buildAtBat sends sac_fly with the run batted in', () => {
+    const built = buildAtBat('flyout', scoring, 1, 'fly');
+
+    expect(built.result).toBe('sac_fly');
+    expect(built.rbi).toBe(1);
+    expect(byId(built.advances, 'r3').advance_reason).toBe('tag_up');
+  });
+
+  it('buildAtBat leaves a fly out alone without the ball type, as before', () => {
+    expect(buildAtBat('flyout', scoring, 0).result).toBe('flyout');
+  });
+
+  it('a third-out fly out cannot be a sac fly (the run is cancelled first)', () => {
+    const built = buildAtBat('flyout', scoring, 2, 'fly');
+
+    expect(built.result).toBe('flyout');
+    expect(built.rbi).toBe(0);
   });
 });

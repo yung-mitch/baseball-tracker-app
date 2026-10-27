@@ -1,4 +1,4 @@
-import { formatInnings } from '@/lib/format';
+import { formatInnings, shortPlayerName } from '@/lib/format';
 
 describe('formatInnings', () => {
   it.each([
@@ -18,5 +18,18 @@ describe('formatInnings', () => {
     expect(() => formatInnings(1.5)).toThrow('whole number');
     expect(() => formatInnings(Number.NaN)).toThrow('whole number');
     expect(() => formatInnings(Number.POSITIVE_INFINITY)).toThrow('whole number');
+  });
+});
+
+describe('shortPlayerName', () => {
+  it('shortens the last name to an initial', () => {
+    expect(shortPlayerName('Sam Reed')).toBe('Sam R.');
+    expect(shortPlayerName('  Mary Ann  Van Dyke ')).toBe('Mary D.');
+  });
+
+  it('keeps a single name, and names a missing one', () => {
+    expect(shortPlayerName('Cher')).toBe('Cher');
+    expect(shortPlayerName(undefined)).toBe('Unknown player');
+    expect(shortPlayerName('')).toBe('Unknown player');
   });
 });

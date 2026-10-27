@@ -7,8 +7,11 @@ import { ThemedView } from '@/components/themed-view';
 import { EmptyState, HeaderButton, ListError, LoadingState, MIN_TOUCH } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { friendlyLoadError } from '@/lib/friendly-error';
 import { usePermissions } from '@/lib/permissions';
 import { useTeams } from '@/lib/roster-api';
+
+const TEAMS_LOAD_ERROR = "Couldn't load the teams. Check your connection and try again.";
 
 export default function RostersScreen() {
   const router = useRouter();
@@ -23,7 +26,7 @@ export default function RostersScreen() {
   if (isPending) {
     body = <LoadingState />;
   } else if (isError) {
-    body = <ListError message={error.message} onRetry={() => void refetch()} />;
+    body = <ListError message={friendlyLoadError(error, TEAMS_LOAD_ERROR)} onRetry={() => void refetch()} />;
   } else if (data.length === 0) {
     body = canManageLeague ? (
       <EmptyState

@@ -1,6 +1,6 @@
 # MLLB build handoff
 
-Updated: 2026-10-26. **Read this first when resuming the build.**
+Updated: 2026-10-27. **Read this first when resuming the build.**
 
 This page covers status, process and next actions. **How the system works** lives in the handbook, `docs/handbook/`, which starts at its README. Read the handbook's `data-model.md`, `permissions.md` and `architecture.md` before you change code.
 
@@ -112,41 +112,72 @@ Verification on `master`: Jest 829, pgTAP 1053, `tsc` and lint clean.
 - Migrations edited in place before merge (no remote, D-23). [none while local-only]
 - Model and effort chosen per role to save tokens. [a cheaper reviewer could miss something; the final opus review was the backstop]
 
+### Phase 4: scoring depth. Complete on `feat/scoring-depth` (`ef5d063..39048f8`); not yet merged.
+- Migrations `20261026000100`–`000600`. Plan `docs/superpowers/plans/2026-10-26-phase4-scoring-depth.md`. Decisions D-44 to D-56.
+- Shipped:
+  - **Two-device scoring:** a state-version guard; a stale write gets `40001` and writes nothing.
+  - **Baserunning:** runner events (SB, CS, WP, PB, pickoff, balk, DI, advance on error) with undo; sac fly; unearned PB and error runs.
+  - **Pitch rules:** a pitch limit with a forced change; rest days with a staff override and reason; pitches credited to whoever threw them.
+  - **Game end:** a regulation or mercy suggestion, asked once, then a banner; forfeiting a started game.
+  - **Scoring UI:** a runner sheet, foul tip, re-entry, and SB/CS/WP/BK notes in the box score.
+- **Verification at `39048f8`:**
+  - pgTAP: 31 files, 2208 tests.
+  - Jest: 76 suites, 1802 tests (run with `--maxWorkers=2`; see §6).
+  - tsc and lint: clean.
+
+**Phase 4 rulings** (cost if wrong in brackets):
+- **Rest:** full calendar days; eligible on the game date + rest + 1 (league-local date). [one day stricter than leagues that count differently]
+- **Same-day block:** only when the game's rules include pitch limits, and only for a pitcher who threw at least one pitch. [none]
+- **Pitch limit:** covers a pitcher's whole game. The warning starts 10 pitches before the limit; at the limit he finishes the batter, then a change is forced. [leagues counting per outing differ]
+- **Game end:** the server only suggests it. Mercy is checked before regulation, and a top half is judged on the prior inning's score (D-52). A walk-off scored mid at-bat can be ended. [none]
+- **Rest override:** league staff only, with a reason of 1–200 characters. [team staff can't override]
+- **Runner events:** one kind per event, so a double steal with an out is entered as two events. The steal-of-home suggestion is used only when no other runner can steal. [an extra tap on mixed plays]
+- **Forfeit:** a forfeited started game keeps its plays; how stats treat it is Phase 5 (D-53). [stats rules pending]
+- **Pitching lines:** `bf`, `h`, `bb` and `k` follow the at-bat's pitcher after a mid-at-bat change (rule 9.16(h) is not applied). Pitch counts follow the pitch (D-56). [box-score purists]
+- **Deferred:** no pitch-less walk button (D-54); fielding credits and deep event editing (D-55); the `_` helpers stay in `public` (D-46).
+- **Models:** sonnet ran the app tasks and most reviews; opus ran the DB tasks and the final review. [a subtle app bug could slip; the final review was the backstop]
+
 ## 4. Running right now: the exact next action
 
-**Phase 3 is merged into `master` (2026-10-26).** Next, start **Phase 4** by writing its plan from the spec (`docs/superpowers/specs/2026-10-23-mllb-platform-design.md`, Phase 4) and the carry-overs below.
+**Phase 4 (scoring depth) is complete on `feat/scoring-depth` (`39048f8`) and awaiting the user's merge into `master`.** The next step is to write the **Phase 5 plan** (stats and viewers) from the spec (`docs/superpowers/specs/2026-10-23-mllb-platform-design.md`, Phase 5), the carry-overs in §5 and the Phase 4 deferrals below.
 
-Verification at `d1b3433`: see the final-verification line in this commit's message, or re-run `npx tsc --noEmit`, `npm run lint`, `npm test`, `npx supabase db reset && npx supabase test db`.
+Verification: re-run `npx tsc --noEmit`, `npm run lint`, `npm test`, `npx supabase db reset && npx supabase test db` on the branch tip.
 
 ## 5. Still to do
 
-### Phase 4: scoring depth
-- baserunning events (SB, CS, WP, PB, pickoff, balk, DI, `record_runner_event`);
-- sac fly auto-classification;
-- pitch-count and rest-day enforcement with a staff override;
-- regulation-innings and mercy auto-end;
-- an optimistic-concurrency version guard;
-- a `useSubstitute` timeout.
+### Phase 4: scoring depth. Done on `feat/scoring-depth`
+Every Phase 4 carry-over is done or deferred:
 
-**Also in Phase 4:**
-- `substitute` should check that `p_player_in` is on the team's roster for the game's season. Today it only checks that the player is in the same league.
-- Player-id league checks for `plate_appearances`, `runner_advances`, `fielding_credits` and `pitching_appearances`.
-- Settle the **hit-location coordinate origin**: the SQL comment and `coords.ts` disagree.
-- Write **fielding credits**; nothing writes them today.
-- Add **walk, foul-tip and re-entry controls**.
-- Correction tooling, including what reopening a final game means for its `game_end` event.
-- Decide whether to move the `_` helpers to `private` (D-25).
+| Carry-over | Status |
+|---|---|
+| Baserunning events, sac fly, pitch and rest rules with staff override, auto-end, version guard | Done (Tasks 2 to 8; D-48 to D-52) |
+| `useSubstitute` timeout; in-play draft lost after a committed write | Done (Task 6) |
+| `substitute` roster check; player league checks; hit-location origin | Done (Task 1) |
+| Foul-tip and re-entry controls | Done (Task 7; the re-entry DB rule is in Task 1) |
+| Walk control | Not added (D-54) |
+| Forfeiting a started game | Done (Task 5 in the DB, Task 8 in the app; D-53) |
+| Plain-update start bypass; duplicate lineup player; `btrim` and NBSP; staff updating `seasons` directly | Done (Task 1) |
+| `v_pitcher_workload` UTC date | Done (Task 4) |
+| Lineup draft overwrite | Done (Task 2 in the DB, Task 6 in the app) |
+| Archived-season overview controls; games list re-scroll; onboarding error mappers; keyboard wrapper; forgot-password test | Done (Task 9) |
+| `_` helpers to `private` | Stay in `public` (D-46) |
+| Fielding credits | **Deferred to Phase 5** (D-55) |
+| Editing an event deep in the log | **Deferred** (D-55); undo plus reopen cover corrections during play. Reopen stays as D-27 |
+| Final review: walk-off or mercy end mid at-bat; pitches credited to who threw them; minors M1 to M3 | Done (final fix wave; D-52 corrected, D-56) |
 
-**Carried from Phase 3's final review:**
-- A scorer can start a game with a plain `update games set status='in_progress'`, skipping `start_game`'s pitcher and lineup-eligibility checks. Move those checks into a trigger, sharing one roster-eligibility helper with `save_lineup` and `substitute`.
-- Direct `lineup_slots` inserts can list one player twice in a team's lineup (`save_lineup` refuses it).
-- On a scheduled game in an archived season, the overview still offers "Edit lineup" and "Start game"; the DB refuses both with plain text.
-- Switching season on the games list doesn't re-scroll to that season's upcoming games (key `GamesList` by season).
-- `v_pitcher_workload` dates games by the UTC date; use the league zone.
-- Forfeiting an in-progress or final game; `game_end` handling in correction tooling.
-- A lineup draft can overwrite a concurrent edit; fold into the optimistic-concurrency guard.
-- Onboarding error mappers still show server text.
-- Small: `KeyboardAvoidingView` docs check; the duplicated keyboard wrapper in `invites.tsx`; no screen test for the forgot-password message; `btrim` doesn't strip NBSP; staff can update `seasons` directly, bypassing the RPCs.
+### Carry-overs into Phase 5
+- **Fielding credits:** write them in the stats work that first reads `v_fielding_stats` (D-55).
+- **Forfeits in stats:** how standings and stats treat a forfeited game, including a started one whose plays are kept (D-53).
+- **Minor review findings deferred in Phase 4.** Each is listed here in full (the build workspace that held the reviews is deleted after the phase):
+  - Task 2: the lineup (`LIN`) tests lack the super admin and league admin personas, and no test has a team admin call `start_game`.
+  - Task 3: no pgTAP test undoes a run-scoring runner event, or makes a third out on the bases with no at-bat open (both were probe-proven in the final review).
+  - Task 4: `substitute` and direct-insert RLS have no viewer, other-league or super-admin cases; the `22023` for a rest override reason on a non-pitching substitution comes before the game-visibility check (it leaks nothing).
+  - Task 5: no super-admin forfeit test for suspended or final games; the handbook's `Last verified` stamps name the task's base commit, not its own.
+  - Task 6: no `PitchScreen` or `SubstitutionsScreen` test renders the `40001` (changed on another device) text.
+  - Task 7: the Undo screen test uses hand-made state (the pgTAP in `27_baserunning_test.sql` covers the restore); `isStaleStateError` matches by message equality; re-entry defaults to the replaced player's position.
+  - Task 8: no test that "Runners…" stays enabled while a pitching change is required.
+  - Task 9: the comment in `28_pitch_rules_test.sql` cites `lineup.ts` and `substitution.ts`; the constants are now in `pitch-rules.ts`.
+  - Final review: nothing deferred. I1 (end a walk-off or mercy mid at-bat), I2 (pitches credited to who threw them, D-56) and M1 to M3 (the at-limit pitcher's error text, the steal-of-home suggestion, the "Something went wrong" fallback for unmapped refusals) were fixed in `fix(db,app): Phase 4 final review fixes`. The pitching line's `bf`, `h`, `bb` and `k` still follow the plate appearance's pitcher after a mid at-bat change (rule 9.16(h) is not applied); that belongs with the Phase 5 stats work (D-56).
 
 ### Phase 5: stats and viewers
 - season and career stats, standings, leaderboards, team stats;
@@ -166,6 +197,7 @@ GitHub Actions CI (needs a remote), a README rewrite, and web layout fixes.
 See the checklist in `docs/handbook/testing.md`.
 
 ## 6. Open notes
+- **Jest memory:** on this machine (about 1 GB free RAM with WSL and Docker running), a plain `npm test` can crash workers with a heap error. Use `npx jest --maxWorkers=2`, or free memory first. Under that load, a suite that crashes once passes when run alone.
 - **PKCE limit:** only a device's most recent reset email works (D-20). If email confirmations are turned on, sign-up links will need a `?code=` handler.
 - **Error codes:** a non-scorer calling a scoring RPC gets `P0002`, not `42501`; treat both as failure.
 - **Soft-deleted leagues:** the helpers ignore them. Handle that before shipping "delete league".

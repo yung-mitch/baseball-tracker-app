@@ -65,11 +65,12 @@ insert into public.players (id, league_id, first_name, last_name) values
   ('b0000000-0000-0000-0000-0000000000d2','ee000000-0000-0000-0000-00000000000a','HomeBench','D2');
 
 -- Games 60000000-0000-0000-0000-0000000000NN, NN = 01..10.
-insert into public.games (id, league_id, season_id, home_team_id, away_team_id, status, ruleset_snapshot)
+-- Each game on its own day: a pitcher may pitch one game a day (D-51).
+insert into public.games (id, league_id, season_id, home_team_id, away_team_id, status, ruleset_snapshot, scheduled_at)
 select ('60000000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid,
        'ee000000-0000-0000-0000-00000000000a', 'ee000000-0000-0000-0000-00000000005a',
        '22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333',
-       'scheduled', '{}'::jsonb
+       'scheduled', '{}'::jsonb, '2026-01-01 18:00+00'::timestamptz + make_interval(days => n)
 from generate_series(1, 10) as n;
 
 -- Batting order 1 is the pitcher (slot 'P') for both teams in every game.
@@ -87,6 +88,15 @@ from public.games g,
 insert into public.roster_entries (team_id, season_id, player_id)
 select distinct s.team_id, g.season_id, s.player_id
   from public.lineup_slots s join public.games g on g.id = s.game_id;
+-- substitute needs the incoming player on the team's roster too
+-- (20261026000100_phase4_integrity.sql): the benches.
+insert into public.roster_entries (team_id, season_id, player_id)
+select case when b.player_id::text like 'a%' then '33333333-3333-3333-3333-333333333333'::uuid
+            else '22222222-2222-2222-2222-222222222222'::uuid end,
+       'ee000000-0000-0000-0000-00000000005a', b.player_id
+  from (values ('a0000000-0000-0000-0000-0000000000c1'::uuid), ('a0000000-0000-0000-0000-0000000000c2'),
+               ('a0000000-0000-0000-0000-0000000000c3'), ('a0000000-0000-0000-0000-0000000000c4'),
+               ('b0000000-0000-0000-0000-0000000000d1'), ('b0000000-0000-0000-0000-0000000000d2')) as b(player_id);
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}';
@@ -94,17 +104,17 @@ set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","r
 -- ------------------------------------------------------------
 -- Privileges
 -- ------------------------------------------------------------
-select ok(has_function_privilege('authenticated', 'public.undo_last(uuid)', 'execute'),
+select ok(has_function_privilege('authenticated', 'public.undo_last(uuid,bigint)', 'execute'),
           'authenticated can execute undo_last');
-select ok(has_function_privilege('authenticated', 'public.substitute(uuid,uuid,uuid,uuid,text,text)', 'execute'),
+select ok(has_function_privilege('authenticated', 'public.substitute(uuid,uuid,uuid,uuid,text,text,bigint,text)', 'execute'),
           'authenticated can execute substitute');
-select ok(has_function_privilege('authenticated', 'public.end_game(uuid)', 'execute'),
+select ok(has_function_privilege('authenticated', 'public.end_game(uuid,bigint)', 'execute'),
           'authenticated can execute end_game');
-select ok(not has_function_privilege('anon', 'public.undo_last(uuid)', 'execute'),
+select ok(not has_function_privilege('anon', 'public.undo_last(uuid,bigint)', 'execute'),
           'anon cannot execute undo_last');
-select ok(not has_function_privilege('anon', 'public.substitute(uuid,uuid,uuid,uuid,text,text)', 'execute'),
+select ok(not has_function_privilege('anon', 'public.substitute(uuid,uuid,uuid,uuid,text,text,bigint,text)', 'execute'),
           'anon cannot execute substitute');
-select ok(not has_function_privilege('anon', 'public.end_game(uuid)', 'execute'),
+select ok(not has_function_privilege('anon', 'public.end_game(uuid,bigint)', 'execute'),
           'anon cannot execute end_game');
 select ok(not has_function_privilege('anon', 'public._lineup(uuid,uuid)', 'execute'),
           'anon cannot execute the new internal helper');
@@ -219,8 +229,8 @@ select is(
 
 select is(public.undo_last('60000000-0000-0000-0000-000000000003')->'score',
           '{"home":0,"away":0}'::jsonb, 'undoing the single takes the run back');
-select is(public.get_game_state('60000000-0000-0000-0000-000000000003'),
-          current_setting('t.g3_before')::jsonb,
+select is(public.get_game_state('60000000-0000-0000-0000-000000000003') - 'version',
+          current_setting('t.g3_before')::jsonb - 'version',
           'the whole state, runners, score, linescore and batter, is what it was before the single');
 select is((select string_agg(event_type, ',' order by seq) from public.game_events
             where game_id = '60000000-0000-0000-0000-000000000003' and undone_at is not null),
@@ -239,7 +249,7 @@ select is(public.get_game_state('60000000-0000-0000-0000-000000000003')->'batter
 select is(
   public.record_ball_in_play('60000000-0000-0000-0000-000000000003', 'groundout', 'ground', 0.5, 0.5, 0.2, 0.2,
     '[{"runner_id":"a0000000-0000-0000-0000-000000000004","from_base":0,"is_out":true,"advance_reason":"forced"}]'::jsonb
-  ) - 'linescore' - 'on_deck' - 'in_hole',
+  ) - 'linescore' - 'on_deck' - 'in_hole' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required' - 'end_reason',
   jsonb_build_object(
     'status', 'in_progress', 'inning', 1, 'half', 'top', 'outs', 1,
     'balls', 0, 'strikes', 0, 'fouls', 0,
@@ -346,8 +356,8 @@ select is(public.undo_last('60000000-0000-0000-0000-000000000005')->'score',
 select is((select runs from public.v_linescore
             where game_id = '60000000-0000-0000-0000-000000000005' and half = 'top'),
           0::bigint, 'v_linescore agrees');
-select is(public.get_game_state('60000000-0000-0000-0000-000000000005'),
-          current_setting('t.g5_before')::jsonb,
+select is(public.get_game_state('60000000-0000-0000-0000-000000000005') - 'version',
+          current_setting('t.g5_before')::jsonb - 'version',
           'the bases are loaded again, the same batter is up, and the hit-by-pitch no longer counts as a pitch');
 select is((select string_agg(event_type, ',' order by seq) from public.game_events
             where game_id = '60000000-0000-0000-0000-000000000005' and undone_at is not null),
@@ -417,7 +427,7 @@ select is(public.record_pitch('60000000-0000-0000-0000-000000000007', 'ball')->>
 select is(
   public.record_ball_in_play('60000000-0000-0000-0000-000000000007', 'flyout', 'fly', 0.5, 0.5, 0.2, 0.2,
     '[{"runner_id":"a0000000-0000-0000-0000-000000000002","from_base":0,"is_out":true,"advance_reason":"forced"}]'::jsonb
-  ) - 'linescore' - 'on_deck' - 'in_hole',
+  ) - 'linescore' - 'on_deck' - 'in_hole' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required' - 'end_reason',
   jsonb_build_object(
     'status', 'in_progress', 'inning', 1, 'half', 'top', 'outs', 1,
     'balls', 0, 'strikes', 0, 'fouls', 0,
@@ -477,7 +487,7 @@ select is((select pa.batter_id from public.plate_appearances pa
 select is(
   public.substitute('60000000-0000-0000-0000-000000000008', '33333333-3333-3333-3333-333333333333',
     'a0000000-0000-0000-0000-0000000000c1', 'a0000000-0000-0000-0000-0000000000c2', 'pinch_hit', null
-  ) - 'linescore' - 'on_deck' - 'in_hole' - 'runners',
+  ) - 'linescore' - 'on_deck' - 'in_hole' - 'runners' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required' - 'end_reason',
   jsonb_build_object(
     'status', 'in_progress', 'inning', 1, 'half', 'top', 'outs', 0,
     'balls', 1, 'strikes', 0, 'fouls', 0,

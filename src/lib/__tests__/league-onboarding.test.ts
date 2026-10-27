@@ -1,3 +1,4 @@
+import { FriendlyError } from '@/lib/friendly-error';
 import {
   DEFAULT_TIMEZONE,
   OTHER_TIMEZONE,
@@ -138,9 +139,10 @@ describe('redeemErrorMessage', () => {
     );
   });
 
-  it('shows the message for other errors, with a fallback', () => {
-    expect(redeemErrorMessage({ code: '42501', message: 'not signed in' })).toBe('not signed in');
-    expect(redeemErrorMessage(new Error('offline'))).toBe('offline');
+  it('never shows raw error text: a FriendlyError as it is, anything else the fallback', () => {
+    expect(redeemErrorMessage(new FriendlyError('Sign in first.'))).toBe('Sign in first.');
+    expect(redeemErrorMessage({ code: '42501', message: 'not signed in' })).toBe('Could not join the league.');
+    expect(redeemErrorMessage(new Error('boom'))).toBe('Could not join the league.');
     expect(redeemErrorMessage(null)).toBe('Could not join the league.');
   });
 });
@@ -152,10 +154,12 @@ describe('createLeagueErrorMessage', () => {
     ).toMatch(/timezone/i);
   });
 
-  it('shows the message for other errors, with a fallback', () => {
+  it('never shows raw error text: a FriendlyError as it is, anything else the fallback', () => {
+    expect(createLeagueErrorMessage(new FriendlyError('Sign in first.'))).toBe('Sign in first.');
     expect(createLeagueErrorMessage({ code: '22023', message: 'league name is required' })).toBe(
-      'league name is required'
+      'Could not create the league.'
     );
+    expect(createLeagueErrorMessage(new Error('boom'))).toBe('Could not create the league.');
     expect(createLeagueErrorMessage(undefined)).toBe('Could not create the league.');
   });
 });

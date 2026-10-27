@@ -4,6 +4,7 @@ import GameOverviewScreen from '@/app/game/[id]';
 import { confirmAction } from '@/lib/confirm';
 import {
   useEndGame,
+  useGamePitcherRest,
   useGameState,
   useGameTeams,
   useLineupSlots,
@@ -36,6 +37,8 @@ jest.mock('@/lib/game-api', () => ({
   useGameTeams: jest.fn(),
   usePlayerMap: jest.fn(),
   useEndGame: jest.fn(),
+  useRestOverrides: jest.fn(() => ({ isPending: false, isError: false, data: [] })),
+  useGamePitcherRest: jest.fn(),
   useLineupSlots: jest.fn(),
   useStartScheduledGame: jest.fn(),
 }));
@@ -62,6 +65,12 @@ const NOT_STARTED: GameState = {
   in_hole: null,
   pa_open: false,
   pitch_number_in_pa: 0,
+  version: 3,
+  pitcher: null,
+  pitch_limit: null,
+  rest_rules: [],
+  pitcher_change_required: false,
+  end_reason: null,
 };
 
 const NINE = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
@@ -96,13 +105,23 @@ function setup(
     slots = {},
     startResult = {},
     rosters = { home: roster('h'), away: roster('a') },
+    resting = {},
+    seasonArchived = false,
   }: {
     status?: GameState['status'];
     slots?: Record<string, LineupSlot[]>;
     startResult?: Record<string, unknown>;
     rosters?: Record<string, ReturnType<typeof roster>>;
+    /** Player id to the date he can pitch again (game_pitcher_rest). */
+    resting?: Record<string, string>;
+    seasonArchived?: boolean;
   } = {}
 ) {
+  (useGamePitcherRest as jest.Mock).mockReturnValue({
+    isPending: false,
+    isError: false,
+    data: new Map(Object.entries(resting)),
+  });
   (usePlayers as jest.Mock).mockImplementation((teamId: string) => ({
     isPending: false,
     isError: false,
@@ -127,6 +146,7 @@ function setup(
       homeTeam: { name: 'Bears', abbreviation: 'BEA', primaryColor: null, secondaryColor: null },
       awayTeam: { name: 'Tigers', abbreviation: null, primaryColor: null, secondaryColor: null },
       seasonId: 's1',
+      seasonArchived,
       status,
       scheduledAt: '2026-03-09T00:00:00+00:00',
       venue: 'Memorial Field',
@@ -159,6 +179,18 @@ const disabled = (el: { props: { accessibilityState?: { disabled?: boolean } } }
 beforeEach(() => jest.clearAllMocks());
 
 describe('a scheduled game', () => {
+  it.each(['homeManager', 'leagueAdmin', 'commissioner'] as const)(
+    'in an archived season shows neither Edit lineup nor Start game to a %s',
+    async (persona) => {
+      setup(persona, { seasonArchived: true, slots: { home: ready('h'), away: ready('a') } });
+      const ui = await render(<GameOverviewScreen />);
+      expect(ui.getByText('This season is archived.')).toBeTruthy();
+      expect(ui.queryByLabelText(EDIT_AWAY)).toBeNull();
+      expect(ui.queryByLabelText(EDIT_HOME)).toBeNull();
+      expect(ui.queryByLabelText('Start game')).toBeNull();
+    }
+  );
+
   it("shows each team's lineup status", async () => {
     setup('viewer', { slots: { home: ready('h'), away: ready('a').slice(0, 4) } });
     const ui = await render(<GameOverviewScreen />);
@@ -359,5 +391,124 @@ describe('a scheduled game', () => {
     expect(ui.queryByLabelText('Start game')).toBeNull();
     await act(async () => fireEvent.press(ui.getByLabelText('Try again')));
     expect(refetch).toHaveBeenCalled();
+  });
+});
+
+describe('a scheduled game whose starting pitcher must rest', () => {
+  const BOTH = { home: ready('h'), away: ready('a') };
+  // The P slot of ready() is the first player: a-1 pitches for the Tigers.
+  const RESTING = { 'a-1': '2026-10-30' };
+  const BLOCKED =
+    "Pat a1 can't pitch until Fri, Oct 30, 2026. Change the pitcher, or ask league staff to override.";
+
+  it.each(['homeManager', 'homeTeamAdmin'] as const)(
+    'a resting starter blocks the scorer\'s Start: a %s sees it disabled, with why',
+    async (persona) => {
+      setup(persona, { slots: BOTH, resting: RESTING });
+      const ui = await render(<GameOverviewScreen />);
+
+      expect(ui.getByText(BLOCKED)).toBeTruthy();
+      expect(disabled(ui.getByLabelText('Start game'))).toBe(true);
+      expect(ui.queryByLabelText('Rest override reason')).toBeNull();
+
+      await fireEvent.press(ui.getByLabelText('Start game'));
+      expect(confirmAction).not.toHaveBeenCalled();
+      expect(start).not.toHaveBeenCalled();
+    }
+  );
+
+  it('names a home starter the same way', async () => {
+    setup('homeManager', { slots: BOTH, resting: { 'h-1': '2026-11-02' } });
+    const ui = await render(<GameOverviewScreen />);
+
+    expect(
+      ui.getByText(
+        "Pat h1 can't pitch until Mon, Nov 2, 2026. Change the pitcher, or ask league staff to override."
+      )
+    ).toBeTruthy();
+    expect(disabled(ui.getByLabelText('Start game'))).toBe(true);
+  });
+
+  it('ignores a resting player who is not a starting pitcher', async () => {
+    setup('homeManager', { slots: BOTH, resting: { 'a-2': '2026-10-30' } });
+    const ui = await render(<GameOverviewScreen />);
+
+    expect(disabled(ui.getByLabelText('Start game'))).toBe(false);
+    expect(ui.queryByText(/can't pitch until/)).toBeNull();
+  });
+
+  it.each(['leagueAdmin', 'commissioner'] as const)(
+    'lets a %s start with a reason, which is sent and kept',
+    async (persona) => {
+      setup(persona, { slots: BOTH, resting: RESTING });
+      const ui = await render(<GameOverviewScreen />);
+
+      expect(
+        ui.getByText('Pat a1 must rest until Fri, Oct 30, 2026. As league staff you can start the game anyway.')
+      ).toBeTruthy();
+      // No reason, no start.
+      expect(disabled(ui.getByLabelText('Start game'))).toBe(true);
+      await fireEvent.changeText(ui.getByLabelText('Rest override reason'), '   ');
+      expect(disabled(ui.getByLabelText('Start game'))).toBe(true);
+      await fireEvent.changeText(ui.getByLabelText('Rest override reason'), 'x'.repeat(201));
+      expect(disabled(ui.getByLabelText('Start game'))).toBe(true);
+      expect(ui.getByText('Give a reason of 1 to 200 characters.')).toBeTruthy();
+
+      await fireEvent.changeText(ui.getByLabelText('Rest override reason'), '  Short bench  ');
+      expect(disabled(ui.getByLabelText('Start game'))).toBe(false);
+      await fireEvent.press(ui.getByLabelText('Start game'));
+      expect((confirmAction as jest.Mock).mock.calls[0][0]).toMatchObject({
+        title: 'Start Tigers at Bears?',
+        message: "This can't be undone. The rest override and its reason are recorded with the game.",
+      });
+      expect(start).not.toHaveBeenCalled();
+      await act(async () => (confirmAction as jest.Mock).mock.calls[0][1]());
+      expect(start).toHaveBeenCalledWith({ restOverrideReason: 'Short bench' });
+    }
+  );
+
+  it('sends no reason when no starter is resting, even from staff', async () => {
+    setup('commissioner', { slots: BOTH });
+    const ui = await render(<GameOverviewScreen />);
+
+    expect(ui.queryByLabelText('Rest override reason')).toBeNull();
+    await fireEvent.press(ui.getByLabelText('Start game'));
+    await act(async () => (confirmAction as jest.Mock).mock.calls[0][1]());
+    expect(start).toHaveBeenCalledWith();
+  });
+
+  it('waits for the rest list before Start can be pressed, and starts without it if it fails', async () => {
+    setup('homeManager', { slots: BOTH });
+    (useGamePitcherRest as jest.Mock).mockReturnValue({ isPending: true, isError: false, data: undefined });
+    const ui = await render(<GameOverviewScreen />);
+    expect(disabled(ui.getByLabelText('Start game'))).toBe(true);
+
+    (useGamePitcherRest as jest.Mock).mockReturnValue({ isPending: false, isError: true, data: undefined });
+    await ui.rerender(<GameOverviewScreen />);
+    expect(disabled(ui.getByLabelText('Start game'))).toBe(false);
+  });
+
+  it('shows a refusal for a resting starter in plain words', async () => {
+    setup('homeManager', {
+      slots: BOTH,
+      startResult: {
+        isError: true,
+        error: { code: '55000', message: 'pitcher x must rest: eligible on 2026-10-30' },
+      },
+    });
+    const ui = await render(<GameOverviewScreen />);
+
+    expect(
+      ui.getByText('A starting pitcher must rest. Change the pitcher, or ask league staff to override.')
+    ).toBeTruthy();
+    expect(ui.queryByText(/eligible on/)).toBeNull();
+  });
+
+  it('shows a viewer no Start game and no rest warning', async () => {
+    setup('viewer', { slots: BOTH, resting: RESTING });
+    const ui = await render(<GameOverviewScreen />);
+
+    expect(ui.queryByLabelText('Start game')).toBeNull();
+    expect(ui.queryByText(/can't pitch until/)).toBeNull();
   });
 });

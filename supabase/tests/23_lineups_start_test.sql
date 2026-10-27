@@ -59,13 +59,14 @@ select format('23e00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uu
        '23a00000-0000-0000-0000-000000000001', 'P', n::text
 from generate_series(1, 4) as n;
 
-insert into public.games (id, league_id, season_id, home_team_id, away_team_id, scorer_team_id, status)
+-- Each game on its own day: a pitcher may pitch one game a day (D-51).
+insert into public.games (id, league_id, season_id, home_team_id, away_team_id, scorer_team_id, status, scheduled_at)
 select format('23f00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid,
        '23a00000-0000-0000-0000-000000000001', '23c00000-0000-0000-0000-000000000001',
        '23d00000-0000-0000-0000-000000000001', '23d00000-0000-0000-0000-000000000002',
        case when n = 2 then '23d00000-0000-0000-0000-000000000002'::uuid
             else '23d00000-0000-0000-0000-000000000001'::uuid end,
-       'scheduled'
+       'scheduled', '2026-01-01 18:00+00'::timestamptz + make_interval(days => n)
 from generate_series(1, 7) as n;
 
 -- G3, G5, G6, G7: both teams have a pitcher. G4: T1 does, T2 does not.

@@ -13,6 +13,8 @@ export default function GameLayout() {
       <Stack.Screen name="lineup" options={{ title: 'Lineup', headerBackTitle: 'Game' }} />
       <Stack.Screen name="substitutions" options={{ title: 'Substitution', headerBackTitle: 'Game' }} />
       <Stack.Screen name="schedule" options={{ title: 'Edit game', presentation: 'modal' }} />
+      {/* The runner sheet: a steal, a wild pitch, a balk and the rest, between pitches. */}
+      <Stack.Screen name="runners" options={{ title: 'Runners', presentation: 'modal' }} />
       {/* The in-play screen draws its own header (batter and Back) to leave the room to the field. */}
       <Stack.Screen name="in-play" options={{ title: 'Ball in play', headerShown: false }} />
     </Stack>

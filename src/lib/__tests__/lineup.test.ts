@@ -169,6 +169,7 @@ const INVALID_SLOTS = "That lineup isn't valid. Check every slot has one player 
 
 describe('saveLineupErrorMessage', () => {
   it.each([
+    ['40001', 'lineup changed', 'Someone else changed this lineup. Go back, open the lineup again and redo your changes.'],
     ['42501', 'you may not edit this lineup', "You can't edit this lineup."],
     [
       '55000',
@@ -232,6 +233,21 @@ describe('startGameErrorMessage', () => {
       STALE_LINEUP_START_MESSAGE,
     ],
     ['55000', 'player p is in both lineups; fix the lineup first', STALE_LINEUP_START_MESSAGE],
+    [
+      '55000',
+      'pitcher p must rest: eligible on 2026-10-30',
+      'A starting pitcher must rest. Change the pitcher, or ask league staff to override.',
+    ],
+    [
+      '42501',
+      "only league staff may override a pitcher's rest",
+      "Only league staff can override a pitcher's rest.",
+    ],
+    [
+      '22023',
+      'a rest override reason must be 1 to 200 characters',
+      'Give a reason of 1 to 200 characters.',
+    ],
     ['55000', "the game's season is archived; it cannot be started", SEASON_ARCHIVED_LINEUP_MESSAGE],
     ['55000', 'season s is archived; a game in it cannot be started', SEASON_ARCHIVED_LINEUP_MESSAGE],
   ])('maps %s to plain text', (code, message, text) => {

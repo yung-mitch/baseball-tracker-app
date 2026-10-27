@@ -21,8 +21,9 @@ import {
   validateLineup,
   type LineupSlot,
 } from '@/lib/lineup';
+import type { RunnerEventKind, RunnerMove } from '@/lib/runner-events';
 import { requireSeasonScope, type SeasonScope } from '@/lib/season';
-import { SCORING_TIMEOUT_MS, ScoringTimeoutError } from '@/lib/scoring-errors';
+import { SCORING_TIMEOUT_MS, ScoringTimeoutError, scoringErrorMessage } from '@/lib/scoring-errors';
 import { substitutionErrorMessage, type SubType } from '@/lib/substitution';
 import { supabase } from '@/lib/supabase';
 import { teamLook, type TeamLook } from '@/lib/team';
@@ -170,6 +171,10 @@ export const currentPitcherKey = (gameId: string, teamId: string) =>
 export const gameTeamsKey = (gameId: string) => ['game-teams', gameId] as const;
 /** Invalidate after a substitution so a new player's name resolves. */
 export const gamePlayersKey = (gameId: string) => ['game-players', gameId] as const;
+/** Who may not pitch in this game yet; invalidate after a start, a substitution or an undo. */
+export const pitcherRestKey = (gameId: string) => ['pitcher-rest', gameId] as const;
+/** The rest overrides league staff recorded in this game; invalidate with the rest key. */
+export const restOverridesKey = (gameId: string) => ['rest-overrides', gameId] as const;
 
 export async function fetchGameState(gameId: string): Promise<GameState> {
   const { data, error } = await supabase.rpc('get_game_state', { p_game_id: gameId });
@@ -198,6 +203,8 @@ export type GameTeams = {
   awayTeam: TeamLook;
   /** The schedule, for the overview's when-and-where line and the staff's status actions. */
   seasonId: string;
+  /** The game's season is archived: its lineups and status can no longer be changed. */
+  seasonArchived: boolean;
   status: string;
   scheduledAt: string | null;
   venue: string | null;
@@ -209,7 +216,7 @@ export async function fetchGameTeams(gameId: string): Promise<GameTeams> {
   const { data, error } = await supabase
     .from('games')
     .select(
-      'league_id, home_team_id, away_team_id, scorer_team_id, season_id, status, scheduled_at, venue, forfeit_winner_team_id, home:teams!games_home_team_id_fkey(name, abbreviation, primary_color, secondary_color), away:teams!games_away_team_id_fkey(name, abbreviation, primary_color, secondary_color)'
+      'league_id, home_team_id, away_team_id, scorer_team_id, season_id, status, scheduled_at, venue, forfeit_winner_team_id, season:seasons!games_season_id_fkey(archived_at), home:teams!games_home_team_id_fkey(name, abbreviation, primary_color, secondary_color), away:teams!games_away_team_id_fkey(name, abbreviation, primary_color, secondary_color)'
     )
     .eq('id', gameId)
     .is('deleted_at', null)
@@ -226,6 +233,7 @@ export async function fetchGameTeams(gameId: string): Promise<GameTeams> {
     homeTeam: teamLook(data.home),
     awayTeam: teamLook(data.away),
     seasonId: data.season_id,
+    seasonArchived: data.season?.archived_at != null,
     status: data.status,
     scheduledAt: data.scheduled_at,
     venue: data.venue,
@@ -251,6 +259,8 @@ export type GameRoster = {
   orderOf: ReadonlyMap<string, number>;
   /** Player id to the fielding position they were last given, when known. */
   positionOf: ReadonlyMap<string, string>;
+  /** Players who have re-entered the game (a live `re_entry` substitution); each may do so once. */
+  reEntered: ReadonlySet<string>;
 };
 
 /**
@@ -285,6 +295,7 @@ export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
   const teamOf = new Map<string, string>();
   const orderOf = new Map<string, number>();
   const positionOf = new Map<string, string>();
+  const reEntered = new Set<string>();
   for (const slot of slots.data) {
     names.set(slot.player.id, `${slot.player.first_name} ${slot.player.last_name}`);
     teamOf.set(slot.player.id, slot.team_id);
@@ -301,6 +312,7 @@ export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
   );
   for (const sub of chronological) {
     teamOf.set(sub.player_in_id, sub.team_id);
+    if (sub.sub_type === 're_entry') reEntered.add(sub.player_in_id);
     if (sub.sub_type === 'courtesy_runner') continue;
     if (sub.batting_order !== null && !orderOf.has(sub.player_in_id)) {
       orderOf.set(sub.player_in_id, sub.batting_order);
@@ -340,7 +352,7 @@ export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
   const players: PlayerMap = new Map(
     [...names].map(([id, name]) => [id, { name, jersey: jerseys.get(id) ?? null }] as const)
   );
-  return { players, teamOf, orderOf, positionOf };
+  return { players, teamOf, orderOf, positionOf, reEntered };
 }
 
 export async function fetchPlayerMap(gameId: string): Promise<PlayerMap> {
@@ -368,23 +380,6 @@ export function usePlayerMap(gameId: string): UseQueryResult<PlayerMap> {
 // ---------------------------------------------------------------------------
 // Ending a game
 // ---------------------------------------------------------------------------
-
-export async function endGame(gameId: string): Promise<void> {
-  const { error } = await supabase.rpc('end_game', { p_game_id: gameId });
-  if (error) throw new Error(`Could not end the game. ${messageOf(error)}`);
-}
-
-export function useEndGame() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: endGame,
-    onSuccess: (_data, gameId) =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: gameStateKey(gameId) }),
-        queryClient.invalidateQueries({ queryKey: allGamesKey }),
-      ]),
-  });
-}
 
 // ---------------------------------------------------------------------------
 // Scoring: pitches, free bases, undo
@@ -440,35 +435,51 @@ function settleWithin(work: Promise<unknown>, ms: number): Promise<void> {
   ]).finally(() => clearTimeout(timer));
 }
 
+/**
+ * Every scoring write names the state version its screen was showing; the database refuses
+ * a stale one (40001) and writes nothing, so a second device or a repeated tap cannot double-score.
+ */
 export async function recordPitch(
   gameId: string,
   outcome: PitchOutcome,
-  zone: PitchZone | null
+  zone: PitchZone | null,
+  expectedVersion: number
 ): Promise<GameState> {
-  const args = { p_game_id: gameId, p_outcome: outcome, ...zoneParams(zone) };
+  const args = {
+    p_game_id: gameId,
+    p_outcome: outcome,
+    ...zoneParams(zone),
+    p_expected_version: expectedVersion,
+  };
   const { data, error } = await withTimeout(
     supabase.rpc(
       'record_pitch',
       args as unknown as Parameters<typeof supabase.rpc<'record_pitch'>>[1]
     )
   );
-  if (error) throw new Error(`Could not record the pitch. ${messageOf(error)}`);
+  if (error) throw new FriendlyError(scoringErrorMessage(error));
   return parseGameState(data);
 }
 
 export async function recordFreeBase(
   gameId: string,
   kind: FreeBaseKind,
-  zone: PitchZone | null
+  zone: PitchZone | null,
+  expectedVersion: number
 ): Promise<GameState> {
-  const args = { p_game_id: gameId, p_kind: kind, ...zoneParams(zone) };
+  const args = {
+    p_game_id: gameId,
+    p_kind: kind,
+    ...zoneParams(zone),
+    p_expected_version: expectedVersion,
+  };
   const { data, error } = await withTimeout(
     supabase.rpc(
       'record_free_base',
       args as unknown as Parameters<typeof supabase.rpc<'record_free_base'>>[1]
     )
   );
-  if (error) throw new Error(`Could not record that. ${messageOf(error)}`);
+  if (error) throw new FriendlyError(scoringErrorMessage(error));
   return parseGameState(data);
 }
 
@@ -486,7 +497,11 @@ export type BallInPlayArgs = {
   rbi: number;
 };
 
-export async function recordBallInPlay(gameId: string, play: BallInPlayArgs): Promise<GameState> {
+export async function recordBallInPlay(
+  gameId: string,
+  play: BallInPlayArgs,
+  expectedVersion: number
+): Promise<GameState> {
   const args = {
     p_game_id: gameId,
     p_result: play.result,
@@ -496,6 +511,7 @@ export async function recordBallInPlay(gameId: string, play: BallInPlayArgs): Pr
     p_landing_y: play.landing?.landing_y ?? null,
     p_advances: play.advances,
     p_rbi: play.rbi,
+    p_expected_version: expectedVersion,
   };
   const { data, error } = await withTimeout(
     supabase.rpc(
@@ -503,13 +519,50 @@ export async function recordBallInPlay(gameId: string, play: BallInPlayArgs): Pr
       args as unknown as Parameters<typeof supabase.rpc<'record_ball_in_play'>>[1]
     )
   );
-  if (error) throw new Error(`Could not record the at-bat. ${messageOf(error)}`);
+  if (error) throw new FriendlyError(scoringErrorMessage(error));
   return parseGameState(data);
 }
 
-export async function undoLast(gameId: string): Promise<GameState> {
-  const { data, error } = await withTimeout(supabase.rpc('undo_last', { p_game_id: gameId }));
-  if (error) throw new Error(`Could not undo. ${messageOf(error)}`);
+/**
+ * A baserunning event between pitches (a steal, a wild pitch, a balk...): one `kind` and the
+ * runners who moved or were put out. A third out on the bases ends the at-bat unfinished; the
+ * returned state already shows the next half inning.
+ */
+export async function recordRunnerEvent(
+  gameId: string,
+  kind: RunnerEventKind,
+  moves: readonly RunnerMove[],
+  expectedVersion: number
+): Promise<GameState> {
+  const args = {
+    p_game_id: gameId,
+    p_kind: kind,
+    p_advances: moves,
+    p_expected_version: expectedVersion,
+  };
+  const { data, error } = await withTimeout(
+    supabase.rpc(
+      'record_runner_event',
+      args as unknown as Parameters<typeof supabase.rpc<'record_runner_event'>>[1]
+    )
+  );
+  if (error) throw new FriendlyError(scoringErrorMessage(error));
+  return parseGameState(data);
+}
+
+export async function undoLast(gameId: string, expectedVersion: number): Promise<GameState> {
+  const { data, error } = await withTimeout(
+    supabase.rpc('undo_last', { p_game_id: gameId, p_expected_version: expectedVersion })
+  );
+  if (error) throw new FriendlyError(scoringErrorMessage(error));
+  return parseGameState(data);
+}
+
+export async function endGame(gameId: string, expectedVersion: number): Promise<GameState> {
+  const { data, error } = await withTimeout(
+    supabase.rpc('end_game', { p_game_id: gameId, p_expected_version: expectedVersion })
+  );
+  if (error) throw new FriendlyError(scoringErrorMessage(error));
   return parseGameState(data);
 }
 
@@ -536,36 +589,65 @@ function useStateMutation<TVars>(
         void queryClient.invalidateQueries({ queryKey });
       }
     },
-    onError: () =>
-      settleWithin(
+    onError: () => {
+      // The write may have gone through, so what hangs off it (the lineups after a substitution)
+      // refreshes too; only the game state is waited for.
+      for (const queryKey of extraKeys) void queryClient.invalidateQueries({ queryKey });
+      return settleWithin(
         queryClient.refetchQueries({ queryKey: gameStateKey(gameId) }),
         SCORING_TIMEOUT_MS
-      ),
+      );
+    },
   });
 }
 
+/** `expectedVersion` is the version the screen's input began from, not whatever the cache holds now. */
 export function useRecordPitch(gameId: string) {
-  return useStateMutation(gameId, (vars: { outcome: PitchOutcome; zone: PitchZone | null }) =>
-    recordPitch(gameId, vars.outcome, vars.zone)
+  return useStateMutation(
+    gameId,
+    (vars: { outcome: PitchOutcome; zone: PitchZone | null; expectedVersion: number }) =>
+      recordPitch(gameId, vars.outcome, vars.zone, vars.expectedVersion)
   );
 }
 
 export function useRecordFreeBase(gameId: string) {
-  return useStateMutation(gameId, (vars: { kind: FreeBaseKind; zone: PitchZone | null }) =>
-    recordFreeBase(gameId, vars.kind, vars.zone)
+  return useStateMutation(
+    gameId,
+    (vars: { kind: FreeBaseKind; zone: PitchZone | null; expectedVersion: number }) =>
+      recordFreeBase(gameId, vars.kind, vars.zone, vars.expectedVersion)
   );
 }
 
 export function useRecordBallInPlay(gameId: string) {
-  return useStateMutation(gameId, (play: BallInPlayArgs) => recordBallInPlay(gameId, play));
+  return useStateMutation(
+    gameId,
+    (vars: { play: BallInPlayArgs; expectedVersion: number }) =>
+      recordBallInPlay(gameId, vars.play, vars.expectedVersion)
+  );
+}
+
+export function useRecordRunnerEvent(gameId: string) {
+  return useStateMutation(
+    gameId,
+    (vars: { kind: RunnerEventKind; moves: readonly RunnerMove[]; expectedVersion: number }) =>
+      recordRunnerEvent(gameId, vars.kind, vars.moves, vars.expectedVersion)
+  );
 }
 
 /** Undo can take back a substitution, so the lineups and the game roster refresh too. */
 export function useUndoLast(gameId: string) {
-  return useStateMutation(gameId, () => undoLast(gameId), [
-    lineupsKey(gameId),
-    gamePlayersKey(gameId),
-  ]);
+  return useStateMutation(
+    gameId,
+    (vars: { expectedVersion: number }) => undoLast(gameId, vars.expectedVersion),
+    [lineupsKey(gameId), gamePlayersKey(gameId), pitcherRestKey(gameId), restOverridesKey(gameId)]
+  );
+}
+
+/** Ending the game refreshes the games list too (its status changes). */
+export function useEndGame(gameId: string) {
+  return useStateMutation(gameId, (vars: { expectedVersion: number }) =>
+    endGame(gameId, vars.expectedVersion)
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -578,11 +660,11 @@ export async function fetchBoxScoreStats(gameId: string): Promise<BoxScoreStats>
   const [batting, pitching] = await Promise.all([
     supabase
       .from('v_batting_stats')
-      .select('player_id, ab, h, rbi, bb, k')
+      .select('player_id, ab, h, rbi, bb, k, sb, cs')
       .eq('game_id', gameId),
     supabase
       .from('v_pitching_stats')
-      .select('player_id, outs_recorded, h, r, er, bb, k, pitches')
+      .select('player_id, outs_recorded, h, r, er, bb, k, pitches, wp, bk')
       .eq('game_id', gameId),
   ]);
   if (batting.error) throw new Error(`Could not load batting stats. ${messageOf(batting.error)}`);
@@ -688,37 +770,85 @@ export type SubstituteArgs = {
   subType: SubType;
   /** Null when the substitution does not change the position. */
   newPosition: string | null;
+  /**
+   * League staff only, and for a pitching change that brings in a pitcher who must rest: why he
+   * pitches anyway. The database trims it and keeps 1 to 200 characters; it refuses anyone else.
+   */
+  restOverrideReason?: string;
 };
 
-export async function substitute(gameId: string, sub: SubstituteArgs): Promise<GameState> {
+export async function substitute(
+  gameId: string,
+  sub: SubstituteArgs,
+  expectedVersion: number
+): Promise<GameState> {
   const args = {
+    p_expected_version: expectedVersion,
     p_game_id: gameId,
     p_team_id: sub.teamId,
     p_player_out: sub.playerOut,
     p_player_in: sub.playerIn,
     p_sub_type: sub.subType,
     p_new_position: sub.newPosition,
+    ...(sub.restOverrideReason === undefined ? {} : { p_rest_override_reason: sub.restOverrideReason }),
   };
-  const { data, error } = await supabase.rpc(
-    'substitute',
-    args as unknown as Parameters<typeof supabase.rpc<'substitute'>>[1]
+  const { data, error } = await withTimeout(
+    supabase.rpc(
+      'substitute',
+      args as unknown as Parameters<typeof supabase.rpc<'substitute'>>[1]
+    )
   );
-  if (error) throw new Error(substitutionErrorMessage(error));
+  if (error) throw new FriendlyError(substitutionErrorMessage(error));
   return parseGameState(data);
 }
 
+/** Like the other writes: versioned, time-limited, and it settles only after the state is refetched. */
 export function useSubstitute(gameId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (sub: SubstituteArgs) => substitute(gameId, sub),
-    onSuccess: (state) => {
-      queryClient.setQueryData(gameStateKey(gameId), state);
-      void queryClient.invalidateQueries({ queryKey: gameStateKey(gameId) });
-      void queryClient.invalidateQueries({ queryKey: gamePlayersKey(gameId) });
-      void queryClient.invalidateQueries({ queryKey: boxScoreKey(gameId) });
-      void queryClient.invalidateQueries({ queryKey: lineupsKey(gameId) });
-    },
-  });
+  return useStateMutation(
+    gameId,
+    (vars: { sub: SubstituteArgs; expectedVersion: number }) =>
+      substitute(gameId, vars.sub, vars.expectedVersion),
+    [gamePlayersKey(gameId), lineupsKey(gameId), pitcherRestKey(gameId), restOverridesKey(gameId)]
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Pitcher rest
+// ---------------------------------------------------------------------------
+
+/** Player id to the first league-local date (`YYYY-MM-DD`) he may pitch again. Only resting players are in it. */
+export type PitcherRestMap = ReadonlyMap<string, string>;
+
+export async function fetchPitcherRest(gameId: string): Promise<PitcherRestMap> {
+  const { data, error } = await supabase.rpc('game_pitcher_rest', { p_game_id: gameId });
+  if (error) throw new Error(`Could not load pitcher rest. ${messageOf(error)}`);
+  return new Map(data.map((row) => [row.player_id, row.eligible_on] as const));
+}
+
+/**
+ * Who on either roster must still rest in this game (`game_pitcher_rest`: the Task 4 rule, which
+ * applies only to a game with pitch rules and only to a pitcher who threw a pitch in the earlier
+ * game). The database refuses such a pitcher anyway; this lets the screens say so first.
+ */
+export function useGamePitcherRest(gameId: string): UseQueryResult<PitcherRestMap> {
+  return useQuery({ queryKey: pitcherRestKey(gameId), queryFn: () => fetchPitcherRest(gameId) });
+}
+
+export type RestOverride = { pitcherId: string; reason: string; createdAt: string };
+
+export async function fetchRestOverrides(gameId: string): Promise<RestOverride[]> {
+  const { data, error } = await supabase
+    .from('pitcher_rest_overrides')
+    .select('pitcher_id, reason, created_at')
+    .eq('game_id', gameId)
+    .order('created_at', { ascending: true });
+  if (error) throw new Error(`Could not load rest overrides. ${messageOf(error)}`);
+  return data.map((row) => ({ pitcherId: row.pitcher_id, reason: row.reason, createdAt: row.created_at }));
+}
+
+/** Every rest override league staff recorded in the game: visible to all league members. */
+export function useRestOverrides(gameId: string): UseQueryResult<RestOverride[]> {
+  return useQuery({ queryKey: restOverridesKey(gameId), queryFn: () => fetchRestOverrides(gameId) });
 }
 
 // ---------------------------------------------------------------------------
@@ -762,11 +892,13 @@ export function useLineupSlots(gameId: string): UseQueryResult<LineupSlotsByTeam
 export function useSaveLineup(gameId: string, teamId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (slots: LineupSlot[]) => {
+    // `expectedSlots` is the lineup the edit began from; the database refuses (40001) if it changed since.
+    mutationFn: async (vars: { slots: LineupSlot[]; expectedSlots: LineupSlot[] }) => {
       const { error } = await supabase.rpc('save_lineup', {
         p_game_id: gameId,
         p_team_id: teamId,
-        p_slots: slots,
+        p_slots: vars.slots,
+        p_expected_slots: vars.expectedSlots,
       });
       if (error) throw error;
     },
@@ -778,17 +910,24 @@ export function useSaveLineup(gameId: string, teamId: string) {
   });
 }
 
+export type StartScheduledGameVars = { restOverrideReason?: string };
+
 /**
  * Starts a scheduled game with `start_game` (the scorer: league staff or the scorer team's
  * staff). On success the returned state goes into the cache; the games list, the state and the
  * game row (its status) refetch, after a refusal too. A refusal rejects with the database error,
- * for `startGameErrorMessage`.
+ * for `startGameErrorMessage`. League staff may pass `restOverrideReason` to start a game whose
+ * starting pitcher must rest; the database refuses it from anyone else.
  */
 export function useStartScheduledGame(gameId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async () => {
-      const { data, error } = await supabase.rpc('start_game', { p_game_id: gameId });
+    mutationFn: async (vars: StartScheduledGameVars | void) => {
+      const reason = vars?.restOverrideReason;
+      const { data, error } = await supabase.rpc(
+        'start_game',
+        reason === undefined ? { p_game_id: gameId } : { p_game_id: gameId, p_rest_override_reason: reason }
+      );
       if (error) throw error;
       return parseGameState(data);
     },
@@ -798,6 +937,8 @@ export function useStartScheduledGame(gameId: string) {
         queryClient.invalidateQueries({ queryKey: allGamesKey }),
         queryClient.invalidateQueries({ queryKey: gameStateKey(gameId) }),
         queryClient.invalidateQueries({ queryKey: gameTeamsKey(gameId) }),
+        queryClient.invalidateQueries({ queryKey: pitcherRestKey(gameId) }),
+        queryClient.invalidateQueries({ queryKey: restOverridesKey(gameId) }),
       ]),
   });
 }

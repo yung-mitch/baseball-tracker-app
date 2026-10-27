@@ -308,9 +308,9 @@ const DB_TRANSITIONS: Record<string, string[]> = {
   scheduled: ['in_progress', 'postponed', 'cancelled', 'forfeited'],
   postponed: ['scheduled', 'cancelled'],
   cancelled: ['scheduled'],
-  in_progress: ['final', 'suspended'],
-  suspended: ['in_progress'],
-  final: ['in_progress'],
+  in_progress: ['final', 'suspended', 'forfeited'],
+  suspended: ['in_progress', 'forfeited'],
+  final: ['in_progress', 'forfeited'],
   forfeited: [],
 };
 
@@ -322,9 +322,9 @@ describe('allowedStatusActions', () => {
     ['scheduled', ['edit', 'postpone', 'cancel', 'forfeit']],
     ['postponed', ['edit', 'reschedule', 'cancel']],
     ['cancelled', ['edit', 'restore']],
-    ['in_progress', ['edit']],
-    ['suspended', ['edit']],
-    ['final', ['edit', 'reopen']],
+    ['in_progress', ['edit', 'forfeit']],
+    ['suspended', ['edit', 'forfeit']],
+    ['final', ['edit', 'reopen', 'forfeit']],
     ['forfeited', ['edit']],
   ])('offers league staff the actions for a %s game', (status, actions) => {
     expect(allowedStatusActions({ status }, staff)).toEqual(actions);

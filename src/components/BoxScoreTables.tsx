@@ -4,7 +4,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import type { BattingLine, BattingTotals, PitchingLine } from '@/lib/box-score';
+import { baserunningNotes, type BattingLine, type BattingTotals, type PitchingLine } from '@/lib/box-score';
 import { formatInnings } from '@/lib/format';
 
 const NUM_WIDTH = 36;
@@ -184,7 +184,44 @@ export function PitchingTable({ lines }: { lines: readonly PitchingLine[] }) {
   );
 }
 
+const NOTE_WORDS = {
+  sb: 'Stolen bases',
+  cs: 'Caught stealing',
+  wp: 'Wild pitches',
+  bk: 'Balks',
+} as const;
+
+/**
+ * Stolen bases, times caught, wild pitches and balks of one team, as short lines under its tables
+ * (the tables themselves stay as narrow as before). A line shows only when somebody earned it.
+ */
+export function BaserunningNotes({
+  batting,
+  pitching,
+}: {
+  batting: readonly BattingLine[];
+  pitching: readonly PitchingLine[];
+}) {
+  const notes = baserunningNotes([...batting, ...pitching]);
+  const shown = (['sb', 'cs', 'wp', 'bk'] as const).filter((key) => notes[key] !== null);
+  if (shown.length === 0) return null;
+  return (
+    <View style={styles.notes}>
+      {shown.map((key) => (
+        <ThemedText
+          key={key}
+          type="small"
+          themeColor="textSecondary"
+          accessibilityLabel={notes[key]!.replace(/^[A-Z]{2}/, NOTE_WORDS[key])}>
+          {notes[key]}
+        </ThemedText>
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  notes: { gap: 2 },
   frame: { minWidth: '100%' },
   table: { flex: 1, minWidth: '100%' },
   tableWithNote: { gap: Spacing.one },

@@ -191,6 +191,22 @@ select throws_ok($$select pg_temp.set_game(1, $s$status = 'scheduled', forfeit_w
   '23514', 'a game cannot move from forfeited to scheduled', 'MOV: a forfeited game has no moves');
 
 -- Game 4: scheduled -> in_progress -> final -> in_progress (reopen), then a venue correction.
+-- Since 20261026000100 a plain start needs start_game's checks to hold
+-- (games_start_guard: a live game_start event and valid lineups); they are
+-- written here as postgres, so the cells below test only the schedule writes.
+reset role;
+insert into public.players (id, league_id, first_name, last_name) values
+  ('21c00000-0000-0000-0000-000000000001', '21a00000-0000-0000-0000-000000000001', 'P', '1'),
+  ('21c00000-0000-0000-0000-000000000002', '21a00000-0000-0000-0000-000000000001', 'P', '2');
+insert into public.roster_entries (team_id, season_id, player_id) values
+  ('21d00000-0000-0000-0000-000000000001', '21b00000-0000-0000-0000-000000000001', '21c00000-0000-0000-0000-000000000001'),
+  ('21d00000-0000-0000-0000-000000000002', '21b00000-0000-0000-0000-000000000001', '21c00000-0000-0000-0000-000000000002');
+insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position) values
+  ('21e00000-0000-0000-0000-000000000004', '21d00000-0000-0000-0000-000000000001', 1, '21c00000-0000-0000-0000-000000000001', 'P'),
+  ('21e00000-0000-0000-0000-000000000004', '21d00000-0000-0000-0000-000000000002', 1, '21c00000-0000-0000-0000-000000000002', 'P');
+insert into public.game_events (game_id, seq, event_type)
+values ('21e00000-0000-0000-0000-000000000004', 1, 'game_start');
+set local role authenticated;
 select is(pg_temp.set_game(4, $s$status = 'in_progress'$s$), 1, 'UPD: a commissioner starts game 4');
 select is(pg_temp.set_game(4, $s$status = 'final'$s$), 1, 'UPD: and ends it');
 select is(pg_temp.set_game(4, $s$venue = 'Riverside Park'$s$), 1, 'UPD: a commissioner corrects a final game''s venue');

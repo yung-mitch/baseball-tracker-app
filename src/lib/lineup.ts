@@ -1,4 +1,10 @@
 import { FriendlyError } from '@/lib/friendly-error';
+import {
+  REST_OVERRIDE_STAFF_ONLY_MESSAGE,
+  REST_OVERRIDE_STAFF_ONLY_PHRASE,
+  REST_REASON_MESSAGE,
+  REST_REASON_PHRASE,
+} from '@/lib/pitch-rules';
 
 export type LineupSlot = {
   batting_order: number;
@@ -112,6 +118,7 @@ export const SEASON_ARCHIVED_LINEUP_MESSAGE =
 export const STALE_LINEUP_START_MESSAGE =
   'A lineup has a player who left the roster or is in both lineups. Fix the lineups, then start the game.';
 
+export const STALE_LINEUP_MESSAGE = 'Someone else changed this lineup. Go back, open the lineup again and redo your changes.';
 export const SAVE_LINEUP_FALLBACK = "Couldn't save the lineup. Check your connection and try again.";
 export const START_GAME_FALLBACK = "Couldn't start the game. Check your connection and try again.";
 
@@ -129,6 +136,8 @@ export function saveLineupErrorMessage(error: unknown): string {
   switch (code) {
     case null:
       return error instanceof FriendlyError && message ? message : SAVE_LINEUP_FALLBACK;
+    case '40001':
+      return STALE_LINEUP_MESSAGE;
     case '42501':
       return "You can't edit this lineup.";
     case '55000':
@@ -174,12 +183,17 @@ export function createGameErrorMessage(error: unknown): string {
   }
 }
 
+export const STARTER_MUST_REST_MESSAGE =
+  'A starting pitcher must rest. Change the pitcher, or ask league staff to override.';
+
 /**
  * Plain text for a failed `start_game`: `P0002` the game is gone or hidden from a caller who may
  * not score it (the RPC's `for update` skips rows the caller cannot update), `42501` a refused
  * write, `55000` a lineup holding a player who may not play ("… fix the lineup first"), the
  * game's season archived ("… archived …"), or otherwise the game no longer `scheduled`, `22023` a
  * lineup without a pitcher. The wording is pinned in supabase/tests/24_lineup_eligibility_test.sql.
+ * Phase 4 adds `55000` "must rest" (a resting starter, no override), `42501` for an override from
+ * anyone but league staff and `22023` for a reason outside 1 to 200 characters.
  */
 export function startGameErrorMessage(error: unknown): string {
   const { code, message } = codeAndMessage(error);
@@ -189,12 +203,15 @@ export function startGameErrorMessage(error: unknown): string {
     case 'P0002':
       return "You can't start this game, or it no longer exists.";
     case '42501':
+      if (message.includes(REST_OVERRIDE_STAFF_ONLY_PHRASE)) return REST_OVERRIDE_STAFF_ONLY_MESSAGE;
       return "You can't start this game.";
     case '55000':
+      if (/must rest/.test(message)) return STARTER_MUST_REST_MESSAGE;
       if (/fix the lineup/.test(message)) return STALE_LINEUP_START_MESSAGE;
       if (/archived/.test(message)) return SEASON_ARCHIVED_LINEUP_MESSAGE;
       return "This game can't be started: it isn't scheduled any more. Refresh to see its status.";
     case '22023':
+      if (message.includes(REST_REASON_PHRASE)) return REST_REASON_MESSAGE;
       return 'Both lineups need a pitcher (P) before the game can start.';
     default:
       return START_GAME_FALLBACK;

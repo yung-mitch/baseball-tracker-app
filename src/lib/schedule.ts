@@ -330,8 +330,10 @@ export const STATUS_ACTION_TARGET: Record<Exclude<StatusAction, 'edit'>, GameSta
 /**
  * The actions per status, in the order they show. Every move here is a row of the status
  * transition table that `games_update_guard` enforces (docs/handbook/data-model.md, "Game status
- * transitions"). Not offered here: starting and ending a game (the scoring RPCs), and suspending
- * and resuming one (Phase 4 scoring). `edit` is on every status because the guard lets staff
+ * transitions"). `forfeit` is offered on every status a game can be forfeited from, including a
+ * started one (in progress, suspended, final), where the plays recorded so far are kept. Not
+ * offered here: starting and ending a game (the scoring RPCs), and suspending and resuming one
+ * (Phase 4 scoring). `edit` is on every status because the guard lets staff
  * change any column while the status stays the same; `canChangeTeams` narrows what the form
  * offers once a game is under way.
  */
@@ -339,9 +341,9 @@ const ACTIONS: Record<GameStatus, StatusAction[]> = {
   scheduled: ['edit', 'postpone', 'cancel', 'forfeit'],
   postponed: ['edit', 'reschedule', 'cancel'],
   cancelled: ['edit', 'restore'],
-  in_progress: ['edit'],
-  suspended: ['edit'],
-  final: ['edit', 'reopen'],
+  in_progress: ['edit', 'forfeit'],
+  suspended: ['edit', 'forfeit'],
+  final: ['edit', 'reopen', 'forfeit'],
   forfeited: ['edit'],
 };
 

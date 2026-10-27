@@ -50,11 +50,12 @@ from (values ('a0000000-0000-0000-0000-00000000000', 'Away'),
      generate_series(1, 9) as n;
 
 -- Games 60000000-0000-0000-0000-0000000000NN, NN = 01..10.
-insert into public.games (id, league_id, season_id, home_team_id, away_team_id, status, ruleset_snapshot)
+-- Each game on its own day: a pitcher may pitch one game a day (D-51).
+insert into public.games (id, league_id, season_id, home_team_id, away_team_id, status, ruleset_snapshot, scheduled_at)
 select ('60000000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid,
        'ee000000-0000-0000-0000-00000000000a', 'ee000000-0000-0000-0000-00000000005a',
        '22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333',
-       'scheduled', '{}'::jsonb
+       'scheduled', '{}'::jsonb, '2026-01-01 18:00+00'::timestamptz + make_interval(days => n)
 from generate_series(1, 10) as n;
 
 insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
@@ -79,16 +80,16 @@ set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","r
 -- Privileges
 -- ------------------------------------------------------------
 select ok(has_function_privilege('authenticated',
-  'public.record_ball_in_play(uuid,text,text,numeric,numeric,numeric,numeric,jsonb,int)', 'execute'),
+  'public.record_ball_in_play(uuid,text,text,numeric,numeric,numeric,numeric,jsonb,int,bigint)', 'execute'),
   'authenticated can execute record_ball_in_play');
 select ok(has_function_privilege('authenticated',
-  'public.record_free_base(uuid,text,numeric,numeric)', 'execute'),
+  'public.record_free_base(uuid,text,numeric,numeric,bigint)', 'execute'),
   'authenticated can execute record_free_base');
 select ok(not has_function_privilege('anon',
-  'public.record_ball_in_play(uuid,text,text,numeric,numeric,numeric,numeric,jsonb,int)', 'execute'),
+  'public.record_ball_in_play(uuid,text,text,numeric,numeric,numeric,numeric,jsonb,int,bigint)', 'execute'),
   'anon cannot execute record_ball_in_play');
 select ok(not has_function_privilege('anon',
-  'public.record_free_base(uuid,text,numeric,numeric)', 'execute'),
+  'public.record_free_base(uuid,text,numeric,numeric,bigint)', 'execute'),
   'anon cannot execute record_free_base');
 select ok(not has_function_privilege('anon', 'public._ensure_pa(uuid)', 'execute'),
   'anon cannot execute the new internal helper');
@@ -247,7 +248,8 @@ begin
   end loop;
 end $$;
 
-select is(public.get_game_state('60000000-0000-0000-0000-000000000003') - 'linescore' - 'batter' - 'on_deck' - 'in_hole',
+select is(public.get_game_state('60000000-0000-0000-0000-000000000003') - 'linescore' - 'batter' - 'on_deck' - 'in_hole'
+            - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required' - 'end_reason',
   jsonb_build_object(
     'status', 'in_progress', 'inning', 1, 'half', 'top', 'outs', 2,
     'balls', 0, 'strikes', 0, 'fouls', 0,

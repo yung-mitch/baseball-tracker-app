@@ -11,6 +11,8 @@
  * hold a base get a row too (`to_base = from_base`), so nothing is left to inference.
  */
 
+import type { BattedBallType } from '@/lib/game-api';
+
 export type Result =
   | 'single'
   | 'double'
@@ -21,8 +23,11 @@ export type Result =
   | 'fielders_choice'
   | 'reached_on_error';
 
-/** What is actually sent: a groundout that retires two or three becomes a double or triple play. */
-export type SentResult = Result | 'double_play' | 'triple_play';
+/**
+ * What is actually sent: a groundout that retires two or three becomes a double or triple play,
+ * and a fly out that meets the sacrifice-fly conditions (see `isSacFly`) becomes a sac fly.
+ */
+export type SentResult = Result | 'double_play' | 'triple_play' | 'sac_fly';
 
 export type Advance = {
   runner_id: string;
@@ -192,8 +197,38 @@ export function applyOutsRule(advances: Advance[], outsBefore: number, result: R
   return rows;
 }
 
-/** A groundout that retires exactly two is a double play, three a triple play. */
-export function finalResult(result: Result, advances: Advance[]): SentResult {
+/**
+ * True when the play is a sacrifice fly, by the database's rule (D-49, `record_ball_in_play`): a
+ * fly out caught on a fly ball or line drive, fewer than two out before it, the batter the play's
+ * only out, and a runner other than the batter scoring. The database decides this on its own
+ * whatever the app sends; the app mirrors it to show "Sac fly" and send the matching result.
+ */
+export function isSacFly(
+  result: Result,
+  battedBallType: BattedBallType | null | undefined,
+  advances: readonly Advance[],
+  outsBefore: number
+): boolean {
+  if (result !== 'flyout' || (battedBallType !== 'fly' && battedBallType !== 'line')) return false;
+  if (outsBefore >= 2) return false;
+  const outs = advances.filter((a) => a.is_out);
+  if (outs.length !== 1 || outs[0].from_base !== 0) return false;
+  return advances.some((a) => a.from_base > 0 && !a.is_out && a.to_base === 4);
+}
+
+/**
+ * A groundout that retires exactly two is a double play, three a triple play. With the outs before
+ * the play and the ball type, a qualifying fly out is a sac fly.
+ */
+export function finalResult(
+  result: Result,
+  advances: Advance[],
+  outsBefore?: number,
+  battedBallType?: BattedBallType | null
+): SentResult {
+  if (result === 'flyout' && outsBefore !== undefined && isSacFly(result, battedBallType, advances, outsBefore)) {
+    return 'sac_fly';
+  }
   if (result !== 'groundout') return result;
   const outs = advances.filter((a) => a.is_out).length;
   if (outs === 2) return 'double_play';
@@ -227,18 +262,19 @@ export function advancesProblem(advances: Advance[], outsBefore: number): string
 
 /**
  * Everything sent with an at-bat, from the scorer's edited rows: the third-out rule, the
- * double / triple play result, a valid reason on every row, and the RBI.
+ * double / triple play or sac fly result, a valid reason on every row, and the RBI.
  */
 export function buildAtBat(
   result: Result,
   advances: Advance[],
-  outsBefore: number
+  outsBefore: number,
+  battedBallType?: BattedBallType | null
 ): { result: SentResult; advances: Advance[]; rbi: number } {
   const ruled = applyOutsRule(advances, outsBefore, result);
   const withReasons = ruled.map((a) => ({
     ...a,
     advance_reason: reasonFor(result, a.from_base, a.to_base),
   }));
-  const sent = finalResult(result, withReasons);
+  const sent = finalResult(result, withReasons, outsBefore, battedBallType);
   return { result: sent, advances: withReasons, rbi: rbiFor(sent, withReasons) };
 }

@@ -153,6 +153,18 @@ describe('ForgotPasswordScreen', () => {
     expect(ui.getByText(/open it on this device/)).toBeTruthy();
   });
 
+  it('tells the person to check their email, names the address and swaps the form for a way back', async () => {
+    const ui = await render(<ForgotPasswordScreen />);
+    await fireEvent.changeText(ui.getByLabelText('Email'), ' pat@example.test ');
+    await fireEvent.press(ui.getByLabelText('Send reset link'));
+
+    expect(await ui.findByText(/If an account exists for pat@example.test, we sent a link/)).toBeTruthy();
+    expect(ui.getByText(/Check your email./)).toBeTruthy();
+    expect(ui.queryByLabelText('Send reset link')).toBeNull();
+    await fireEvent.press(ui.getByLabelText('Back to sign in'));
+    expect(mockBack).toHaveBeenCalled();
+  });
+
   it('requires an email', async () => {
     const ui = await render(<ForgotPasswordScreen />);
     await fireEvent.press(ui.getByLabelText('Send reset link'));

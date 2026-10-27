@@ -6,9 +6,11 @@ import { ThemedText } from '@/components/themed-text';
 import { ListError, LoadingState, PrimaryButton } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { friendlyLoadError } from '@/lib/friendly-error';
 import { useGameTeams } from '@/lib/game-api';
 import { useLeague } from '@/lib/league-context';
 import { usePermissions } from '@/lib/permissions';
+import { LOAD_GAME_ERROR } from '@/lib/scoring-errors';
 
 /**
  * Read-only affordances for role gating. They only hide or replace controls; the database
@@ -113,7 +115,7 @@ export function ScoringGuard({ gameId, children }: PropsWithChildren<{ gameId: s
   if (!teams.data) {
     return (
       <ListError
-        message={teams.error?.message ?? 'Could not load the game.'}
+        message={friendlyLoadError(teams.error, LOAD_GAME_ERROR)}
         onRetry={() => void teams.refetch()}
       />
     );

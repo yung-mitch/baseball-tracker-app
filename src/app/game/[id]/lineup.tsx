@@ -129,6 +129,8 @@ function LineupForm({
     draftFromSlots(saved, new Set(candidates.map((p) => p.playerId)))
   );
   const [draft, setDraft] = useState(start.draft);
+  // The lineup this edit began from; the database refuses the save if it has changed since.
+  const [expectedSlots] = useState(saved);
   const { slots, errors } = validateDraft(draft);
 
   const done = () => {
@@ -138,12 +140,15 @@ function LineupForm({
   const send = (next: LineupSlot[]) => {
     if (inFlight.current) return;
     inFlight.current = true;
-    save.mutate(next, {
-      onSuccess: done,
-      onSettled: () => {
-        inFlight.current = false;
-      },
-    });
+    save.mutate(
+      { slots: next, expectedSlots },
+      {
+        onSuccess: done,
+        onSettled: () => {
+          inFlight.current = false;
+        },
+      }
+    );
   };
   const clear = () => confirmClear(() => send([]));
 
@@ -257,7 +262,7 @@ function ReadOnlyLineup({
             destructive
             loading={save.isPending}
             onPress={() => {
-              if (!save.isPending) confirmClear(() => save.mutate([]));
+              if (!save.isPending) confirmClear(() => save.mutate({ slots: [], expectedSlots: saved }));
             }}
           />
         </>

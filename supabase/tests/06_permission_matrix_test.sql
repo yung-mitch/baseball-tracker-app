@@ -118,6 +118,18 @@ select format('06e00000-0000-0000-0000-000000000%s', n)::uuid,
        '06a00000-0000-0000-0000-00000000000a', 'Free', 'Agent ' || n
 from generate_series(102, 110) as n;
 
+-- One player per persona's "insert a lineup slot" cell on G3 (T1: ...2NN,
+-- T2: ...3NN, NN the batting order): a player holds one slot in a team's
+-- lineup (lineup_slots_one_slot_per_player, since 20261026000100).
+insert into public.players (id, league_id, first_name, last_name)
+select format('06e00000-0000-0000-0000-000000000%s', n)::uuid,
+       '06a00000-0000-0000-0000-00000000000a'::uuid, 'Slot', 'Filler ' || n
+from generate_series(211, 219) as n
+union all
+select format('06e00000-0000-0000-0000-000000000%s', n)::uuid,
+       '06a00000-0000-0000-0000-00000000000a'::uuid, 'Slot', 'Filler ' || n
+from generate_series(311, 319) as n;
+
 insert into public.roster_entries (team_id, season_id, player_id) values
   ('06d00000-0000-0000-0000-000000000001', '06c00000-0000-0000-0000-00000000000a', '06e00000-0000-0000-0000-000000000011'),
   ('06d00000-0000-0000-0000-000000000001', '06c00000-0000-0000-0000-00000000000a', '06e00000-0000-0000-0000-000000000012'),
@@ -262,10 +274,10 @@ select lives_ok($$insert into public.roster_entries (team_id, season_id, player_
                   values ('06d00000-0000-0000-0000-000000000001', '06c00000-0000-0000-0000-00000000000a', '06e00000-0000-0000-0000-000000000102')$$,
   'super: inserts a roster entry on T1');
 select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
-                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 11, '06e00000-0000-0000-0000-000000000012', 'EH')$$,
+                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 11, '06e00000-0000-0000-0000-000000000211', 'EH')$$,
   'super: inserts a T1 lineup slot');
 select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
-                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 11, '06e00000-0000-0000-0000-000000000022', 'EH')$$,
+                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 11, '06e00000-0000-0000-0000-000000000311', 'EH')$$,
   'super: inserts a T2 lineup slot');
 select lives_ok($$select public.record_pitch('06f00000-0000-0000-0000-000000000001', 'foul')$$,
   'super: record_pitch');
@@ -296,10 +308,10 @@ select lives_ok($$insert into public.roster_entries (team_id, season_id, player_
                   values ('06d00000-0000-0000-0000-000000000001', '06c00000-0000-0000-0000-00000000000a', '06e00000-0000-0000-0000-000000000103')$$,
   'comm: inserts a roster entry on T1');
 select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
-                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 12, '06e00000-0000-0000-0000-000000000012', 'EH')$$,
+                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 12, '06e00000-0000-0000-0000-000000000212', 'EH')$$,
   'comm: inserts a T1 lineup slot');
 select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
-                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 12, '06e00000-0000-0000-0000-000000000022', 'EH')$$,
+                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 12, '06e00000-0000-0000-0000-000000000312', 'EH')$$,
   'comm: inserts a T2 lineup slot');
 select lives_ok($$select public.record_pitch('06f00000-0000-0000-0000-000000000001', 'foul')$$,
   'comm: record_pitch');
@@ -347,10 +359,10 @@ select lives_ok($$insert into public.roster_entries (team_id, season_id, player_
                   values ('06d00000-0000-0000-0000-000000000001', '06c00000-0000-0000-0000-00000000000a', '06e00000-0000-0000-0000-000000000104')$$,
   'ladmin: inserts a roster entry on T1');
 select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
-                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 13, '06e00000-0000-0000-0000-000000000012', 'EH')$$,
+                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 13, '06e00000-0000-0000-0000-000000000213', 'EH')$$,
   'ladmin: inserts a T1 lineup slot');
 select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
-                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 13, '06e00000-0000-0000-0000-000000000022', 'EH')$$,
+                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 13, '06e00000-0000-0000-0000-000000000313', 'EH')$$,
   'ladmin: inserts a T2 lineup slot');
 select lives_ok($$select public.record_pitch('06f00000-0000-0000-0000-000000000001', 'foul')$$,
   'ladmin: record_pitch');
@@ -405,10 +417,10 @@ select throws_ok($$insert into public.roster_entries (team_id, season_id, player
                    values ('06d00000-0000-0000-0000-000000000001', '06c00000-0000-0000-0000-00000000000a', '06e00000-0000-0000-0000-000000000105')$$,
   '42501', null, 'lview: cannot insert a roster entry on T1');
 select throws_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
-                   values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 14, '06e00000-0000-0000-0000-000000000012', 'EH')$$,
+                   values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 14, '06e00000-0000-0000-0000-000000000214', 'EH')$$,
   '42501', null, 'lview: cannot insert a T1 lineup slot');
 select throws_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
-                   values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 14, '06e00000-0000-0000-0000-000000000022', 'EH')$$,
+                   values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 14, '06e00000-0000-0000-0000-000000000314', 'EH')$$,
   '42501', null, 'lview: cannot insert a T2 lineup slot');
 select throws_ok($$select public.record_pitch('06f00000-0000-0000-0000-000000000001', 'foul')$$,
   'P0002', null, 'lview: record_pitch is refused');
@@ -448,10 +460,10 @@ select lives_ok($$insert into public.roster_entries (team_id, season_id, player_
                   values ('06d00000-0000-0000-0000-000000000001', '06c00000-0000-0000-0000-00000000000a', '06e00000-0000-0000-0000-000000000106')$$,
   'm1: inserts a roster entry on T1');
 select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
-                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 15, '06e00000-0000-0000-0000-000000000012', 'EH')$$,
+                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 15, '06e00000-0000-0000-0000-000000000215', 'EH')$$,
   'm1: inserts a T1 lineup slot');
 select throws_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
-                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 15, '06e00000-0000-0000-0000-000000000022', 'EH')$$,
+                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 15, '06e00000-0000-0000-0000-000000000315', 'EH')$$,
   '42501', null, 'm1: cannot insert a T2 lineup slot (each team edits only its own lineup, since 20261025000900)');
 select lives_ok($$select public.record_pitch('06f00000-0000-0000-0000-000000000001', 'foul')$$,
   'm1: record_pitch');
@@ -504,10 +516,10 @@ select throws_ok($$insert into public.roster_entries (team_id, season_id, player
                    values ('06d00000-0000-0000-0000-000000000001', '06c00000-0000-0000-0000-00000000000a', '06e00000-0000-0000-0000-000000000107')$$,
   '42501', null, 'ta1: cannot insert a roster entry on T1');
 select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
-                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 16, '06e00000-0000-0000-0000-000000000012', 'EH')$$,
+                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 16, '06e00000-0000-0000-0000-000000000216', 'EH')$$,
   'ta1: inserts a T1 lineup slot');
 select throws_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
-                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 16, '06e00000-0000-0000-0000-000000000022', 'EH')$$,
+                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 16, '06e00000-0000-0000-0000-000000000316', 'EH')$$,
   '42501', null, 'ta1: cannot insert a T2 lineup slot (each team edits only its own lineup, since 20261025000900)');
 select lives_ok($$select public.record_pitch('06f00000-0000-0000-0000-000000000001', 'foul')$$,
   'ta1: record_pitch');
@@ -560,10 +572,10 @@ select throws_ok($$insert into public.roster_entries (team_id, season_id, player
                    values ('06d00000-0000-0000-0000-000000000001', '06c00000-0000-0000-0000-00000000000a', '06e00000-0000-0000-0000-000000000108')$$,
   '42501', null, 'm2: cannot insert a roster entry on T1');
 select throws_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
-                   values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 17, '06e00000-0000-0000-0000-000000000012', 'EH')$$,
+                   values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 17, '06e00000-0000-0000-0000-000000000217', 'EH')$$,
   '42501', null, 'm2: cannot insert a T1 lineup slot');
 select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
-                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 17, '06e00000-0000-0000-0000-000000000022', 'EH')$$,
+                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 17, '06e00000-0000-0000-0000-000000000317', 'EH')$$,
   'm2: inserts a T2 lineup slot (own team)');
 select throws_ok($$select public.record_pitch('06f00000-0000-0000-0000-000000000001', 'foul')$$,
   'P0002', null, 'm2: record_pitch is refused (T2 is not the scorer team)');
@@ -609,10 +621,10 @@ select throws_ok($$insert into public.roster_entries (team_id, season_id, player
                    values ('06d00000-0000-0000-0000-000000000001', '06c00000-0000-0000-0000-00000000000a', '06e00000-0000-0000-0000-000000000109')$$,
   '42501', null, 'ta2: cannot insert a roster entry on T1');
 select throws_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
-                   values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 18, '06e00000-0000-0000-0000-000000000012', 'EH')$$,
+                   values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 18, '06e00000-0000-0000-0000-000000000218', 'EH')$$,
   '42501', null, 'ta2: cannot insert a T1 lineup slot');
 select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
-                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 18, '06e00000-0000-0000-0000-000000000022', 'EH')$$,
+                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 18, '06e00000-0000-0000-0000-000000000318', 'EH')$$,
   'ta2: inserts a T2 lineup slot (own team)');
 select throws_ok($$select public.record_pitch('06f00000-0000-0000-0000-000000000001', 'foul')$$,
   'P0002', null, 'ta2: record_pitch is refused (T2 is not the scorer team)');
@@ -643,10 +655,10 @@ select throws_ok($$insert into public.roster_entries (team_id, season_id, player
                    values ('06d00000-0000-0000-0000-000000000001', '06c00000-0000-0000-0000-00000000000a', '06e00000-0000-0000-0000-000000000110')$$,
   '42501', null, 'tv1: cannot insert a roster entry on T1');
 select throws_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
-                   values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 19, '06e00000-0000-0000-0000-000000000012', 'EH')$$,
+                   values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 19, '06e00000-0000-0000-0000-000000000219', 'EH')$$,
   '42501', null, 'tv1: cannot insert a T1 lineup slot');
 select throws_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
-                   values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 19, '06e00000-0000-0000-0000-000000000022', 'EH')$$,
+                   values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 19, '06e00000-0000-0000-0000-000000000319', 'EH')$$,
   '42501', null, 'tv1: cannot insert a T2 lineup slot');
 select throws_ok($$select public.record_pitch('06f00000-0000-0000-0000-000000000001', 'foul')$$,
   'P0002', null, 'tv1: record_pitch is refused');
