@@ -112,7 +112,7 @@ Verification on `master`: Jest 829, pgTAP 1053, `tsc` and lint clean.
 - Migrations edited in place before merge (no remote, D-23). [none while local-only]
 - Model and effort chosen per role to save tokens. [a cheaper reviewer could miss something; the final opus review was the backstop]
 
-### Phase 4: scoring depth. Complete on `feat/scoring-depth` (`ef5d063..39048f8`); not yet merged.
+### Phase 4: scoring depth. Merged to `master` on 2026-10-27 (`ef5d063..39048f8`, merge `bd73d51`).
 - Migrations `20261026000100`–`000600`. Plan `docs/superpowers/plans/2026-10-26-phase4-scoring-depth.md`. Decisions D-44 to D-56.
 - Shipped:
   - **Two-device scoring:** a state-version guard; a stale write gets `40001` and writes nothing.
@@ -139,7 +139,7 @@ Verification on `master`: Jest 829, pgTAP 1053, `tsc` and lint clean.
 
 ## 4. Running right now: the exact next action
 
-**Phase 4 (scoring depth) is complete on `feat/scoring-depth` (`39048f8`) and awaiting the user's merge into `master`.** The next step is to write the **Phase 5 plan** (stats and viewers) from the spec (`docs/superpowers/specs/2026-10-23-mllb-platform-design.md`, Phase 5), the carry-overs in §5 and the Phase 4 deferrals below.
+**Phase 4 (scoring depth) is merged into `master` (2026-10-27, `bd73d51`).** The next step is to write the **Phase 5 plan** (stats and viewers) from the spec (`docs/superpowers/specs/2026-10-23-mllb-platform-design.md`, Phase 5), the carry-overs in §5 and the Phase 4 deferrals below.
 
 Verification: re-run `npx tsc --noEmit`, `npm run lint`, `npm test`, `npx supabase db reset && npx supabase test db` on the branch tip.
 
@@ -197,7 +197,7 @@ GitHub Actions CI (needs a remote), a README rewrite, and web layout fixes.
 See the checklist in `docs/handbook/testing.md`.
 
 ## 6. Open notes
-- **Jest memory:** on this machine (about 1 GB free RAM with WSL and Docker running), a plain `npm test` can crash workers with a heap error. Use `npx jest --maxWorkers=2`, or free memory first. Under that load, a suite that crashes once passes when run alone.
+- **Jest, tsc and ESLint memory:** on this machine (about 1 GB free RAM with WSL and Docker running), a plain `npm test` can crash workers with a heap error. Use `npx jest --maxWorkers=2`, and `NODE_OPTIONS=--max-old-space-size=3072` for `tsc` and `npm run lint`, or free memory first. Under that load, a suite that crashes once passes when run alone.
 - **PKCE limit:** only a device's most recent reset email works (D-20). If email confirmations are turned on, sign-up links will need a `?code=` handler.
 - **Error codes:** a non-scorer calling a scoring RPC gets `P0002`, not `42501`; treat both as failure.
 - **Soft-deleted leagues:** the helpers ignore them. Handle that before shipping "delete league".
