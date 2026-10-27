@@ -6,7 +6,7 @@ import { ViewOnlyBadge } from '@/components/role-ui';
 import { TeamBadge } from '@/components/TeamBadge';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { ChipGroup, EmptyState, ListError, LoadingState, MIN_TOUCH } from '@/components/ui';
+import { ChipGroup, EmptyState, ListError, LoadingState, MIN_TOUCH, SecondaryButton } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { friendlyLoadError } from '@/lib/friendly-error';
@@ -318,6 +318,7 @@ export default function StatsScreen() {
       <Stack.Screen options={{ headerRight: isViewerOnly ? () => <ViewOnlyBadge /> : () => null }} />
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
         {seasonPicker}
+        <SecondaryButton label="Pitcher availability" onPress={() => router.push('/stats/pitchers' as Href)} />
         {body}
       </ScrollView>
     </ThemedView>

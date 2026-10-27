@@ -208,3 +208,313 @@ export function useSeasonPitching(seasonId: string | null) {
     },
   });
 }
+
+// ---------------------------------------------------------------------------------------------
+// Team, player and pitcher-eligibility pages (Task 7)
+// ---------------------------------------------------------------------------------------------
+
+export const teamSeasonStatsKey = (leagueId: string, seasonId: string, teamId: string) =>
+  ['team-season-stats', leagueId, seasonId, teamId] as const;
+export const playerSeasonLinesKey = (leagueId: string, playerId: string) =>
+  ['player-season-lines', leagueId, playerId] as const;
+export const playerGameLogKey = (leagueId: string, playerId: string, seasonId: string) =>
+  ['player-game-log', leagueId, playerId, seasonId] as const;
+export const careerKey = (leagueId: string, playerId: string) => ['career', leagueId, playerId] as const;
+export const pitcherEligibilityKey = (leagueId: string, seasonId: string, teamId: string) =>
+  ['pitcher-eligibility', leagueId, seasonId, teamId] as const;
+
+/** The counted-game stat columns a batting line carries. */
+export type BatTotals = Pick<
+  BattingLine,
+  'g' | 'pa' | 'ab' | 'h' | 'hr' | 'rbi' | 'sb' | 'bb' | 'k' | 'avg' | 'obp' | 'slg' | 'ops'
+>;
+/** The counted-game stat columns a pitching line carries. */
+export type PitTotals = Pick<PitchingLine, 'g' | 'outsRecorded' | 'h' | 'er' | 'bb' | 'k' | 'era' | 'whip'>;
+
+type BatRow = {
+  g: number | null;
+  pa: number | null;
+  ab: number | null;
+  h: number | null;
+  hr: number | null;
+  rbi: number | null;
+  sb: number | null;
+  bb: number | null;
+  k: number | null;
+  avg: number | null;
+  obp: number | null;
+  slg: number | null;
+  ops: number | null;
+};
+type PitRow = {
+  g: number | null;
+  outs_recorded: number | null;
+  h: number | null;
+  er: number | null;
+  bb: number | null;
+  k: number | null;
+  era: number | null;
+  whip: number | null;
+};
+
+const batTotals = (r: BatRow): BatTotals => ({
+  g: n(r.g),
+  pa: n(r.pa),
+  ab: n(r.ab),
+  h: n(r.h),
+  hr: n(r.hr),
+  rbi: n(r.rbi),
+  sb: n(r.sb),
+  bb: n(r.bb),
+  k: n(r.k),
+  avg: r.avg,
+  obp: r.obp,
+  slg: r.slg,
+  ops: r.ops,
+});
+const pitTotals = (r: PitRow): PitTotals => ({
+  g: n(r.g),
+  outsRecorded: n(r.outs_recorded),
+  h: n(r.h),
+  er: n(r.er),
+  bb: n(r.bb),
+  k: n(r.k),
+  era: r.era,
+  whip: r.whip,
+});
+
+export type TeamSeasonStats = {
+  teamId: string;
+  gp: number;
+  rs: number;
+  ra: number;
+  ab: number;
+  h: number;
+  hr: number;
+  bb: number;
+  k: number;
+  sb: number;
+  avg: number | null;
+  obp: number | null;
+  slg: number | null;
+  outsPitched: number;
+  er: number;
+  era: number | null;
+  whip: number | null;
+  errors: number;
+};
+
+/** A team's counted season totals, or null when it has no finished game. */
+export function useTeamSeasonStats(seasonId: string | null, teamId: string) {
+  const leagueId = useActiveLeagueId();
+  return useQuery({
+    queryKey: teamSeasonStatsKey(leagueId ?? '', seasonId ?? '', teamId),
+    enabled: leagueId !== null && seasonId !== null,
+    queryFn: async (): Promise<TeamSeasonStats | null> => {
+      const { data, error } = await supabase
+        .from('v_team_season_stats')
+        .select('*')
+        .eq('season_id', seasonId ?? '')
+        .eq('team_id', teamId)
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) return null;
+      return {
+        teamId: data.team_id,
+        gp: n(data.gp),
+        rs: n(data.rs),
+        ra: n(data.ra),
+        ab: n(data.ab),
+        h: n(data.h),
+        hr: n(data.hr),
+        bb: n(data.bb),
+        k: n(data.k),
+        sb: n(data.sb),
+        avg: data.avg,
+        obp: data.obp,
+        slg: data.slg,
+        outsPitched: n(data.team_outs_pitched),
+        er: n(data.team_er),
+        era: data.team_era,
+        whip: data.team_whip,
+        errors: n(data.team_e),
+      };
+    },
+  });
+}
+
+export type PlayerSeasonBatting = BatTotals & { seasonId: string; teamId: string | null };
+export type PlayerSeasonPitching = PitTotals & { seasonId: string; teamId: string | null };
+
+/** All of a player's counted season lines, batting and pitching, every season. */
+export function usePlayerSeasonLines(playerId: string) {
+  const leagueId = useActiveLeagueId();
+  return useQuery({
+    queryKey: playerSeasonLinesKey(leagueId ?? '', playerId),
+    enabled: leagueId !== null,
+    queryFn: async (): Promise<{ batting: PlayerSeasonBatting[]; pitching: PlayerSeasonPitching[] }> => {
+      const [bat, pit] = await Promise.all([
+        supabase.from('v_season_batting').select('*').eq('league_id', leagueId ?? '').eq('player_id', playerId),
+        supabase.from('v_season_pitching').select('*').eq('league_id', leagueId ?? '').eq('player_id', playerId),
+      ]);
+      if (bat.error) throw bat.error;
+      if (pit.error) throw pit.error;
+      return {
+        batting: bat.data
+          .filter((r) => r.season_id !== null)
+          .map((r) => ({ ...batTotals(r), seasonId: r.season_id as string, teamId: r.team_id })),
+        pitching: pit.data
+          .filter((r) => r.season_id !== null)
+          .map((r) => ({ ...pitTotals(r), seasonId: r.season_id as string, teamId: r.team_id })),
+      };
+    },
+  });
+}
+
+export type GameLogBase = { gameId: string; date: string | null; opponentTeamId: string | null; isHome: boolean };
+export type BattingGameRow = GameLogBase & { ab: number; h: number; hr: number; rbi: number };
+export type PitchingGameRow = GameLogBase & { outsRecorded: number; k: number; er: number };
+
+const COUNTED = ['final', 'forfeited'];
+
+/** A player's counted games in a season (final or forfeited only), newest first. */
+export function usePlayerGameLog(playerId: string, seasonId: string | null) {
+  const leagueId = useActiveLeagueId();
+  return useQuery({
+    queryKey: playerGameLogKey(leagueId ?? '', playerId, seasonId ?? ''),
+    enabled: leagueId !== null && seasonId !== null,
+    queryFn: async (): Promise<{ batting: BattingGameRow[]; pitching: PitchingGameRow[] }> => {
+      const [bat, pit] = await Promise.all([
+        supabase
+          .from('v_game_batting_log')
+          .select('*')
+          .eq('league_id', leagueId ?? '')
+          .eq('player_id', playerId)
+          .eq('season_id', seasonId ?? '')
+          .in('status', COUNTED)
+          .order('game_date', { ascending: false }),
+        supabase
+          .from('v_game_pitching_log')
+          .select('*')
+          .eq('league_id', leagueId ?? '')
+          .eq('player_id', playerId)
+          .eq('season_id', seasonId ?? '')
+          .in('status', COUNTED)
+          .order('game_date', { ascending: false }),
+      ]);
+      if (bat.error) throw bat.error;
+      if (pit.error) throw pit.error;
+      const base = (r: {
+        game_id: string | null;
+        game_date: string | null;
+        opponent_team_id: string | null;
+        is_home: boolean | null;
+      }): GameLogBase => ({
+        gameId: r.game_id as string,
+        date: r.game_date,
+        opponentTeamId: r.opponent_team_id,
+        isHome: r.is_home === true,
+      });
+      const newestFirst = <T extends GameLogBase>(rows: T[]): T[] =>
+        [...rows].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || a.gameId.localeCompare(b.gameId));
+      return {
+        batting: newestFirst(
+          bat.data
+            .filter((r) => r.game_id !== null)
+            .map((r) => ({ ...base(r), ab: n(r.ab), h: n(r.h), hr: n(r.hr), rbi: n(r.rbi) }))
+        ),
+        pitching: newestFirst(
+          pit.data
+            .filter((r) => r.game_id !== null)
+            .map((r) => ({ ...base(r), outsRecorded: n(r.outs_recorded), k: n(r.k), er: n(r.er) }))
+        ),
+      };
+    },
+  });
+}
+
+export type Career = { batting: BatTotals | null; pitching: PitTotals | null };
+
+/** A player's career totals in the active league (a null side: never batted or pitched in a counted game). */
+export function useCareer(playerId: string) {
+  const leagueId = useActiveLeagueId();
+  return useQuery({
+    queryKey: careerKey(leagueId ?? '', playerId),
+    enabled: leagueId !== null,
+    queryFn: async (): Promise<Career> => {
+      const [bat, pit] = await Promise.all([
+        supabase
+          .from('v_career_batting')
+          .select('*')
+          .eq('league_id', leagueId ?? '')
+          .eq('player_id', playerId)
+          .maybeSingle(),
+        supabase
+          .from('v_career_pitching')
+          .select('*')
+          .eq('league_id', leagueId ?? '')
+          .eq('player_id', playerId)
+          .maybeSingle(),
+      ]);
+      if (bat.error) throw bat.error;
+      if (pit.error) throw pit.error;
+      return { batting: bat.data ? batTotals(bat.data) : null, pitching: pit.data ? pitTotals(pit.data) : null };
+    },
+  });
+}
+
+export type PitcherEligibilityRow = {
+  playerId: string;
+  teamId: string;
+  name: string;
+  position: string | null;
+  lastPitchedOn: string | null;
+  lastPitches: number | null;
+  eligibleOn: string | null;
+  availableToday: boolean;
+};
+
+/**
+ * Pitcher availability for the active roster entries of a season (all teams, or one), with names
+ * and each player's roster position. Which rows the board lists is `pitcherBoard`'s job.
+ */
+export function usePitcherEligibility(seasonId: string | null, teamId?: string | null) {
+  const leagueId = useActiveLeagueId();
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: pitcherEligibilityKey(leagueId ?? '', seasonId ?? '', teamId ?? ''),
+    enabled: leagueId !== null && seasonId !== null,
+    queryFn: async (): Promise<PitcherEligibilityRow[]> => {
+      let elig = supabase
+        .from('v_pitcher_eligibility')
+        .select('*')
+        .eq('league_id', leagueId ?? '')
+        .eq('season_id', seasonId ?? '');
+      let positions = supabase
+        .from('roster_entries')
+        .select('player_id, team_id, primary_position')
+        .eq('season_id', seasonId ?? '')
+        .eq('active', true)
+        .is('deleted_at', null);
+      if (teamId) {
+        elig = elig.eq('team_id', teamId);
+        positions = positions.eq('team_id', teamId);
+      }
+      const [e, p] = await Promise.all([elig, positions]);
+      if (e.error) throw e.error;
+      if (p.error) throw p.error;
+      const names = await leaguePlayerNames(queryClient, leagueId ?? '');
+      const position = new Map(p.data.map((r) => [`${r.team_id}:${r.player_id}`, r.primary_position]));
+      return e.data.map((r) => ({
+        playerId: r.player_id,
+        teamId: r.team_id,
+        name: names.get(r.player_id) ?? 'Unknown player',
+        position: position.get(`${r.team_id}:${r.player_id}`) ?? null,
+        lastPitchedOn: r.last_pitched_on,
+        lastPitches: r.last_pitches,
+        eligibleOn: r.eligible_on,
+        availableToday: r.available_today === true,
+      }));
+    },
+  });
+}

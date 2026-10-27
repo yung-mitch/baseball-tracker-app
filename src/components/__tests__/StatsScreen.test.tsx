@@ -140,6 +140,12 @@ it('ignores a picked season that is not in the active league after a switch', as
   expect(useStandings).toHaveBeenLastCalledWith('x1');
 });
 
+it('links to the pitcher availability board', async () => {
+  const ui = await render(<StatsScreen />);
+  await fireEvent.press(ui.getByText('Pitcher availability'));
+  expect(mockPush).toHaveBeenCalledWith('/stats/pitchers');
+});
+
 it('marks ERA leaders as approximate', async () => {
   const ui = await render(<StatsScreen />);
   expect(ui.getByText('* Earned runs are approximate.')).toBeTruthy();
