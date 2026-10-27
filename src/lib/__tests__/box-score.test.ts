@@ -1,4 +1,4 @@
-import { buildBoxScore, sumBatting, type BoxScoreInput } from '@/lib/box-score';
+import { baserunningNotes, buildBoxScore, sumBatting, type BoxScoreInput } from '@/lib/box-score';
 
 const TEAMS = { homeTeamId: 'home', awayTeamId: 'away', homeName: 'Bears', awayName: 'Tigers' };
 
@@ -26,16 +26,18 @@ const ORDER_OF = new Map([
   ['h-2', 2],
 ]);
 
-const row = (player_id: string | null, ab = 0, h = 0, rbi = 0, bb = 0, k = 0) => ({
+const row = (player_id: string | null, ab = 0, h = 0, rbi = 0, bb = 0, k = 0, sb = 0, cs = 0) => ({
   player_id,
   ab,
   h,
   rbi,
   bb,
   k,
+  sb,
+  cs,
 });
 
-const pitchRow = (player_id: string | null, outs: number, pitches: number) => ({
+const pitchRow = (player_id: string | null, outs: number, pitches: number, wp = 0, bk = 0) => ({
   player_id,
   outs_recorded: outs,
   h: 2,
@@ -44,6 +46,8 @@ const pitchRow = (player_id: string | null, outs: number, pitches: number) => ({
   bb: 1,
   k: 3,
   pitches,
+  wp,
+  bk,
 });
 
 function build(overrides: Partial<BoxScoreInput> = {}) {
@@ -108,7 +112,7 @@ describe('buildBoxScore', () => {
 
   it('treats null view columns as zero', () => {
     const box = build({
-      batting: [{ player_id: 'a-1', ab: null, h: null, rbi: null, bb: null, k: null }],
+      batting: [{ player_id: 'a-1', ab: null, h: null, rbi: null, bb: null, k: null, sb: null, cs: null }],
       pitching: [
         {
           player_id: 'h-1',
@@ -119,12 +123,16 @@ describe('buildBoxScore', () => {
           bb: null,
           k: null,
           pitches: null,
+          wp: null,
+          bk: null,
         },
       ],
     });
 
-    expect(box.away.batting[0]).toEqual(expect.objectContaining({ ab: 0, h: 0, rbi: 0, bb: 0, k: 0 }));
-    expect(box.home.pitching[0]).toEqual(expect.objectContaining({ outs: 0, pitches: 0, er: 0 }));
+    expect(box.away.batting[0]).toEqual(
+      expect.objectContaining({ ab: 0, h: 0, rbi: 0, bb: 0, k: 0, sb: 0, cs: 0 })
+    );
+    expect(box.home.pitching[0]).toEqual(expect.objectContaining({ outs: 0, pitches: 0, er: 0, wp: 0, bk: 0 }));
   });
 
   it('lists batters without a batting slot last, and pitchers by most pitches first', () => {
@@ -145,5 +153,59 @@ describe('sumBatting', () => {
     const lines = build({ batting: [row('a-1', 2, 1, 1, 1, 0), row('a-2', 3, 2, 0, 0, 2)] }).away.batting;
     expect(sumBatting(lines)).toEqual({ ab: 5, h: 3, rbi: 1, bb: 1, k: 2 });
     expect(sumBatting([])).toEqual({ ab: 0, h: 0, rbi: 0, bb: 0, k: 0 });
+  });
+});
+
+describe('baserunning columns', () => {
+  it('carry stolen bases and caught stealing onto the batting line, and wild pitches and balks onto the pitching line', () => {
+    const box = build({
+      batting: [row('a-1', 2, 1, 0, 0, 0, 2, 1)],
+      pitching: [pitchRow('h-1', 9, 40, 3, 1)],
+    });
+
+    expect(box.away.batting[0]).toEqual(expect.objectContaining({ sb: 2, cs: 1 }));
+    expect(box.home.pitching[0]).toEqual(expect.objectContaining({ wp: 3, bk: 1 }));
+  });
+
+  it('keeps a pinch runner who only stole a base (no plate appearance) as a row with zero at-bats', () => {
+    const box = build({ batting: [row('a-9', 0, 0, 0, 0, 0, 1, 0)] });
+
+    expect(box.away.batting.map((l) => l.playerId)).toEqual(['a-9']);
+    expect(box.away.batting[0]).toEqual(expect.objectContaining({ ab: 0, sb: 1 }));
+  });
+});
+
+describe('baserunningNotes', () => {
+  const line = (name: string, counts: { sb?: number; cs?: number; wp?: number; bk?: number }) => ({
+    name,
+    ...counts,
+  });
+
+  it('lists who did what, with a count only above one', () => {
+    const notes = baserunningNotes([
+      line('Ruiz', { sb: 2, cs: 0 }),
+      line('Kim', { sb: 1 }),
+      line('Lee', { cs: 1 }),
+      line('Moss', { wp: 3 }),
+      line('Ode', { bk: 1 }),
+    ]);
+
+    expect(notes).toEqual({ sb: 'SB: Ruiz 2, Kim', cs: 'CS: Lee', wp: 'WP: Moss 3', bk: 'BK: Ode' });
+  });
+
+  it('is null for a note nobody earned', () => {
+    expect(baserunningNotes([line('Ruiz', { sb: 1 })])).toEqual({ sb: 'SB: Ruiz', cs: null, wp: null, bk: null });
+    expect(baserunningNotes([])).toEqual({ sb: null, cs: null, wp: null, bk: null });
+    expect(baserunningNotes([line('Ruiz', { sb: 0, cs: 0, wp: 0, bk: 0 })])).toEqual({
+      sb: null,
+      cs: null,
+      wp: null,
+      bk: null,
+    });
+  });
+
+  it('keeps the order of the lines it is given', () => {
+    const notes = baserunningNotes([line('B', { sb: 1 }), line('A', { sb: 1 })]);
+    expect(notes.sb).toBe('SB: B, A');
   });
 });

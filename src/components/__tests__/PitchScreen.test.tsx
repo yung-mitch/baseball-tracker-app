@@ -193,6 +193,8 @@ describe('PitchScreen', () => {
       'Undo',
       'Hit by pitch',
       'Intentional walk',
+      'Foul tip',
+      'Runners…',
     ]) {
       expect(getByLabelText(label).props.accessibilityState).toEqual(
         expect.objectContaining({ disabled: true })
@@ -410,6 +412,131 @@ describe('PitchScreen', () => {
     expect(undoMutate).toHaveBeenCalledWith({ expectedVersion: 9 }, expect.any(Object));
   });
 
+  describe('Foul tip', () => {
+    it('sends foul_tip with the marked zone', async () => {
+      setup({ strikes: 1 });
+      const { getByLabelText } = await render(<PitchScreen />);
+      await fireEvent.press(getByLabelText(ZONE_LABEL), tap(130, 115));
+      await fireEvent.press(getByLabelText('Foul tip'));
+
+      expect(pitchMutate).toHaveBeenCalledTimes(1);
+      expect(pitchMutate.mock.calls[0][0]).toEqual({
+        outcome: 'foul_tip',
+        zone: expect.any(Object),
+        expectedVersion: 9,
+      });
+    });
+
+    it('is a strike: with two strikes the banner says Strikeout', async () => {
+      setup();
+      const { getByLabelText, getByText } = await render(<PitchScreen />);
+      await fireEvent.press(getByLabelText('Foul tip'));
+      await act(async () => {
+        callbacksOf(pitchMutate).onSuccess({
+          ...LIVE,
+          version: 10,
+          outs: 2,
+          pa_open: false,
+          balls: 0,
+          strikes: 0,
+          fouls: 0,
+          pitch_number_in_pa: 0,
+        });
+      });
+
+      expect(getByText('Strikeout. Out 2.')).toBeTruthy();
+    });
+  });
+
+  describe('Runners…', () => {
+    it('is disabled with the bases empty, and opens nothing', async () => {
+      setup();
+      const { getByLabelText } = await render(<PitchScreen />);
+
+      expect(getByLabelText('Runners…').props.accessibilityState).toEqual(
+        expect.objectContaining({ disabled: true })
+      );
+      await fireEvent.press(getByLabelText('Runners…'));
+      expect(mockPush).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { first: 'r1', second: null, third: null },
+      { first: null, second: 'r2', third: null },
+      { first: null, second: null, third: 'r3' },
+    ])('opens the runner sheet with a runner on base (%j)', async (runners) => {
+      setup({ runners });
+      const { getByLabelText } = await render(<PitchScreen />);
+
+      expect(getByLabelText('Runners…').props.accessibilityState).toEqual(
+        expect.objectContaining({ disabled: false })
+      );
+      await fireEvent.press(getByLabelText('Runners…'));
+
+      expect(mockPush).toHaveBeenCalledWith({ pathname: '/game/[id]/runners', params: { id: 'g1' } });
+      expect(pitchMutate).not.toHaveBeenCalled();
+    });
+  });
+
+  it('undo after a runner event shows the restored count', async () => {
+    // Top 3rd, two out, Ann Ace at 1-2 with a runner on first. The runner is caught stealing for the
+    // third out: the at-bat is closed unfinished and the other team comes to bat with a fresh count.
+    const BEFORE: Partial<GameState> = {
+      outs: 2,
+      balls: 1,
+      strikes: 2,
+      fouls: 0,
+      pitch_number_in_pa: 3,
+      runners: { first: 'r1', second: null, third: null },
+    };
+    const AFTER_THIRD_OUT: Partial<GameState> = {
+      version: 10,
+      inning: 3,
+      half: 'bottom',
+      outs: 0,
+      balls: 0,
+      strikes: 0,
+      fouls: 0,
+      pitch_number_in_pa: 0,
+      runners: { first: null, second: null, third: null },
+      batting_team_id: 'home',
+      fielding_team_id: 'away',
+      batter: { player_id: 'h-1', batting_order: 1 },
+    };
+    setup(AFTER_THIRD_OUT);
+    mocked.players.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: new Map([
+        ['a-4', { name: 'Ann Ace', jersey: '4' }],
+        ['h-1', { name: 'Hal Home', jersey: null }],
+      ]),
+    });
+    const utils = await render(<PitchScreen />);
+    expect(utils.getByLabelText('Count: 0 balls, 0 strikes, 0 fouls')).toBeTruthy();
+    expect(utils.getByLabelText('At bat: 1, Hal Home')).toBeTruthy();
+
+    await fireEvent.press(utils.getByLabelText('Undo'));
+    expect(undoMutate).toHaveBeenCalledWith({ expectedVersion: 10 }, expect.any(Object));
+
+    // The undo brings back the closed at-bat with its count, and the runner.
+    const RESTORED = { ...LIVE, ...BEFORE, version: 11 };
+    mocked.state.mockReturnValue({ isPending: false, isError: false, data: RESTORED });
+    await act(async () => {
+      callbacksOf(undoMutate).onSuccess(RESTORED);
+      callbacksOf(undoMutate).onSettled();
+    });
+    await utils.rerender(<PitchScreen />);
+
+    expect(utils.getByLabelText('Count: 1 ball, 2 strikes, 0 fouls')).toBeTruthy();
+    expect(utils.getByLabelText('At bat: 4, Ann Ace, jersey 4')).toBeTruthy();
+    expect(utils.getByText(/2 outs$/)).toBeTruthy();
+    // No result banner: an undo is not a result, and the next tap is sent against the restored version.
+    expect(utils.queryByTestId('result-banner')).toBeNull();
+    await fireEvent.press(utils.getByLabelText('Ball'));
+    expect(pitchMutate.mock.calls[0][0].expectedVersion).toBe(11);
+  });
+
   it('explains a game that is not in progress and offers a way back', async () => {
     setup({ status: 'final', batter: null, inning: null, half: null });
     const { getByText, getByLabelText, queryByLabelText } = await render(<PitchScreen />);
@@ -429,11 +556,27 @@ describe('PitchScreen', () => {
       error: new Error('Could not load the game. boom'),
       refetch,
     });
-    const { getByText, getByLabelText } = await render(<PitchScreen />);
+    const { getByText, getByLabelText, queryByText } = await render(<PitchScreen />);
 
-    expect(getByText('Could not load the game. boom')).toBeTruthy();
+    // Plain words, never the query's own text.
+    expect(queryByText(/boom/)).toBeNull();
+    expect(getByText("Couldn't load the game. Check your connection and try again.")).toBeTruthy();
     await fireEvent.press(getByLabelText('Try again'));
     expect(refetch).toHaveBeenCalled();
+  });
+
+  it('never shows a parse failure of the game state', async () => {
+    setup();
+    mocked.state.mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error('Invalid game state: missing "version".'),
+      refetch: jest.fn(),
+    });
+    const { getByText, queryByText } = await render(<PitchScreen />);
+
+    expect(queryByText(/Invalid game state/)).toBeNull();
+    expect(getByText("Couldn't load the game. Check your connection and try again.")).toBeTruthy();
   });
 });
 
@@ -497,9 +640,10 @@ describe('PitchScreen role gate', () => {
       data: undefined,
       refetch,
     });
-    const { getByText, getByLabelText } = await render(<PitchScreen />);
+    const { getByText, getByLabelText, queryByText } = await render(<PitchScreen />);
 
-    expect(getByText('Could not load the teams. offline')).toBeTruthy();
+    expect(queryByText(/offline/)).toBeNull();
+    expect(getByText("Couldn't load the game. Check your connection and try again.")).toBeTruthy();
     await fireEvent.press(getByLabelText('Try again'));
     expect(refetch).toHaveBeenCalledTimes(1);
   });

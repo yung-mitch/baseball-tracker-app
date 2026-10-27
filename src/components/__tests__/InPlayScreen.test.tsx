@@ -444,6 +444,60 @@ describe('InPlayScreen', () => {
     });
   });
 
+  describe('sac fly', () => {
+    const scoreFromThird = { runners: { first: null, second: null, third: 'r3' } };
+
+    it('sends sac_fly, with the run batted in, for a fly out that scores a runner with fewer than two out', async () => {
+      setup(scoreFromThird);
+      const utils = await render(<InPlayScreen />);
+      await tapField(utils, 100, 100);
+      await fireEvent.press(utils.getByLabelText('Fly out'));
+      await fireEvent.press(utils.getByLabelText('On 3rd: Lou V. scores'));
+
+      expect(utils.getByTestId('sac-fly-note')).toBeTruthy();
+      expect(utils.getByText('Sac fly')).toBeTruthy();
+      await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+
+      expect(mutate.mock.calls[0][0].play).toEqual(
+        expect.objectContaining({ result: 'sac_fly', battedBallType: 'fly', rbi: 1 })
+      );
+    });
+
+    it('sends a line drive caught the same way, but not a ground ball or a pop up', async () => {
+      setup(scoreFromThird);
+      const utils = await render(<InPlayScreen />);
+      await tapField(utils, 100, 100);
+      await fireEvent.press(utils.getByLabelText('Fly out'));
+      await fireEvent.press(utils.getByLabelText('On 3rd: Lou V. scores'));
+
+      await fireEvent.press(utils.getByLabelText('Ball type Pop up'));
+      expect(utils.queryByTestId('sac-fly-note')).toBeNull();
+      await fireEvent.press(utils.getByLabelText('Ball type Line'));
+      expect(utils.getByTestId('sac-fly-note')).toBeTruthy();
+      await fireEvent.press(utils.getByLabelText('Ball type Ground'));
+      expect(utils.queryByTestId('sac-fly-note')).toBeNull();
+    });
+
+    it('is not a sac fly with two out, or when nobody scores', async () => {
+      setup({ ...scoreFromThird, outs: 2 });
+      const utils = await render(<InPlayScreen />);
+      await tapField(utils, 100, 100);
+      await fireEvent.press(utils.getByLabelText('Fly out'));
+      await fireEvent.press(utils.getByLabelText('On 3rd: Lou V. scores'));
+      expect(utils.queryByTestId('sac-fly-note')).toBeNull();
+    });
+
+    it('is not a sac fly when the runner holds', async () => {
+      setup(scoreFromThird);
+      const utils = await render(<InPlayScreen />);
+      await tapField(utils, 100, 100);
+      await fireEvent.press(utils.getByLabelText('Fly out'));
+      expect(utils.queryByTestId('sac-fly-note')).toBeNull();
+      await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+      expect(mutate.mock.calls[0][0].play.result).toBe('flyout');
+    });
+  });
+
   it('passes no zone when none came from the pitch screen', async () => {
     mockParams = { id: 'g1' };
     setup();
@@ -550,6 +604,56 @@ describe('InPlayScreen', () => {
       expect(mutate).toHaveBeenCalledTimes(1);
     });
 
+    it('a new attempt clears the failure, so a later change by another device is not called a committed write', async () => {
+      const utils = await failedSend();
+      // The scorer sends the draft again, then another device moves the game before this answer comes back.
+      await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+      expect(mutate).toHaveBeenCalledTimes(2);
+      mocked.state.mockReturnValue({
+        isPending: false,
+        isError: false,
+        data: { ...LIVE, version: 6 },
+      });
+      await utils.rerender(<InPlayScreen />);
+
+      expect(utils.queryByText(/changed while it was being sent/)).toBeNull();
+      expect(utils.getByLabelText('Confirm at-bat')).toBeTruthy();
+      expect(isSelected(utils.getByLabelText('Single'))).toBe(true);
+    });
+
+    it('editing the draft after a failed send also starts a new attempt', async () => {
+      const utils = await failedSend();
+      await fireEvent.press(utils.getByLabelText('Double'));
+      mocked.state.mockReturnValue({
+        isPending: false,
+        isError: false,
+        data: { ...LIVE, version: 6 },
+      });
+      await utils.rerender(<InPlayScreen />);
+
+      expect(utils.queryByText(/changed while it was being sent/)).toBeNull();
+      expect(utils.getByLabelText('Confirm at-bat')).toBeTruthy();
+    });
+
+    it('a send that fails again after a new attempt is explained again once the game has moved', async () => {
+      const utils = await failedSend();
+      await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+      mocked.state.mockReturnValue({
+        isPending: false,
+        isError: false,
+        data: { ...LIVE, version: 6 },
+      });
+      await act(async () => {
+        (mutate.mock.calls[1][1] as Callbacks).onError(new Error('FetchError: Network request failed'));
+        (mutate.mock.calls[1][1] as Callbacks).onSettled();
+      });
+      await utils.rerender(<InPlayScreen />);
+
+      expect(
+        utils.getByText('This at-bat changed while it was being sent. It may already be recorded.')
+      ).toBeTruthy();
+    });
+
     it('Start over gives a fresh draft that begins from the newer version', async () => {
       const utils = await failedSend();
       mocked.state.mockReturnValue({
@@ -590,11 +694,27 @@ describe('InPlayScreen', () => {
       error: new Error('Could not load the game. boom'),
       refetch,
     });
-    const { getByText, getByLabelText } = await render(<InPlayScreen />);
+    const { getByText, getByLabelText, queryByText } = await render(<InPlayScreen />);
 
-    expect(getByText('Could not load the game. boom')).toBeTruthy();
+    // Plain words, never the query's own text.
+    expect(queryByText(/boom/)).toBeNull();
+    expect(getByText("Couldn't load the game. Check your connection and try again.")).toBeTruthy();
     await fireEvent.press(getByLabelText('Try again'));
     expect(refetch).toHaveBeenCalled();
+  });
+
+  it('never shows a parse failure of the game state', async () => {
+    setup();
+    mocked.state.mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error('Invalid game state: missing "version".'),
+      refetch: jest.fn(),
+    });
+    const { getByText, queryByText } = await render(<InPlayScreen />);
+
+    expect(queryByText(/Invalid game state/)).toBeNull();
+    expect(getByText("Couldn't load the game. Check your connection and try again.")).toBeTruthy();
   });
 });
 

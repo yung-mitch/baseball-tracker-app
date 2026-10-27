@@ -3,6 +3,7 @@ import {
   CHECK_COUNT_HINT,
   ScoringTimeoutError,
   STALE_STATE_MESSAGE,
+  isStaleStateError,
   scoringErrorMessage,
   scoringErrorText,
 } from '@/lib/scoring-errors';
@@ -51,5 +52,18 @@ describe('scoringErrorMessage', () => {
   it('scoringErrorText is the same mapper', () => {
     expect(scoringErrorText({ code: '40001', message: 'x' })).toBe(STALE_STATE_MESSAGE);
     expect(scoringErrorText(new Error('boom'))).toBe(FALLBACK);
+  });
+});
+
+describe('isStaleStateError', () => {
+  it('is true for the error a refused stale write is turned into', () => {
+    expect(isStaleStateError(new FriendlyError(scoringErrorMessage({ code: '40001', message: 'x' })))).toBe(true);
+  });
+
+  it('is false for every other failure', () => {
+    expect(isStaleStateError(new FriendlyError('Plain words.'))).toBe(false);
+    expect(isStaleStateError(new ScoringTimeoutError())).toBe(false);
+    expect(isStaleStateError(new Error('boom'))).toBe(false);
+    expect(isStaleStateError(null)).toBe(false);
   });
 });

@@ -35,7 +35,9 @@ import {
   type PitchZone,
 } from '@/lib/game-api';
 import { formatHalfInning, ordinal, type GameState, type LineupSpot, type PlayerInfo } from '@/lib/game-state';
-import { scoringErrorText } from '@/lib/scoring-errors';
+import { friendlyLoadError } from '@/lib/friendly-error';
+import { shortPlayerName } from '@/lib/format';
+import { LOAD_GAME_ERROR, scoringErrorText } from '@/lib/scoring-errors';
 
 const RESULTS: readonly { result: Result; label: string; spoken: string }[] = [
   { result: 'single', label: '1B', spoken: 'Single' },
@@ -67,14 +69,6 @@ const DEFAULT_BALL_TYPE: Record<Result, BattedBallType> = {
   reached_on_error: 'ground',
   fielders_choice: 'ground',
 };
-
-/** "Sam Reed" -> "Sam R." so a name fits beside the runner's choices. */
-function shortName(full: string | undefined): string {
-  if (!full) return 'Unknown player';
-  const parts = full.trim().split(/\s+/);
-  if (parts.length < 2) return parts[0];
-  return `${parts[0]} ${parts[parts.length - 1][0]}.`;
-}
 
 function numberParam(value: string | string[] | undefined): number | null {
   const raw = Array.isArray(value) ? value[0] : value;
@@ -115,8 +109,7 @@ function InPlayContent() {
   if (state.isPending || players.isPending) {
     body = <LoadingState />;
   } else if (!state.data || !players.data) {
-    const message = failed.find((q) => q.error)?.error?.message ?? 'Could not load the game.';
-    body = <ListError message={message} onRetry={retry} />;
+    body = <ListError message={friendlyLoadError(failed.find((q) => q.error)?.error, LOAD_GAME_ERROR)} onRetry={retry} />;
   } else if (state.data.status !== 'in_progress' || !state.data.batter) {
     body = (
       <View style={styles.message}>
@@ -225,21 +218,24 @@ function InPlayForm({
   // Choosing a different result re-runs the suggestion; edits persist until the next change.
   const selectResult = (next: Result) => {
     if (next === result) return;
+    setSendFailed(false);
     setResult(next);
     setAdvances(suggestAdvances(next, state.runners, batter.player_id));
   };
 
-  const setAdvance = (index: number, next: Advance) =>
+  const setAdvance = (index: number, next: Advance) => {
+    setSendFailed(false);
     setAdvances((rows) => rows.map((row, i) => (i === index ? next : row)));
+  };
 
   const labelFor = (advance: Advance): string => {
-    const name = shortName(players.get(advance.runner_id)?.name);
+    const name = shortPlayerName(players.get(advance.runner_id)?.name);
     return advance.from_base === 0 ? `Batter: ${name}` : `On ${ordinal(advance.from_base)}: ${name}`;
   };
 
   // What would be sent. The rows are checked as edited (so the scorer sees the cause) and
   // again after the third-out rule, so a problem is a message here, never a server error.
-  const built = result ? buildAtBat(result, advances, state.outs) : null;
+  const built = result && ballType ? buildAtBat(result, advances, state.outs, ballType) : null;
   const problem = built
     ? (advancesProblem(advances, state.outs) ?? advancesProblem(built.advances, state.outs))
     : null;
@@ -253,6 +249,8 @@ function InPlayForm({
     if (busy.current || pending || blocker !== null || !result || !ballType || !built) return;
     busy.current = true;
     setError(null);
+    // A new attempt: whatever an earlier failed send left behind no longer speaks for this one.
+    setSendFailed(false);
     recordBallInPlay.mutate(
       {
         play: {
@@ -306,6 +304,7 @@ function InPlayForm({
           label={skipped ? 'Add location' : 'Skip location'}
           disabled={pending}
           onPress={() => {
+            setSendFailed(false);
             setSkipped(!skipped);
             setLanding(null);
           }}
@@ -316,6 +315,7 @@ function InPlayForm({
         value={landing}
         onChange={(next) => {
           if (pending) return;
+          setSendFailed(false);
           setLanding(next);
           setSkipped(false);
         }}
@@ -350,7 +350,10 @@ function InPlayForm({
               accessibilityLabel={`Ball type ${b.label}`}
               selected={ballType === b.type}
               disabled={pending}
-              onPress={() => setBallTypeChoice(b.type)}
+              onPress={() => {
+                setSendFailed(false);
+                setBallTypeChoice(b.type);
+              }}
               style={styles.ballCell}
               radio
             />
@@ -379,6 +382,11 @@ function InPlayForm({
       </View>
 
       {error ? <ErrorText>{error}</ErrorText> : null}
+      {built?.result === 'sac_fly' ? (
+        <ThemedText type="smallBold" testID="sac-fly-note" accessibilityLiveRegion="polite">
+          Sac fly
+        </ThemedText>
+      ) : null}
       {blocker ? (
         <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">
           {blocker}

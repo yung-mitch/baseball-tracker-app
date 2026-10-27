@@ -21,6 +21,7 @@ import {
   validateLineup,
   type LineupSlot,
 } from '@/lib/lineup';
+import type { RunnerEventKind, RunnerMove } from '@/lib/runner-events';
 import { requireSeasonScope, type SeasonScope } from '@/lib/season';
 import { SCORING_TIMEOUT_MS, ScoringTimeoutError, scoringErrorMessage } from '@/lib/scoring-errors';
 import { substitutionErrorMessage, type SubType } from '@/lib/substitution';
@@ -251,6 +252,8 @@ export type GameRoster = {
   orderOf: ReadonlyMap<string, number>;
   /** Player id to the fielding position they were last given, when known. */
   positionOf: ReadonlyMap<string, string>;
+  /** Players who have re-entered the game (a live `re_entry` substitution); each may do so once. */
+  reEntered: ReadonlySet<string>;
 };
 
 /**
@@ -285,6 +288,7 @@ export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
   const teamOf = new Map<string, string>();
   const orderOf = new Map<string, number>();
   const positionOf = new Map<string, string>();
+  const reEntered = new Set<string>();
   for (const slot of slots.data) {
     names.set(slot.player.id, `${slot.player.first_name} ${slot.player.last_name}`);
     teamOf.set(slot.player.id, slot.team_id);
@@ -301,6 +305,7 @@ export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
   );
   for (const sub of chronological) {
     teamOf.set(sub.player_in_id, sub.team_id);
+    if (sub.sub_type === 're_entry') reEntered.add(sub.player_in_id);
     if (sub.sub_type === 'courtesy_runner') continue;
     if (sub.batting_order !== null && !orderOf.has(sub.player_in_id)) {
       orderOf.set(sub.player_in_id, sub.batting_order);
@@ -340,7 +345,7 @@ export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
   const players: PlayerMap = new Map(
     [...names].map(([id, name]) => [id, { name, jersey: jerseys.get(id) ?? null }] as const)
   );
-  return { players, teamOf, orderOf, positionOf };
+  return { players, teamOf, orderOf, positionOf, reEntered };
 }
 
 export async function fetchPlayerMap(gameId: string): Promise<PlayerMap> {
@@ -511,6 +516,33 @@ export async function recordBallInPlay(
   return parseGameState(data);
 }
 
+/**
+ * A baserunning event between pitches (a steal, a wild pitch, a balk...): one `kind` and the
+ * runners who moved or were put out. A third out on the bases ends the at-bat unfinished; the
+ * returned state already shows the next half inning.
+ */
+export async function recordRunnerEvent(
+  gameId: string,
+  kind: RunnerEventKind,
+  moves: readonly RunnerMove[],
+  expectedVersion: number
+): Promise<GameState> {
+  const args = {
+    p_game_id: gameId,
+    p_kind: kind,
+    p_advances: moves,
+    p_expected_version: expectedVersion,
+  };
+  const { data, error } = await withTimeout(
+    supabase.rpc(
+      'record_runner_event',
+      args as unknown as Parameters<typeof supabase.rpc<'record_runner_event'>>[1]
+    )
+  );
+  if (error) throw new FriendlyError(scoringErrorMessage(error));
+  return parseGameState(data);
+}
+
 export async function undoLast(gameId: string, expectedVersion: number): Promise<GameState> {
   const { data, error } = await withTimeout(
     supabase.rpc('undo_last', { p_game_id: gameId, p_expected_version: expectedVersion })
@@ -550,11 +582,15 @@ function useStateMutation<TVars>(
         void queryClient.invalidateQueries({ queryKey });
       }
     },
-    onError: () =>
-      settleWithin(
+    onError: () => {
+      // The write may have gone through, so what hangs off it (the lineups after a substitution)
+      // refreshes too; only the game state is waited for.
+      for (const queryKey of extraKeys) void queryClient.invalidateQueries({ queryKey });
+      return settleWithin(
         queryClient.refetchQueries({ queryKey: gameStateKey(gameId) }),
         SCORING_TIMEOUT_MS
-      ),
+      );
+    },
   });
 }
 
@@ -580,6 +616,14 @@ export function useRecordBallInPlay(gameId: string) {
     gameId,
     (vars: { play: BallInPlayArgs; expectedVersion: number }) =>
       recordBallInPlay(gameId, vars.play, vars.expectedVersion)
+  );
+}
+
+export function useRecordRunnerEvent(gameId: string) {
+  return useStateMutation(
+    gameId,
+    (vars: { kind: RunnerEventKind; moves: readonly RunnerMove[]; expectedVersion: number }) =>
+      recordRunnerEvent(gameId, vars.kind, vars.moves, vars.expectedVersion)
   );
 }
 
@@ -609,11 +653,11 @@ export async function fetchBoxScoreStats(gameId: string): Promise<BoxScoreStats>
   const [batting, pitching] = await Promise.all([
     supabase
       .from('v_batting_stats')
-      .select('player_id, ab, h, rbi, bb, k')
+      .select('player_id, ab, h, rbi, bb, k, sb, cs')
       .eq('game_id', gameId),
     supabase
       .from('v_pitching_stats')
-      .select('player_id, outs_recorded, h, r, er, bb, k, pitches')
+      .select('player_id, outs_recorded, h, r, er, bb, k, pitches, wp, bk')
       .eq('game_id', gameId),
   ]);
   if (batting.error) throw new Error(`Could not load batting stats. ${messageOf(batting.error)}`);

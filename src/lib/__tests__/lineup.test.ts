@@ -169,7 +169,7 @@ const INVALID_SLOTS = "That lineup isn't valid. Check every slot has one player 
 
 describe('saveLineupErrorMessage', () => {
   it.each([
-    ['40001', 'lineup changed', 'Someone else changed this lineup. Reload it and redo your changes.'],
+    ['40001', 'lineup changed', 'Someone else changed this lineup. Go back, open the lineup again and redo your changes.'],
     ['42501', 'you may not edit this lineup', "You can't edit this lineup."],
     [
       '55000',

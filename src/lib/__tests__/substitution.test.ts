@@ -7,6 +7,7 @@ import {
   defaultPosition,
   incomingCandidates,
   positionRequired,
+  reEntryOptions,
   substitutionErrorMessage,
   SUB_TYPES,
   type SubstitutionPicks,
@@ -21,13 +22,14 @@ const FULL: SubstitutionPicks = {
 };
 
 describe('SUB_TYPES', () => {
-  it('maps the five labels to the server values', () => {
+  it('maps the six labels to the server values', () => {
     expect(SUB_TYPES.map((t) => [t.label, t.value])).toEqual([
       ['Pinch hitter', 'pinch_hit'],
       ['Pinch runner', 'pinch_run'],
       ['Defensive change', 'defensive'],
       ['Pitching change', 'pitching_change'],
       ['Courtesy runner', 'courtesy_runner'],
+      ['Re-entry', 're_entry'],
     ]);
   });
 });
@@ -39,6 +41,8 @@ describe('positionRequired / defaultPosition', () => {
     expect(positionRequired('pinch_hit')).toBe(false);
     expect(positionRequired('pinch_run')).toBe(false);
     expect(positionRequired('courtesy_runner')).toBe(false);
+    // A re-entering starter takes the field again.
+    expect(positionRequired('re_entry')).toBe(true);
   });
 
   it('defaults to the mound for a pitching change, none for hitters and runners, else the outgoing position', () => {
@@ -46,6 +50,7 @@ describe('positionRequired / defaultPosition', () => {
     expect(defaultPosition('pinch_hit', 'SS')).toBeNull();
     expect(defaultPosition('courtesy_runner', 'SS')).toBeNull();
     expect(defaultPosition('defensive', 'SS')).toBe('SS');
+    expect(defaultPosition('re_entry', 'SS')).toBe('SS');
     expect(defaultPosition('defensive', null)).toBeNull();
     expect(defaultPosition(null, 'SS')).toBe('SS');
   });
@@ -186,5 +191,44 @@ describe('substitutionErrorMessage', () => {
     expect(substitutionErrorMessage({ code: 'XX000', message: 'boom' })).toBe(fallback);
     expect(substitutionErrorMessage(new Error('boom'))).toBe(fallback);
     expect(substitutionErrorMessage(42)).toBe(fallback);
+  });
+});
+
+describe('reEntryOptions', () => {
+  const at = (batting_order: number, player_id: string) => ({ batting_order, player_id });
+  // Starters 1..4. Ann (1) and Cy (3) were replaced by Bo's bench (b1) and Di's bench (b3).
+  const starting = [at(1, 'ann'), at(2, 'bob'), at(3, 'cy'), at(4, 'dee')];
+  const current = [at(1, 'b1'), at(2, 'bob'), at(3, 'b3'), at(4, 'dee')];
+
+  it('offers a replaced starter back into his own slot, for the player now holding it', () => {
+    expect(reEntryOptions(starting, current, new Set())).toEqual([
+      { playerIn: 'ann', playerOut: 'b1', battingOrder: 1 },
+      { playerIn: 'cy', playerOut: 'b3', battingOrder: 3 },
+    ]);
+  });
+
+  it('leaves out a starter who already re-entered once', () => {
+    expect(reEntryOptions(starting, current, new Set(['ann']))).toEqual([
+      { playerIn: 'cy', playerOut: 'b3', battingOrder: 3 },
+    ]);
+  });
+
+  it('leaves out a starter who is in the lineup, and a bench player who was never a starter', () => {
+    // b1 and b3 are not starters; bob and dee never left.
+    const options = reEntryOptions(starting, current, new Set());
+    expect(options.map((o) => o.playerIn)).not.toContain('b1');
+    expect(options.map((o) => o.playerIn)).not.toContain('bob');
+    expect(options.map((o) => o.playerIn)).not.toContain('dee');
+  });
+
+  it('offers nothing when nobody has been replaced, or the slot has no holder', () => {
+    expect(reEntryOptions(starting, starting, new Set())).toEqual([]);
+    expect(reEntryOptions(starting, [at(2, 'bob')], new Set())).toEqual([]);
+    expect(reEntryOptions([], current, new Set())).toEqual([]);
+  });
+
+  it('lists the options in batting order', () => {
+    const swapped = [at(3, 'cy'), at(1, 'ann')];
+    expect(reEntryOptions(swapped, [at(1, 'b1'), at(3, 'b3')], new Set()).map((o) => o.battingOrder)).toEqual([1, 3]);
   });
 });

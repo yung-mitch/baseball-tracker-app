@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 
 import SubstitutionsScreen from '@/app/game/[id]/substitutions';
 import {
@@ -7,11 +7,12 @@ import {
   useGameState,
   useGameTeams,
   useLineup,
+  useLineupSlots,
   useSubstitute,
 } from '@/lib/game-api';
 import { FriendlyError } from '@/lib/friendly-error';
 import { useLeague } from '@/lib/league-context';
-import { ScoringTimeoutError } from '@/lib/scoring-errors';
+import { ScoringTimeoutError, STALE_STATE_MESSAGE } from '@/lib/scoring-errors';
 import { usePlayers, type RosterEntry } from '@/lib/roster-api';
 import { leagueContext, type PersonaName } from '@/test/personas';
 
@@ -29,6 +30,7 @@ jest.mock('@/lib/game-api', () => ({
   useGameState: jest.fn(),
   useGameRoster: jest.fn(),
   useLineup: jest.fn(),
+  useLineupSlots: jest.fn(),
   useCurrentPitcher: jest.fn(),
   useSubstitute: jest.fn(),
 }));
@@ -42,6 +44,7 @@ const mocked = {
   state: useGameState as jest.Mock,
   roster: useGameRoster as jest.Mock,
   lineup: useLineup as jest.Mock,
+  slots: useLineupSlots as jest.Mock,
   pitcher: useCurrentPitcher as jest.Mock,
   sub: useSubstitute as jest.Mock,
   players: usePlayers as jest.Mock,
@@ -104,6 +107,19 @@ function setup(sub: Record<string, unknown> = {}, persona: PersonaName = 'commis
         ['a-1', 'SS'],
         ['a-2', 'CF'],
       ]),
+      reEntered: new Set<string>(),
+    },
+  });
+  // The starting lineups: the same two players, so nobody is waiting to re-enter.
+  mocked.slots.mockReturnValue({
+    isPending: false,
+    isError: false,
+    data: {
+      away: [
+        { batting_order: 1, player_id: 'a-1', fielding_position: 'SS' },
+        { batting_order: 2, player_id: 'a-2', fielding_position: 'CF' },
+      ],
+      home: [],
     },
   });
   mocked.lineup.mockImplementation((_gameId: string, teamId: string | null) =>
@@ -336,12 +352,14 @@ describe('SubstitutionsScreen', () => {
         data: undefined,
         refetch,
       });
-      const { getByLabelText, getByText } = await render(<SubstitutionsScreen />);
+      const { getByLabelText, getByText, queryByText } = await render(<SubstitutionsScreen />);
       await fireEvent.press(getByLabelText('Team Tigers (away)'));
       await fireEvent.press(getByLabelText('Type Pitching change'));
       await fireEvent.press(getByLabelText('Player coming in Cy Player'));
 
-      expect(getByText('Could not load the current pitcher. boom')).toBeTruthy();
+      // Plain words, never the query's own text.
+      expect(queryByText(/boom/)).toBeNull();
+      expect(getByText("Couldn't load the current pitcher. Check your connection and try again.")).toBeTruthy();
       expect(disabled(getByLabelText('Make substitution'))).toBe(true);
       await fireEvent.press(getByLabelText('Try again'));
       expect(refetch).toHaveBeenCalled();
@@ -372,11 +390,42 @@ describe('SubstitutionsScreen', () => {
       error: new Error('Could not load the teams. boom'),
       refetch,
     });
-    const { getByText, getByLabelText } = await render(<SubstitutionsScreen />);
+    const { getByText, getByLabelText, queryByText } = await render(<SubstitutionsScreen />);
 
-    expect(getByText('Could not load the teams. boom')).toBeTruthy();
+    expect(queryByText(/boom/)).toBeNull();
+    expect(getByText("Couldn't load the game. Check your connection and try again.")).toBeTruthy();
     await fireEvent.press(getByLabelText('Try again'));
     expect(refetch).toHaveBeenCalled();
+  });
+
+  it('never shows a parse failure of the game state, only the plain load text', async () => {
+    setup();
+    mocked.state.mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error('Invalid game state: missing "version".'),
+      refetch: jest.fn(),
+    });
+    const { getByText, queryByText } = await render(<SubstitutionsScreen />);
+
+    expect(queryByText(/Invalid game state/)).toBeNull();
+    expect(getByText("Couldn't load the game. Check your connection and try again.")).toBeTruthy();
+  });
+
+  it('shows the lineup load failure in plain words', async () => {
+    setup();
+    mocked.lineup.mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error('Could not load the lineup. boom'),
+      data: undefined,
+      refetch: jest.fn(),
+    });
+    const { getByLabelText, getByText, queryByText } = await render(<SubstitutionsScreen />);
+    await fireEvent.press(getByLabelText('Team Tigers (away)'));
+
+    expect(queryByText(/boom/)).toBeNull();
+    expect(getByText("Couldn't load the lineup. Check your connection and try again.")).toBeTruthy();
   });
 });
 
@@ -419,6 +468,197 @@ describe('SubstitutionsScreen candidates', () => {
     expect(queryByLabelText('Player coming in Xav Player')).toBeNull();
     expect(queryByLabelText('Player coming in Ed Player')).toBeNull();
     expect(queryByLabelText('Player coming in Flo Player')).toBeNull();
+  });
+});
+
+describe('SubstitutionsScreen re-entry', () => {
+  /** Ann (1) and Cy (3) started and were replaced by two bench players; Eve (5) already re-entered once. */
+  function setupReEntry(reEntered: string[] = ['a-5']) {
+    setup();
+    mocked.roster.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: {
+        players: new Map([
+          ['a-1', { name: 'Ann Ace', jersey: '7' }],
+          ['a-2', { name: 'Bo Bat', jersey: null }],
+          ['a-3', { name: 'Cy Cobb', jersey: '3' }],
+          ['a-5', { name: 'Eve East', jersey: null }],
+          ['b-1', { name: 'Bench One', jersey: null }],
+          ['b-2', { name: 'Bench Two', jersey: null }],
+        ]),
+        teamOf: new Map(),
+        orderOf: new Map(),
+        positionOf: new Map([
+          ['a-1', 'SS'],
+          ['b-1', 'CF'],
+          ['b-2', '3B'],
+        ]),
+        reEntered: new Set(reEntered),
+      },
+    });
+    mocked.slots.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: {
+        away: [
+          { batting_order: 1, player_id: 'a-1', fielding_position: 'SS' },
+          { batting_order: 2, player_id: 'a-2', fielding_position: 'CF' },
+          { batting_order: 3, player_id: 'a-3', fielding_position: '3B' },
+          { batting_order: 5, player_id: 'a-5', fielding_position: 'RF' },
+        ],
+        home: [],
+      },
+    });
+    // Eve (5) re-entered once and was then replaced again by b-3, so she cannot come back a second time.
+    mocked.lineup.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: [
+        { batting_order: 1, player_id: 'b-1' },
+        { batting_order: 2, player_id: 'a-2' },
+        { batting_order: 3, player_id: 'b-2' },
+        { batting_order: 5, player_id: 'b-3' },
+      ],
+    });
+  }
+
+  it('offers only the starters who left and have not re-entered, each for the player in his slot', async () => {
+    setupReEntry();
+    const { getByLabelText, queryByLabelText } = await render(<SubstitutionsScreen />);
+    await fireEvent.press(getByLabelText('Team Tigers (away)'));
+    await fireEvent.press(getByLabelText('Type Re-entry'));
+
+    expect(getByLabelText('Starter coming back Ann Ace, for Bench One, batting 1')).toBeTruthy();
+    expect(getByLabelText('Starter coming back Cy Cobb, for Bench Two, batting 3')).toBeTruthy();
+    // Bo never left; Eve already re-entered once.
+    expect(queryByLabelText(/Starter coming back Bo Bat/)).toBeNull();
+    expect(queryByLabelText(/Starter coming back Eve East/)).toBeNull();
+    // The usual pick lists are not used.
+    expect(queryByLabelText(/Player going out/)).toBeNull();
+    expect(queryByLabelText(/Player coming in/)).toBeNull();
+  });
+
+  it("sends the starter in for the player in his slot, with that player's position", async () => {
+    setupReEntry();
+    const { getByLabelText } = await render(<SubstitutionsScreen />);
+    await fireEvent.press(getByLabelText('Team Tigers (away)'));
+    await fireEvent.press(getByLabelText('Type Re-entry'));
+    expect(disabled(getByLabelText('Make substitution'))).toBe(true);
+
+    await fireEvent.press(getByLabelText('Starter coming back Ann Ace, for Bench One, batting 1'));
+    expect(disabled(getByLabelText('Make substitution'))).toBe(false);
+    await fireEvent.press(getByLabelText('Make substitution'));
+
+    expect(mutate).toHaveBeenCalledWith(
+      {
+        sub: { teamId: 'away', playerOut: 'b-1', playerIn: 'a-1', subType: 're_entry', newPosition: 'CF' },
+        expectedVersion: 4,
+      },
+      expect.anything()
+    );
+  });
+
+  it('says so when nobody can re-enter', async () => {
+    setupReEntry(['a-5', 'a-1', 'a-3']);
+    const { getByLabelText, getByText } = await render(<SubstitutionsScreen />);
+    await fireEvent.press(getByLabelText('Team Tigers (away)'));
+    await fireEvent.press(getByLabelText('Type Re-entry'));
+
+    expect(getByText(/No starter can re-enter right now/)).toBeTruthy();
+    expect(disabled(getByLabelText('Make substitution'))).toBe(true);
+  });
+
+  it('shows the starting lineups load failure in plain words, with a retry', async () => {
+    setupReEntry();
+    const refetch = jest.fn();
+    mocked.slots.mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error('Could not load the lineups. boom'),
+      data: undefined,
+      refetch,
+    });
+    const { getByLabelText, getByText, queryByText } = await render(<SubstitutionsScreen />);
+    await fireEvent.press(getByLabelText('Team Tigers (away)'));
+    await fireEvent.press(getByLabelText('Type Re-entry'));
+
+    expect(queryByText(/boom/)).toBeNull();
+    expect(getByText("Couldn't load the starting lineups. Check your connection and try again.")).toBeTruthy();
+    await fireEvent.press(getByLabelText('Try again'));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it('drops the starter picked when the type changes', async () => {
+    setupReEntry();
+    const { getByLabelText } = await render(<SubstitutionsScreen />);
+    await fireEvent.press(getByLabelText('Team Tigers (away)'));
+    await fireEvent.press(getByLabelText('Type Re-entry'));
+    await fireEvent.press(getByLabelText('Starter coming back Ann Ace, for Bench One, batting 1'));
+    await fireEvent.press(getByLabelText('Type Pinch hitter'));
+
+    expect(disabled(getByLabelText('Make substitution'))).toBe(true);
+  });
+});
+
+describe('SubstitutionsScreen after a stale write', () => {
+  type Callbacks = { onError: (e: Error) => void; onSettled: () => void };
+
+  async function failFirstSend(error: Error) {
+    setup();
+    const utils = await render(<SubstitutionsScreen />);
+    await fireEvent.press(utils.getByLabelText('Team Tigers (away)'));
+    await fireEvent.press(utils.getByLabelText('Player going out Bo Bat, batting 2'));
+    await fireEvent.press(utils.getByLabelText('Player coming in Di Player'));
+    await fireEvent.press(utils.getByLabelText('Type Defensive change'));
+    await fireEvent.press(utils.getByLabelText('Make substitution'));
+    const cb = mutate.mock.calls[0][1] as Callbacks;
+    await act(async () => {
+      cb.onError(error);
+      cb.onSettled();
+    });
+    return utils;
+  }
+
+  it('takes the version the screen now shows, so a retry works', async () => {
+    const utils = await failFirstSend(new FriendlyError(STALE_STATE_MESSAGE));
+    // The failed write refetched the game: another device had moved it to version 5.
+    mocked.state.mockReturnValue({ isPending: false, isError: false, data: { version: 5 } });
+    await utils.rerender(<SubstitutionsScreen />);
+
+    await fireEvent.press(utils.getByLabelText('Make substitution'));
+
+    expect(mutate).toHaveBeenCalledTimes(2);
+    expect(mutate.mock.calls[0][0].expectedVersion).toBe(4);
+    expect(mutate.mock.calls[1][0].expectedVersion).toBe(5);
+  });
+
+  it('keeps the version it opened with after any other failure', async () => {
+    const utils = await failFirstSend(new Error('FetchError: Network request failed'));
+    mocked.state.mockReturnValue({ isPending: false, isError: false, data: { version: 5 } });
+    await utils.rerender(<SubstitutionsScreen />);
+
+    await fireEvent.press(utils.getByLabelText('Make substitution'));
+
+    // The write may have been recorded: a retry against the old version is refused if it was.
+    expect(mutate.mock.calls[1][0].expectedVersion).toBe(4);
+  });
+
+  it('waits for the newer version when the refetch has not landed yet', async () => {
+    const utils = await failFirstSend(new FriendlyError(STALE_STATE_MESSAGE));
+
+    await fireEvent.press(utils.getByLabelText('Make substitution'));
+    expect(mutate.mock.calls[1][0].expectedVersion).toBe(4);
+    const cb = mutate.mock.calls[1][1] as Callbacks;
+    await act(async () => {
+      cb.onError(new FriendlyError(STALE_STATE_MESSAGE));
+      cb.onSettled();
+    });
+
+    mocked.state.mockReturnValue({ isPending: false, isError: false, data: { version: 6 } });
+    await utils.rerender(<SubstitutionsScreen />);
+    await fireEvent.press(utils.getByLabelText('Make substitution'));
+    expect(mutate.mock.calls[2][0].expectedVersion).toBe(6);
   });
 });
 

@@ -7,3 +7,12 @@
 export class FriendlyError extends Error {
   readonly friendly = true;
 }
+
+/**
+ * The text for a screen that could not load: a `FriendlyError` is shown as it is, anything else (a
+ * query's own `Error`, which carries server or parser wording such as "Invalid game state: missing
+ * ...") gets `fallback`, so raw technical text never reaches a screen.
+ */
+export function friendlyLoadError(error: unknown, fallback: string): string {
+  return error instanceof FriendlyError && error.message ? error.message : fallback;
+}

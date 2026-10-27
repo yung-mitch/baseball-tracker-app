@@ -8,6 +8,9 @@ export type BattingStatRow = {
   rbi: number | null;
   bb: number | null;
   k: number | null;
+  /** Stolen bases and times caught stealing. A runner with no plate appearance has a row too. */
+  sb: number | null;
+  cs: number | null;
 };
 
 /** One row of `v_pitching_stats` for a game. `ip` (a decimal) is deliberately not used. */
@@ -20,6 +23,9 @@ export type PitchingStatRow = {
   bb: number | null;
   k: number | null;
   pitches: number | null;
+  /** Wild pitches and balks charged to the pitcher. */
+  wp: number | null;
+  bk: number | null;
 };
 
 export type BattingLine = {
@@ -33,6 +39,8 @@ export type BattingLine = {
   rbi: number;
   bb: number;
   k: number;
+  sb: number;
+  cs: number;
 };
 
 export type PitchingLine = {
@@ -46,6 +54,8 @@ export type PitchingLine = {
   bb: number;
   k: number;
   pitches: number;
+  wp: number;
+  bk: number;
 };
 
 export type BattingTotals = { ab: number; h: number; rbi: number; bb: number; k: number };
@@ -131,6 +141,8 @@ export function buildBoxScore(input: BoxScoreInput): BoxScore {
       rbi: row.rbi ?? 0,
       bb: row.bb ?? 0,
       k: row.k ?? 0,
+      sb: row.sb ?? 0,
+      cs: row.cs ?? 0,
     };
     const teamId = teamOf.get(row.player_id);
     if (isPlaying(teamId)) battingFor.set(teamId, [...(battingFor.get(teamId) ?? []), line]);
@@ -148,6 +160,8 @@ export function buildBoxScore(input: BoxScoreInput): BoxScore {
       bb: row.bb ?? 0,
       k: row.k ?? 0,
       pitches: row.pitches ?? 0,
+      wp: row.wp ?? 0,
+      bk: row.bk ?? 0,
     };
     const teamId = teamOf.get(row.player_id);
     if (isPlaying(teamId)) pitchingFor.set(teamId, [...(pitchingFor.get(teamId) ?? []), line]);
@@ -171,5 +185,31 @@ export function buildBoxScore(input: BoxScoreInput): BoxScore {
     away: section(teams.awayTeamId, teams.awayName),
     home: section(teams.homeTeamId, teams.homeName),
     unassigned,
+  };
+}
+
+/** A line that may carry baserunning counts: a batting line (sb, cs) or a pitching line (wp, bk). */
+export type BaserunningLine = { name: string; sb?: number; cs?: number; wp?: number; bk?: number };
+
+export type BaserunningNotes = { sb: string | null; cs: string | null; wp: string | null; bk: string | null };
+
+function note(label: string, lines: readonly BaserunningLine[], key: 'sb' | 'cs' | 'wp' | 'bk'): string | null {
+  const parts = lines
+    .filter((line) => (line[key] ?? 0) > 0)
+    .map((line) => (line[key]! > 1 ? `${line.name} ${line[key]}` : line.name));
+  return parts.length > 0 ? `${label}: ${parts.join(', ')}` : null;
+}
+
+/**
+ * The baserunning notes shown under a team's tables, for example "SB: Ruiz 2, Kim": who stole,
+ * who was caught, whose wild pitches and balks. Each is null when nobody earned one, so the box
+ * score shows only what happened and the tables get no wider.
+ */
+export function baserunningNotes(lines: readonly BaserunningLine[]): BaserunningNotes {
+  return {
+    sb: note('SB', lines, 'sb'),
+    cs: note('CS', lines, 'cs'),
+    wp: note('WP', lines, 'wp'),
+    bk: note('BK', lines, 'bk'),
   };
 }

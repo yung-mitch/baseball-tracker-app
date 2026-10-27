@@ -29,7 +29,8 @@ import {
   type PitchZone,
 } from '@/lib/game-api';
 import { formatHalfInning, type GameState, type PlayerInfo } from '@/lib/game-state';
-import { scoringErrorText } from '@/lib/scoring-errors';
+import { friendlyLoadError } from '@/lib/friendly-error';
+import { LOAD_GAME_ERROR, scoringErrorText } from '@/lib/scoring-errors';
 
 /** How long the result banner stays up before returning to the overview. */
 export const RESULT_BANNER_MS = 900;
@@ -75,7 +76,7 @@ function PitchContent() {
   if (state.isPending || players.isPending) {
     body = <LoadingState />;
   } else if (!state.data || !players.data) {
-    const message = failed.find((q) => q.error)?.error?.message ?? 'Could not load the game.';
+    const message = friendlyLoadError(failed.find((q) => q.error)?.error, LOAD_GAME_ERROR);
     body = <ListError message={message} onRetry={retry} />;
   } else {
     stale = failed.length > 0;
@@ -214,6 +215,12 @@ function PitchEntry({
     router.push({ pathname: '/game/[id]/in-play', params } as unknown as Href);
   };
 
+  const hasRunners = state.runners.first !== null || state.runners.second !== null || state.runners.third !== null;
+  const onRunners = () => {
+    if (busy.current || locked || !hasRunners) return;
+    router.push({ pathname: '/game/[id]/runners', params: { id: gameId } } as unknown as Href);
+  };
+
   return (
     <SafeAreaView edges={['bottom']} style={styles.flex}>
       <View style={styles.column}>
@@ -278,6 +285,10 @@ function PitchEntry({
             disabled={locked}
             onPress={() => onFreeBase('intentional_walk')}
           />
+        </View>
+        <View style={styles.bottomRow}>
+          <SmallButton label="Foul tip" disabled={locked} onPress={() => onOutcome('foul_tip')} />
+          <SmallButton label="Runners…" disabled={locked || !hasRunners} onPress={onRunners} />
         </View>
       </View>
     </SafeAreaView>

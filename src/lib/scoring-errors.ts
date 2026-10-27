@@ -18,6 +18,9 @@ export class ScoringTimeoutError extends Error {
   }
 }
 
+/** What a scoring screen says when the game (or part of it) could not be loaded. */
+export const LOAD_GAME_ERROR = "Couldn't load the game. Check your connection and try again.";
+
 export const STALE_STATE_MESSAGE =
   'This game changed on another device, or your last tap already went through. The screen now shows the latest; check it before trying again.';
 
@@ -55,6 +58,14 @@ export function scoringErrorMessage(error: unknown): string {
   }
   if (code === 'P0002' || code === '42501') return "You can't score this game.";
   return `Couldn't reach the server. ${CHECK_COUNT_HINT}`;
+}
+
+/**
+ * True for the error a stale write (40001) becomes. The write was refused and nothing was written,
+ * so a form that keeps its version may take the latest one the screen now shows and be sent again.
+ */
+export function isStaleStateError(error: unknown): boolean {
+  return error instanceof FriendlyError && error.message === STALE_STATE_MESSAGE;
 }
 
 /** The text a scoring screen shows for a failed write. */

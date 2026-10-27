@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-26 against ecb12a3
+Last verified: 2026-10-26 against c3256c8
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -540,7 +540,7 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 
 **Trade-off:**
 - A client that sends no version gets the old last-write-wins behaviour; the protection is only as good as the app's use of it.
-- A substitution form keeps the version it opened at, so after a `40001` the scorer leaves and reopens it (it shows the latest then) rather than retrying the same form.
+- A substitution form keeps the version it opened at, except after a `40001`: nothing was written and the game was refetched, so it takes the version the screen now shows and the scorer, who was told to look, can send again. Any other failure keeps the old version. The lineup editor keeps its starting slots, because refreshing them would overwrite the other person's change; its message says to go back, open the lineup again and redo the changes.
 - Any event moves the version, so a write from a device that has not refreshed is refused even when it would not have conflicted (for example a substitution on the fielding team while the other device records a pitch). The scorer reloads and taps again.
 - `games.updated_at` now changes on every event too (the bump is an update of the row).
 - `save_lineup` takes a transaction advisory lock per (game, team), so concurrent saves of one lineup queue instead of racing.
@@ -636,6 +636,17 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 **Trade-off:**
 - This revises D-27's trade-off: the plays of a forfeited game are still in the stats views. How standings and stats treat them (count them, drop them, or count the forfeit as a fixed score) is Phase 5's call.
 - A forfeit is still final for everyone but the service role, so a mistaken forfeit of a started game can't be taken back in the app.
+
+### D-54 · No pitch-less Walk button
+*2026-10-26 · Active*
+**Decision:** The pitch screen has no Walk button. A walk is recorded by ball four (`record_pitch`), and the app offers only the two free bases that really have no pitch to count: Hit by pitch and Intentional walk. This closes the "walk control" carry-over.
+
+**Why:**
+- A walk without pitches would under-count the pitcher's pitches. The pitch limit and the rest days that Phase 4 enforces (D-50, D-51) count pitches, so a scorer who tapped Walk instead of four Balls would let a pitcher throw past his limit or skip a rest day without anyone noticing.
+- An intentional walk is awarded with no pitches under the rules in use, so it cannot under-count; a hit by pitch is a pitch and takes one.
+
+**Trade-off:**
+- Scoring a walk takes four taps instead of one. The scorer is already tapping every pitch, so it is the same work as any other plate appearance.
 
 ## Sources
 

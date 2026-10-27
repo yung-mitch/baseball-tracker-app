@@ -176,7 +176,7 @@ describe('LineupScreen', () => {
       save: { isError: true, error: { code: '40001', message: 'lineup changed' } },
     });
     const ui = await render(<LineupScreen />);
-    expect(ui.getByText('Someone else changed this lineup. Reload it and redo your changes.')).toBeTruthy();
+    expect(ui.getByText('Someone else changed this lineup. Go back, open the lineup again and redo your changes.')).toBeTruthy();
     expect(ui.queryByText(/lineup changed/)).toBeNull();
   });
 

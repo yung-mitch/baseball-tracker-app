@@ -16,25 +16,32 @@ import {
 } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { friendlyLoadError } from '@/lib/friendly-error';
 import {
   useCurrentPitcher,
   useGameRoster,
   useGameState,
   useGameTeams,
   useLineup,
+  useLineupSlots,
   useSubstitute,
 } from '@/lib/game-api';
 import { lineupCandidates } from '@/lib/lineup-candidates';
-import { scoringErrorText } from '@/lib/scoring-errors';
+import { isStaleStateError, LOAD_GAME_ERROR, scoringErrorText } from '@/lib/scoring-errors';
 import { POSITIONS, usePlayers, type RosterPlayer } from '@/lib/roster-api';
 import {
   canSubmitSubstitution,
   defaultPosition,
   incomingCandidates,
   positionRequired,
+  reEntryOptions,
   SUB_TYPES,
   type SubType,
 } from '@/lib/substitution';
+
+const LOAD_PITCHER_ERROR = "Couldn't load the current pitcher. Check your connection and try again.";
+const LOAD_LINEUP_ERROR = "Couldn't load the lineup. Check your connection and try again.";
+const LOAD_STARTERS_ERROR = "Couldn't load the starting lineups. Check your connection and try again.";
 
 /** One selectable row: a player or other single choice, at least 44pt tall. */
 function ChoiceRow({
@@ -137,7 +144,7 @@ function SubstitutionsContent() {
     const failed = [teams, roster, state].filter((q) => q.isError);
     body = (
       <ListError
-        message={failed.find((q) => q.error)?.error?.message ?? 'Could not load the game.'}
+        message={friendlyLoadError(failed.find((q) => q.error)?.error, LOAD_GAME_ERROR)}
         onRetry={() => failed.forEach((q) => void q.refetch())}
       />
     );
@@ -172,8 +179,16 @@ function SubstitutionForm({
   /** The game version on screen when the form opened; sent with the write. */
   version: number;
 }) {
-  // Fixed at the first render: later changes to the game must not slip through a stale form.
-  const [openedAt] = useState(version);
+  // The version the write is checked against. It is fixed when the form opens, so a change to the
+  // game after that cannot slip through a stale form. The one exception is a refused stale write
+  // (40001): nothing was written and the failed write refetched the game, so the form takes the
+  // version the screen now shows, and the scorer, who was told to look, can send again.
+  const [openedAt, setOpenedAt] = useState(version);
+  const [takeLatest, setTakeLatest] = useState(false);
+  if (takeLatest && version !== openedAt) {
+    setOpenedAt(version);
+    setTakeLatest(false);
+  }
   const substitution = useSubstitute(gameId);
   const [teamId, setTeamId] = useState<string | null>(null);
 
@@ -209,6 +224,7 @@ function SubstitutionForm({
           roster={roster}
           substitution={substitution}
           expectedVersion={openedAt}
+          onStale={() => setTakeLatest(true)}
         />
       ) : null}
     </FormScreen>
@@ -222,6 +238,7 @@ function TeamSubstitution({
   roster,
   substitution,
   expectedVersion,
+  onStale,
 }: {
   gameId: string;
   teamId: string;
@@ -230,6 +247,8 @@ function TeamSubstitution({
   roster: Roster;
   substitution: ReturnType<typeof useSubstitute>;
   expectedVersion: number;
+  /** A write was refused as stale: the form should take the version the screen now shows. */
+  onStale: () => void;
 }) {
   const router = useRouter();
   const submitting = useRef(false);
@@ -238,16 +257,30 @@ function TeamSubstitution({
   const [playerIn, setPlayerIn] = useState<string | null>(null);
   const [subType, setSubType] = useState<SubType | null>(null);
   const [position, setPosition] = useState<string | null>(null);
+  // Re-entry has one pick: the starter coming back (he goes in for the player in his slot).
+  const [reEntryPick, setReEntryPick] = useState<string | null>(null);
 
   const pitchingChange = subType === 'pitching_change';
+  const reEntry = subType === 're_entry';
   const lineup = useLineup(gameId, teamId);
+  const startingLineups = useLineupSlots(gameId);
   const lineupIds = new Set((lineup.data ?? []).map((entry) => entry.player_id));
+  const reEntryChoices = reEntryOptions(
+    startingLineups.data?.[teamId] ?? [],
+    lineup.data ?? [],
+    roster.reEntered ?? new Set<string>()
+  );
+  const reEntryChoice = reEntryChoices.find((option) => option.playerIn === reEntryPick) ?? null;
   // A pitching change always takes out the team's current pitcher, who need not be in the
   // batting order (pinch-hit for, or a DH bats for him), so he is read from the open
   // pitching appearance instead of being picked from the lineup.
   const pitcher = useCurrentPitcher(gameId, teamId, pitchingChange);
   const currentPitcherId = pitcher.data ?? null;
-  const outgoing = pitchingChange ? currentPitcherId : playerOut;
+  const outgoing = pitchingChange
+    ? currentPitcherId
+    : reEntry
+      ? (reEntryChoice?.playerOut ?? null)
+      : playerOut;
 
   // The team's active roster in the game's own season (never the current season by default),
   // less anyone who plays for the other team in this game (a player transferred mid-game).
@@ -258,7 +291,9 @@ function TeamSubstitution({
   const candidates = incomingCandidates(eligible, subType, lineupIds, outgoing);
   // A pick the current type no longer offers (a lineup player chosen to pitch, then the type
   // changed) does not count.
-  const incoming = candidates.some((p) => p.playerId === playerIn) ? playerIn : null;
+  const incoming = reEntry
+    ? (reEntryChoice?.playerIn ?? null)
+    : candidates.some((p) => p.playerId === playerIn) ? playerIn : null;
 
   const typeLabels = SUB_TYPES.map((t) => t.label);
   const selectedTypeLabel = SUB_TYPES.find((t) => t.value === subType)?.label ?? null;
@@ -278,12 +313,22 @@ function TeamSubstitution({
     substitution.reset();
   };
 
+  const chooseReEntry = (option: { playerIn: string; playerOut: string }) => {
+    setReEntryPick(option.playerIn);
+    setPosition(defaultPosition('re_entry', roster.positionOf.get(option.playerOut) ?? null));
+    substitution.reset();
+  };
+
   const chooseType = (label: string | null) => {
     const next = SUB_TYPES.find((t) => t.label === label)?.value ?? null;
     if (next === null) return;
     setSubType(next);
+    setReEntryPick(null);
+    // Re-entry waits for its pick, which sets the position.
     setPosition(
-      defaultPosition(next, playerOut ? (roster.positionOf.get(playerOut) ?? null) : null)
+      next === 're_entry'
+        ? null
+        : defaultPosition(next, playerOut ? (roster.positionOf.get(playerOut) ?? null) : null)
     );
     substitution.reset();
   };
@@ -301,6 +346,9 @@ function TeamSubstitution({
           if (router.canGoBack()) router.back();
           else router.replace(`/game/${gameId}` as Href);
         },
+        onError: (error: Error) => {
+          if (isStaleStateError(error)) onStale();
+        },
         onSettled: () => {
           submitting.current = false;
         },
@@ -314,7 +362,7 @@ function TeamSubstitution({
       outgoingPicker = <LoadingState />;
     } else if (pitcher.isError) {
       outgoingPicker = (
-        <ListError message={pitcher.error.message} onRetry={() => void pitcher.refetch()} />
+        <ListError message={LOAD_PITCHER_ERROR} onRetry={() => void pitcher.refetch()} />
       );
     } else if (currentPitcherId === null) {
       outgoingPicker = (
@@ -338,7 +386,7 @@ function TeamSubstitution({
   } else if (lineup.isPending) {
     outgoingPicker = <LoadingState />;
   } else if (lineup.isError) {
-    outgoingPicker = <ListError message={lineup.error.message} onRetry={() => void lineup.refetch()} />;
+    outgoingPicker = <ListError message={LOAD_LINEUP_ERROR} onRetry={() => void lineup.refetch()} />;
   } else {
     outgoingPicker = (
       <View style={styles.list} accessibilityRole="radiogroup">
@@ -360,6 +408,46 @@ function TeamSubstitution({
     );
   }
 
+  // A re-entry is one pick: a starter who left comes back into his own slot, for whoever holds it.
+  let reEntryPicker;
+  if (lineup.isPending || startingLineups.isPending) {
+    reEntryPicker = <LoadingState />;
+  } else if (lineup.isError) {
+    reEntryPicker = <ListError message={LOAD_LINEUP_ERROR} onRetry={() => void lineup.refetch()} />;
+  } else if (startingLineups.isError) {
+    reEntryPicker = (
+      <ListError message={LOAD_STARTERS_ERROR} onRetry={() => void startingLineups.refetch()} />
+    );
+  } else if (reEntryChoices.length === 0) {
+    reEntryPicker = (
+      <ThemedText themeColor="textSecondary">
+        No starter can re-enter right now. A starter who left the game can come back once, in his
+        own batting spot.
+      </ThemedText>
+    );
+  } else {
+    reEntryPicker = (
+      <View style={styles.list} accessibilityRole="radiogroup">
+        {reEntryChoices.map((option) => {
+          const back = roster.players.get(option.playerIn);
+          const replaced = roster.players.get(option.playerOut);
+          const backName = back?.name ?? 'Unknown player';
+          const replacedName = replaced?.name ?? 'Unknown player';
+          return (
+            <ChoiceRow
+              key={option.playerIn}
+              label={`${option.battingOrder}. ${backName}${jerseyText(back?.jersey)}`}
+              detail={`for ${replacedName}`}
+              selected={reEntryPick === option.playerIn}
+              accessibilityLabel={`Starter coming back ${backName}, for ${replacedName}, batting ${option.battingOrder}`}
+              onPress={() => chooseReEntry(option)}
+            />
+          );
+        })}
+      </View>
+    );
+  }
+
   return (
     <>
       {/* The type comes first: it decides who can go out and who can come in. */}
@@ -371,23 +459,32 @@ function TeamSubstitution({
         onChange={chooseType}
       />
 
-      <View style={styles.group}>
-        <ThemedText type="smallBold">Player going out</ThemedText>
-        {outgoingPicker}
-      </View>
+      {reEntry ? (
+        <View style={styles.group}>
+          <ThemedText type="smallBold">Starter coming back</ThemedText>
+          {reEntryPicker}
+        </View>
+      ) : (
+        <>
+          <View style={styles.group}>
+            <ThemedText type="smallBold">Player going out</ThemedText>
+            {outgoingPicker}
+          </View>
 
-      <View style={styles.group}>
-        <ThemedText type="smallBold">Player coming in</ThemedText>
-        {pitchingChange || lineup.data ? (
-          <IncomingPicker
-            roster={teamRoster}
-            candidates={candidates}
-            pitchingChange={pitchingChange}
-            value={incoming}
-            onChange={setPlayerIn}
-          />
-        ) : null}
-      </View>
+          <View style={styles.group}>
+            <ThemedText type="smallBold">Player coming in</ThemedText>
+            {pitchingChange || lineup.data ? (
+              <IncomingPicker
+                roster={teamRoster}
+                candidates={candidates}
+                pitchingChange={pitchingChange}
+                value={incoming}
+                onChange={setPlayerIn}
+              />
+            ) : null}
+          </View>
+        </>
+      )}
 
       <ChipGroup
         label={

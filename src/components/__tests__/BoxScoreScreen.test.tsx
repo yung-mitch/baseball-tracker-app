@@ -49,8 +49,8 @@ beforeEach(() => jest.clearAllMocks());
 describe('BoxScoreScreen', () => {
   it('shows away then home, batting lines with totals, pitching with baseball innings and the ER note', async () => {
     ready(
-      [{ player_id: 'a-1', ab: 3, h: 2, rbi: 1, bb: 1, k: 0 }],
-      [{ player_id: 'h-1', outs_recorded: 19, h: 4, r: 2, er: 1, bb: 1, k: 5, pitches: 71 }]
+      [{ player_id: 'a-1', ab: 3, h: 2, rbi: 1, bb: 1, k: 0, sb: 0, cs: 0 }],
+      [{ player_id: 'h-1', outs_recorded: 19, h: 4, r: 2, er: 1, bb: 1, k: 5, pitches: 71, wp: 0, bk: 0 }]
     );
     const { getByText, getAllByText, getByLabelText, queryByText } = await render(<BoxScoreScreen />);
 
@@ -81,7 +81,7 @@ describe('BoxScoreScreen', () => {
   });
 
   it('lists players the rosters do not account for under Other players instead of dropping them', async () => {
-    ready([{ player_id: 'ghost', ab: 1, h: 0, rbi: 0, bb: 0, k: 1 }], []);
+    ready([{ player_id: 'ghost', ab: 1, h: 0, rbi: 0, bb: 0, k: 1, sb: 0, cs: 0 }], []);
     const { getByText } = await render(<BoxScoreScreen />);
 
     expect(getByText('Other players')).toBeTruthy();
@@ -104,10 +104,44 @@ describe('BoxScoreScreen', () => {
       data: undefined,
       refetch,
     });
-    const { getByText, getByLabelText } = await render(<BoxScoreScreen />);
+    const { getByText, getByLabelText, queryByText } = await render(<BoxScoreScreen />);
 
-    expect(getByText('Could not load batting stats. boom')).toBeTruthy();
+    // Plain words, never the query's own text.
+    expect(queryByText(/boom/)).toBeNull();
+    expect(getByText("Couldn't load the box score. Check your connection and try again.")).toBeTruthy();
     await fireEvent.press(getByLabelText('Try again'));
     expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the baserunning notes under each team: stolen bases, caught stealing, wild pitches and balks', async () => {
+    ready(
+      [
+        { player_id: 'a-1', ab: 3, h: 2, rbi: 1, bb: 1, k: 0, sb: 2, cs: 1 },
+        { player_id: 'h-1', ab: 2, h: 0, rbi: 0, bb: 0, k: 1, sb: 1, cs: 0 },
+      ],
+      [{ player_id: 'h-1', outs_recorded: 19, h: 4, r: 2, er: 1, bb: 1, k: 5, pitches: 71, wp: 3, bk: 1 }]
+    );
+    const { getByText, getByLabelText } = await render(<BoxScoreScreen />);
+
+    expect(getByText('SB: Ann Ace 2')).toBeTruthy();
+    expect(getByText('CS: Ann Ace')).toBeTruthy();
+    expect(getByText('SB: Hal Home')).toBeTruthy();
+    expect(getByText('WP: Hal Home 3')).toBeTruthy();
+    expect(getByText('BK: Hal Home')).toBeTruthy();
+    expect(getByLabelText('Stolen bases: Ann Ace 2')).toBeTruthy();
+    expect(getByLabelText('Wild pitches: Hal Home 3')).toBeTruthy();
+  });
+
+  it('shows no note nobody earned', async () => {
+    ready(
+      [{ player_id: 'a-1', ab: 3, h: 2, rbi: 1, bb: 1, k: 0, sb: 0, cs: 0 }],
+      [{ player_id: 'h-1', outs_recorded: 19, h: 4, r: 2, er: 1, bb: 1, k: 5, pitches: 71, wp: 0, bk: 0 }]
+    );
+    const { queryByText } = await render(<BoxScoreScreen />);
+
+    expect(queryByText(/^SB:/)).toBeNull();
+    expect(queryByText(/^CS:/)).toBeNull();
+    expect(queryByText(/^WP:/)).toBeNull();
+    expect(queryByText(/^BK:/)).toBeNull();
   });
 });

@@ -8,3 +8,11 @@ export function formatInnings(outs: number): string {
   }
   return `${Math.floor(outs / 3)}.${outs % 3}`;
 }
+
+/** "Sam Reed" -> "Sam R." so a name fits beside a runner's choices; a missing name reads "Unknown player". */
+export function shortPlayerName(full: string | undefined): string {
+  if (!full) return 'Unknown player';
+  const parts = full.trim().split(/\s+/);
+  if (parts.length < 2) return parts[0];
+  return `${parts[0]} ${parts[parts.length - 1][0]}.`;
+}

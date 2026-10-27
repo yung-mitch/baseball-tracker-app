@@ -112,7 +112,7 @@ export const SEASON_ARCHIVED_LINEUP_MESSAGE =
 export const STALE_LINEUP_START_MESSAGE =
   'A lineup has a player who left the roster or is in both lineups. Fix the lineups, then start the game.';
 
-export const STALE_LINEUP_MESSAGE = 'Someone else changed this lineup. Reload it and redo your changes.';
+export const STALE_LINEUP_MESSAGE = 'Someone else changed this lineup. Go back, open the lineup again and redo your changes.';
 export const SAVE_LINEUP_FALLBACK = "Couldn't save the lineup. Check your connection and try again.";
 export const START_GAME_FALLBACK = "Couldn't start the game. Check your connection and try again.";
 

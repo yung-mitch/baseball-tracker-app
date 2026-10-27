@@ -32,7 +32,8 @@ import {
 import { formatHalfInning, isMidAtBat, type GameState } from '@/lib/game-state';
 import { STATUS_LABELS } from '@/lib/games-api';
 import { useLeague } from '@/lib/league-context';
-import { scoringErrorText } from '@/lib/scoring-errors';
+import { friendlyLoadError } from '@/lib/friendly-error';
+import { LOAD_GAME_ERROR, scoringErrorText } from '@/lib/scoring-errors';
 import { usePermissions } from '@/lib/permissions';
 
 const END_GAME_BLOCKED = 'Finish or undo the current at-bat first.';
@@ -57,8 +58,7 @@ export default function GameOverviewScreen() {
   if (state.isPending || teams.isPending) {
     body = <LoadingState />;
   } else if (!state.data || !teams.data) {
-    const message =
-      [state, teams].find((q) => q.isError)?.error?.message ?? 'Could not load the game.';
+    const message = friendlyLoadError([state, teams].find((q) => q.isError)?.error, LOAD_GAME_ERROR);
     body = <ListError message={message} onRetry={retry} />;
   } else {
     stale = failed.length > 0;

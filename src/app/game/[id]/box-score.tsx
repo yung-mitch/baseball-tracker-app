@@ -1,11 +1,12 @@
 import { useLocalSearchParams } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
-import { BattingTable, PitchingTable } from '@/components/BoxScoreTables';
+import { BaserunningNotes, BattingTable, PitchingTable } from '@/components/BoxScoreTables';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { ListError, LoadingState } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { friendlyLoadError } from '@/lib/friendly-error';
 import { useBoxScore } from '@/lib/game-api';
 import type { BattingLine, BattingTotals, PitchingLine } from '@/lib/box-score';
 import { sumBatting } from '@/lib/box-score';
@@ -28,6 +29,7 @@ function Section({
       </ThemedText>
       <BattingTable lines={batting} totals={battingTotals} />
       <PitchingTable lines={pitching} />
+      <BaserunningNotes batting={batting} pitching={pitching} />
     </View>
   );
 }
@@ -42,7 +44,7 @@ export default function BoxScoreScreen() {
   } else if (box.isError || !box.data) {
     body = (
       <ListError
-        message={box.error?.message ?? 'Could not load the box score.'}
+        message={friendlyLoadError(box.error, "Couldn't load the box score. Check your connection and try again.")}
         onRetry={() => box.refetch()}
       />
     );

@@ -1,6 +1,6 @@
 # Overview and glossary
 
-Last verified: 2026-10-26 against 1de4b9a
+Last verified: 2026-10-26 against c3256c8
 
 This page explains what MLLB is, who it is for, what is built today, and what the words used in the app and the code mean. It is the place to start if you are new to the project.
 
@@ -73,7 +73,7 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Balk.** A baserunning event: an illegal motion by the pitcher with runners on base. Every runner moves up exactly one base. Counted for the pitcher as `bk`.
 
-**Balls and strikes.** The pitch outcomes the umpire calls. Four balls is a walk; three strikes is a strikeout. A foul counts as a strike only until the batter has two strikes. The app records `ball`, `called_strike`, `swinging_strike` and `foul` from buttons; the server also accepts `foul_tip`.
+**Balls and strikes.** The pitch outcomes the umpire calls. Four balls is a walk; three strikes is a strikeout. A foul counts as a strike only until the batter has two strikes. The app records `ball`, `called_strike`, `swinging_strike`, `foul` and `foul_tip` from buttons. A foul tip counts as a strike, even the third.
 
 **Ball in play.** A pitch the batter hits into fair territory (or that otherwise ends the at-bat with a play). The scorer marks where it landed, picks the result and confirms what each runner did, on the "Ball in play" screen. Sent with the `record_ball_in_play` function.
 
@@ -83,7 +83,7 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Batting order (lineup).** The fixed order in which a team's players bat. The app needs at least nine slots and has no maximum. A slot is kept by a player until a substitution replaces them. See also **Lineup slot**.
 
-**Box score.** The summary table of a game: for each player, at-bats, hits, runs batted in, walks and strikeouts; for each pitcher, innings pitched, hits, runs, earned runs, walks, strikeouts and pitches. Built from the `v_batting_stats` and `v_pitching_stats` views.
+**Box score.** The summary table of a game: for each player, at-bats, hits, runs batted in, walks and strikeouts; for each pitcher, innings pitched, hits, runs, earned runs, walks, strikeouts and pitches. Stolen bases, times caught stealing, wild pitches and balks show as short notes under each team's tables ("SB: Ruiz 2, Kim"). Built from the `v_batting_stats` and `v_pitching_stats` views.
 
 **Cancelled (game).** A game that will not be played (status `cancelled`). League staff cancel a scheduled or postponed game from its page; it stays on the schedule, marked Cancelled, and can come back only when staff choose **Restore**. A cancelled game cannot be started or scored.
 
@@ -199,7 +199,7 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Soft delete (`deleted_at`).** Eight tables (leagues, rulesets, seasons, teams, team staff, players, roster entries and games) are never emptied: a row is "deleted" by setting `deleted_at`. The app's own list queries skip such rows, but the database's access rules and the stats views do not yet, which is a known gap (see [Data model](data-model.md)). This keeps game history intact.
 
-**Substitution (`substitutions`).** Replacing a player during a game: pinch hitter, pinch runner, defensive change, pitching change or courtesy runner (the database also knows `re_entry`, which the app does not offer). Sent with the `substitute` function and recorded as an event, so it can be undone.
+**Substitution (`substitutions`).** Replacing a player during a game: pinch hitter, pinch runner, defensive change, pitching change, courtesy runner or re-entry (a starter who left comes back once, into his own batting spot). Sent with the `substitute` function and recorded as an event, so it can be undone.
 
 **Super admin.** The platform operator, flagged on the profile (`is_super_admin`). Can do everything in every league. Can only be set directly in the database.
 

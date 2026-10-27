@@ -277,11 +277,27 @@ describe('GameOverviewScreen', () => {
       error: new Error('Could not load the game. boom'),
       refetch,
     });
-    const { getByText, getByLabelText } = await render(<GameOverviewScreen />);
+    const { getByText, getByLabelText, queryByText } = await render(<GameOverviewScreen />);
 
-    expect(getByText('Could not load the game. boom')).toBeTruthy();
+    // Plain words, never the query's own text.
+    expect(queryByText(/boom/)).toBeNull();
+    expect(getByText("Couldn't load the game. Check your connection and try again.")).toBeTruthy();
     await fireEvent.press(getByLabelText('Try again'));
     expect(refetch).toHaveBeenCalled();
+  });
+
+  it('never shows a parse failure of the game state', async () => {
+    setup({});
+    mocked.state.mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error('Invalid game state: missing "version".'),
+      refetch: jest.fn(),
+    });
+    const { getByText, queryByText } = await render(<GameOverviewScreen />);
+
+    expect(queryByText(/Invalid game state/)).toBeNull();
+    expect(getByText("Couldn't load the game. Check your connection and try again.")).toBeTruthy();
   });
 });
 

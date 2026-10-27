@@ -1,4 +1,5 @@
 import { FriendlyError } from '@/lib/friendly-error';
+import type { LineupEntry } from '@/lib/game-api';
 import type { RosterPlayer } from '@/lib/roster-api';
 import { ScoringTimeoutError, scoringErrorMessage } from '@/lib/scoring-errors';
 
@@ -8,6 +9,7 @@ export const SUB_TYPES = [
   { value: 'defensive', label: 'Defensive change' },
   { value: 'pitching_change', label: 'Pitching change' },
   { value: 'courtesy_runner', label: 'Courtesy runner' },
+  { value: 're_entry', label: 'Re-entry' },
 ] as const;
 
 export type SubType = (typeof SUB_TYPES)[number]['value'];
@@ -51,6 +53,32 @@ export function canSubmitSubstitution(picks: SubstitutionPicks): boolean {
     return false;
   }
   return !positionRequired(picks.subType) || picks.position !== null;
+}
+
+/** One way a replaced starter can come back: he goes in for the player now batting in his slot. */
+export type ReEntryOption = { playerIn: string; playerOut: string; battingOrder: number };
+
+/**
+ * Who may re-enter, mirroring the database's rule (`substitute`, `re_entry`): a starter who is
+ * not in the current lineup and has not re-entered already, back into his own batting slot for
+ * whoever holds it now. A bench player who never started, or a starter still in the game, is not
+ * offered. In batting order.
+ */
+export function reEntryOptions(
+  starting: readonly LineupEntry[],
+  current: readonly LineupEntry[],
+  reEntered: ReadonlySet<string>
+): ReEntryOption[] {
+  const inLineup = new Set(current.map((entry) => entry.player_id));
+  const holderOf = new Map(current.map((entry) => [entry.batting_order, entry.player_id] as const));
+  const options: ReEntryOption[] = [];
+  for (const starter of starting) {
+    if (inLineup.has(starter.player_id) || reEntered.has(starter.player_id)) continue;
+    const playerOut = holderOf.get(starter.batting_order);
+    if (playerOut === undefined) continue;
+    options.push({ playerIn: starter.player_id, playerOut, battingOrder: starter.batting_order });
+  }
+  return options.sort((a, b) => a.battingOrder - b.battingOrder);
 }
 
 /** Active roster players who are not in the team's current lineup. */
