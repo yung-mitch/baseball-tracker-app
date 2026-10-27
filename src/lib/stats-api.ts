@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
 import { useLeague } from '@/lib/league-context';
 import { supabase } from '@/lib/supabase';
@@ -67,16 +67,31 @@ export type PitchingLine = {
   whip: number | null;
 };
 
-/** Player names by id for the given ids (RLS limits players to the member's league). */
-async function playerNames(leagueId: string, ids: string[]): Promise<Map<string, string>> {
-  if (ids.length === 0) return new Map();
-  const { data, error } = await supabase
-    .from('players')
-    .select('id, first_name, last_name')
-    .eq('league_id', leagueId)
-    .in('id', ids);
-  if (error) throw error;
-  return new Map(data.map((p) => [p.id, `${p.first_name} ${p.last_name}`.trim()]));
+export const statPlayersKey = (leagueId: string) => ['stat-players', leagueId] as const;
+
+const PAGE = 1000;
+
+/** Every live-or-not player's name in the league, one paged query shared by batting and pitching. */
+async function leaguePlayerNames(queryClient: QueryClient, leagueId: string): Promise<Map<string, string>> {
+  return queryClient.fetchQuery({
+    queryKey: statPlayersKey(leagueId),
+    staleTime: 60_000,
+    queryFn: async () => {
+      const names = new Map<string, string>();
+      for (let from = 0; ; from += PAGE) {
+        const { data, error } = await supabase
+          .from('players')
+          .select('id, first_name, last_name')
+          .eq('league_id', leagueId)
+          .order('id', { ascending: true })
+          .range(from, from + PAGE - 1);
+        if (error) throw error;
+        for (const p of data) names.set(p.id, `${p.first_name} ${p.last_name}`.trim());
+        if (data.length < PAGE) break;
+      }
+      return names;
+    },
+  });
 }
 
 function useActiveLeagueId(): string | null {
@@ -124,6 +139,7 @@ export function useStandings(seasonId: string | null) {
 /** Every batter's counted season line, with names. Idle without a league or season. */
 export function useSeasonBatting(seasonId: string | null) {
   const leagueId = useActiveLeagueId();
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: seasonBattingKey(leagueId ?? '', seasonId ?? ''),
     enabled: leagueId !== null && seasonId !== null,
@@ -135,7 +151,7 @@ export function useSeasonBatting(seasonId: string | null) {
         .eq('season_id', seasonId ?? '');
       if (error) throw error;
       const rows = data.filter((r) => r.player_id !== null);
-      const names = await playerNames(leagueId ?? '', rows.map((r) => r.player_id as string));
+      const names = await leaguePlayerNames(queryClient, leagueId ?? '');
       return rows.map((r) => ({
         playerId: r.player_id as string,
         teamId: r.team_id,
@@ -162,6 +178,7 @@ export function useSeasonBatting(seasonId: string | null) {
 /** Every pitcher's counted season line, with names. Idle without a league or season. */
 export function useSeasonPitching(seasonId: string | null) {
   const leagueId = useActiveLeagueId();
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: seasonPitchingKey(leagueId ?? '', seasonId ?? ''),
     enabled: leagueId !== null && seasonId !== null,
@@ -173,7 +190,7 @@ export function useSeasonPitching(seasonId: string | null) {
         .eq('season_id', seasonId ?? '');
       if (error) throw error;
       const rows = data.filter((r) => r.player_id !== null);
-      const names = await playerNames(leagueId ?? '', rows.map((r) => r.player_id as string));
+      const names = await leaguePlayerNames(queryClient, leagueId ?? '');
       return rows.map((r) => ({
         playerId: r.player_id as string,
         teamId: r.team_id,

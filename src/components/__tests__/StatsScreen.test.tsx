@@ -82,7 +82,7 @@ it('shows standings, home/away and leaders to a viewer, on the current season', 
   expect(ui.getByLabelText('AVG leader 1, Ann Lee, .400')).toBeTruthy();
   expect(ui.queryByLabelText(/AVG leader 2/)).toBeNull();
   expect(ui.getByLabelText('IP leader 1, Cy Young, 4.2')).toBeTruthy();
-  expect(ui.getByLabelText('ERA leader 1, Cy Young, 1.93')).toBeTruthy();
+  expect(ui.getByLabelText('ERA leader 1, Cy Young, 1.93, approximate')).toBeTruthy();
 });
 
 it('switches season from the picker', async () => {
@@ -121,4 +121,26 @@ it('shows the fallback, never raw server text, and retries', async () => {
   expect(ui.queryByText(/v_standings/)).toBeNull();
   await fireEvent.press(ui.getByText('Try again'));
   expect(refetch).toHaveBeenCalled();
+});
+
+it('shows the error, not "No current season", when the current season fails to load', async () => {
+  (useCurrentSeason as jest.Mock).mockReturnValue(failed(new Error('boom')));
+  const ui = await render(<StatsScreen />);
+  expect(ui.getByText("Couldn't load the stats.")).toBeTruthy();
+  expect(ui.queryByText('No current season')).toBeNull();
+});
+
+it('ignores a picked season that is not in the active league after a switch', async () => {
+  const ui = await render(<StatsScreen />);
+  await fireEvent.press(ui.getByLabelText('2025 (archived)'));
+  expect(useStandings).toHaveBeenLastCalledWith('s0');
+  (useSeasons as jest.Mock).mockReturnValue(ok([{ id: 'x1', name: '2030', startsOn: null, endsOn: null, isCurrent: true, archivedAt: null }]));
+  (useCurrentSeason as jest.Mock).mockReturnValue(ok({ id: 'x1', name: '2030', leagueId: 'M' }));
+  await ui.rerender(<StatsScreen />);
+  expect(useStandings).toHaveBeenLastCalledWith('x1');
+});
+
+it('marks ERA leaders as approximate', async () => {
+  const ui = await render(<StatsScreen />);
+  expect(ui.getByText('* Earned runs are approximate.')).toBeTruthy();
 });

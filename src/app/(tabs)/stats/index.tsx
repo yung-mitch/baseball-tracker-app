@@ -171,7 +171,7 @@ function LeaderCard({
   return (
     <View style={[styles.card, { backgroundColor: theme.backgroundElement }]}>
       <ThemedText type="smallBold" accessibilityRole="header">
-        {category.label}
+        {category.id === 'era' ? 'ERA*' : category.label}
       </ThemedText>
       {lines.map((line, i) => {
         const value = leaderValue(category, line);
@@ -180,7 +180,7 @@ function LeaderCard({
           <Pressable
             key={line.playerId}
             accessibilityRole="button"
-            accessibilityLabel={`${category.label} leader ${i + 1}, ${line.name}, ${value}`}
+            accessibilityLabel={`${category.label} leader ${i + 1}, ${line.name}, ${value}${category.id === 'era' ? ', approximate' : ''}`}
             onPress={() => onOpen(line.playerId)}
             style={({ pressed }) => [styles.leaderRow, pressed && styles.pressed]}>
             <ThemedText themeColor="textSecondary" style={styles.rank}>
@@ -196,6 +196,11 @@ function LeaderCard({
           </Pressable>
         );
       })}
+      {category.id === 'era' ? (
+        <ThemedText type="small" themeColor="textSecondary">
+          * Earned runs are approximate.
+        </ThemedText>
+      ) : null}
     </View>
   );
 }
@@ -212,7 +217,9 @@ export default function StatsScreen() {
   const teams = useTeams();
   const [pickedSeasonId, setPickedSeasonId] = useState<string | null>(null);
   const seasonList = seasons.data ?? [];
-  const seasonId = pickedSeasonId ?? currentSeason.data?.id ?? null;
+  // A pick from another league (before a switch) is not in this league's list: ignore it.
+  const validPick = seasonList.some((x) => x.id === pickedSeasonId) ? pickedSeasonId : null;
+  const seasonId = validPick ?? currentSeason.data?.id ?? null;
   const ready = currentSeason.isSuccess || currentSeason.isError;
 
   const standings = useStandings(ready ? seasonId : null);
@@ -242,8 +249,6 @@ export default function StatsScreen() {
   let body;
   if (!ready || currentSeason.isPending) {
     body = <LoadingState />;
-  } else if (seasonId === null) {
-    body = <EmptyState title="No current season" body="Stats show up once league staff set up a season." />;
   } else if (failed) {
     body = (
       <ListError
@@ -257,6 +262,8 @@ export default function StatsScreen() {
         }}
       />
     );
+  } else if (seasonId === null) {
+    body = <EmptyState title="No current season" body="Stats show up once league staff set up a season." />;
   } else if (!standings.data || !batting.data || !pitching.data || teams.isPending) {
     body = <LoadingState />;
   } else if (standings.data.length === 0 && batting.data.length === 0 && pitching.data.length === 0) {
