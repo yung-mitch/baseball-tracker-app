@@ -697,6 +697,39 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 - Catchers' PO are low (no strikeout putouts), and PO, A and E undercount whenever a scorer skips credits.
 - Positions come from the lineup's slots, not a separate defensive alignment, so a fielder who moves to pitch leaves his old position empty until a substitution fills it, and two players already in the game swapping positions can't be recorded (`substitute` needs an incoming player from the bench), so credits follow their old positions.
 
+### D-58 · Season stats count final and forfeited games; a forfeit is W/L without runs
+*2026-10-27 · Active.*
+**Decision:** Season, career, team and leader stats count games whose status is `final` or `forfeited` (and not deleted); in-progress, suspended, scheduled, postponed and cancelled games never count. A forfeited game's recorded plays count, whatever its state when it was forfeited. In the standings (`v_standings`, `20261027000200`) a forfeit is a W for `forfeit_winner_team_id` and an L for the other team, and adds nothing to `rs`, `ra` or `run_diff`. `v_game_totals` still shows the runs scored before the forfeit. Per-game views (`v_batting_stats` and the like) are unchanged: every status.
+
+**Why:**
+- The plays happened: the hits, strikeouts and pitches were real, and youth pitch counts already treat them as real. The forfeit decides only the result.
+- The score at the moment of a forfeit is not a result, so counting its runs would let a forfeit move run differential, a tie-breaker, by however far one team happened to be ahead.
+
+**Trade-off:**
+- MLB (rule 7.03) voids the stats of a game forfeited before it is a regulation game; ours keep them. A league that wants official treatment would need a "void stats" flag per game.
+- A team's season `h` and `hr` can include a forfeited game's plays while its `rs` does not, so the two don't reconcile for that game.
+
+### D-59 · Standings formulas
+*2026-10-27 · Active.*
+**Decision:** `v_standings` (`20261027000200`) computes:
+- `pct` = (w + 0.5 × t) / gp, a tie counting as half a win, unrounded, null when `gp` = 0;
+- `gb` = ((leader.w − w) + (l − leader.l)) / 2, the leader being the team with the greatest w − l in the season (ties don't enter GB);
+- `rank`, 1-based with no shared places, ordered by `pct` desc nulls last, then `w` desc, then `run_diff` desc, then team name;
+- a final game's winner from `v_game_totals` runs, equal runs a tie;
+- `streak` as the latest result and how many counted games in a row share it, ordered by `coalesce(scheduled_at, created_at)`.
+
+Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG, OBP and SLG with three decimals and no leading zero below 1 (`.625`, `1.000`), ERA and WHIP with two, IP as `outs div 3` `.` `outs mod 3`, a null rate as `—`.
+
+**Why:**
+- Youth leagues allow ties, and half a win is the common way to rank them (the NFL's PCT); counting a tie as nothing or as a loss would rank a 3-0-1 team below a 3-1-0 one or equal to it.
+- GB from w − l is the standard formula and stays meaningful when teams have played different numbers of games.
+- A strict rank order with a final name tie-break makes the table stable: the same data always shows the same order.
+- `pct` stays unrounded so the rank never ties on a rounding artefact; only the display rounds.
+
+**Trade-off:**
+- No head-to-head or other league-specific tie-breakers; teams equal on PCT, wins and run differential are separated by name.
+- GB ignores ties, so a team with several ties can show a GB that disagrees with its PCT order.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions
