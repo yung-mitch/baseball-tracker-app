@@ -23,7 +23,7 @@ The user asked Claude to **own the design and build end to end, using best judgm
 - Extras in scope: viewers, baserunning events, standings and season stats, and pitch-rule enforcement.
 - **Get it right the first time over quick patches.** For example, the user chose PKCE for password reset (decision D-20 in `docs/handbook/decisions.md`).
 - **Keep the handbook current as code is written.** It will move to a wiki or Confluence later. This is binding through `AGENTS.md`.
-- The user says "main"; the branch is called `master`. Merging into `master` is the user's call.
+- The default branch is `main` (renamed from `master` on 2026-10-27). Merging into `main` is the user's call.
 
 **Key docs:**
 - **Spec**, the binding roadmap for Phases 1–6: `docs/superpowers/specs/2026-10-23-mllb-platform-design.md`
@@ -52,8 +52,8 @@ The user asked Claude to **own the design and build end to end, using best judgm
   - `review-package PLAN BASE HEAD`, which prints the diff path
   - `sdd-workspace PLAN`
 - **Handbook rule.** Every task updates the `docs/handbook/` pages it affects, in the same commit. `src/lib/__tests__/handbook.test.ts` fails if a migration, public function or public view is undocumented. Reviewers treat a missing or wrong handbook update as Important. Rulings that settle a design question also become `decisions.md` entries; the next number is D-67.
-- **Branches.** There is no git remote and no `gh`, so phases live on local branches and no PRs are possible.
-  - `master` holds Phases 1–5 plus the handbook.
+- **Branches.** The remote `origin` is the private GitHub repo `yung-mitch/baseball-tracker-app` (`main` pushed 2026-10-27). `gh` is not installed, so open PRs in the browser. Phases still live on local branches and merge locally.
+  - `main` (was `master`) holds Phases 1–5 plus the handbook.
   - Phase 3 (`feat/league-ops`, merge `ddb6fc9`), Phase 4 (`feat/scoring-depth`, merge `bd73d51`) and Phase 5 (`feat/stats-viewers`) were merged into `master` and their branches deleted.
   - The old branches `feat/db-schema`, `feat/frontend-scoring` and `feat/league-tenancy` are fully merged and still exist.
 - **Local stack:** start Docker Desktop, then `npx supabase start`.
@@ -159,7 +159,7 @@ Verification on `master`: Jest 829, pgTAP 1053, `tsc` and lint clean.
 - **Models:** opus ran the DB tasks, the DB reviews of Tasks 1 and 3 and the final review; sonnet ran the app tasks and the other reviews. [the final review was the backstop]
 ## 4. Running right now: the exact next action
 
-**Phase 5 (stats and viewers) is merged into `master` (2026-10-27).** The next step is to write the **Phase 6 plan** (quality and ops) from the spec, Phase 6, and the carry-overs in §5. CI needs a git remote, which does not exist yet: ask the user for one, or plan CI as a workflow file that is checked locally.
+**Phase 5 (stats and viewers) is merged into `master` (2026-10-27).** The next step is to write the **Phase 6 plan** (quality and ops) from the spec, Phase 6, and the carry-overs in §5. CI can now target the GitHub remote (`origin`): write the GitHub Actions workflow and check it runs.
 
 Verification: `npx tsc --noEmit`, `npm run lint`, `npx jest --maxWorkers=2`, `npx supabase db reset && npx supabase test db`.
 
