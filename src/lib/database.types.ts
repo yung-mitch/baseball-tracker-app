@@ -349,6 +349,44 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"pitcher_rest_overrides": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"game_id": string,"id": string,"pitcher_id": string,"reason": string,"team_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"game_id": string,"id"?: string,"pitcher_id": string,"reason": string,"team_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"game_id"?: string,"id"?: string,"pitcher_id"?: string,"reason"?: string,"team_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "pitcher_rest_overrides_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pitcher_rest_overrides_game_id_fkey"
+      columns: ["game_id"]
+isOneToOne: false
+      referencedRelation: "games"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pitcher_rest_overrides_pitcher_id_fkey"
+      columns: ["pitcher_id"]
+isOneToOne: false
+      referencedRelation: "players"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pitcher_rest_overrides_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "teams"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"pitches": {
                   Row: {
                     "balls_before": number,"created_at": string,"event_id": string,"id": string,"outcome": string,"pitch_number": number,"plate_appearance_id": string,"strikes_before": number,"zone_x": number | null,"zone_y": number | null
@@ -1048,6 +1086,11 @@ isOneToOne: false
 "end_game":
 { Args: { "p_expected_version"?: number,"p_game_id": string }; Returns: Json
                            },
+"game_pitcher_rest":
+{ Args: { "p_game_id": string }; Returns: {
+              "eligible_on": string,"player_id": string,"team_id": string
+            }[]
+                           },
 "get_game_state":
 { Args: { "p_game_id": string }; Returns: Json
                            },
@@ -1096,10 +1139,10 @@ isOneToOne: false
 { Args: { "p_role": string,"p_team": string,"p_user": string }; Returns: undefined
                            },
 "start_game":
-{ Args: { "p_game_id": string }; Returns: Json
+{ Args: { "p_game_id": string,"p_rest_override_reason"?: string }; Returns: Json
                            },
 "substitute":
-{ Args: { "p_expected_version"?: number,"p_game_id": string,"p_new_position"?: string,"p_player_in": string,"p_player_out": string,"p_sub_type": string,"p_team_id": string }; Returns: Json
+{ Args: { "p_expected_version"?: number,"p_game_id": string,"p_new_position"?: string,"p_player_in": string,"p_player_out": string,"p_rest_override_reason"?: string,"p_sub_type": string,"p_team_id": string }; Returns: Json
                            },
 "transfer_player":
 { Args: { "p_jersey_number"?: string,"p_player": string,"p_primary_position"?: string,"p_season": string,"p_to_team": string }; Returns: string

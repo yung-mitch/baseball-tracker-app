@@ -47,11 +47,12 @@ from (values ('a0000000-0000-0000-0000-00000000000', 'Away'),
              ('b0000000-0000-0000-0000-00000000000', 'Home')) as p(prefix, name),
      generate_series(1, 9) as n;
 
-insert into public.games (id, league_id, season_id, home_team_id, away_team_id, status, ruleset_snapshot)
+-- Each game on its own day: a pitcher may pitch one game a day (D-51).
+insert into public.games (id, league_id, season_id, home_team_id, away_team_id, status, ruleset_snapshot, scheduled_at)
 select ('60000000-0000-0000-0000-00000000000' || n)::uuid,
        'ee000000-0000-0000-0000-00000000000a', 'ee000000-0000-0000-0000-00000000005a',
        '22222222-2222-2222-2222-222222222222','33333333-3333-3333-3333-333333333333',
-       'scheduled', '{}'::jsonb
+       'scheduled', '{}'::jsonb, '2026-01-01 18:00+00'::timestamptz + make_interval(days => n)
 from generate_series(1, 9) as n;
 
 -- Full 9-man lineups for both teams in every game. Batting order 1 pitches
@@ -81,13 +82,13 @@ set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","r
 -- ------------------------------------------------------------
 -- Privileges: the public RPCs are for signed-in users only.
 -- ------------------------------------------------------------
-select ok(has_function_privilege('authenticated', 'public.start_game(uuid)', 'execute'),
+select ok(has_function_privilege('authenticated', 'public.start_game(uuid, text)', 'execute'),
           'authenticated can execute start_game');
 select ok(has_function_privilege('authenticated', 'public.record_pitch(uuid,text,numeric,numeric,bigint)', 'execute'),
           'authenticated can execute record_pitch');
 select ok(has_function_privilege('authenticated', 'public.get_game_state(uuid)', 'execute'),
           'authenticated can execute get_game_state');
-select ok(not has_function_privilege('anon', 'public.start_game(uuid)', 'execute'),
+select ok(not has_function_privilege('anon', 'public.start_game(uuid, text)', 'execute'),
           'anon cannot execute start_game');
 select ok(not has_function_privilege('anon', 'public.record_pitch(uuid,text,numeric,numeric,bigint)', 'execute'),
           'anon cannot execute record_pitch');
@@ -156,7 +157,9 @@ select is(public.get_game_state('60000000-0000-0000-0000-000000000001') - 'lines
     'on_deck',  jsonb_build_object('player_id', 'a0000000-0000-0000-0000-000000000002', 'batting_order', 2),
     'in_hole',  jsonb_build_object('player_id', 'a0000000-0000-0000-0000-000000000003', 'batting_order', 3),
     'pa_open', false, 'pitch_number_in_pa', 0,
-    'version', 1),
+    'version', 1,
+    'pitcher', jsonb_build_object('player_id', 'b0000000-0000-0000-0000-000000000001', 'pitches', 0),
+    'pitch_limit', null, 'rest_rules', '[]'::jsonb, 'pitcher_change_required', false),
   'get_game_state returns the exact GameState shape for a fresh game');
 
 select is(public.get_game_state('60000000-0000-0000-0000-000000000001')->'linescore',
@@ -221,7 +224,7 @@ select public.record_pitch('60000000-0000-0000-0000-000000000003', 'foul');
 
 select is(public.get_game_state('60000000-0000-0000-0000-000000000003') - 'linescore' - 'score' - 'runners'
             - 'batter' - 'on_deck' - 'in_hole' - 'batting_team_id' - 'fielding_team_id'
-            - 'status' - 'inning' - 'half' - 'balls' - 'version',
+            - 'status' - 'inning' - 'half' - 'balls' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required',
   '{"outs":0,"strikes":2,"fouls":1,"pa_open":true,"pitch_number_in_pa":3}'::jsonb,
   'a foul with two strikes stays at two strikes, leaves the PA open, and counts the pitch');
 
@@ -262,7 +265,7 @@ select is((select pa.result from public.plate_appearances pa
             where pa.game_id = '60000000-0000-0000-0000-000000000003' and pa.pa_number_in_game = 3),
           'strikeout_swinging', 'a foul tip on two strikes is a swinging strikeout');
 
-select is(public.get_game_state('60000000-0000-0000-0000-000000000003') - 'linescore' - 'score' - 'runners' - 'version',
+select is(public.get_game_state('60000000-0000-0000-0000-000000000003') - 'linescore' - 'score' - 'runners' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required',
   jsonb_build_object(
     'status', 'in_progress', 'inning', 1, 'half', 'bottom', 'outs', 0,
     'balls', 0, 'strikes', 0, 'fouls', 0,
@@ -290,7 +293,7 @@ begin
   end loop;
 end $$;
 
-select is(public.get_game_state('60000000-0000-0000-0000-000000000003') - 'linescore' - 'score' - 'runners' - 'version',
+select is(public.get_game_state('60000000-0000-0000-0000-000000000003') - 'linescore' - 'score' - 'runners' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required',
   jsonb_build_object(
     'status', 'in_progress', 'inning', 2, 'half', 'top', 'outs', 0,
     'balls', 0, 'strikes', 0, 'fouls', 0,

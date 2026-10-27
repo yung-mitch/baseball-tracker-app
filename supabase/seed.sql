@@ -4,8 +4,12 @@
 -- with a ruleset, a current season, five teams, 12 players per team, six
 -- scheduled games over the next two weeks and one postponed game. It also has
 -- an archived past season, "2025 Season", in which the first four players of
--- each team were rostered. There is no finished game: the RPC-driven play log
--- is too long to seed by hand (Phase 5 adds one).
+-- each team were rostered. One game is final: yesterday (league-local), the
+-- Tigers beat the Bears 1-0 at home. It is played through start_game,
+-- record_pitch and end_game, so its log is real. The Tigers' starter (jersey
+-- 1, P) threw 70 pitches, so with the seed ladder (66+ pitches: 4 rest days)
+-- he may pitch again on yesterday + 5, and the Tigers' game tomorrow shows his
+-- rest.
 --
 -- Every login uses the password:  devtest123   (local test-only accounts)
 --
@@ -232,4 +236,71 @@ begin
    where r.season_id = v_season and r.jersey_number in ('1', '2', '3', '4');
 
   update public.seasons set archived_at = '2025-08-01T00:00:00Z' where id = v_past_season;
+end $$;
+
+-- ---- A final game yesterday: Tigers 1, Bears 0 ---------------------------------
+-- Scored through the RPCs (as postgres, so RLS and auth.uid() do not apply).
+-- Top halves: the Tigers' starter strikes out all 18 Bears, 16 on four pitches
+-- (ball, called strike, foul, swinging strike) and 2 on three: 70 pitches.
+-- Bottom of the 1st: four walks force in a run, then three strikeouts; the
+-- 2nd to 5th are three strikeouts each. After the top of the 6th the home team
+-- leads, so the game ends there.
+do $$
+declare
+  v_league  uuid;
+  v_season  uuid;
+  v_tigers  uuid;
+  v_bears   uuid;
+  v_game    uuid := gen_random_uuid();
+  v_tz      text;
+  v_pitches text[] := array[]::text[];
+  v_outcome text;
+  v_batter  int := 0;
+  i         int;
+  b         int;
+begin
+  select l.id, l.timezone into v_league, v_tz from public.leagues l where l.slug = 'mllb-demo';
+  select s.id into v_season from public.seasons s where s.league_id = v_league and s.is_current;
+  select t.id into v_tigers from public.teams t where t.league_id = v_league and t.name = 'Tigers';
+  select t.id into v_bears  from public.teams t where t.league_id = v_league and t.name = 'Bears';
+
+  -- 18:00 local, yesterday.
+  insert into public.games (id, league_id, season_id, home_team_id, away_team_id, scheduled_at, venue, status)
+  values (v_game, v_league, v_season, v_tigers, v_bears,
+          ((now() at time zone v_tz)::date - 1 + time '18:00') at time zone v_tz,
+          'Memorial Field', 'scheduled');
+
+  -- Jerseys 1 to 9, each at his primary position (jersey 1 pitches).
+  insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+  select v_game, r.team_id, r.jersey_number::int, r.player_id, r.primary_position
+    from public.roster_entries r
+   where r.season_id = v_season and r.team_id in (v_tigers, v_bears)
+     and r.jersey_number in ('1', '2', '3', '4', '5', '6', '7', '8', '9');
+
+  perform public.start_game(v_game);
+
+  for i in 1..6 loop
+    -- Top: the Tigers' starter.
+    for b in 1..3 loop
+      v_batter := v_batter + 1;
+      v_pitches := v_pitches || case when v_batter <= 16
+        then array['ball', 'called_strike', 'foul', 'swinging_strike']
+        else array['called_strike', 'called_strike', 'swinging_strike'] end;
+    end loop;
+    -- Bottom (not in the 6th): the Bears' starter.
+    if i = 1 then
+      v_pitches := v_pitches || array_fill('ball'::text, array[16]);
+    end if;
+    if i <= 5 then
+      for b in 1..3 loop
+        v_pitches := v_pitches || array['called_strike', 'called_strike', 'swinging_strike'];
+      end loop;
+    end if;
+  end loop;
+
+  foreach v_outcome in array v_pitches loop
+    perform public.record_pitch(v_game, v_outcome);
+  end loop;
+
+  perform public.end_game(v_game);
 end $$;

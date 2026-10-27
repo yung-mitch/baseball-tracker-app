@@ -98,7 +98,9 @@ values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
         '99999999-9999-9999-9999-999999999999', 1, 'called_strike', 0, 0);
 
 select is(
-  (select count(*)::int from public.pitches where outcome = 'called_strike'),
+  -- Scoped to this fixture's plate appearance: the seed has a scored game.
+  (select count(*)::int from public.pitches where outcome = 'called_strike'
+      and plate_appearance_id = '99999999-9999-9999-9999-999999999999'),
   1,
   'a pitch can be recorded against a plate appearance'
 );
@@ -134,7 +136,7 @@ select lives_ok(
   'undo succeeds — only undone_at may change'
 );
 select is(
-  (select count(*)::int from public.pitches),
+  (select count(*)::int from public.pitches where plate_appearance_id = '99999999-9999-9999-9999-999999999999'),
   1,
   'undoing an event leaves its pitch row physically present for audit'
 );

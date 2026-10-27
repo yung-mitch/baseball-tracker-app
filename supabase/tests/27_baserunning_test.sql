@@ -86,10 +86,12 @@ select case when n <= 6 then '27d00000-0000-0000-0000-000000000001'::uuid
        format('27c00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid
 from generate_series(1, 12) as n;
 
-insert into public.games (id, league_id, season_id, home_team_id, away_team_id)
+-- Each game on its own day: a pitcher may pitch one game a day (D-51).
+insert into public.games (id, league_id, season_id, home_team_id, away_team_id, scheduled_at)
 select format('27e00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid,
        '27a00000-0000-0000-0000-000000000001', '27b00000-0000-0000-0000-000000000001',
-       '27d00000-0000-0000-0000-000000000001', '27d00000-0000-0000-0000-000000000002'
+       '27d00000-0000-0000-0000-000000000001', '27d00000-0000-0000-0000-000000000002',
+       '2026-01-01 18:00+00'::timestamptz + make_interval(days => n)
 from generate_series(1, 5) as n;
 
 -- A player's id: P<n>; a game's: G<n>; a team's: T<n>.

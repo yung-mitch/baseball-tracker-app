@@ -1,6 +1,6 @@
 # Overview and glossary
 
-Last verified: 2026-10-26 against e0683d1
+Last verified: 2026-10-26 against f78b2ae
 
 This page explains what MLLB is, who it is for, what is built today, and what the words used in the app and the code mean. It is the place to start if you are new to the project.
 
@@ -153,7 +153,7 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Pickoff.** A baserunning event: the pitcher or catcher throws out a runner who is off his base, not while he is stealing. Exactly one runner, out.
 
-**Pitch count and rest rules.** Limits on how many pitches a pitcher may throw in one outing (`max_pitches_per_outing`) and how many days of rest a number of pitches requires (`pitch_count_rest_rules`, a ladder such as "66 or more pitches needs 4 days"). Stored on the ruleset (see **Rest-day tiers**) and summarised by the `v_pitcher_workload` view; not enforced yet (Phase 4).
+**Pitch count and rest rules.** Limits on how many pitches a pitcher may throw in one outing (`max_pitches_per_outing`) and how many days of rest a number of pitches requires (`pitch_count_rest_rules`, a ladder such as "66 or more pitches needs 4 days"). Stored on the ruleset (see **Rest-day tiers**) and summarised by the `v_pitcher_workload` view. Enforced since Phase 4 from each game's snapshot: the limit counts the pitcher's whole game and he finishes the batter he is facing (D-50); rest is full calendar days off on the league-local date, so pitching today rules out another game today (D-51). See **Rest override**.
 
 **Pitching appearance (`pitching_appearances`).** One pitcher's stint on the mound in one game, from the event they entered to the event they left. A team has exactly one open appearance at a time: its current pitcher.
 
@@ -176,6 +176,8 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 **Reschedule, restore.** Putting a game back on the schedule as scheduled: **reschedule** a postponed game (with a new date and time), **restore** a cancelled one. League staff only.
 
 **Rest-day tiers.** The rows of a league's pitch-count rest ladder (`pitch_count_rest_rules`). Each says that a pitcher who throws at least so many pitches in a day must rest so many days, for example "66+ pitches: 4 days of rest". They are stored, shown and edited highest pitch count first: down the list the pitch counts must go down and the rest days may not go up, with 1 to 200 pitches and 0 to 7 days per tier. No tiers means no rest rule. `v_pitcher_workload` applies the highest tier the pitcher reached.
+
+**Rest override (`pitcher_rest_overrides`).** League staff letting a pitcher who is still resting pitch in one game anyway, with a reason of 1 to 200 characters that is kept with who gave it and when. Given when the game starts or at the pitching change; it covers that pitcher for the rest of that game (D-51).
 
 **Roster entry (`roster_entries`).** A player's place on one team for one season, with a jersey number and position. Players belong to the league; roster entries put them on a team. An entry is **active** or **inactive**: an inactive player stays on the roster, marked "Inactive", but is left out of lineups.
 
@@ -229,3 +231,4 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 - `supabase/migrations/20260918000300_event_spine.sql`, `supabase/migrations/20260918000400_play_resolution.sql`, `supabase/migrations/20260918000500_stats_views.sql`
 - `supabase/migrations/20261023000100_league_tenancy_schema.sql`, `supabase/migrations/20261023000300_league_membership_rpcs.sql`
 - `supabase/migrations/20261026000300_baserunning_events.sql` (baserunning events, inning ended, sac fly, earned runs)
+- `supabase/migrations/20261026000400_pitch_rules.sql` (pitch limit, rest days, rest override)

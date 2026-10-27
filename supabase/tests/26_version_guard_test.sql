@@ -188,8 +188,9 @@ select is(
     where p.pronamespace = 'public'::regnamespace
       and p.proname in ('record_pitch', 'record_ball_in_play', 'record_free_base', 'substitute',
                         'undo_last', 'end_game')
-      and p.proargnames[p.pronargs] = 'p_expected_version'
-      and p.proargtypes[p.pronargs - 1] = 'bigint'::regtype
+      -- Last, except on substitute, where Task 4's p_rest_override_reason follows it.
+      and p.proargnames[p.pronargs - (p.proname = 'substitute')::int] = 'p_expected_version'
+      and p.proargtypes[p.pronargs - 1 - (p.proname = 'substitute')::int] = 'bigint'::regtype
       and p.pronargdefaults >= 1
       and not p.prosecdef
       and p.proconfig @> array['search_path=public, pg_temp']
@@ -211,7 +212,7 @@ select ok(
     where p.oid = to_regprocedure('public.save_lineup(uuid, uuid, jsonb, jsonb)')
       and p.proargnames[4] = 'p_expected_slots'),
   'FN: save_lineup(p_game_id, p_team_id, p_slots, p_expected_slots default null), invoker, authenticated only');
-select ok(to_regprocedure('public.start_game(uuid)') is not null, 'FN: start_game keeps its signature');
+select ok(to_regprocedure('public.start_game(uuid, text)') is not null, 'FN: start_game takes no p_expected_version (Task 4 adds only p_rest_override_reason)');
 
 -- ============================================================
 -- VER on G1, as the scorer team's manager

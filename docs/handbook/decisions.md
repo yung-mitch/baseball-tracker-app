@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-26 against e0683d1
+Last verified: 2026-10-26 against f78b2ae
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -564,6 +564,43 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 **Decision:** `record_ball_in_play` stores the result `sac_fly` whenever the play is one, whatever the app sent: `p_result` is `flyout` or `lineout` (or `sac_fly`), the batted ball type is `fly` or `line`, there were fewer than two out, the batter is the play's only out, and a runner other than the batter scores. A sent `sac_fly` that does not meet those is refused (`22023`, "a sacrifice fly needs a run to score with fewer than two out").
 **Why:** a sac fly changes the batting line (no at-bat, a sacrifice fly for OBP), so it must not depend on the scorer remembering to pick it. Every fact it needs is already in the call, and the database is the authority on values (D-11).
 **Trade-off:** there is no fielder position on a play yet, so the test uses the batted ball type alone: an infield fly marked `fly`, caught with a runner tagging and scoring, counts as a sac fly. Fixing that needs fielding credits or a fielder on the play.
+
+### D-50 · The pitch limit counts a pitcher's whole game and lets him finish the batter
+*2026-10-26 · Active*
+**Decision:**
+- `max_pitches_per_outing` (from the game's `ruleset_snapshot`) counts every pitch a pitcher throws in the game, over all his stints (`20261026000400`, `private.pitcher_game_pitches`).
+- It is enforced at two points. When the next at-bat would open, `_ensure_pa` refuses it once the pitcher on the mound is at or over the limit (`55000` "pitch limit reached: change pitchers before the next batter"); that covers pitches, balls in play and both free bases. When a pitcher enters, `pitching_appearances_rules_guard` refuses one who has already thrown the limit in this game ("pitch limit reached: …").
+- The batter at the plate when the limit is reached is finished, however many pitches that takes. Runner events are never blocked. Undoing the pitching change puts the tired pitcher back and the block with him. There is no override.
+- The app warns 10 pitches before the limit (Phase 4 Task 8, from `get_game_state`'s `pitcher` and `pitch_limit`).
+
+**Why:**
+- Little League's limit lets a pitcher who reaches it mid-batter finish that batter, so the check belongs where an at-bat opens, not on each pitch.
+- Counting the whole game means taking a pitcher out and bringing him back cannot reset his count, and the same count drives his rest days (`v_pitcher_workload`).
+- Checking at the at-bat and at entry covers every write path (each RPC opens its at-bat through `_ensure_pa`; every appearance is an insert), so neither the app nor a direct write can slip past it.
+
+**Trade-off:**
+- Nothing caps the at-bat in progress: a pitcher at 85 who is fouled off ten times throws 95.
+- The limit can't be waived for one game; a league that wants a higher limit changes its ruleset before the game starts.
+- The name says "per outing" but it is per game; the column keeps its old name.
+
+### D-51 · Rest is checked on the league-local date, as full calendar days off
+*2026-10-26 · Active*
+**Decision:**
+- A game's date is its league-local date: `(coalesce(scheduled_at, created_at) at time zone leagues.timezone)::date` (`private.game_local_date`, inlined in `v_pitcher_workload`).
+- Rest days are full calendar days off, as Little League counts them: `eligible_to_pitch_on = game_date + rest_days_required + 1`. Four days after pitching on the 10th, he may pitch on the 15th. With 0 rest days he still may not pitch another game the same day.
+- A pitcher is resting for a game when the latest `eligible_to_pitch_on` of his other live games on or before that game's date is after it (`private.pitcher_rest_until`; soft-deleted games don't count). It is enforced by `pitching_appearances_rules_guard`, before insert, for every writer, so a start, a pitching change and a direct SQL write are all checked.
+- League staff (commissioner, league admin, super admin) may override it for one game with a reason: `start_game` or `substitute` with `p_rest_override_reason` writes a `pitcher_rest_overrides` row (reason trimmed, 1 to 200 characters, with who and when). The row is the override: it shows in the record, and it covers the same pitcher re-entering that game after an undo. Rows are never updated or deleted.
+
+**Why:**
+- A 7 pm game in Los Angeles is 02:00 UTC the next day. Dating by UTC moved it a day and could clear a pitcher a day early.
+- "Full calendar days" is how the Little League rest table reads, and it gives the same-day rule for free.
+- A trigger on `pitching_appearances` is the one place every way of entering a game goes through.
+- A row with a reason, not a flag on the call, makes the override part of the game's record. Keeping it per game means an undo and redo, or a second entry, needs no second approval.
+
+**Trade-off:**
+- The same-day rule applies even in a league with no rest ladder: one game a day per pitcher, for everyone. Test fixtures that started several games on one day with the same pitcher now give each game its own date.
+- A pitcher who pitched a later-dated game (a game scored out of order) does not block an earlier one; only games on or before this one's date count.
+- An override is for one game and one pitcher, and the scorer team's own staff can't give one; a tournament weekend needs league staff on hand.
 
 ## Sources
 

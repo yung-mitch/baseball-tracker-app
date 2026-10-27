@@ -1,6 +1,6 @@
 # Testing
 
-Last verified: 2026-10-26 against d145c51
+Last verified: 2026-10-26 against f78b2ae
 
 This page covers how to run the app locally, how to run every test suite, how to write new tests, and what still has to be checked by hand.
 
@@ -31,7 +31,7 @@ This page covers how to run the app locally, how to run every test suite, how to
 
 ## Seed logins
 
-`supabase/seed.sql` creates a demo league with five teams (tigers, hawks, bears, sharks, eagles), 12 players each, six scheduled games, one postponed game, an archived "2025 Season" with a few roster entries, and one account per persona. The password for every account is `devtest123`, and all of them are `@example.test` addresses:
+`supabase/seed.sql` creates a demo league with five teams (tigers, hawks, bears, sharks, eagles), 12 players each, six scheduled games, one postponed game, one final game yesterday (Tigers 1, Bears 0, scored through the RPCs; the Tigers' starter threw 70 pitches and is resting for their game tomorrow), an archived "2025 Season" with a few roster entries, and one account per persona. The password for every account is `devtest123`, and all of them are `@example.test` addresses:
 
 | Account | Persona |
 |---|---|

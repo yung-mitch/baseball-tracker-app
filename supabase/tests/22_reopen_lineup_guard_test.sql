@@ -61,10 +61,12 @@ select format('22c00000-0000-0000-0000-0000000000%s', n)::uuid,
        '22a00000-0000-0000-0000-000000000001', 'Player', 'P' || n
 from unnest(array[11, 12, 21, 22]) as n;
 
+-- Each game on its own day: a pitcher may pitch one game a day (D-51).
 insert into public.games (id, league_id, season_id, home_team_id, away_team_id, scheduled_at)
 select format('22e00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid,
        '22a00000-0000-0000-0000-000000000001', '22b00000-0000-0000-0000-000000000001',
-       '22d00000-0000-0000-0000-000000000001', '22d00000-0000-0000-0000-000000000002', now()
+       '22d00000-0000-0000-0000-000000000001', '22d00000-0000-0000-0000-000000000002',
+       now() + make_interval(days => 10 * n)
 from generate_series(1, 6) as n;
 
 insert into public.roster_entries (team_id, season_id, player_id)
