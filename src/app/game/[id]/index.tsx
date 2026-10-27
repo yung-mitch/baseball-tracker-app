@@ -38,6 +38,7 @@ import { LOAD_GAME_ERROR, scoringErrorText } from '@/lib/scoring-errors';
 import { endPromptCopy, shouldPromptEnd } from '@/lib/pitch-rules';
 import { usePermissions } from '@/lib/permissions';
 const NO_PLAYERS: PlayerMap = new Map();
+const OVERRIDES_LOAD_ERROR = "Couldn't load the rest overrides.";
 
 export default function GameOverviewScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -113,14 +114,24 @@ function Overview({
   );
   const live = state.status === 'in_progress';
 
-  // The end-of-game question is asked once, when a write makes the suggestion appear (mercy or
-  // regulation complete). A game opened with it already standing, or one the scorer declined, gets
-  // the banner below instead. Only a scorer is asked, and only while the game is on.
-  const lastState = useRef<GameState | undefined>(undefined);
+  // The end-of-game question is asked once, the first time the scorer can actually end the game:
+  // the suggestion is set (mercy or regulation complete), no at-bat is open, and they have not been
+  // asked yet. A suggestion that appears mid at-bat is asked once the at-bat closes. A game opened
+  // with the suggestion already standing, or one the scorer declined, gets the banner below
+  // instead. Only a scorer is asked, and only while the game is on. `asked` is undefined until
+  // the first state is seen; the suggestion going away (an undo) lets it be asked again.
+  const asked = useRef<boolean | undefined>(undefined);
   useEffect(() => {
-    const prev = lastState.current;
-    lastState.current = state;
-    if (canScore && live && state.end_reason && shouldPromptEnd(prev, state)) {
+    if (state.end_reason === null) {
+      asked.current = false;
+      return;
+    }
+    if (asked.current === undefined) {
+      asked.current = true;
+      return;
+    }
+    if (canScore && live && shouldPromptEnd(state, asked.current)) {
+      asked.current = true;
       promptEnd(state, endPromptCopy(state.end_reason, state.score, teams));
     }
     // promptEnd and teams change identity every render; the transition is what matters.
@@ -204,7 +215,9 @@ function Overview({
         />
       ) : null}
 
-      {overrideLines.length > 0 ? (
+      {overrides.isError ? (
+        <ErrorText>{OVERRIDES_LOAD_ERROR}</ErrorText>
+      ) : overrideLines.length > 0 ? (
         <View style={styles.section} testID="rest-overrides">
           {overrideLines.map((line) => (
             <ThemedText key={line.key} type="small" themeColor="textSecondary">

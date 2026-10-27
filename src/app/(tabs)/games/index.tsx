@@ -283,6 +283,8 @@ export default function GamesScreen() {
   } else {
     body = (
       <GamesList
+        // Keyed by season: switching season re-scrolls to that season's first upcoming section.
+        key={seasonId ?? 'all'}
         games={games.data}
         leagueZone={league.data.timezone}
         teamId={teamId}

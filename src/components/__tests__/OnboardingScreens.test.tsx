@@ -168,14 +168,15 @@ describe('join league form', () => {
     expect(setActiveLeague).not.toHaveBeenCalled();
   });
 
-  it('shows other errors as they are', async () => {
+  it('shows the fallback, not the raw text, for other errors', async () => {
     (redeemInvite as jest.Mock).mockRejectedValue(new Error('network down'));
     const ui = await render(<OnboardingJoin />);
 
     await fireEvent.changeText(ui.getByLabelText('Invite code'), 'abc');
     await fireEvent.press(ui.getByLabelText('Join league'));
 
-    expect(await ui.findByText('network down')).toBeTruthy();
+    expect(await ui.findByText('Could not join the league.')).toBeTruthy();
+    expect(ui.queryByText('network down')).toBeNull();
   });
 
   it('stops when the leagues cannot be reloaded, and a retry does not redeem again', async () => {

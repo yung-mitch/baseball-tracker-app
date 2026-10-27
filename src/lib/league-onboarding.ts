@@ -1,5 +1,7 @@
 /** Pure helpers for creating and joining a league (onboarding and Settings). */
 
+import { FriendlyError } from '@/lib/friendly-error';
+
 export const DEFAULT_TIMEZONE = 'America/New_York';
 
 /** Label of the free-text choice; the server validates what is typed. */
@@ -91,8 +93,9 @@ function errorCode(error: ErrorLike): string | null {
   return error && typeof error.code === 'string' ? error.code : null;
 }
 
-function errorText(error: ErrorLike): string | null {
-  return error && typeof error.message === 'string' && error.message ? error.message : null;
+/** The message of a `FriendlyError` (written for people); any other error's text is technical and never shown. */
+function friendlyText(error: ErrorLike): string | null {
+  return error instanceof FriendlyError && error.message ? error.message : null;
 }
 
 export const INVALID_CODE_MESSAGE = 'That code is invalid, expired or used up';
@@ -100,18 +103,18 @@ export const INVALID_CODE_MESSAGE = 'That code is invalid, expired or used up';
 /** redeem_invite raises 22023 for every code that cannot be used. */
 export function redeemErrorMessage(error: ErrorLike): string {
   if (errorCode(error) === '22023') return INVALID_CODE_MESSAGE;
-  return errorText(error) ?? 'Could not join the league.';
+  return friendlyText(error) ?? 'Could not join the league.';
 }
 
 export const UNKNOWN_TIMEZONE_MESSAGE =
   'That timezone was not recognised. Pick one from the list or enter a name like America/Chicago.';
 
 export function createLeagueErrorMessage(error: ErrorLike): string {
-  const message = errorText(error);
-  if (errorCode(error) === '22023' && message?.startsWith('unknown timezone')) {
+  const message = error && typeof error.message === 'string' ? error.message : '';
+  if (errorCode(error) === '22023' && message.startsWith('unknown timezone')) {
     return UNKNOWN_TIMEZONE_MESSAGE;
   }
-  return message ?? 'Could not create the league.';
+  return friendlyText(error) ?? 'Could not create the league.';
 }
 
 /**

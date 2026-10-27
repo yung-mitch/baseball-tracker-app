@@ -281,6 +281,18 @@ describe('where the list opens', () => {
     expect(scroll).toHaveBeenCalledTimes(1);
   });
 
+  it('opens at the first upcoming section again when the season changes', async () => {
+    as('commissioner');
+    (useGames as jest.Mock).mockReturnValue(ok(NOT_LIVE));
+    const ui = await render(<GamesScreen />);
+    expect(scroll).toHaveBeenCalledTimes(1);
+
+    (useGames as jest.Mock).mockReturnValue(ok([game('past0', 'hawks', 'bears', '2026-03-01T01:00:00Z'), NOT_LIVE[1]]));
+    await fireEvent.press(ui.getByLabelText('2025 (archived)'));
+    expect(scroll).toHaveBeenCalledTimes(2);
+    expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({ sectionIndex: 1, itemIndex: 0 }));
+  });
+
   it('stays at the top while a game is live', async () => {
     await render(<GamesScreen />);
     expect(scroll).not.toHaveBeenCalled();

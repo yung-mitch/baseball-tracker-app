@@ -126,23 +126,25 @@ describe('pitchBanner', () => {
 });
 
 describe('shouldPromptEnd', () => {
-  const state = (end_reason: GameState['end_reason']) => ({ end_reason }) as GameState;
+  const state = (end_reason: GameState['end_reason'], pa_open = false, pitch_number_in_pa = 0) =>
+    ({ end_reason, pa_open, pitch_number_in_pa }) as GameState;
 
-  it('is true only when the suggestion appears', () => {
-    expect(shouldPromptEnd(state(null), state('mercy'))).toBe(true);
-    expect(shouldPromptEnd(state(null), state('regulation'))).toBe(true);
+  it('is true when the suggestion is set, no at-bat is open and the scorer has not been asked', () => {
+    expect(shouldPromptEnd(state('mercy'), false)).toBe(true);
+    expect(shouldPromptEnd(state('regulation'), false)).toBe(true);
   });
 
-  it('is false when it was already standing, changes kind, or goes away', () => {
-    expect(shouldPromptEnd(state('mercy'), state('mercy'))).toBe(false);
-    expect(shouldPromptEnd(state('mercy'), state('regulation'))).toBe(false);
-    expect(shouldPromptEnd(state('regulation'), state(null))).toBe(false);
-    expect(shouldPromptEnd(state(null), state(null))).toBe(false);
+  it('is false once asked', () => {
+    expect(shouldPromptEnd(state('mercy'), true)).toBe(false);
   });
 
-  it('is false for a first look at a game that already has one', () => {
-    expect(shouldPromptEnd(undefined, state('mercy'))).toBe(false);
-    expect(shouldPromptEnd(undefined, state(null))).toBe(false);
+  it('is false with no suggestion', () => {
+    expect(shouldPromptEnd(state(null), false)).toBe(false);
+  });
+
+  it('is false while an at-bat is open, and true once it closes', () => {
+    expect(shouldPromptEnd(state('mercy', true, 2), false)).toBe(false);
+    expect(shouldPromptEnd(state('mercy', false, 0), false)).toBe(true);
   });
 });
 

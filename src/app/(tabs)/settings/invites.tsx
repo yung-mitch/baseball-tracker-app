@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Share, StyleSheet, View } from 'react-native';
 
 import { Card, Pill, PillRow, SectionTitle } from '@/components/league/settings-ui';
 import { NoAccess } from '@/components/role-ui';
@@ -8,14 +8,14 @@ import { ThemedText } from '@/components/themed-text';
 import {
   ChipGroup,
   ErrorText,
+  FormScreen,
   ListError,
   LoadingState,
   PrimaryButton,
   SecondaryButton,
   TextField,
 } from '@/components/ui';
-import { Fonts, MaxContentWidth, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Fonts, Spacing } from '@/constants/theme';
 import { useSession } from '@/lib/auth';
 import { confirmDestructive } from '@/lib/confirm';
 import {
@@ -46,7 +46,6 @@ export const COPY_FAILED_TEXT = "Couldn't copy. Long-press the code to select it
 const EXPIRY_LABELS = INVITE_EXPIRY_DAYS.map(dayLabel);
 
 export default function InvitesScreen() {
-  const theme = useTheme();
   const { activeLeague, isSuperAdmin } = useLeague();
   const userId = useSession().session?.user.id ?? null;
   const perms = usePermissions();
@@ -139,8 +138,8 @@ export default function InvitesScreen() {
     setShareError(null);
     try {
       await Share.share({ message: inviteShareMessage(leagueName, code) });
-    } catch (e) {
-      setShareError(e instanceof Error ? e.message : 'Could not share the code.');
+    } catch {
+      setShareError('Could not share the code.');
     }
   }
 
@@ -205,15 +204,7 @@ export default function InvitesScreen() {
   }
 
   return (
-    <KeyboardAvoidingView
-      style={[styles.flex, { backgroundColor: theme.background }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView
-        style={styles.flex}
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        contentContainerStyle={styles.content}>
+    <FormScreen>
         {created ? (
           <Card>
             <ThemedText type="smallBold">New invite code</ThemedText>
@@ -293,19 +284,11 @@ export default function InvitesScreen() {
         ) : null}
         <SectionTitle>Invites</SectionTitle>
         {list}
-      </ScrollView>
-    </KeyboardAvoidingView>
+    </FormScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  content: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    alignSelf: 'center',
-    padding: Spacing.three,
-    gap: Spacing.three,
-  },
   flex: { flex: 1 },
   buttons: { flexDirection: 'row', gap: Spacing.two },
   bigCode: {

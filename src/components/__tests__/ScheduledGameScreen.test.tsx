@@ -106,6 +106,7 @@ function setup(
     startResult = {},
     rosters = { home: roster('h'), away: roster('a') },
     resting = {},
+    seasonArchived = false,
   }: {
     status?: GameState['status'];
     slots?: Record<string, LineupSlot[]>;
@@ -113,6 +114,7 @@ function setup(
     rosters?: Record<string, ReturnType<typeof roster>>;
     /** Player id to the date he can pitch again (game_pitcher_rest). */
     resting?: Record<string, string>;
+    seasonArchived?: boolean;
   } = {}
 ) {
   (useGamePitcherRest as jest.Mock).mockReturnValue({
@@ -144,6 +146,7 @@ function setup(
       homeTeam: { name: 'Bears', abbreviation: 'BEA', primaryColor: null, secondaryColor: null },
       awayTeam: { name: 'Tigers', abbreviation: null, primaryColor: null, secondaryColor: null },
       seasonId: 's1',
+      seasonArchived,
       status,
       scheduledAt: '2026-03-09T00:00:00+00:00',
       venue: 'Memorial Field',
@@ -176,6 +179,18 @@ const disabled = (el: { props: { accessibilityState?: { disabled?: boolean } } }
 beforeEach(() => jest.clearAllMocks());
 
 describe('a scheduled game', () => {
+  it.each(['homeManager', 'leagueAdmin', 'commissioner'] as const)(
+    'in an archived season shows neither Edit lineup nor Start game to a %s',
+    async (persona) => {
+      setup(persona, { seasonArchived: true, slots: { home: ready('h'), away: ready('a') } });
+      const ui = await render(<GameOverviewScreen />);
+      expect(ui.getByText('This season is archived.')).toBeTruthy();
+      expect(ui.queryByLabelText(EDIT_AWAY)).toBeNull();
+      expect(ui.queryByLabelText(EDIT_HOME)).toBeNull();
+      expect(ui.queryByLabelText('Start game')).toBeNull();
+    }
+  );
+
   it("shows each team's lineup status", async () => {
     setup('viewer', { slots: { home: ready('h'), away: ready('a').slice(0, 4) } });
     const ui = await render(<GameOverviewScreen />);

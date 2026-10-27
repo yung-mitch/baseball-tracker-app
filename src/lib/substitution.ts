@@ -117,8 +117,9 @@ const SUB_ERRORS: readonly { match: RegExp; text: string }[] = [
   { match: /is not in the lineup/i, text: 'The player going out is not in the lineup.' },
   { match: /is not on base/i, text: 'The player going out has to be on base for a runner change.' },
   { match: /cannot replace himself/i, text: 'Pick two different players.' },
-  { match: /rest override reason/i, text: REST_REASON_MESSAGE },
-  { match: /override a pitcher/i, text: REST_OVERRIDE_STAFF_ONLY_MESSAGE },
+  // The last two are the exact phrases pinned in supabase/tests/28_pitch_rules_test.sql.
+  { match: /a rest override reason must be 1 to 200 characters/, text: REST_REASON_MESSAGE },
+  { match: /only league staff may override a pitcher's rest/, text: REST_OVERRIDE_STAFF_ONLY_MESSAGE },
 ];
 
 /**

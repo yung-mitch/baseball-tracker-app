@@ -52,7 +52,7 @@
 -- ============================================================
 
 begin;
-select plan(89);
+select plan(91);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
@@ -384,10 +384,11 @@ set local request.jwt.claims = '{"sub":"28000000-0000-0000-0000-000000000005","r
 select throws_ok($$select pg_temp.sub(4, 2, 1)$$,
   '55000', 'pitcher 28c00000-0000-0000-0000-000000000001 must rest: eligible on 2026-06-15',
   'OVR mgr: a pitching change to resting P1 is refused');
-select throws_ok($$select pg_temp.sub(4, 2, 1, 'Needed')$$, '42501', null,
+-- The exact wording is pinned: the app matches it (src/lib/lineup.ts, src/lib/substitution.ts).
+select throws_ok($$select pg_temp.sub(4, 2, 1, 'Needed')$$, '42501', 'only league staff may override a pitcher''s rest',
   'OVR mgr: the scorer team''s manager may not override');
 set local request.jwt.claims = '{"sub":"28000000-0000-0000-0000-000000000006","role":"authenticated"}';
-select throws_ok($$select pg_temp.sub(4, 2, 1, 'Needed')$$, '42501', null,
+select throws_ok($$select pg_temp.sub(4, 2, 1, 'Needed')$$, '42501', 'only league staff may override a pitcher''s rest',
   'OVR adm: the scorer team''s team admin may not override');
 set local request.jwt.claims = '{"sub":"28000000-0000-0000-0000-000000000002","role":"authenticated"}';
 select throws_ok(
@@ -397,6 +398,10 @@ select throws_ok(
 select throws_ok($$select pg_temp.sub(4, 2, 7, 'Needed')$$, '22023',
   'player 28c00000-0000-0000-0000-000000000007 is not active on this team''s roster in the game''s season',
   'OVR comm: and the roster check still comes before the override');
+select throws_ok($$select pg_temp.sub(4, 2, 1, '   ')$$, '22023', 'a rest override reason must be 1 to 200 characters',
+  'OVR comm: a blank reason is refused');
+select throws_ok($$select pg_temp.sub(4, 2, 1, repeat('x', 201))$$, '22023', 'a rest override reason must be 1 to 200 characters',
+  'OVR comm: a 201-character reason is refused');
 select throws_ok(
   $$select public.substitute(pg_temp.g(4), pg_temp.t(1), pg_temp.p(3), pg_temp.p(6), 'defensive', '1B', null, 'Needed')$$,
   '22023', null, 'OVR comm: a reason on a substitution that is not a pitching change is 22023');

@@ -3,7 +3,7 @@
  * numbers come from `get_game_state`, which reads the game's own ruleset snapshot (D-26). The
  * database enforces the limit and the rest days; this only tells the scorer what is coming.
  */
-import type { EndReason, GameState, RestRule } from '@/lib/game-state';
+import { isMidAtBat, type EndReason, type GameState, type RestRule } from '@/lib/game-state';
 
 /** The warning starts this many pitches before the limit. */
 export const PITCH_WARNING_MARGIN = 10;
@@ -72,13 +72,14 @@ export function pitchBanner(
 }
 
 /**
- * True for the one write that makes the end-of-game suggestion appear: it was absent in the state
- * the screen had and is present in the new one. A game opened with the suggestion already standing
- * (it was declined earlier) is not a transition, so the scorer is asked once and the banner
- * remains afterwards.
+ * True the first time the scorer can actually end the game: the suggestion is set, no at-bat is
+ * open (`end_game` refuses one), and they have not been asked yet (`asked`). A suggestion that
+ * appears mid at-bat is therefore asked once the at-bat closes. The caller tracks `asked`: false
+ * when the suggestion is absent, true once asked, and true from the start for a game opened with
+ * the suggestion already standing (declined earlier), which gets the banner only.
  */
-export function shouldPromptEnd(prev: GameState | undefined, next: GameState): boolean {
-  return prev !== undefined && prev.end_reason === null && next.end_reason !== null;
+export function shouldPromptEnd(state: GameState, asked: boolean): boolean {
+  return state.end_reason !== null && !isMidAtBat(state) && !asked;
 }
 
 /** "12–2": the leader's runs first. */
@@ -110,6 +111,10 @@ export function endPromptCopy(
 export const REST_REASON_MAX = 200;
 export const REST_REASON_MESSAGE = `Give a reason of 1 to ${REST_REASON_MAX} characters.`;
 export const REST_OVERRIDE_STAFF_ONLY_MESSAGE = "Only league staff can override a pitcher's rest.";
+
+/** The database wording the app matches, pinned by exact phrase in supabase/tests/28_pitch_rules_test.sql. */
+export const REST_OVERRIDE_STAFF_ONLY_PHRASE = "only league staff may override a pitcher's rest";
+export const REST_REASON_PHRASE = 'a rest override reason must be 1 to 200 characters';
 
 /**
  * The reason to send for a rest override: trimmed, and only when it is 1 to 200 characters long

@@ -1,6 +1,6 @@
 # MLLB build handoff
 
-Updated: 2026-10-26. **Read this first when resuming the build.**
+Updated: 2026-10-27. **Read this first when resuming the build.**
 
 This page covers status, process and next actions. **How the system works** lives in the handbook, `docs/handbook/`, which starts at its README. Read the handbook's `data-model.md`, `permissions.md` and `architecture.md` before you change code.
 
@@ -114,39 +114,42 @@ Verification on `master`: Jest 829, pgTAP 1053, `tsc` and lint clean.
 
 ## 4. Running right now: the exact next action
 
-**Phase 3 is merged into `master` (2026-10-26).** Next, start **Phase 4** by writing its plan from the spec (`docs/superpowers/specs/2026-10-23-mllb-platform-design.md`, Phase 4) and the carry-overs below.
+**Phase 4 (scoring depth) is complete on `feat/scoring-depth` and awaiting merge into `master`.** The next step is to write the **Phase 5 plan** (stats and viewers) from the spec (`docs/superpowers/specs/2026-10-23-mllb-platform-design.md`, Phase 5), the carry-overs in §5 and the Phase 4 deferrals below.
 
-Verification at `d1b3433`: see the final-verification line in this commit's message, or re-run `npx tsc --noEmit`, `npm run lint`, `npm test`, `npx supabase db reset && npx supabase test db`.
+Verification: re-run `npx tsc --noEmit`, `npm run lint`, `npm test`, `npx supabase db reset && npx supabase test db` on the branch tip.
 
 ## 5. Still to do
 
-### Phase 4: scoring depth
-- baserunning events (SB, CS, WP, PB, pickoff, balk, DI, `record_runner_event`);
-- sac fly auto-classification;
-- pitch-count and rest-day enforcement with a staff override;
-- regulation-innings and mercy auto-end;
-- an optimistic-concurrency version guard;
-- a `useSubstitute` timeout.
+### Phase 4: scoring depth. Done on `feat/scoring-depth`
+Every Phase 4 carry-over is done or deferred:
 
-**Also in Phase 4:**
-- `substitute` should check that `p_player_in` is on the team's roster for the game's season. Today it only checks that the player is in the same league.
-- Player-id league checks for `plate_appearances`, `runner_advances`, `fielding_credits` and `pitching_appearances`.
-- Settle the **hit-location coordinate origin**: the SQL comment and `coords.ts` disagree.
-- Write **fielding credits**; nothing writes them today.
-- Add **walk, foul-tip and re-entry controls**.
-- Correction tooling, including what reopening a final game means for its `game_end` event.
-- Decide whether to move the `_` helpers to `private` (D-25).
+| Carry-over | Status |
+|---|---|
+| Baserunning events, sac fly, pitch and rest rules with staff override, auto-end, version guard | Done (Tasks 2 to 8; D-48 to D-52) |
+| `useSubstitute` timeout; in-play draft lost after a committed write | Done (Task 6) |
+| `substitute` roster check; player league checks; hit-location origin | Done (Task 1) |
+| Foul-tip and re-entry controls | Done (Task 7; the re-entry DB rule is in Task 1) |
+| Walk control | Not added (D-54) |
+| Forfeiting a started game | Done (Task 5 in the DB, Task 8 in the app; D-53) |
+| Plain-update start bypass; duplicate lineup player; `btrim` and NBSP; staff updating `seasons` directly | Done (Task 1) |
+| `v_pitcher_workload` UTC date | Done (Task 4) |
+| Lineup draft overwrite | Done (Task 2 in the DB, Task 6 in the app) |
+| Archived-season overview controls; games list re-scroll; onboarding error mappers; keyboard wrapper; forgot-password test | Done (Task 9) |
+| `_` helpers to `private` | Stay in `public` (D-46) |
+| Fielding credits | **Deferred to Phase 5** (D-55) |
+| Editing an event deep in the log | **Deferred** (D-55); undo plus reopen cover corrections during play. Reopen stays as D-27 |
 
-**Carried from Phase 3's final review:**
-- A scorer can start a game with a plain `update games set status='in_progress'`, skipping `start_game`'s pitcher and lineup-eligibility checks. Move those checks into a trigger, sharing one roster-eligibility helper with `save_lineup` and `substitute`.
-- Direct `lineup_slots` inserts can list one player twice in a team's lineup (`save_lineup` refuses it).
-- On a scheduled game in an archived season, the overview still offers "Edit lineup" and "Start game"; the DB refuses both with plain text.
-- Switching season on the games list doesn't re-scroll to that season's upcoming games (key `GamesList` by season).
-- `v_pitcher_workload` dates games by the UTC date; use the league zone.
-- Forfeiting an in-progress or final game; `game_end` handling in correction tooling.
-- A lineup draft can overwrite a concurrent edit; fold into the optimistic-concurrency guard.
-- Onboarding error mappers still show server text.
-- Small: `KeyboardAvoidingView` docs check; the duplicated keyboard wrapper in `invites.tsx`; no screen test for the forgot-password message; `btrim` doesn't strip NBSP; staff can update `seasons` directly, bypassing the RPCs.
+### Carry-overs into Phase 5
+- **Fielding credits:** write them in the stats work that first reads `v_fielding_stats` (D-55).
+- **Forfeits in stats:** how standings and stats treat a forfeited game, including a started one whose plays are kept (D-53).
+- **Minor review findings deferred in Phase 4.** Details are in `.superpowers/sdd/2026-10-26-phase4-scoring-depth/progress.md` (lines marked `minor (deferred)`) and the `task-N-review.md` files beside it:
+  - Task 2: lineup (`LIN`) tests lack super admin and league admin personas and a team admin's `start_game`; a comment-only edit to the applied migration `000100` (local-only, harmless).
+  - Task 3: pgTAP gaps for undoing a run-scoring runner event and for a third out on the bases with no plate appearance open.
+  - Task 4: persona gaps for `substitute` and direct-insert RLS; a mid-at-bat pitching change at the limit is untested; the 22023 reason-on-a-non-pitching-sub check runs before the visibility check; a plan-cache quirk could not be reproduced.
+  - Task 5: no super-admin forfeit test for suspended or final games; the `Last verified` stamp names the base commit; two more minors in `task-5-review.md`.
+  - Task 6: minors 4 to 6 in `task-6-review.md`.
+  - Task 7: the undo test mocks state (restoring the count is covered by the Task 3 pgTAP); a steal-of-home suggestion; the stale check compares message equality; the trailer names the wrong model; the re-entry default position.
+  - Task 8: minor 5 in `task-8-review.md`.
 
 ### Phase 5: stats and viewers
 - season and career stats, standings, leaderboards, team stats;

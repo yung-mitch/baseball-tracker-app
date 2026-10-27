@@ -65,6 +65,16 @@ export function ScheduledGameLineups({ gameId, game }: { gameId: string; game: G
   const rest = useGamePitcherRest(gameId);
   const [restReason, setRestReason] = useState('');
 
+  // An archived season's games are frozen: no lineup edits and no start (the database refuses both).
+  if (game.seasonArchived) {
+    return (
+      <View style={[styles.block, styles.card, { backgroundColor: theme.backgroundElement }]}>
+        <ThemedText type="smallBold">Lineups</ThemedText>
+        <ThemedText themeColor="textSecondary">This season is archived.</ThemedText>
+      </View>
+    );
+  }
+
   if (lineups.isPending || awayRoster.isPending || homeRoster.isPending) {
     return <ActivityIndicator accessibilityLabel="Loading" />;
   }

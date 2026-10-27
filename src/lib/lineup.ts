@@ -1,5 +1,10 @@
 import { FriendlyError } from '@/lib/friendly-error';
-import { REST_OVERRIDE_STAFF_ONLY_MESSAGE, REST_REASON_MESSAGE } from '@/lib/pitch-rules';
+import {
+  REST_OVERRIDE_STAFF_ONLY_MESSAGE,
+  REST_OVERRIDE_STAFF_ONLY_PHRASE,
+  REST_REASON_MESSAGE,
+  REST_REASON_PHRASE,
+} from '@/lib/pitch-rules';
 
 export type LineupSlot = {
   batting_order: number;
@@ -198,7 +203,7 @@ export function startGameErrorMessage(error: unknown): string {
     case 'P0002':
       return "You can't start this game, or it no longer exists.";
     case '42501':
-      if (/override/.test(message)) return REST_OVERRIDE_STAFF_ONLY_MESSAGE;
+      if (message.includes(REST_OVERRIDE_STAFF_ONLY_PHRASE)) return REST_OVERRIDE_STAFF_ONLY_MESSAGE;
       return "You can't start this game.";
     case '55000':
       if (/must rest/.test(message)) return STARTER_MUST_REST_MESSAGE;
@@ -206,7 +211,7 @@ export function startGameErrorMessage(error: unknown): string {
       if (/archived/.test(message)) return SEASON_ARCHIVED_LINEUP_MESSAGE;
       return "This game can't be started: it isn't scheduled any more. Refresh to see its status.";
     case '22023':
-      if (/rest override reason/.test(message)) return REST_REASON_MESSAGE;
+      if (message.includes(REST_REASON_PHRASE)) return REST_REASON_MESSAGE;
       return 'Both lineups need a pitcher (P) before the game can start.';
     default:
       return START_GAME_FALLBACK;

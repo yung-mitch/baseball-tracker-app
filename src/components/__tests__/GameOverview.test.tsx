@@ -678,6 +678,29 @@ describe('GameOverviewScreen end of game', () => {
     );
   });
 
+  it('asks once, when the at-bat closes, for a suggestion that appeared mid at-bat', async () => {
+    setup({});
+    const ui = await render(<GameOverviewScreen />);
+    await writeLands(ui, { ...MERCY, pa_open: true, pitch_number_in_pa: 2 });
+    expect(mocked.confirmAction).not.toHaveBeenCalled();
+
+    await writeLands(ui, { ...MERCY, version: 5 });
+    expect(mocked.confirmAction).toHaveBeenCalledTimes(1);
+    expect(mocked.confirmAction.mock.calls[0][0]).toMatchObject({ message: QUESTION });
+
+    await writeLands(ui, { ...MERCY, version: 6 });
+    expect(mocked.confirmAction).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again if the suggestion goes away (an undo) and comes back', async () => {
+    setup({});
+    const ui = await render(<GameOverviewScreen />);
+    await writeLands(ui, MERCY);
+    await writeLands(ui, { version: 5 });
+    await writeLands(ui, { ...MERCY, version: 6 });
+    expect(mocked.confirmAction).toHaveBeenCalledTimes(2);
+  });
+
   it('shows no banner for a game that is already over', async () => {
     setup({ ...MERCY, status: 'final' });
     const ui = await render(<GameOverviewScreen />);
@@ -703,13 +726,24 @@ describe('GameOverviewScreen rest overrides', () => {
     }
   );
 
-  it('shows nothing when there are none, or when they cannot be loaded', async () => {
+  it('shows nothing when there are none', async () => {
     setup({});
     const ui = await render(<GameOverviewScreen />);
     expect(ui.queryByTestId('rest-overrides')).toBeNull();
+    expect(ui.queryByText("Couldn't load the rest overrides.")).toBeNull();
+  });
 
-    mocked.overrides.mockReturnValue({ isPending: false, isError: true, data: undefined });
-    await ui.rerender(<GameOverviewScreen />);
+  it('says so, in friendly words, when the list cannot be loaded', async () => {
+    setup({});
+    mocked.overrides.mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new Error('Could not load rest overrides. JWT expired'),
+      data: undefined,
+    });
+    const ui = await render(<GameOverviewScreen />);
+    expect(ui.getByText("Couldn't load the rest overrides.")).toBeTruthy();
+    expect(ui.queryByText(/JWT/)).toBeNull();
     expect(ui.queryByTestId('rest-overrides')).toBeNull();
   });
 });

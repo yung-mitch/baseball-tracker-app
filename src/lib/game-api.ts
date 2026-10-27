@@ -203,6 +203,8 @@ export type GameTeams = {
   awayTeam: TeamLook;
   /** The schedule, for the overview's when-and-where line and the staff's status actions. */
   seasonId: string;
+  /** The game's season is archived: its lineups and status can no longer be changed. */
+  seasonArchived: boolean;
   status: string;
   scheduledAt: string | null;
   venue: string | null;
@@ -214,7 +216,7 @@ export async function fetchGameTeams(gameId: string): Promise<GameTeams> {
   const { data, error } = await supabase
     .from('games')
     .select(
-      'league_id, home_team_id, away_team_id, scorer_team_id, season_id, status, scheduled_at, venue, forfeit_winner_team_id, home:teams!games_home_team_id_fkey(name, abbreviation, primary_color, secondary_color), away:teams!games_away_team_id_fkey(name, abbreviation, primary_color, secondary_color)'
+      'league_id, home_team_id, away_team_id, scorer_team_id, season_id, status, scheduled_at, venue, forfeit_winner_team_id, season:seasons!games_season_id_fkey(archived_at), home:teams!games_home_team_id_fkey(name, abbreviation, primary_color, secondary_color), away:teams!games_away_team_id_fkey(name, abbreviation, primary_color, secondary_color)'
     )
     .eq('id', gameId)
     .is('deleted_at', null)
@@ -231,6 +233,7 @@ export async function fetchGameTeams(gameId: string): Promise<GameTeams> {
     homeTeam: teamLook(data.home),
     awayTeam: teamLook(data.away),
     seasonId: data.season_id,
+    seasonArchived: data.season?.archived_at != null,
     status: data.status,
     scheduledAt: data.scheduled_at,
     venue: data.venue,

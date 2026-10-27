@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 
 import GamesScreen from '@/app/(tabs)/games/index';
 import RostersScreen from '@/app/(tabs)/rosters/index';
+import NewGameTeamsScreen from '@/app/new-game/teams';
 import NewPlayerScreen from '@/app/(tabs)/rosters/new-player';
 import NewTeamScreen from '@/app/(tabs)/rosters/new-team';
 import TeamScreen from '@/app/(tabs)/rosters/team/[id]';
@@ -180,6 +181,36 @@ describe('Games tab', () => {
     await fireEvent.press(getByText('New game'));
     await fireEvent.press(getByLabelText('Schedule a game'));
     expect(mockPush).toHaveBeenCalledWith('/games/schedule-game');
+  });
+});
+
+describe('a failed teams load', () => {
+  const FRIENDLY = "Couldn't load the teams. Check your connection and try again.";
+  const failed = (error: Error) =>
+    (useTeams as jest.Mock).mockReturnValue({
+      isPending: false,
+      isError: true,
+      error,
+      data: undefined,
+      refetch: jest.fn(),
+    });
+
+  it.each([
+    ['Rosters tab', RostersScreen],
+    ['team picker of a new game', NewGameTeamsScreen],
+  ])('on the %s shows friendly text, never the raw message', async (_name, Screen) => {
+    as('commissioner');
+    (useNewGame as jest.Mock).mockReturnValue({
+      homeTeamId: null,
+      awayTeamId: null,
+      setHomeTeamId: jest.fn(),
+      setAwayTeamId: jest.fn(),
+    });
+    failed(new Error('JWT expired: relation teams'));
+    const { getByText, queryByText } = await show(<Screen />);
+
+    expect(getByText(FRIENDLY)).toBeTruthy();
+    expect(queryByText(/JWT/)).toBeNull();
   });
 });
 

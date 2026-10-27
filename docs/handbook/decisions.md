@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-26 against aa4f4c4
+Last verified: 2026-10-27 against 370b0eb
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -628,10 +628,10 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 - `end_reason` doesn't look at the time limit or a suspended game's resume rules; those stay with the scorer and league staff.
 
 **The app half (Phase 4 Task 8).**
-- **Prompt once, banner after.** The overview asks the scorer when a write makes `end_reason` appear (`shouldPromptEnd(prev, next)`: null before, set now), with `endPromptCopy` in a `confirmAction`. Declining leaves an `EndGameBanner` ("End game" button, same words) on the overview and the pitch screen for as long as `end_reason` is set. It is a transition, not a state, so opening a game that already has one, or any later write while it stands, does not ask again. There is one prompt path, the overview's; the pitch screen only shows the banner.
-- **Scorers only.** The prompt and the banner are for someone who may score (`canScoreGame`) a game in progress; a viewer sees neither. The button is disabled mid at-bat (`end_game` refuses it), and then no question is asked either.
+- **Prompt once, banner after.** The overview asks the scorer the first time they can actually end the game (`shouldPromptEnd(state, asked)`: `end_reason` set, no at-bat open, not asked yet), with `endPromptCopy` in a `confirmAction`. A suggestion that appears mid at-bat is asked once the at-bat closes (it was missed before). Declining leaves an `EndGameBanner` ("End game" button, same words) on the overview and the pitch screen for as long as `end_reason` is set. Opening a game that already has one, or any later write while it stands, does not ask again; the suggestion going away (an undo) and returning does. There is one prompt path, the overview's; the pitch screen only shows the banner.
+- **Scorers only.** The prompt and the banner are for someone who may score (`canScoreGame`) a game in progress; a viewer sees neither. The button is disabled mid at-bat (`end_game` refuses it), and no question is asked then; it is asked when the at-bat closes.
 - **Why the app does not just end it.** The scorer is at the field and may play the inning out; the suggestion must be impossible to lose, not impossible to refuse.
-- **What it costs.** The question is asked on the device that was scoring when the state changed; another device watching sees only the banner. A prompt dismissed by closing the app is not asked again (the banner is there).
+- **What it costs.** Any mounted scorer overview is asked, on whichever device, so two scorers' devices can each be asked once; the end is versioned, so the second `end_game` is refused as stale. A prompt dismissed by closing the app is not asked again (the banner is there).
 
 ### D-53 · A started or final game can be forfeited by league staff; its plays are kept
 *2026-10-26 · Active*
@@ -657,6 +657,18 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 
 **Trade-off:**
 - Scoring a walk takes four taps instead of one. The scorer is already tapping every pitch, so it is the same work as any other plate appearance.
+
+### D-55 · Deferred from Phase 4
+*2026-10-27 · Active*
+**Decision:** Two items from the Phase 4 carry-over list are not built in Phase 4:
+- **Writing fielding credits** waits for the Phase 5 stats work that first reads `v_fielding_stats`. Nothing reads them today, so what to record (and how an error is scored) is settled when a reader exists.
+- **Correcting an event deep in the log.** Undo (the last event) plus reopening a final game covers corrections during play. Editing an older event would mean replaying every later event, and is left until real use shows it is needed.
+
+**Why:**
+- Both are large and neither blocks scoring a game. Building them without a reader or a real case would fix a guess.
+
+**Trade-off:**
+- A mistake several plays back means undoing back to it and re-scoring the plays since. The other Phase 4 deferrals are listed in `docs/HANDOFF.md` §5.
 
 ## Sources
 
