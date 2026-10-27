@@ -140,10 +140,10 @@ The rules: R is `regulation_innings` (6 when missing). Mercy is on only when `me
 
 | Current half | Mercy (checked first) | Regulation |
 |---|---|---|
-| Bottom of N (the top is over, the home team bats) | N ≥ A and h − a ≥ D | N ≥ R and h > a: the home team leads after the top half, or takes the lead (a walk-off) |
+| Bottom of N (the top is over, the home team bats) | N ≥ A and h − a ≥ D; or, N > 1, N − 1 ≥ A and the lead when inning N − 1 ended is at least D | N ≥ R and h > a: the home team leads after the top half, or takes the lead (a walk-off); or, N > 1, N − 1 ≥ R and the score when inning N − 1 ended is not tied |
 | Top of N, N > 1 (the bottom of N − 1 is over) | N − 1 ≥ A and the lead when the bottom half ended is at least D | N − 1 ≥ R and the score when the bottom half ended is not tied |
 
-"When the bottom half ended" is the away score minus the away runs of the current top half. So a tie after regulation is null (extra innings), an away lead taken in the top of an extra inning stays null until the home team has batted, and a suggestion the scorer declined still stands while the next half is scored. The cases are pinned in `supabase/tests/29_game_completion_test.sql` ("end_reason table").
+"When the bottom half ended" (or "when inning N − 1 ended") is the score minus the runs of the current inning. So a tie after regulation is null (extra innings), an away lead taken in the top of an extra inning stays null until the home team has batted, and a suggestion the scorer declined still stands through the whole next inning, whichever team leads. The cases are pinned in `supabase/tests/29_game_completion_test.sql` ("end_reason table").
 
 ### The event spine
 

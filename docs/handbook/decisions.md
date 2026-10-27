@@ -610,11 +610,12 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 **Decision:** `get_game_state` returns `end_reason` (`private.game_end_reason`): `mercy`, `regulation` or null, from the game's `ruleset_snapshot`, and null unless the game is in progress. Nothing ends a game automatically: `end_game` is unchanged. R is `regulation_innings` (6 when missing). Mercy is on only when `mercy_rule_enabled` is true, with D = `mercy_run_differential` and A = `mercy_after_inning`. With h and a the home and away runs, in inning N:
 - **In the bottom of N** (the top is over): **mercy** when N ≥ A and h − a ≥ D; **regulation** when N ≥ R and h > a. This covers the home team leading after the top half, and a walk-off.
 - **In the top of N** (the bottom of N − 1 is over), judged on the score that inning ended on (the away runs of the current half taken off): **mercy** when N − 1 ≥ A and the lead is at least D, either way; **regulation** when N − 1 ≥ R and the score is not tied.
+- **In the bottom of N, N > 1**, the top-half rules for N − 1 also apply, on the score inning N − 1 ended on (this inning's runs, both halves, taken off). So an end reached when an inning ended stands through the whole next inning, top and bottom, whichever team leads; each later inning is judged on the score the one before it ended on.
 - Mercy is checked first. A tie after regulation is null (extra innings).
 
 **Why:**
 - Real games end early for reasons the database can't see (time limits, darkness, an umpire's call), and they sometimes go on past a mercy end (a league playing the inning out). The scorer is at the field, so the scorer decides; the server only says when the rules say it's over, so every device agrees.
-- Judging a top half by the score its inning ended on means an away lead taken in the top of an extra inning isn't an end (the home team still bats), and a suggestion the scorer declined still stands while the next half is scored. Read literally, "the bottom of an inning ≥ R is over and h ≠ a" would call a tie game over the moment the away team scores in the 7th.
+- Judging a top half by the score its inning ended on means an away lead taken in the top of an extra inning isn't an end (the home team still bats), and a suggestion the scorer declined still stands while the next inning is scored. Without the bottom-half check, an away-lead end declined at the top of the next inning would vanish once its bottom half began (fix round 1). Read literally, "the bottom of an inning ≥ R is over and h ≠ a" would call a tie game over the moment the away team scores in the 7th.
 - Computing it on the server keeps one definition for every client, tested in pgTAP ("end_reason table").
 
 **Trade-off:**

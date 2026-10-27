@@ -31,7 +31,10 @@
 --    - the bottom of N (the top of N is over; home bats):
 --        mercy       N >= A and h - a >= D;
 --        regulation  N >= R and h > a (home leads after the top half, or a
---                    walk-off).
+--                    walk-off);
+--      and, N > 1, the top-half rules below for N - 1 on the score inning
+--      N - 1 ended on (this inning's runs, both halves, taken off), so an
+--      end reached then still stands while this inning is scored.
 --    - the top of N, N > 1 (the bottom of N - 1 is over; away bats): with
 --      a' = a minus the away runs of this half, the score when the bottom
 --      half ended,
@@ -39,8 +42,9 @@
 --        regulation  N - 1 >= R and h <> a'.
 --    Mercy is checked first. A tie after regulation is null (extra innings),
 --    and so is an away lead taken in the top of an extra inning: the home team
---    still bats. Judging the top half by the score its inning ended on keeps
---    a suggestion standing while a scorer who declined it scores on. Security
+--    still bats. Judging by the score an inning ended on keeps a suggestion
+--    standing through the whole next inning while a scorer who declined it
+--    scores on (after that the live score decides again). Security
 --    invoker, stable.
 --
 -- 5. get_game_state adds 'end_reason'. Nothing is ever ended automatically:
@@ -197,6 +201,24 @@ begin
     end if;
     if v_half.inning_number >= v_reg and v_home > v_away then
       return 'regulation';
+    end if;
+    -- An end reached when the previous inning ended still stands while this
+    -- inning is scored: judge the score that inning ended on (this inning's
+    -- runs, both halves, taken off).
+    if v_half.inning_number > 1 then
+      v_done := v_half.inning_number - 1;
+      select coalesce(sum(l.runs) filter (where l.batting_team_id = v_game.away_team_id), 0)::int
+        into v_settled
+        from public.v_linescore l
+       where l.game_id = p_game and l.inning_number = v_half.inning_number;
+      v_settled := v_away - v_settled;            -- away runs when inning N - 1 ended
+      v_half_r  := v_home - v_half_r;             -- home runs when inning N - 1 ended
+      if v_mercy and v_done >= v_after and abs(v_half_r - v_settled) >= v_diff then
+        return 'mercy';
+      end if;
+      if v_done >= v_reg and v_half_r <> v_settled then
+        return 'regulation';
+      end if;
     end if;
   elsif v_half.inning_number > 1 then
     -- The bottom of the previous inning is over; judge the score it ended on.

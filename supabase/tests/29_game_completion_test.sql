@@ -40,7 +40,7 @@
 -- ============================================================
 
 begin;
-select plan(69);
+select plan(72);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
@@ -260,6 +260,8 @@ select pg_temp.ks(2, 2);
 select is(pg_temp.er(2), '0-10 bottom4: null', 'END: and still null with two out in the bottom of the 4th');
 select pg_temp.ks(2, 1);
 select is(pg_temp.er(2), '0-10 top5: mercy', 'END: away 10-0 after the bottom of the 4th: mercy');
+select pg_temp.ks(2, 3);
+select is(pg_temp.er(2), '0-10 bottom5: mercy', 'END: declined, the away mercy end still stands in the bottom of the 5th');
 
 -- G3: 11-2 after the 1st, 12-2 mid-bottom of the 4th.
 select pg_temp.hrs(3, 2);
@@ -303,6 +305,10 @@ select pg_temp.ks(6, 3);
 select is(pg_temp.er(6), '3-4 bottom7: null', 'END: away 4-3 after the top of the 7th: null');
 select pg_temp.ks(6, 3);
 select is(pg_temp.er(6), '3-4 top8: regulation', 'END: away 4-3 after the bottom of the 7th: regulation');
+select pg_temp.ks(6, 3);
+select is(pg_temp.er(6), '3-4 bottom8: regulation', 'END: declined, the away regulation end still stands in the bottom of the 8th');
+select pg_temp.hrs(6, 1);
+select is(pg_temp.er(6), '4-4 bottom8: regulation', 'END: and still stands on the inning-7 score when play goes on');
 
 -- ============================================================
 -- FFT: forfeiting a started game
