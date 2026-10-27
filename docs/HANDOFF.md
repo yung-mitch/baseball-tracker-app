@@ -112,9 +112,34 @@ Verification on `master`: Jest 829, pgTAP 1053, `tsc` and lint clean.
 - Migrations edited in place before merge (no remote, D-23). [none while local-only]
 - Model and effort chosen per role to save tokens. [a cheaper reviewer could miss something; the final opus review was the backstop]
 
+### Phase 4: scoring depth. Complete on `feat/scoring-depth` (`ef5d063..39048f8`); not yet merged.
+- Migrations `20261026000100`–`000600`. Plan `docs/superpowers/plans/2026-10-26-phase4-scoring-depth.md`. Decisions D-44 to D-56.
+- Shipped:
+  - **Two-device scoring:** a state-version guard; a stale write gets `40001` and writes nothing.
+  - **Baserunning:** runner events (SB, CS, WP, PB, pickoff, balk, DI, advance on error) with undo; sac fly; unearned PB and error runs.
+  - **Pitch rules:** a pitch limit with a forced change; rest days with a staff override and reason; pitches credited to whoever threw them.
+  - **Game end:** a regulation or mercy suggestion, asked once, then a banner; forfeiting a started game.
+  - **Scoring UI:** a runner sheet, foul tip, re-entry, and SB/CS/WP/BK notes in the box score.
+- **Verification at `39048f8`:**
+  - pgTAP: 31 files, 2208 tests.
+  - Jest: 76 suites, 1802 tests (run with `--maxWorkers=2`; see §6).
+  - tsc and lint: clean.
+
+**Phase 4 rulings** (cost if wrong in brackets):
+- **Rest:** full calendar days; eligible on the game date + rest + 1 (league-local date). [one day stricter than leagues that count differently]
+- **Same-day block:** only when the game's rules include pitch limits, and only for a pitcher who threw at least one pitch. [none]
+- **Pitch limit:** covers a pitcher's whole game. The warning starts 10 pitches before the limit; at the limit he finishes the batter, then a change is forced. [leagues counting per outing differ]
+- **Game end:** the server only suggests it. Mercy is checked before regulation, and a top half is judged on the prior inning's score (D-52). A walk-off scored mid at-bat can be ended. [none]
+- **Rest override:** league staff only, with a reason of 1–200 characters. [team staff can't override]
+- **Runner events:** one kind per event, so a double steal with an out is entered as two events. The steal-of-home suggestion is used only when no other runner can steal. [an extra tap on mixed plays]
+- **Forfeit:** a forfeited started game keeps its plays; how stats treat it is Phase 5 (D-53). [stats rules pending]
+- **Pitching lines:** `bf`, `h`, `bb` and `k` follow the at-bat's pitcher after a mid-at-bat change (rule 9.16(h) is not applied). Pitch counts follow the pitch (D-56). [box-score purists]
+- **Deferred:** no pitch-less walk button (D-54); fielding credits and deep event editing (D-55); the `_` helpers stay in `public` (D-46).
+- **Models:** sonnet ran the app tasks and most reviews; opus ran the DB tasks and the final review. [a subtle app bug could slip; the final review was the backstop]
+
 ## 4. Running right now: the exact next action
 
-**Phase 4 (scoring depth) is complete on `feat/scoring-depth` and awaiting merge into `master`.** The next step is to write the **Phase 5 plan** (stats and viewers) from the spec (`docs/superpowers/specs/2026-10-23-mllb-platform-design.md`, Phase 5), the carry-overs in §5 and the Phase 4 deferrals below.
+**Phase 4 (scoring depth) is complete on `feat/scoring-depth` (`39048f8`) and awaiting the user's merge into `master`.** The next step is to write the **Phase 5 plan** (stats and viewers) from the spec (`docs/superpowers/specs/2026-10-23-mllb-platform-design.md`, Phase 5), the carry-overs in §5 and the Phase 4 deferrals below.
 
 Verification: re-run `npx tsc --noEmit`, `npm run lint`, `npm test`, `npx supabase db reset && npx supabase test db` on the branch tip.
 
@@ -172,6 +197,7 @@ GitHub Actions CI (needs a remote), a README rewrite, and web layout fixes.
 See the checklist in `docs/handbook/testing.md`.
 
 ## 6. Open notes
+- **Jest memory:** on this machine (about 1 GB free RAM with WSL and Docker running), a plain `npm test` can crash workers with a heap error. Use `npx jest --maxWorkers=2`, or free memory first. Under that load, a suite that crashes once passes when run alone.
 - **PKCE limit:** only a device's most recent reset email works (D-20). If email confirmations are turned on, sign-up links will need a `?code=` handler.
 - **Error codes:** a non-scorer calling a scoring RPC gets `P0002`, not `42501`; treat both as failure.
 - **Soft-deleted leagues:** the helpers ignore them. Handle that before shipping "delete league".
