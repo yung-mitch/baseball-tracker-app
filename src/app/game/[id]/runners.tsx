@@ -2,6 +2,7 @@ import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { FieldingPicker } from '@/components/FieldingPicker';
 import { RunnerRow } from '@/components/RunnerRow';
 import { ScoringGuard } from '@/components/role-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -19,6 +20,7 @@ import {
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { Advance } from '@/lib/advances';
+import { creditsForSequence, errorCredit, type FieldingCredit } from '@/lib/fielding';
 import { shortPlayerName } from '@/lib/format';
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { useGameState, usePlayerMap, useRecordRunnerEvent } from '@/lib/game-api';
@@ -131,6 +133,8 @@ function RunnersForm({
 
   const [kind, setKind] = useState<RunnerEventKind | null>(null);
   const [rows, setRows] = useState<Advance[]>(() => runnerRows(state.runners, []));
+  // Who made the play (caught stealing, pickoff) or the error (advance on error).
+  const [fielders, setFielders] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
   // The game version this sheet began from. It is what the write is checked against, and it never
   // follows the cache: an event built on old runners must not be sent against a newer game.
@@ -147,6 +151,7 @@ function RunnersForm({
     setSendFailed(false);
     setError(null);
     setKind(next);
+    setFielders([]);
     setRows(runnerRows(state.runners, suggestRunnerMoves(next, state.runners)));
   };
 
@@ -160,7 +165,22 @@ function RunnersForm({
 
   const moves = movesFromRows(rows);
   const problem = kind ? runnerEventProblem(kind, moves, state.outs, state.runners) : null;
-  const blocker = kind === null ? 'Choose what happened.' : problem;
+  const putOut = kind === 'caught_stealing' || kind === 'pickoff';
+  const onError = kind === 'advance_on_error';
+  const sequence = creditsForSequence(fielders, 1);
+  const fielding: FieldingCredit[] | null = onError
+    ? fielders.length > 0
+      ? [errorCredit(fielders[0])]
+      : null
+    : putOut && sequence.length > 0
+      ? sequence
+      : null;
+  const blocker =
+    kind === null
+      ? 'Choose what happened.'
+      : onError && fielders.length === 0
+        ? 'Choose who made the error.'
+        : problem;
 
   const confirm = () => {
     if (busy.current || pending || blocker !== null || kind === null) return;
@@ -169,7 +189,7 @@ function RunnersForm({
     // A new attempt: whatever an earlier failed send left behind no longer speaks for this one.
     setSendFailed(false);
     record.mutate(
-      { kind, moves, expectedVersion: draftVersion },
+      { kind, moves, expectedVersion: draftVersion, fielding },
       {
         onSuccess: goBack,
         // The failed write has refetched the game by now (see useStateMutation): if the version
@@ -257,6 +277,19 @@ function RunnersForm({
           )
         )}
       </View>
+
+      {onError || putOut ? (
+        <FieldingPicker
+          title={onError ? 'Error by' : 'Put out by'}
+          mode={onError ? 'single' : 'sequence'}
+          value={fielders}
+          disabled={pending}
+          onChange={(next) => {
+            setSendFailed(false);
+            setFielders(next);
+          }}
+        />
+      ) : null}
 
       {error ? <ErrorText>{error}</ErrorText> : null}
       {blocker ? (

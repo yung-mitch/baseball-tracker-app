@@ -157,6 +157,7 @@ describe('InPlayScreen', () => {
         { runner_id: 'r1', from_base: 1, to_base: 3, is_out: false, advance_reason: 'hit' },
       ],
       rbi: 0,
+      fielding: null,
     });
   });
 
@@ -390,6 +391,79 @@ describe('InPlayScreen', () => {
         })
       );
       expect(sentArgs().advances[1]).toEqual(expect.objectContaining({ runner_id: 'r1', to_base: 3 }));
+    });
+  });
+
+  describe('fielders', () => {
+    it('are optional: an out saved with none sends null fielding', async () => {
+      setup();
+      const utils = await render(<InPlayScreen />);
+      await tapField(utils, 100, 100);
+      await fireEvent.press(utils.getByLabelText('Fly out'));
+      await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+
+      expect(sentArgs().fielding).toBeNull();
+    });
+
+    it('a 6-3 sends an SS assist then a 1B putout', async () => {
+      setup();
+      const utils = await render(<InPlayScreen />);
+      await tapField(utils, 100, 100);
+      await fireEvent.press(utils.getByLabelText('Ground out'));
+      await fireEvent.press(utils.getByLabelText('Fielded by 6 SS'));
+      await fireEvent.press(utils.getByLabelText('Fielded by 3 1B'));
+      await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+
+      expect(sentArgs().fielding).toEqual([
+        { position: 6, credit: 'assist' },
+        { position: 3, credit: 'putout' },
+      ]);
+    });
+
+    it('Clear empties the sequence', async () => {
+      setup();
+      const utils = await render(<InPlayScreen />);
+      await tapField(utils, 100, 100);
+      await fireEvent.press(utils.getByLabelText('Ground out'));
+      await fireEvent.press(utils.getByLabelText('Fielded by 6 SS'));
+      await fireEvent.press(utils.getByLabelText('Clear fielders'));
+      await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+
+      expect(sentArgs().fielding).toBeNull();
+    });
+
+    it('are not offered on a hit', async () => {
+      setup();
+      const utils = await render(<InPlayScreen />);
+      await fireEvent.press(utils.getByLabelText('Single'));
+
+      expect(utils.queryByLabelText('Fielded by 6 SS')).toBeNull();
+      expect(utils.queryByLabelText('Error by 6 SS')).toBeNull();
+    });
+
+    it('an error result requires a fielder: Save stays disabled until one is picked', async () => {
+      setup();
+      const utils = await render(<InPlayScreen />);
+      await tapField(utils, 100, 100);
+      await fireEvent.press(utils.getByLabelText('Reached on error'));
+
+      expect(isDisabled(utils.getByLabelText('Confirm at-bat'))).toBe(true);
+      expect(utils.getByText('Choose who made the error.')).toBeTruthy();
+      await fireEvent.press(utils.getByLabelText('Error by 6 SS'));
+      expect(isDisabled(utils.getByLabelText('Confirm at-bat'))).toBe(false);
+      await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+
+      expect(sentArgs().fielding).toEqual([{ position: 6, credit: 'error' }]);
+    });
+
+    it('changing the result clears the fielders', async () => {
+      setup();
+      const utils = await render(<InPlayScreen />);
+      await fireEvent.press(utils.getByLabelText('Ground out'));
+      await fireEvent.press(utils.getByLabelText('Fielded by 6 SS'));
+      await fireEvent.press(utils.getByLabelText('Fly out'));
+
+      expect(isSelected(utils.getByLabelText('Fielded by 6 SS'))).toBe(false);
     });
   });
 

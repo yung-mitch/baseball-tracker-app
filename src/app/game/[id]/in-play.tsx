@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Field } from '@/components/Field';
+import { FieldingPicker } from '@/components/FieldingPicker';
 import { ScoringGuard } from '@/components/role-ui';
 import { RunnerRow } from '@/components/RunnerRow';
 import { ThemedText } from '@/components/themed-text';
@@ -27,6 +28,7 @@ import {
   type Result,
 } from '@/lib/advances';
 import type { FieldPoint } from '@/lib/coords';
+import { creditsForSequence, errorCredit, type FieldingCredit } from '@/lib/fielding';
 import {
   useGameState,
   usePlayerMap,
@@ -204,6 +206,8 @@ function InPlayForm({
   const [landing, setLanding] = useState<FieldPoint | null>(null);
   const [skipped, setSkipped] = useState(false);
   const [advances, setAdvances] = useState<Advance[]>([]);
+  // Fielders in tap order (an out) or the one who erred; cleared with the result.
+  const [fielders, setFielders] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
   // The game version this draft began from. It is what a write is checked against, and it never
   // follows the cache: a draft built on an old at-bat must not be sent against a newer one.
@@ -220,6 +224,7 @@ function InPlayForm({
     if (next === result) return;
     setSendFailed(false);
     setResult(next);
+    setFielders([]);
     setAdvances(suggestAdvances(next, state.runners, batter.player_id));
   };
 
@@ -239,11 +244,23 @@ function InPlayForm({
   const problem = built
     ? (advancesProblem(advances, state.outs) ?? advancesProblem(built.advances, state.outs))
     : null;
+  const outsOnPlay = built ? built.advances.filter((a) => a.is_out).length : 0;
+  const onError = result === 'reached_on_error';
+  const sequence = creditsForSequence(fielders, outsOnPlay);
+  const fielding: FieldingCredit[] | null = onError
+    ? fielders.length > 0
+      ? [errorCredit(fielders[0])]
+      : null
+    : sequence.length > 0
+      ? sequence
+      : null;
   const blocker = !result
     ? 'Choose a result.'
     : !landing && !skipped
       ? 'Tap the field to mark where the ball was hit, or skip the location.'
-      : problem;
+      : onError && fielders.length === 0
+        ? 'Choose who made the error.'
+        : problem;
 
   const confirm = () => {
     if (busy.current || pending || blocker !== null || !result || !ballType || !built) return;
@@ -260,6 +277,7 @@ function InPlayForm({
           landing,
           advances: built.advances,
           rbi: built.rbi,
+          fielding,
         },
         expectedVersion: draftVersion,
       },
@@ -380,6 +398,19 @@ function InPlayForm({
           </ThemedText>
         )}
       </View>
+
+      {onError || outsOnPlay > 0 ? (
+        <FieldingPicker
+          title={onError ? 'Error by' : 'Fielded by'}
+          mode={onError ? 'single' : 'sequence'}
+          value={fielders}
+          disabled={pending}
+          onChange={(next) => {
+            setSendFailed(false);
+            setFielders(next);
+          }}
+        />
+      ) : null}
 
       {error ? <ErrorText>{error}</ErrorText> : null}
       {built?.result === 'sac_fly' ? (

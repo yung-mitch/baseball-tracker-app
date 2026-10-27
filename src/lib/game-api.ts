@@ -9,6 +9,7 @@ import { useMemo } from 'react';
 import type { Advance, SentResult } from '@/lib/advances';
 import { buildBoxScore, type BattingStatRow, type PitchingStatRow } from '@/lib/box-score';
 import type { FieldPoint } from '@/lib/coords';
+import type { FieldingCredit } from '@/lib/fielding';
 import { parseGameState, type GameState, type PlayerInfo } from '@/lib/game-state';
 import { allGamesKey } from '@/lib/games-api';
 import { newId } from '@/lib/ids';
@@ -495,6 +496,8 @@ export type BallInPlayArgs = {
   landing: FieldPoint | null;
   advances: Advance[];
   rbi: number;
+  /** Fielders on the play, in order; null or omitted writes no credits. */
+  fielding?: FieldingCredit[] | null;
 };
 
 export async function recordBallInPlay(
@@ -511,6 +514,7 @@ export async function recordBallInPlay(
     p_landing_y: play.landing?.landing_y ?? null,
     p_advances: play.advances,
     p_rbi: play.rbi,
+    p_fielding: play.fielding ?? null,
     p_expected_version: expectedVersion,
   };
   const { data, error } = await withTimeout(
@@ -532,12 +536,14 @@ export async function recordRunnerEvent(
   gameId: string,
   kind: RunnerEventKind,
   moves: readonly RunnerMove[],
-  expectedVersion: number
+  expectedVersion: number,
+  fielding: FieldingCredit[] | null = null
 ): Promise<GameState> {
   const args = {
     p_game_id: gameId,
     p_kind: kind,
     p_advances: moves,
+    p_fielding: fielding,
     p_expected_version: expectedVersion,
   };
   const { data, error } = await withTimeout(
@@ -629,8 +635,12 @@ export function useRecordBallInPlay(gameId: string) {
 export function useRecordRunnerEvent(gameId: string) {
   return useStateMutation(
     gameId,
-    (vars: { kind: RunnerEventKind; moves: readonly RunnerMove[]; expectedVersion: number }) =>
-      recordRunnerEvent(gameId, vars.kind, vars.moves, vars.expectedVersion)
+    (vars: {
+      kind: RunnerEventKind;
+      moves: readonly RunnerMove[];
+      expectedVersion: number;
+      fielding?: FieldingCredit[] | null;
+    }) => recordRunnerEvent(gameId, vars.kind, vars.moves, vars.expectedVersion, vars.fielding ?? null)
   );
 }
 
