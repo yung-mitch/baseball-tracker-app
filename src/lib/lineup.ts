@@ -1,4 +1,5 @@
 import { FriendlyError } from '@/lib/friendly-error';
+import { REST_OVERRIDE_STAFF_ONLY_MESSAGE, REST_REASON_MESSAGE } from '@/lib/pitch-rules';
 
 export type LineupSlot = {
   batting_order: number;
@@ -177,12 +178,17 @@ export function createGameErrorMessage(error: unknown): string {
   }
 }
 
+export const STARTER_MUST_REST_MESSAGE =
+  'A starting pitcher must rest. Change the pitcher, or ask league staff to override.';
+
 /**
  * Plain text for a failed `start_game`: `P0002` the game is gone or hidden from a caller who may
  * not score it (the RPC's `for update` skips rows the caller cannot update), `42501` a refused
  * write, `55000` a lineup holding a player who may not play ("… fix the lineup first"), the
  * game's season archived ("… archived …"), or otherwise the game no longer `scheduled`, `22023` a
  * lineup without a pitcher. The wording is pinned in supabase/tests/24_lineup_eligibility_test.sql.
+ * Phase 4 adds `55000` "must rest" (a resting starter, no override), `42501` for an override from
+ * anyone but league staff and `22023` for a reason outside 1 to 200 characters.
  */
 export function startGameErrorMessage(error: unknown): string {
   const { code, message } = codeAndMessage(error);
@@ -192,12 +198,15 @@ export function startGameErrorMessage(error: unknown): string {
     case 'P0002':
       return "You can't start this game, or it no longer exists.";
     case '42501':
+      if (/override/.test(message)) return REST_OVERRIDE_STAFF_ONLY_MESSAGE;
       return "You can't start this game.";
     case '55000':
+      if (/must rest/.test(message)) return STARTER_MUST_REST_MESSAGE;
       if (/fix the lineup/.test(message)) return STALE_LINEUP_START_MESSAGE;
       if (/archived/.test(message)) return SEASON_ARCHIVED_LINEUP_MESSAGE;
       return "This game can't be started: it isn't scheduled any more. Refresh to see its status.";
     case '22023':
+      if (/rest override reason/.test(message)) return REST_REASON_MESSAGE;
       return 'Both lineups need a pitcher (P) before the game can start.';
     default:
       return START_GAME_FALLBACK;

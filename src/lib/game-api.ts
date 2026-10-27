@@ -171,6 +171,10 @@ export const currentPitcherKey = (gameId: string, teamId: string) =>
 export const gameTeamsKey = (gameId: string) => ['game-teams', gameId] as const;
 /** Invalidate after a substitution so a new player's name resolves. */
 export const gamePlayersKey = (gameId: string) => ['game-players', gameId] as const;
+/** Who may not pitch in this game yet; invalidate after a start, a substitution or an undo. */
+export const pitcherRestKey = (gameId: string) => ['pitcher-rest', gameId] as const;
+/** The rest overrides league staff recorded in this game; invalidate with the rest key. */
+export const restOverridesKey = (gameId: string) => ['rest-overrides', gameId] as const;
 
 export async function fetchGameState(gameId: string): Promise<GameState> {
   const { data, error } = await supabase.rpc('get_game_state', { p_game_id: gameId });
@@ -632,7 +636,7 @@ export function useUndoLast(gameId: string) {
   return useStateMutation(
     gameId,
     (vars: { expectedVersion: number }) => undoLast(gameId, vars.expectedVersion),
-    [lineupsKey(gameId), gamePlayersKey(gameId)]
+    [lineupsKey(gameId), gamePlayersKey(gameId), pitcherRestKey(gameId), restOverridesKey(gameId)]
   );
 }
 
@@ -763,6 +767,11 @@ export type SubstituteArgs = {
   subType: SubType;
   /** Null when the substitution does not change the position. */
   newPosition: string | null;
+  /**
+   * League staff only, and for a pitching change that brings in a pitcher who must rest: why he
+   * pitches anyway. The database trims it and keeps 1 to 200 characters; it refuses anyone else.
+   */
+  restOverrideReason?: string;
 };
 
 export async function substitute(
@@ -778,6 +787,7 @@ export async function substitute(
     p_player_in: sub.playerIn,
     p_sub_type: sub.subType,
     p_new_position: sub.newPosition,
+    ...(sub.restOverrideReason === undefined ? {} : { p_rest_override_reason: sub.restOverrideReason }),
   };
   const { data, error } = await withTimeout(
     supabase.rpc(
@@ -795,8 +805,47 @@ export function useSubstitute(gameId: string) {
     gameId,
     (vars: { sub: SubstituteArgs; expectedVersion: number }) =>
       substitute(gameId, vars.sub, vars.expectedVersion),
-    [gamePlayersKey(gameId), lineupsKey(gameId)]
+    [gamePlayersKey(gameId), lineupsKey(gameId), pitcherRestKey(gameId), restOverridesKey(gameId)]
   );
+}
+
+// ---------------------------------------------------------------------------
+// Pitcher rest
+// ---------------------------------------------------------------------------
+
+/** Player id to the first league-local date (`YYYY-MM-DD`) he may pitch again. Only resting players are in it. */
+export type PitcherRestMap = ReadonlyMap<string, string>;
+
+export async function fetchPitcherRest(gameId: string): Promise<PitcherRestMap> {
+  const { data, error } = await supabase.rpc('game_pitcher_rest', { p_game_id: gameId });
+  if (error) throw new Error(`Could not load pitcher rest. ${messageOf(error)}`);
+  return new Map(data.map((row) => [row.player_id, row.eligible_on] as const));
+}
+
+/**
+ * Who on either roster must still rest in this game (`game_pitcher_rest`: the Task 4 rule, which
+ * applies only to a game with pitch rules and only to a pitcher who threw a pitch in the earlier
+ * game). The database refuses such a pitcher anyway; this lets the screens say so first.
+ */
+export function useGamePitcherRest(gameId: string): UseQueryResult<PitcherRestMap> {
+  return useQuery({ queryKey: pitcherRestKey(gameId), queryFn: () => fetchPitcherRest(gameId) });
+}
+
+export type RestOverride = { pitcherId: string; reason: string; createdAt: string };
+
+export async function fetchRestOverrides(gameId: string): Promise<RestOverride[]> {
+  const { data, error } = await supabase
+    .from('pitcher_rest_overrides')
+    .select('pitcher_id, reason, created_at')
+    .eq('game_id', gameId)
+    .order('created_at', { ascending: true });
+  if (error) throw new Error(`Could not load rest overrides. ${messageOf(error)}`);
+  return data.map((row) => ({ pitcherId: row.pitcher_id, reason: row.reason, createdAt: row.created_at }));
+}
+
+/** Every rest override league staff recorded in the game: visible to all league members. */
+export function useRestOverrides(gameId: string): UseQueryResult<RestOverride[]> {
+  return useQuery({ queryKey: restOverridesKey(gameId), queryFn: () => fetchRestOverrides(gameId) });
 }
 
 // ---------------------------------------------------------------------------
@@ -858,17 +907,24 @@ export function useSaveLineup(gameId: string, teamId: string) {
   });
 }
 
+export type StartScheduledGameVars = { restOverrideReason?: string };
+
 /**
  * Starts a scheduled game with `start_game` (the scorer: league staff or the scorer team's
  * staff). On success the returned state goes into the cache; the games list, the state and the
  * game row (its status) refetch, after a refusal too. A refusal rejects with the database error,
- * for `startGameErrorMessage`.
+ * for `startGameErrorMessage`. League staff may pass `restOverrideReason` to start a game whose
+ * starting pitcher must rest; the database refuses it from anyone else.
  */
 export function useStartScheduledGame(gameId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async () => {
-      const { data, error } = await supabase.rpc('start_game', { p_game_id: gameId });
+    mutationFn: async (vars: StartScheduledGameVars | void) => {
+      const reason = vars?.restOverrideReason;
+      const { data, error } = await supabase.rpc(
+        'start_game',
+        reason === undefined ? { p_game_id: gameId } : { p_game_id: gameId, p_rest_override_reason: reason }
+      );
       if (error) throw error;
       return parseGameState(data);
     },
@@ -878,6 +934,8 @@ export function useStartScheduledGame(gameId: string) {
         queryClient.invalidateQueries({ queryKey: allGamesKey }),
         queryClient.invalidateQueries({ queryKey: gameStateKey(gameId) }),
         queryClient.invalidateQueries({ queryKey: gameTeamsKey(gameId) }),
+        queryClient.invalidateQueries({ queryKey: pitcherRestKey(gameId) }),
+        queryClient.invalidateQueries({ queryKey: restOverridesKey(gameId) }),
       ]),
   });
 }

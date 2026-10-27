@@ -29,6 +29,10 @@ const LABELS: Record<StatusAction, string> = {
   reopen: 'Reopen game',
 };
 
+/** What forfeiting a game that was started says: its plays stay, but it is closed for good. */
+export const FORFEIT_STARTED_MESSAGE =
+  "The plays recorded so far are kept, but it can't be scored or reopened.";
+
 /** The order the buttons show in: the everyday ones first, the weighty ones last. */
 const ORDER: StatusAction[] = ['edit', 'reschedule', 'restore', 'postpone', 'cancel', 'forfeit', 'reopen'];
 
@@ -135,11 +139,15 @@ export function GameScheduleActions({
     }
   };
 
+  // A game that was never started is forfeited outright; one that was keeps its plays.
+  const started = game.status === 'in_progress' || game.status === 'suspended' || game.status === 'final';
   const forfeitTo = (teamId: string, name: string) =>
     confirmDestructive(
       {
         title: 'Forfeit this game?',
-        message: `${name} win by forfeit. A forfeited game can't be moved to another status afterwards.`,
+        message: started
+          ? FORFEIT_STARTED_MESSAGE
+          : `${name} win by forfeit. A forfeited game can't be moved to another status afterwards.`,
         confirmLabel: 'Forfeit',
       },
       () => {

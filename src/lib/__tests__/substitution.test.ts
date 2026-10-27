@@ -161,6 +161,18 @@ describe('substitutionErrorMessage', () => {
     );
   });
 
+  it('explains a refused rest override in plain words', () => {
+    expect(
+      substitutionErrorMessage({ code: '22023', message: 'a rest override reason must be 1 to 200 characters' })
+    ).toBe('Give a reason of 1 to 200 characters.');
+    expect(
+      substitutionErrorMessage({ code: '42501', message: "only league staff may override a pitcher's rest" })
+    ).toBe("Only league staff can override a pitcher's rest.");
+    expect(substitutionErrorMessage({ code: '55000', message: 'pitcher p must rest: eligible on 2026-10-30' })).toBe(
+      'That pitcher must rest today. Only league staff can override.'
+    );
+  });
+
   it('explains a game that is not in progress, by message or by code', () => {
     const text = 'This game is not in progress, so substitutions are closed.';
     expect(

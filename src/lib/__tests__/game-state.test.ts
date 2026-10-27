@@ -27,6 +27,14 @@ const FRESH: Record<string, unknown> = {
   pa_open: false,
   pitch_number_in_pa: 0,
   version: 12,
+  pitcher: { player_id: 'b0000000-0000-0000-0000-000000000001', pitches: 41 },
+  pitch_limit: 85,
+  rest_rules: [
+    { min_pitches: 66, rest_days: 4 },
+    { min_pitches: 21, rest_days: 1 },
+  ],
+  pitcher_change_required: false,
+  end_reason: null,
 };
 
 // get_game_state for a game that is created but not started: no half inning exists,
@@ -42,6 +50,7 @@ const SCHEDULED: Record<string, unknown> = {
   batter: null,
   on_deck: null,
   in_hole: null,
+  pitcher: null,
 };
 
 describe('parseGameState', () => {
@@ -76,7 +85,21 @@ describe('parseGameState', () => {
     expect(() => parseGameState({ ...FRESH, version: '12' })).toThrow('"version"');
   });
 
-  it.each(['status', 'outs', 'score', 'linescore', 'runners', 'pa_open', 'batter', 'inning'])(
+  it.each([
+    'status',
+    'outs',
+    'score',
+    'linescore',
+    'runners',
+    'pa_open',
+    'batter',
+    'inning',
+    'pitcher',
+    'pitch_limit',
+    'rest_rules',
+    'pitcher_change_required',
+    'end_reason',
+  ])(
     'throws a clear error naming the missing key %s',
     (key) => {
       const broken = { ...FRESH };
@@ -92,6 +115,47 @@ describe('parseGameState', () => {
       expect(parseGameState({ ...SCHEDULED, status }).status).toBe(status);
     }
   );
+
+  it('reads the pitcher, the limit, the rest ladder, the forced change and the end reason', () => {
+    const state = parseGameState({
+      ...FRESH,
+      pitcher_change_required: true,
+      end_reason: 'mercy',
+    });
+    expect(state.pitcher).toEqual({ player_id: 'b0000000-0000-0000-0000-000000000001', pitches: 41 });
+    expect(state.pitch_limit).toBe(85);
+    expect(state.rest_rules).toHaveLength(2);
+    expect(state.pitcher_change_required).toBe(true);
+    expect(state.end_reason).toBe('mercy');
+    expect(parseGameState({ ...FRESH, end_reason: 'regulation' }).end_reason).toBe('regulation');
+  });
+
+  it('accepts no pitcher, no limit and no ladder', () => {
+    const state = parseGameState({ ...FRESH, pitcher: null, pitch_limit: null, rest_rules: [] });
+    expect(state.pitcher).toBeNull();
+    expect(state.pitch_limit).toBeNull();
+    expect(state.rest_rules).toEqual([]);
+  });
+
+  it('drops ladder entries that are not a pair of whole numbers, as the snapshot is not shape-checked', () => {
+    const state = parseGameState({
+      ...FRESH,
+      rest_rules: [{ min_pitches: 'x', rest_days: 1 }, 3, { min_pitches: 40, rest_days: 2 }],
+    });
+    expect(state.rest_rules).toEqual([{ min_pitches: 40, rest_days: 2 }]);
+  });
+
+  it('refuses mistyped pitch and end fields', () => {
+    expect(() => parseGameState({ ...FRESH, pitch_limit: '85' })).toThrow('"pitch_limit"');
+    expect(() => parseGameState({ ...FRESH, rest_rules: {} })).toThrow('"rest_rules"');
+    expect(() => parseGameState({ ...FRESH, pitcher: { player_id: 'x' } })).toThrow(
+      'missing "pitcher.pitches"'
+    );
+    expect(() => parseGameState({ ...FRESH, pitcher_change_required: 'yes' })).toThrow(
+      '"pitcher_change_required"'
+    );
+    expect(() => parseGameState({ ...FRESH, end_reason: 'darkness' })).toThrow('"end_reason"');
+  });
 
   it('throws on a wrong enum value', () => {
     expect(() => parseGameState({ ...FRESH, status: 'paused' })).toThrow(

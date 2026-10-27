@@ -13,20 +13,26 @@ import {
   LoadingState,
   MIN_TOUCH,
   PrimaryButton,
+  TextField,
 } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { friendlyLoadError } from '@/lib/friendly-error';
 import {
   useCurrentPitcher,
+  useGamePitcherRest,
   useGameRoster,
   useGameState,
   useGameTeams,
   useLineup,
   useLineupSlots,
   useSubstitute,
+  type PitcherRestMap,
 } from '@/lib/game-api';
 import { lineupCandidates } from '@/lib/lineup-candidates';
+import { usePermissions } from '@/lib/permissions';
+import { cleanRestReason, REST_REASON_MESSAGE } from '@/lib/pitch-rules';
+import { localDateTitle } from '@/lib/schedule';
 import { isStaleStateError, LOAD_GAME_ERROR, scoringErrorText } from '@/lib/scoring-errors';
 import { POSITIONS, usePlayers, type RosterPlayer } from '@/lib/roster-api';
 import {
@@ -41,6 +47,10 @@ import {
 
 const LOAD_PITCHER_ERROR = "Couldn't load the current pitcher. Check your connection and try again.";
 const LOAD_LINEUP_ERROR = "Couldn't load the lineup. Check your connection and try again.";
+const NO_REST: PitcherRestMap = new Map();
+const REST_BLOCKED_NOTE = "A pitcher who must rest can't be picked. League staff can override.";
+const LOAD_REST_ERROR =
+  "Couldn't check which pitchers must rest. The server will still refuse one who must.";
 const LOAD_STARTERS_ERROR = "Couldn't load the starting lineups. Check your connection and try again.";
 
 /** One selectable row: a player or other single choice, at least 44pt tall. */
@@ -50,24 +60,28 @@ function ChoiceRow({
   selected,
   onPress,
   accessibilityLabel,
+  disabled = false,
 }: {
   label: string;
   detail?: string;
   selected: boolean;
   onPress: () => void;
   accessibilityLabel: string;
+  /** Shown but not selectable (a pitcher who must rest, for anyone but league staff). */
+  disabled?: boolean;
 }) {
   const theme = useTheme();
   return (
     <Pressable
       accessibilityRole="radio"
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ selected }}
+      accessibilityState={{ selected, disabled }}
+      disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.choice,
         { backgroundColor: selected ? theme.accent : theme.backgroundElement },
-        pressed && styles.dim,
+        (pressed || disabled) && styles.dim,
       ]}>
       <ThemedText style={[styles.choiceName, selected && styles.selectedText]} numberOfLines={1}>
         {label}
@@ -90,12 +104,18 @@ function IncomingPicker({
   roster,
   candidates,
   pitchingChange,
+  resting,
+  canOverride,
   value,
   onChange,
 }: {
   roster: ReturnType<typeof usePlayers>;
   candidates: readonly RosterPlayer[];
   pitchingChange: boolean;
+  /** Who must rest in this game and until when; only a pitching change looks at it. */
+  resting: PitcherRestMap;
+  /** League staff may pick a resting pitcher, with a reason. */
+  canOverride: boolean;
   value: string | null;
   onChange: (playerId: string) => void;
 }) {
@@ -116,12 +136,20 @@ function IncomingPicker({
     <View style={styles.list} accessibilityRole="radiogroup">
       {candidates.map((player) => {
         const name = `${player.firstName} ${player.lastName}`;
+        const until = pitchingChange ? resting.get(player.playerId) : undefined;
+        const detail = [
+          player.primaryPosition,
+          until ? `Can pitch on ${localDateTitle(until)}` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
         return (
           <ChoiceRow
             key={player.playerId}
             label={`${name}${jerseyText(player.jerseyNumber)}`}
-            detail={player.primaryPosition ?? undefined}
+            detail={detail || undefined}
             selected={value === player.playerId}
+            disabled={until !== undefined && !canOverride}
             accessibilityLabel={`Player coming in ${name}`}
             onPress={() => onChange(player.playerId)}
           />
@@ -132,7 +160,7 @@ function IncomingPicker({
 }
 
 function SubstitutionsContent() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, teamId, type } = useLocalSearchParams<{ id: string; teamId?: string; type?: string }>();
   const teams = useGameTeams(id);
   const roster = useGameRoster(id);
   const state = useGameState(id);
@@ -149,7 +177,15 @@ function SubstitutionsContent() {
       />
     );
   } else {
-    body = <SubstitutionForm gameId={id} teams={teams.data} roster={roster.data} version={state.data.version} />;
+    body = (
+      <SubstitutionForm
+        gameId={id}
+        teams={teams.data}
+        roster={roster.data}
+        version={state.data.version}
+        preselect={{ teamId, type }}
+      />
+    );
   }
   return <ThemedView style={styles.flex}>{body}</ThemedView>;
 }
@@ -172,12 +208,15 @@ function SubstitutionForm({
   teams,
   roster,
   version,
+  preselect,
 }: {
   gameId: string;
   teams: Teams;
   roster: Roster;
   /** The game version on screen when the form opened; sent with the write. */
   version: number;
+  /** A team and type from the link (the pitch screen's "Pitching change"); anything else is ignored. */
+  preselect: { teamId?: string; type?: string };
 }) {
   // The version the write is checked against. It is fixed when the form opens, so a change to the
   // game after that cannot slip through a stale form. The one exception is a refused stale write
@@ -190,7 +229,12 @@ function SubstitutionForm({
     setTakeLatest(false);
   }
   const substitution = useSubstitute(gameId);
-  const [teamId, setTeamId] = useState<string | null>(null);
+  const [teamId, setTeamId] = useState<string | null>(() =>
+    preselect.teamId === teams.homeTeamId || preselect.teamId === teams.awayTeamId
+      ? preselect.teamId
+      : null
+  );
+  const preselectedType = SUB_TYPES.find((t) => t.value === preselect.type)?.value ?? null;
 
   const teamOptions = [`${teams.awayName} (away)`, `${teams.homeName} (home)`] as const;
   const teamByLabel: Record<string, string> = {
@@ -220,6 +264,7 @@ function SubstitutionForm({
           key={teamId}
           gameId={gameId}
           teamId={teamId}
+          initialType={teamId === preselect.teamId ? preselectedType : null}
           seasonId={teams.seasonId}
           roster={roster}
           substitution={substitution}
@@ -234,6 +279,7 @@ function SubstitutionForm({
 function TeamSubstitution({
   gameId,
   teamId,
+  initialType,
   seasonId,
   roster,
   substitution,
@@ -242,6 +288,8 @@ function TeamSubstitution({
 }: {
   gameId: string;
   teamId: string;
+  /** The type to start on (from the link), or null to wait for the scorer's pick. */
+  initialType: SubType | null;
   /** The game's season: who may come in is the team's roster in that season. */
   seasonId: string;
   roster: Roster;
@@ -255,8 +303,11 @@ function TeamSubstitution({
 
   const [playerOut, setPlayerOut] = useState<string | null>(null);
   const [playerIn, setPlayerIn] = useState<string | null>(null);
-  const [subType, setSubType] = useState<SubType | null>(null);
-  const [position, setPosition] = useState<string | null>(null);
+  const [subType, setSubType] = useState<SubType | null>(initialType);
+  const [position, setPosition] = useState<string | null>(defaultPosition(initialType, null));
+  const [restReason, setRestReason] = useState('');
+  // Only league staff may let a resting pitcher pitch; the database refuses anyone else.
+  const { canManageLeague: canOverride } = usePermissions();
   // Re-entry has one pick: the starter coming back (he goes in for the player in his slot).
   const [reEntryPick, setReEntryPick] = useState<string | null>(null);
 
@@ -289,11 +340,21 @@ function TeamSubstitution({
     (p) => (roster.teamOf.get(p.playerId) ?? teamId) === teamId
   );
   const candidates = incomingCandidates(eligible, subType, lineupIds, outgoing);
+  // Who must rest, for a pitching change only (the database's override is for nothing else).
+  const rest = useGamePitcherRest(gameId);
+  const resting = pitchingChange ? (rest.data ?? NO_REST) : NO_REST;
   // A pick the current type no longer offers (a lineup player chosen to pitch, then the type
-  // changed) does not count.
+  // changed) does not count, nor does a resting pitcher for anyone but league staff.
   const incoming = reEntry
     ? (reEntryChoice?.playerIn ?? null)
-    : candidates.some((p) => p.playerId === playerIn) ? playerIn : null;
+    : candidates.some((p) => p.playerId === playerIn) && (canOverride || !resting.has(playerIn ?? ''))
+      ? playerIn
+      : null;
+  const restingUntil = incoming ? resting.get(incoming) : undefined;
+  const reason = cleanRestReason(restReason);
+  const needsReason = pitchingChange && restingUntil !== undefined;
+  // Until the rest list is in, a resting pitcher could be picked by mistake.
+  const restKnown = !pitchingChange || !rest.isPending;
 
   const typeLabels = SUB_TYPES.map((t) => t.label);
   const selectedTypeLabel = SUB_TYPES.find((t) => t.value === subType)?.label ?? null;
@@ -305,7 +366,7 @@ function TeamSubstitution({
     subType,
     position,
     currentPitcherId,
-  });
+  }) && restKnown && (!needsReason || reason !== null);
 
   const chooseOut = (playerId: string) => {
     setPlayerOut(playerId);
@@ -338,7 +399,14 @@ function TeamSubstitution({
     submitting.current = true;
     substitution.mutate(
       {
-        sub: { teamId, playerOut: outgoing, playerIn: incoming, subType, newPosition: position },
+        sub: {
+          teamId,
+          playerOut: outgoing,
+          playerIn: incoming,
+          subType,
+          newPosition: position,
+          ...(needsReason && reason !== null ? { restOverrideReason: reason } : {}),
+        },
         expectedVersion,
       },
       {
@@ -478,11 +546,39 @@ function TeamSubstitution({
                 roster={teamRoster}
                 candidates={candidates}
                 pitchingChange={pitchingChange}
+                resting={resting}
+                canOverride={canOverride}
                 value={incoming}
                 onChange={setPlayerIn}
               />
             ) : null}
+            {pitchingChange && rest.isError ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                {LOAD_REST_ERROR}
+              </ThemedText>
+            ) : null}
+            {pitchingChange && !canOverride && resting.size > 0 ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                {REST_BLOCKED_NOTE}
+              </ThemedText>
+            ) : null}
           </View>
+
+          {needsReason && restingUntil ? (
+            <View style={styles.group}>
+              <ThemedText type="small" themeColor="textSecondary">
+                {`${roster.players.get(incoming ?? '')?.name ?? 'This pitcher'} must rest until ${localDateTitle(restingUntil)}. As league staff you can let him pitch; the reason is kept with the game.`}
+              </ThemedText>
+              <TextField
+                label="Rest override reason"
+                value={restReason}
+                onChangeText={setRestReason}
+                placeholder="Why he can pitch anyway"
+                autoCapitalize="sentences"
+                error={restReason.trim().length > 0 && reason === null ? REST_REASON_MESSAGE : null}
+              />
+            </View>
+          ) : null}
         </>
       )}
 

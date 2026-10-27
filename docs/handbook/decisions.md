@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-26 against c3256c8
+Last verified: 2026-10-26 against aa4f4c4
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -608,6 +608,8 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 - A pitcher who pitched a later-dated game (a game scored out of order) does not block an earlier one; only games on or before this one's date count.
 - An override is for one game and one pitcher, and the scorer team's own staff can't give one; a tournament weekend needs league staff on hand.
 
+**The app half (Phase 4 Task 8).** The app lines its controls up with the database's refusal instead of letting a scorer hit it. A pitcher who must rest is listed with "Can pitch on <date>" (`game_pitcher_rest`); for anyone but league staff he cannot be selected, and a start with such a starter is blocked ("<name> can't pitch until <date>. Change the pitcher, or ask league staff to override."). League staff must type a reason (1 to 200 characters after trimming, checked before sending) and every override is listed on the overview for all members. The start's reason field sits above the Start button rather than in the confirmation dialog, because a native alert cannot hold a text field. The cost is that the rest list is a separate read: while it loads the form cannot be sent, and if it fails the app sends anyway and relies on the database's "must rest" refusal. The pitch limit has no override (D-50): at the limit the outcome buttons lock between batters and "Pitching change" opens the form preselected.
+
 ### D-52 · The server suggests the end; only the scorer ends the game
 *2026-10-26 · Active*
 **Decision:** `get_game_state` returns `end_reason` (`private.game_end_reason`): `mercy`, `regulation` or null, from the game's `ruleset_snapshot`, and null unless the game is in progress. Nothing ends a game automatically: `end_game` is unchanged. R is `regulation_innings` (6 when missing). Mercy is on only when `mercy_rule_enabled` is true, with D = `mercy_run_differential` and A = `mercy_after_inning`. With h and a the home and away runs, in inning N:
@@ -625,6 +627,12 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 - A scorer can keep scoring past a mercy or regulation end, and the extra plays count. The app asks once and then shows an "End game" banner (Task 8).
 - `end_reason` doesn't look at the time limit or a suspended game's resume rules; those stay with the scorer and league staff.
 
+**The app half (Phase 4 Task 8).**
+- **Prompt once, banner after.** The overview asks the scorer when a write makes `end_reason` appear (`shouldPromptEnd(prev, next)`: null before, set now), with `endPromptCopy` in a `confirmAction`. Declining leaves an `EndGameBanner` ("End game" button, same words) on the overview and the pitch screen for as long as `end_reason` is set. It is a transition, not a state, so opening a game that already has one, or any later write while it stands, does not ask again. There is one prompt path, the overview's; the pitch screen only shows the banner.
+- **Scorers only.** The prompt and the banner are for someone who may score (`canScoreGame`) a game in progress; a viewer sees neither. The button is disabled mid at-bat (`end_game` refuses it), and then no question is asked either.
+- **Why the app does not just end it.** The scorer is at the field and may play the inning out; the suggestion must be impossible to lose, not impossible to refuse.
+- **What it costs.** The question is asked on the device that was scoring when the state changed; another device watching sees only the banner. A prompt dismissed by closing the app is not asked again (the banner is there).
+
 ### D-53 · A started or final game can be forfeited by league staff; its plays are kept
 *2026-10-26 · Active*
 **Decision:** `games_update_guard` lets league staff (commissioner, league admin, super admin) move a game from `in_progress`, `suspended` or `final` to `forfeited`, naming the winner in the same update (`games_forfeit_winner_iff_forfeited`, `23514`). The game's events are kept, and no `game_end` is written or undone: a final game keeps its `game_end`, and an in-progress one gets none. `forfeited` still has no way out (D-27). Scorers who are not league staff can't forfeit (`42501`).
@@ -636,6 +644,8 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 **Trade-off:**
 - This revises D-27's trade-off: the plays of a forfeited game are still in the stats views. How standings and stats treat them (count them, drop them, or count the forfeit as a fixed score) is Phase 5's call.
 - A forfeit is still final for everyone but the service role, so a mistaken forfeit of a started game can't be taken back in the app.
+
+**The app half (Phase 4 Task 8).** League staff get "Forfeit" on an in-progress, suspended and final game (`allowedStatusActions`, pinned against a hand-copied transition table). The confirmation says what the database does: "The plays recorded so far are kept, but it can't be scored or reopened." A scheduled game's forfeit keeps its older wording.
 
 ### D-54 · No pitch-less Walk button
 *2026-10-26 · Active*

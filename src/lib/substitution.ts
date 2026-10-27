@@ -1,4 +1,5 @@
 import { FriendlyError } from '@/lib/friendly-error';
+import { REST_OVERRIDE_STAFF_ONLY_MESSAGE, REST_REASON_MESSAGE } from '@/lib/pitch-rules';
 import type { LineupEntry } from '@/lib/game-api';
 import type { RosterPlayer } from '@/lib/roster-api';
 import { ScoringTimeoutError, scoringErrorMessage } from '@/lib/scoring-errors';
@@ -116,6 +117,8 @@ const SUB_ERRORS: readonly { match: RegExp; text: string }[] = [
   { match: /is not in the lineup/i, text: 'The player going out is not in the lineup.' },
   { match: /is not on base/i, text: 'The player going out has to be on base for a runner change.' },
   { match: /cannot replace himself/i, text: 'Pick two different players.' },
+  { match: /rest override reason/i, text: REST_REASON_MESSAGE },
+  { match: /override a pitcher/i, text: REST_OVERRIDE_STAFF_ONLY_MESSAGE },
 ];
 
 /**

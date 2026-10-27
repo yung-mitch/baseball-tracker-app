@@ -55,6 +55,11 @@ const LIVE: GameState = {
   pa_open: true,
   pitch_number_in_pa: 3,
   version: 9,
+  pitcher: { player_id: 'h-1', pitches: 40 },
+  pitch_limit: null,
+  rest_rules: [],
+  pitcher_change_required: false,
+  end_reason: null,
 };
 
 type Callbacks = {

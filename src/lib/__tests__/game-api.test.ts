@@ -18,7 +18,11 @@ import {
   lineupSlotsKey,
   SEASON_CHANGED_MESSAGE,
   fetchPlayerMap,
+  fetchPitcherRest,
+  fetchRestOverrides,
   gamePlayersKey,
+  pitcherRestKey,
+  restOverridesKey,
   gameStateKey,
   recordBallInPlay,
   recordFreeBase,
@@ -404,6 +408,24 @@ describe('useStartScheduledGame', () => {
     expect(keys).toEqual(expect.arrayContaining([['games'], ['game-state', 'g1'], ['game-teams', 'g1']]));
   });
 
+  it('sends the rest override reason when given, and refreshes the rest queries', async () => {
+    client.rpc.mockResolvedValue({ data: FRESH_STATE, error: null });
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+
+    const { result } = await renderHook(() => useStartScheduledGame('g1'), { wrapper: Wrapper });
+    await act(async () => {
+      await result.current.mutateAsync({ restOverrideReason: 'Short bench' });
+      await flushNotifications();
+    });
+
+    expect(client.rpc).toHaveBeenCalledWith('start_game', {
+      p_game_id: 'g1',
+      p_rest_override_reason: 'Short bench',
+    });
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+    expect(keys).toEqual(expect.arrayContaining([pitcherRestKey('g1'), restOverridesKey('g1')]));
+  });
+
   it('rejects with the database error (code kept for the plain-text mapping) and refreshes the game', async () => {
     const error = { code: '55000', message: 'game g1 is postponed and cannot be started' };
     client.rpc.mockResolvedValue({ data: null, error });
@@ -553,7 +575,7 @@ describe('fetchGameTeams', () => {
 /** A query-builder stand-in: every builder method returns itself and awaiting it yields the result. */
 function chain(result: { data: unknown; error: { message: string } | null }) {
   const builder: Record<string, unknown> = {};
-  for (const method of ['select', 'eq', 'in', 'is', 'maybeSingle']) {
+  for (const method of ['select', 'eq', 'in', 'is', 'maybeSingle', 'order']) {
     builder[method] = jest.fn(() => builder);
   }
   builder.then = (resolve: (value: unknown) => unknown) => Promise.resolve(result).then(resolve);
@@ -601,6 +623,11 @@ const FRESH_STATE = {
   pa_open: false,
   pitch_number_in_pa: 0,
   version: 7,
+  pitcher: { player_id: 'h-1', pitches: 0 },
+  pitch_limit: null,
+  rest_rules: [],
+  pitcher_change_required: false,
+  end_reason: null,
 };
 
 describe('fetchGameState', () => {
@@ -867,6 +894,56 @@ describe('fetchCurrentPitcher', () => {
 
   it('keys under the lineup so substitutions and undo refresh it', () => {
     expect(currentPitcherKey('g1', 't')).toEqual(['lineup', 'g1', 't', 'pitcher']);
+  });
+});
+
+describe('pitcher rest', () => {
+  it('fetchPitcherRest reads game_pitcher_rest into a map of player to eligible date', async () => {
+    client.rpc.mockResolvedValueOnce({
+      data: [
+        { team_id: 't1', player_id: 'p1', eligible_on: '2026-10-30' },
+        { team_id: 't2', player_id: 'p2', eligible_on: '2026-11-02' },
+      ],
+      error: null,
+    });
+
+    const rest = await fetchPitcherRest('g1');
+
+    expect(client.rpc).toHaveBeenCalledWith('game_pitcher_rest', { p_game_id: 'g1' });
+    expect(rest.get('p1')).toBe('2026-10-30');
+    expect(rest.get('p2')).toBe('2026-11-02');
+    expect(rest.size).toBe(2);
+  });
+
+  it('fetchPitcherRest surfaces an error', async () => {
+    client.rpc.mockResolvedValueOnce({ data: null, error: { message: 'boom' } });
+    await expect(fetchPitcherRest('g1')).rejects.toThrow('Could not load pitcher rest. boom');
+  });
+
+  it('fetchRestOverrides reads the override rows of the game, oldest first', async () => {
+    const builder = chain({
+      data: [{ pitcher_id: 'p1', reason: 'Short bench', created_at: '2026-10-26T18:00:00Z' }],
+      error: null,
+    });
+    client.from.mockReturnValue(builder);
+
+    await expect(fetchRestOverrides('g1')).resolves.toEqual([
+      { pitcherId: 'p1', reason: 'Short bench', createdAt: '2026-10-26T18:00:00Z' },
+    ]);
+    expect(client.from).toHaveBeenCalledWith('pitcher_rest_overrides');
+    const b = builder as Record<string, jest.Mock>;
+    expect(b.eq).toHaveBeenCalledWith('game_id', 'g1');
+    expect(b.order).toHaveBeenCalledWith('created_at', { ascending: true });
+  });
+
+  it('fetchRestOverrides surfaces an error', async () => {
+    client.from.mockReturnValueOnce(chain({ data: null, error: { message: 'boom' } }));
+    await expect(fetchRestOverrides('g1')).rejects.toThrow('Could not load rest overrides. boom');
+  });
+
+  it('keys by game under their own names', () => {
+    expect(pitcherRestKey('g1')).toEqual(['pitcher-rest', 'g1']);
+    expect(restOverridesKey('g1')).toEqual(['rest-overrides', 'g1']);
   });
 });
 
@@ -1450,6 +1527,41 @@ describe('scoring mutations', () => {
     expect(queryClient.getQueryData(gameStateKey('g1'))).toEqual(AFTER);
     const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
     expect(keys).toEqual(expect.arrayContaining([gameStateKey('g1'), boxScoreKey('g1')]));
+  });
+
+  it('substitute sends the rest override reason only when one is given', async () => {
+    client.rpc.mockImplementation(() => rpcBuilder({ data: FRESH_STATE, error: null }));
+    const base = { teamId: 't1', playerOut: 'p-out', playerIn: 'p-in', subType: 'pitching_change' as const, newPosition: 'P' };
+
+    await substitute('g1', { ...base, restOverrideReason: 'Short bench' }, 7);
+    expect(client.rpc).toHaveBeenLastCalledWith(
+      'substitute',
+      expect.objectContaining({ p_rest_override_reason: 'Short bench' })
+    );
+
+    await substitute('g1', base, 7);
+    const args = client.rpc.mock.calls[client.rpc.mock.calls.length - 1][1] as Record<string, unknown>;
+    expect(args).not.toHaveProperty('p_rest_override_reason');
+  });
+
+  it('a substitution and an undo refresh who must rest and the recorded overrides', async () => {
+    client.rpc.mockImplementation(() => rpcBuilder({ data: FRESH_STATE, error: null }));
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+
+    const sub = await renderHook(() => useSubstitute('g1'), { wrapper: Wrapper });
+    const undo = await renderHook(() => useUndoLast('g1'), { wrapper: Wrapper });
+    await act(async () => {
+      await sub.result.current.mutateAsync({
+        sub: { teamId: 't', playerOut: 'a', playerIn: 'b', subType: 'pinch_hit', newPosition: null },
+        expectedVersion: 7,
+      });
+      await undo.result.current.mutateAsync({ expectedVersion: 8 });
+      await flushNotifications();
+    });
+
+    const keys = invalidate.mock.calls.map(([filters]) => JSON.stringify(filters?.queryKey));
+    expect(keys.filter((k) => k === JSON.stringify(pitcherRestKey('g1')))).toHaveLength(2);
+    expect(keys.filter((k) => k === JSON.stringify(restOverridesKey('g1')))).toHaveLength(2);
   });
 
   it('a failed substitution refreshes the lineups and the game roster as well as the game', async () => {

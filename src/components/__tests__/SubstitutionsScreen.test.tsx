@@ -3,6 +3,7 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 import SubstitutionsScreen from '@/app/game/[id]/substitutions';
 import {
   useCurrentPitcher,
+  useGamePitcherRest,
   useGameRoster,
   useGameState,
   useGameTeams,
@@ -18,9 +19,10 @@ import { leagueContext, type PersonaName } from '@/test/personas';
 
 const mockBack = jest.fn();
 const mockReplace = jest.fn();
+let mockParams: Record<string, string> = { id: 'g1' };
 
 jest.mock('expo-router', () => ({
-  useLocalSearchParams: () => ({ id: 'g1' }),
+  useLocalSearchParams: () => mockParams,
   useRouter: () => ({ back: mockBack, replace: mockReplace, canGoBack: () => true }),
 }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
@@ -32,6 +34,7 @@ jest.mock('@/lib/game-api', () => ({
   useLineup: jest.fn(),
   useLineupSlots: jest.fn(),
   useCurrentPitcher: jest.fn(),
+  useGamePitcherRest: jest.fn(),
   useSubstitute: jest.fn(),
 }));
 jest.mock('@/lib/roster-api', () => ({
@@ -46,6 +49,7 @@ const mocked = {
   lineup: useLineup as jest.Mock,
   slots: useLineupSlots as jest.Mock,
   pitcher: useCurrentPitcher as jest.Mock,
+  rest: useGamePitcherRest as jest.Mock,
   sub: useSubstitute as jest.Mock,
   players: usePlayers as jest.Mock,
 };
@@ -147,6 +151,7 @@ function setup(sub: Record<string, unknown> = {}, persona: PersonaName = 'commis
       rosterPlayer('p-9', 'Pete', '30'),
     ],
   });
+  mocked.rest.mockReturnValue({ isPending: false, isError: false, data: new Map<string, string>() });
   mocked.sub.mockReturnValue({
     mutate,
     reset,
@@ -159,6 +164,7 @@ function setup(sub: Record<string, unknown> = {}, persona: PersonaName = 'commis
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockParams = { id: 'g1' };
 });
 
 const disabled = (el: { props: { accessibilityState?: { disabled?: boolean } } }) =>
@@ -689,4 +695,204 @@ describe('SubstitutionsScreen role gate', () => {
       expect(queryByText("You can't score this game")).toBeNull();
     }
   );
+});
+
+describe('SubstitutionsScreen rest overrides', () => {
+  const RESTING = new Map([['b-1', '2026-10-30']]);
+
+  async function openPitchingChange(persona: PersonaName) {
+    setup({}, persona);
+    mocked.rest.mockReturnValue({ isPending: false, isError: false, data: RESTING });
+    const ui = await render(<SubstitutionsScreen />);
+    await fireEvent.press(ui.getByLabelText('Team Tigers (away)'));
+    await fireEvent.press(ui.getByLabelText('Type Pitching change'));
+    return ui;
+  }
+
+  it('marks a resting pitcher with the date he can pitch, and an ordinary one without', async () => {
+    const ui = await openPitchingChange('homeTeamAdmin');
+
+    expect(ui.getByText('Can pitch on Fri, Oct 30, 2026')).toBeTruthy();
+    expect(ui.queryAllByText(/Can pitch on/)).toHaveLength(1);
+  });
+
+  it('staff override sends the reason: a team admin cannot pick a resting pitcher, the commissioner can, and only with a reason', async () => {
+    // A team admin of the scoring team may make the change, but not the override.
+    const admin = await openPitchingChange('homeTeamAdmin');
+    expect(disabled(admin.getByLabelText('Player coming in Cy Player'))).toBe(true);
+    await fireEvent.press(admin.getByLabelText('Player coming in Cy Player'));
+    expect(admin.getByLabelText('Player coming in Cy Player').props.accessibilityState).toEqual(
+      expect.objectContaining({ selected: false })
+    );
+    expect(admin.queryByLabelText('Rest override reason')).toBeNull();
+    expect(disabled(admin.getByLabelText('Make substitution'))).toBe(true);
+    await fireEvent.press(admin.getByLabelText('Make substitution'));
+    expect(mutate).not.toHaveBeenCalled();
+    // He can still pick someone who is rested.
+    await fireEvent.press(admin.getByLabelText('Player coming in Di Player'));
+    expect(disabled(admin.getByLabelText('Make substitution'))).toBe(false);
+    await fireEvent.press(admin.getByLabelText('Make substitution'));
+    expect(mutate.mock.calls[0][0].sub).not.toHaveProperty('restOverrideReason');
+    // The same screen for the commissioner, who picks him but cannot send without a reason.
+    (mutate.mock.calls[0][1] as { onSettled: () => void }).onSettled();
+    mutate.mockClear();
+    (useLeague as jest.Mock).mockReturnValue(leagueContext('commissioner'));
+    await admin.rerender(<SubstitutionsScreen />);
+    const staff = admin;
+    await fireEvent.press(staff.getByLabelText('Player coming in Cy Player'));
+    expect(staff.getByLabelText('Rest override reason')).toBeTruthy();
+    expect(disabled(staff.getByLabelText('Make substitution'))).toBe(true);
+
+    await fireEvent.changeText(staff.getByLabelText('Rest override reason'), '   ');
+    expect(disabled(staff.getByLabelText('Make substitution'))).toBe(true);
+    await fireEvent.changeText(staff.getByLabelText('Rest override reason'), 'x'.repeat(201));
+    expect(disabled(staff.getByLabelText('Make substitution'))).toBe(true);
+    expect(staff.getByText('Give a reason of 1 to 200 characters.')).toBeTruthy();
+
+    await fireEvent.changeText(
+      staff.getByLabelText('Rest override reason'),
+      '  Short bench, league final  '
+    );
+    expect(disabled(staff.getByLabelText('Make substitution'))).toBe(false);
+    await fireEvent.press(staff.getByLabelText('Make substitution'));
+
+    expect(mutate).toHaveBeenCalledTimes(1);
+    expect(mutate.mock.calls[0][0]).toEqual({
+      sub: {
+        teamId: 'away',
+        playerOut: 'p-9',
+        playerIn: 'b-1',
+        subType: 'pitching_change',
+        newPosition: 'P',
+        restOverrideReason: 'Short bench, league final',
+      },
+      expectedVersion: 4,
+    });
+  });
+
+  it.each(['commissioner', 'leagueAdmin'] as const)(
+    'lets a %s pick a resting pitcher',
+    async (persona) => {
+      const ui = await openPitchingChange(persona);
+      expect(disabled(ui.getByLabelText('Player coming in Cy Player'))).toBe(false);
+      await fireEvent.press(ui.getByLabelText('Player coming in Cy Player'));
+      expect(ui.getByLabelText('Rest override reason')).toBeTruthy();
+    }
+  );
+
+  it('sends no reason for a rested pitcher, even from staff', async () => {
+    const ui = await openPitchingChange('commissioner');
+    await fireEvent.press(ui.getByLabelText('Player coming in Di Player'));
+
+    expect(ui.queryByLabelText('Rest override reason')).toBeNull();
+    await fireEvent.press(ui.getByLabelText('Make substitution'));
+    expect(mutate.mock.calls[0][0].sub).not.toHaveProperty('restOverrideReason');
+  });
+
+  it('does not look at rest for any other kind of substitution', async () => {
+    setup({}, 'homeTeamAdmin');
+    mocked.rest.mockReturnValue({ isPending: false, isError: false, data: RESTING });
+    const ui = await render(<SubstitutionsScreen />);
+    await fireEvent.press(ui.getByLabelText('Team Tigers (away)'));
+    await fireEvent.press(ui.getByLabelText('Type Pinch hitter'));
+
+    expect(ui.queryByText(/Can pitch on/)).toBeNull();
+    expect(disabled(ui.getByLabelText('Player coming in Cy Player'))).toBe(false);
+  });
+
+  it('waits for the rest list before a pitching change can be sent', async () => {
+    setup({}, 'commissioner');
+    mocked.rest.mockReturnValue({ isPending: true, isError: false, data: undefined });
+    const ui = await render(<SubstitutionsScreen />);
+    await fireEvent.press(ui.getByLabelText('Team Tigers (away)'));
+    await fireEvent.press(ui.getByLabelText('Type Pitching change'));
+    await fireEvent.press(ui.getByLabelText('Player coming in Di Player'));
+
+    expect(disabled(ui.getByLabelText('Make substitution'))).toBe(true);
+  });
+
+  it('says so when the rest list cannot be loaded, and leaves the decision to the server', async () => {
+    setup({}, 'commissioner');
+    mocked.rest.mockReturnValue({ isPending: false, isError: true, data: undefined });
+    const ui = await render(<SubstitutionsScreen />);
+    await fireEvent.press(ui.getByLabelText('Team Tigers (away)'));
+    await fireEvent.press(ui.getByLabelText('Type Pitching change'));
+    await fireEvent.press(ui.getByLabelText('Player coming in Di Player'));
+
+    expect(ui.getByText(/Couldn't check which pitchers must rest/)).toBeTruthy();
+    expect(disabled(ui.getByLabelText('Make substitution'))).toBe(false);
+  });
+
+  it('shows a refused override in plain words', async () => {
+    const ui = await openPitchingChange('commissioner');
+    mocked.sub.mockReturnValue({
+      mutate,
+      reset,
+      isPending: false,
+      isError: true,
+      error: { code: '55000', message: 'pitcher x must rest: eligible on 2026-10-30' },
+    });
+    await ui.rerender(<SubstitutionsScreen />);
+
+    expect(ui.getByText('That pitcher must rest today. Only league staff can override.')).toBeTruthy();
+    expect(ui.queryByText(/eligible on/)).toBeNull();
+  });
+});
+
+describe('SubstitutionsScreen opened from the pitch screen', () => {
+  it('preselects the team and the pitching change', async () => {
+    mockParams = { id: 'g1', teamId: 'away', type: 'pitching_change' };
+    setup();
+    const ui = await render(<SubstitutionsScreen />);
+
+    expect(ui.getByLabelText('Team Tigers (away)').props.accessibilityState).toEqual(
+      expect.objectContaining({ selected: true })
+    );
+    expect(ui.getByLabelText('Type Pitching change').props.accessibilityState).toEqual(
+      expect.objectContaining({ selected: true })
+    );
+    expect(ui.getByLabelText('New position P').props.accessibilityState).toEqual(
+      expect.objectContaining({ selected: true })
+    );
+    expect(ui.getByLabelText('Player going out Pete Pitch, the current pitcher')).toBeTruthy();
+    expect(mocked.pitcher).toHaveBeenCalledWith('g1', 'away', true);
+  });
+
+  it('can be sent after one pick', async () => {
+    mockParams = { id: 'g1', teamId: 'away', type: 'pitching_change' };
+    setup();
+    const ui = await render(<SubstitutionsScreen />);
+    await fireEvent.press(ui.getByLabelText('Player coming in Di Player'));
+    await fireEvent.press(ui.getByLabelText('Make substitution'));
+
+    expect(mutate.mock.calls[0][0].sub).toEqual({
+      teamId: 'away',
+      playerOut: 'p-9',
+      playerIn: 'b-2',
+      subType: 'pitching_change',
+      newPosition: 'P',
+    });
+  });
+
+  it('ignores a team that is not in the game and a type that does not exist', async () => {
+    mockParams = { id: 'g1', teamId: 'nobody', type: 'bogus' };
+    setup();
+    const ui = await render(<SubstitutionsScreen />);
+
+    expect(ui.queryByText('Make substitution')).toBeNull();
+    expect(ui.getByLabelText('Team Tigers (away)').props.accessibilityState).toEqual(
+      expect.objectContaining({ selected: false })
+    );
+  });
+
+  it('keeps a type without a team out of the form until the team is chosen', async () => {
+    mockParams = { id: 'g1', type: 'pitching_change' };
+    setup();
+    const ui = await render(<SubstitutionsScreen />);
+    expect(ui.queryByText('Make substitution')).toBeNull();
+    await fireEvent.press(ui.getByLabelText('Team Tigers (away)'));
+    expect(ui.getByLabelText('Type Pitching change').props.accessibilityState).toEqual(
+      expect.objectContaining({ selected: false })
+    );
+  });
 });

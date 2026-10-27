@@ -1,6 +1,6 @@
 # Testing
 
-Last verified: 2026-10-26 against f78b2ae
+Last verified: 2026-10-26 against aa4f4c4
 
 This page covers how to run the app locally, how to run every test suite, how to write new tests, and what still has to be checked by hand.
 
@@ -74,7 +74,7 @@ Database tests are the main protection for permissions, because the database is 
 ### App (Jest)
 
 - **Pure logic** in `src/lib/*.ts` has unit tests in `src/lib/__tests__/`. Examples: game-state derivation, runner advances, substitutions, the permission predicates (`permissions.test.tsx` checks every persona against every predicate), invite status, auth-link parsing and the reset-link rules.
-- **Screens** have render tests in `src/components/__tests__/`. They mock `expo-router`, `@/lib/supabase`, the `*-api` modules and `@/lib/league-context`. Persona fixtures for role-gated screens are in `src/test/personas.ts`.
+- **Screens** have render tests in `src/components/__tests__/`. Phase 4's scoring screens are pinned by name: "outcomes locked when a change is required" (`PitchScreen`), "mercy prompt once" (`GameOverview`), "staff override sends the reason" (`SubstitutionsScreen`) and "a resting starter blocks the scorer's Start" (`ScheduledGameScreen`). They mock `expo-router`, `@/lib/supabase`, the `*-api` modules and `@/lib/league-context`. Persona fixtures for role-gated screens are in `src/test/personas.ts`.
 - **Time zones.** `src/lib/__tests__/schedule.test.ts` runs in the test environment `jest.timezone-env.js`, and so does `src/components/__tests__/ScheduleGameScreen.test.tsx`; each is picked by the file's docblock (`@jest-environment ./jest.timezone-env.js` and `@jest-environment-options {"timeZone": "Asia/Tokyo"}`). It sets the worker's `TZ` before the file runs and puts it back afterwards, so the league-zone conversions are proven not to lean on the device's zone; the file's first test checks that the zone really is Tokyo. Setting `process.env.TZ` inside a test file does nothing, because Jest gives each file its own copy of `process.env`. Use the same docblock for any other test that must not depend on the machine's zone.
 - **The handbook drift check** (`src/lib/__tests__/handbook.test.ts`) fails when a migration file, a `public` DB function or a `public` view isn't named in [Data model](data-model.md), or a page listed in the handbook README is missing.
 
@@ -117,6 +117,12 @@ These have only been verified in code and tests, never on a real device or brows
   3. Schedule `2026-03-08` at `02:30`: it must show as 3:00 AM. Schedule `2026-11-01` at `01:30`: it must show as 1:30 AM and be stored at `06:30:00+00`.
   4. Change the league's zone to `Pacific/Honolulu` and to `Asia/Kolkata` (which some engines report as `Asia/Calcutta`): the same games move to that zone's dates and times, whatever the device's zone.
 - [ ] **Status actions** on a device: as `commish@`, postpone, reschedule, cancel, restore and forfeit (picking the winner) a seed game, and reopen a finished one; each asks first (on the web, the browser's confirm dialog). After a reopen, Score at-bat shows again, the first Undo takes back the last pitch (not an invisible "end of game"), and End game works again. As `viewer@` and `manager.tigers@` none of the actions show.
+- [ ] **Pitch limits and rest** on a device (Phase 4, D-50, D-51). The seed ruleset has a limit of 85, the 21/36/51/66 ladder and the mercy rule (10 runs after the 4th). The seed's Tigers starter (jersey 1) threw 70 pitches in yesterday's final, so he is resting for the Tigers' game tomorrow:
+  1. Open tomorrow's Tigers game with him in the lineup's P slot. As the game's scorer who is not league staff (for example `scorer.tigers@` when the Tigers score it), "Start game" must be disabled with "<name> can't pitch until <date>. Change the pitcher, or ask league staff to override." As `commish@` a "Rest override reason" field shows instead; Start stays off until it holds 1 to 200 characters, then the game starts and the overview lists "Rest override: <name> — <reason>" for every login, `viewer@` included.
+  2. In a started game, score pitches until the fielding pitcher reaches 75: the amber banner reads "Pitch count 75 of 85 · 10 left · …". At 85 mid-batter it turns red ("Pitch limit reached (85). Finish this batter, then change pitchers.") and the batter can still be finished. When the batter's at-bat ends, the outcome buttons lock, the banner reads "Change pitchers before the next batter." and "Pitching change" opens the substitution form on that team with the type chosen. Undo, then redo the change: the block returns.
+  3. In that form, a resting pitcher shows "Can pitch on <date>". As the team admin he cannot be selected; as `commish@` he can, but Make substitution stays off until a reason is typed.
+- [ ] **Ending a game early** on a device: in a game whose ruleset has the mercy rule on (see the seed ruleset), score the home team ahead by the mercy difference after the top of the fourth. As the scorer a dialog asks "Mercy rule: <team> leads <x>–<y>. End the game?" exactly once. Decline it and the "End game" banner stays on the overview and the pitch screen; scoring still works. Pressing "End game" ends the game and returns to the Games tab. `viewer@` never sees the dialog or the banner.
+- [ ] **Forfeiting a started game**: as `commish@`, forfeit an in-progress game, picking the winner. The dialog reads "The plays recorded so far are kept, but it can't be scored or reopened." Afterwards the box score still shows the plays, Score at-bat is gone and there is no way to reopen it.
 - [ ] **Games list** on a device: a game in progress shows under "Live now" at the top; with no live game the list opens at today's (or the next) games. Editing a game with no time and leaving date and time blank keeps it under "Unscheduled".
 
 ## Troubleshooting

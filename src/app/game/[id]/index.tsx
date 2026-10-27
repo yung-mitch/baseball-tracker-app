@@ -1,9 +1,11 @@
 import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { useEffect, useRef } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { BattingOrderList } from '@/components/BattingOrderList';
 import { CountBadge } from '@/components/CountBadge';
 import { Diamond } from '@/components/Diamond';
+import { EndGameBanner, END_GAME_BLOCKED, useEndGameFlow } from '@/components/EndGameBanner';
 import { GameScheduleActions } from '@/components/GameScheduleActions';
 import { ScheduledGameLineups } from '@/components/ScheduledGameLineups';
 import { Scoreboard } from '@/components/Scoreboard';
@@ -20,12 +22,11 @@ import {
 } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { confirmDestructive } from '@/lib/confirm';
 import {
-  useEndGame,
   useGameState,
   useGameTeams,
   usePlayerMap,
+  useRestOverrides,
   type GameTeams,
   type PlayerMap,
 } from '@/lib/game-api';
@@ -34,9 +35,8 @@ import { STATUS_LABELS } from '@/lib/games-api';
 import { useLeague } from '@/lib/league-context';
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { LOAD_GAME_ERROR, scoringErrorText } from '@/lib/scoring-errors';
+import { endPromptCopy, shouldPromptEnd } from '@/lib/pitch-rules';
 import { usePermissions } from '@/lib/permissions';
-
-const END_GAME_BLOCKED = 'Finish or undo the current at-bat first.';
 const NO_PLAYERS: PlayerMap = new Map();
 
 export default function GameOverviewScreen() {
@@ -98,7 +98,8 @@ function Overview({
 }) {
   const router = useRouter();
   const theme = useTheme();
-  const endGame = useEndGame(gameId);
+  const { endGame, confirmEnd, promptEnd } = useEndGameFlow(gameId);
+  const overrides = useRestOverrides(gameId);
   // Scoring controls are for league staff and the scoring team's staff; the DB enforces it too.
   // A game of another league (a deep link, or a screen left open across a league switch) is
   // read-only: canScoreGame refuses it, and a note says why.
@@ -110,6 +111,21 @@ function Overview({
   const schedule = (
     <GameScheduleActions gameId={gameId} game={teams} canManage={canManageLeague && !otherLeague} />
   );
+  const live = state.status === 'in_progress';
+
+  // The end-of-game question is asked once, when a write makes the suggestion appear (mercy or
+  // regulation complete). A game opened with it already standing, or one the scorer declined, gets
+  // the banner below instead. Only a scorer is asked, and only while the game is on.
+  const lastState = useRef<GameState | undefined>(undefined);
+  useEffect(() => {
+    const prev = lastState.current;
+    lastState.current = state;
+    if (canScore && live && state.end_reason && shouldPromptEnd(prev, state)) {
+      promptEnd(state, endPromptCopy(state.end_reason, state.score, teams));
+    }
+    // promptEnd and teams change identity every render; the transition is what matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
 
   if (state.status === 'scheduled') {
     return (
@@ -130,26 +146,19 @@ function Overview({
     );
   }
 
-  const live = state.status === 'in_progress';
   const open = (path: string) => router.push(`/game/${gameId}/${path}` as Href);
   const midAtBat = isMidAtBat(state);
   const battingName = state.batting_team_id === teams.homeTeamId ? teams.homeName : teams.awayName;
 
-  const onEndGame = () => {
-    if (!live || midAtBat || endGame.isPending) return;
-    confirmDestructive(
-      {
-        title: 'End this game?',
-        message: 'The game becomes final and no more pitches can be scored.',
-        confirmLabel: 'End game',
-      },
-      () =>
-        endGame.mutate(
-          { expectedVersion: state.version },
-          { onSuccess: () => router.replace('/games' as Href) }
-        )
-    );
-  };
+  const onEndGame = () => confirmEnd(state);
+  const endText =
+    live && canScore && state.end_reason
+      ? endPromptCopy(state.end_reason, state.score, teams)
+      : null;
+  const overrideLines = (overrides.data ?? []).map((o) => ({
+    key: `${o.pitcherId}-${o.createdAt}`,
+    text: `Rest override: ${players.get(o.pitcherId)?.name ?? 'Unknown player'} — ${o.reason}`,
+  }));
 
   return (
     <ScrollView
@@ -183,6 +192,27 @@ function Overview({
         away={teams.awayTeam}
         home={teams.homeTeam}
       />
+
+      {endText ? (
+        <EndGameBanner
+          text={endText}
+          onEnd={onEndGame}
+          disabled={midAtBat}
+          loading={endGame.isPending}
+          blockedHint={midAtBat ? END_GAME_BLOCKED : null}
+          error={endGame.isError ? scoringErrorText(endGame.error) : null}
+        />
+      ) : null}
+
+      {overrideLines.length > 0 ? (
+        <View style={styles.section} testID="rest-overrides">
+          {overrideLines.map((line) => (
+            <ThemedText key={line.key} type="small" themeColor="textSecondary">
+              {line.text}
+            </ThemedText>
+          ))}
+        </View>
+      ) : null}
 
       {live && state.inning !== null && state.half !== null ? (
         <>
@@ -229,7 +259,7 @@ function Overview({
 
       {schedule}
 
-      {live && canScore ? (
+      {live && canScore && !endText ? (
         <View style={styles.endGame}>
           <SecondaryButton
             label="End game"

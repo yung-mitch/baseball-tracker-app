@@ -2,7 +2,13 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 
 import GameOverviewScreen from '@/app/game/[id]';
 import { confirmAction, confirmDestructive } from '@/lib/confirm';
-import { useEndGame, useGameState, useGameTeams, usePlayerMap } from '@/lib/game-api';
+import {
+  useEndGame,
+  useGameState,
+  useGameTeams,
+  usePlayerMap,
+  useRestOverrides,
+} from '@/lib/game-api';
 import type { GameState } from '@/lib/game-state';
 import { OTHER_LEAGUE_TITLE } from '@/components/role-ui';
 import { useLeagueDetails } from '@/lib/league-api';
@@ -28,6 +34,8 @@ jest.mock('@/lib/game-api', () => ({
   useGameTeams: jest.fn(),
   usePlayerMap: jest.fn(),
   useEndGame: jest.fn(),
+  useRestOverrides: jest.fn(),
+  useGamePitcherRest: () => ({ isPending: false, isError: false, data: new Map() }),
   // A scheduled game's lineups (ScheduledGameScreen.test.tsx covers them): none saved here.
   useLineupSlots: () => ({ isPending: false, isError: false, data: {} }),
   useStartScheduledGame: () => ({ mutate: jest.fn(), isPending: false, isError: false, error: null }),
@@ -42,6 +50,7 @@ const mocked = {
   teams: useGameTeams as jest.Mock,
   players: usePlayerMap as jest.Mock,
   endGame: useEndGame as jest.Mock,
+  overrides: useRestOverrides as jest.Mock,
   confirm: confirmDestructive as jest.Mock,
   confirmAction: confirmAction as jest.Mock,
   setStatus: useSetGameStatus as jest.Mock,
@@ -73,6 +82,11 @@ const LIVE: GameState = {
   pa_open: false,
   pitch_number_in_pa: 0,
   version: 3,
+  pitcher: { player_id: 'a-1', pitches: 40 },
+  pitch_limit: null,
+  rest_rules: [],
+  pitcher_change_required: false,
+  end_reason: null,
 };
 
 const mutate = jest.fn();
@@ -115,6 +129,7 @@ function setup(
     ]),
   });
   mocked.endGame.mockReturnValue({ mutate, isPending: false, isError: false, error: null });
+  mocked.overrides.mockReturnValue({ isPending: false, isError: false, data: [] });
   mocked.setStatus.mockReturnValue({ mutate: setStatus, isPending: false, isError: false, error: null });
   (useLeagueDetails as jest.Mock).mockReturnValue({
     isPending: false,
@@ -420,8 +435,9 @@ describe('GameOverviewScreen schedule and status actions', () => {
     ['postponed', ['Edit schedule', 'Cancel game', 'Reschedule']],
     ['cancelled', ['Edit schedule', 'Restore']],
     ['forfeited', ['Edit schedule']],
-    ['final', ['Edit schedule', 'Reopen game']],
-    ['in_progress', ['Edit schedule']],
+    ['final', ['Edit schedule', 'Forfeit', 'Reopen game']],
+    ['in_progress', ['Edit schedule', 'Forfeit']],
+    ['suspended', ['Edit schedule', 'Forfeit']],
   ])('offers league staff the actions for a %s game', async (status, labels) => {
     setup(
       status === 'in_progress' ? {} : { ...NOT_STARTED, status: status as GameState['status'] },
@@ -434,7 +450,7 @@ describe('GameOverviewScreen schedule and status actions', () => {
   });
 
   const NON_STAFF_CASES = (['viewer', 'homeTeamAdmin', 'awayManager'] as const).flatMap((persona) =>
-    (['scheduled', 'postponed', 'cancelled', 'final'] as const).map((status) => [persona, status] as const)
+    (['scheduled', 'postponed', 'cancelled', 'final', 'in_progress', 'suspended'] as const).map((status) => [persona, status] as const)
   );
   it.each(NON_STAFF_CASES)('offers a %s no status actions on a %s game', async (persona, status) => {
     setup({ ...NOT_STARTED, status }, persona);
@@ -555,4 +571,179 @@ it("leaves out the time, not the actions, when this device can't use the league'
   expect(ui.queryByText(/7:00 PM/)).toBeNull();
   expect(ui.getByText('Memorial Field')).toBeTruthy();
   expect(ui.getByLabelText('Reopen game')).toBeTruthy();
+});
+
+describe('GameOverviewScreen end of game', () => {
+  const MERCY: Partial<GameState> = { end_reason: 'mercy', score: { home: 12, away: 2 }, version: 4 };
+  const QUESTION = 'Mercy rule: Bears leads 12–2. End the game?';
+
+  /** A write lands: the cached state changes and the screen re-renders with it. */
+  async function writeLands(ui: Awaited<ReturnType<typeof render>>, state: Partial<GameState>) {
+    mocked.state.mockReturnValue({ isPending: false, isError: false, data: { ...LIVE, ...state } });
+    await ui.rerender(<GameOverviewScreen />);
+  }
+
+  it('mercy prompt once: asks the scorer when a write sets end_reason, and not again', async () => {
+    setup({});
+    const ui = await render(<GameOverviewScreen />);
+    expect(mocked.confirmAction).not.toHaveBeenCalled();
+    expect(ui.queryByTestId('end-game-banner')).toBeNull();
+
+    await writeLands(ui, MERCY);
+    expect(mocked.confirmAction).toHaveBeenCalledTimes(1);
+    expect(mocked.confirmAction.mock.calls[0][0]).toMatchObject({ message: QUESTION });
+
+    // Re-rendering with the same state, or a later write while the suggestion stands, does not ask again.
+    await writeLands(ui, MERCY);
+    await writeLands(ui, { ...MERCY, version: 5, balls: 1 });
+    expect(mocked.confirmAction).toHaveBeenCalledTimes(1);
+  });
+
+  it('confirming the prompt ends the game with the version it was asked about', async () => {
+    setup({});
+    const ui = await render(<GameOverviewScreen />);
+    await writeLands(ui, MERCY);
+
+    (mocked.confirmAction.mock.calls[0][1] as () => void)();
+    expect(mutate).toHaveBeenCalledWith(
+      { expectedVersion: 4 },
+      expect.objectContaining({ onSuccess: expect.any(Function) })
+    );
+  });
+
+  it('declining leaves the End game banner with the same words', async () => {
+    setup({});
+    const ui = await render(<GameOverviewScreen />);
+    await writeLands(ui, MERCY);
+
+    expect(ui.getByTestId('end-game-banner')).toBeTruthy();
+    expect(ui.getByText(QUESTION)).toBeTruthy();
+    // Declining ended nothing.
+    expect(mutate).not.toHaveBeenCalled();
+
+    await fireEvent.press(ui.getByLabelText('End game'));
+    expect(mocked.confirm).toHaveBeenCalledTimes(1);
+    (mocked.confirm.mock.calls[0][1] as () => void)();
+    expect(mutate).toHaveBeenCalledWith({ expectedVersion: 4 }, expect.any(Object));
+  });
+
+  it('a game opened with the suggestion already standing shows the banner and does not ask', async () => {
+    setup(MERCY);
+    const ui = await render(<GameOverviewScreen />);
+
+    expect(mocked.confirmAction).not.toHaveBeenCalled();
+    expect(ui.getByText(QUESTION)).toBeTruthy();
+  });
+
+  it('says who wins at regulation', async () => {
+    setup({ end_reason: 'regulation', score: { home: 3, away: 5 } });
+    const ui = await render(<GameOverviewScreen />);
+    expect(ui.getByText('Regulation complete: Tigers wins 5–3. End the game?')).toBeTruthy();
+  });
+
+  it.each(['viewer', 'awayTeamAdmin', 'awayManager'] as const)(
+    'gives a %s no prompt and no banner',
+    async (persona) => {
+      setup({}, persona);
+      const ui = await render(<GameOverviewScreen />);
+      await writeLands(ui, MERCY);
+
+      expect(mocked.confirmAction).not.toHaveBeenCalled();
+      expect(ui.queryByTestId('end-game-banner')).toBeNull();
+      expect(ui.queryByText(QUESTION)).toBeNull();
+    }
+  );
+
+  it.each(['commissioner', 'leagueAdmin', 'homeTeamAdmin'] as const)(
+    'asks a %s who may score, once',
+    async (persona) => {
+      setup({}, persona);
+      const ui = await render(<GameOverviewScreen />);
+      await writeLands(ui, MERCY);
+
+      expect(mocked.confirmAction).toHaveBeenCalledTimes(1);
+      expect(ui.getByTestId('end-game-banner')).toBeTruthy();
+    }
+  );
+
+  it('does not ask, and disables the banner button, while an at-bat is open', async () => {
+    setup({});
+    const ui = await render(<GameOverviewScreen />);
+    await writeLands(ui, { ...MERCY, pa_open: true, pitch_number_in_pa: 2 });
+
+    expect(mocked.confirmAction).not.toHaveBeenCalled();
+    expect(ui.getByText('Finish or undo the current at-bat first.')).toBeTruthy();
+    expect(ui.getByLabelText('End game').props.accessibilityState).toEqual(
+      expect.objectContaining({ disabled: true })
+    );
+  });
+
+  it('shows no banner for a game that is already over', async () => {
+    setup({ ...MERCY, status: 'final' });
+    const ui = await render(<GameOverviewScreen />);
+    expect(ui.queryByTestId('end-game-banner')).toBeNull();
+  });
+});
+
+describe('GameOverviewScreen rest overrides', () => {
+  const OVERRIDES = [
+    { pitcherId: 'h-4', reason: 'Short bench, league final', createdAt: '2026-03-08T23:00:00Z' },
+    { pitcherId: 'unknown', reason: 'Tournament rules', createdAt: '2026-03-08T23:30:00Z' },
+  ];
+
+  it.each(['viewer', 'awayTeamAdmin', 'homeTeamAdmin', 'commissioner'] as const)(
+    'lists them for a %s',
+    async (persona) => {
+      setup({}, persona);
+      mocked.overrides.mockReturnValue({ isPending: false, isError: false, data: OVERRIDES });
+      const ui = await render(<GameOverviewScreen />);
+
+      expect(ui.getByText('Rest override: Hal Hitter — Short bench, league final')).toBeTruthy();
+      expect(ui.getByText('Rest override: Unknown player — Tournament rules')).toBeTruthy();
+    }
+  );
+
+  it('shows nothing when there are none, or when they cannot be loaded', async () => {
+    setup({});
+    const ui = await render(<GameOverviewScreen />);
+    expect(ui.queryByTestId('rest-overrides')).toBeNull();
+
+    mocked.overrides.mockReturnValue({ isPending: false, isError: true, data: undefined });
+    await ui.rerender(<GameOverviewScreen />);
+    expect(ui.queryByTestId('rest-overrides')).toBeNull();
+  });
+});
+
+describe('GameOverviewScreen forfeiting a started game', () => {
+  it.each(['in_progress', 'suspended', 'final'] as const)(
+    'asks league staff to pick the winner and confirm for a %s game',
+    async (status) => {
+      setup({ status });
+      const ui = await render(<GameOverviewScreen />);
+
+      await fireEvent.press(ui.getByLabelText('Forfeit'));
+      await fireEvent.press(ui.getByLabelText('Bears win'));
+      expect(mocked.confirm.mock.calls[0][0]).toMatchObject({
+        title: 'Forfeit this game?',
+        message: "The plays recorded so far are kept, but it can't be scored or reopened.",
+        confirmLabel: 'Forfeit',
+      });
+      await act(async () => (mocked.confirm.mock.calls[0][1] as () => void)());
+      expect(setStatus).toHaveBeenCalledWith({
+        gameId: 'g1',
+        status: 'forfeited',
+        forfeitWinnerTeamId: 'home',
+        from: status,
+      });
+    }
+  );
+
+  it.each(['viewer', 'homeTeamAdmin', 'awayManager'] as const)(
+    'offers a %s no Forfeit on a live game',
+    async (persona) => {
+      setup({}, persona);
+      const ui = await render(<GameOverviewScreen />);
+      expect(ui.queryByLabelText('Forfeit')).toBeNull();
+    }
+  );
 });
