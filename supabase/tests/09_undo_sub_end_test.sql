@@ -249,7 +249,7 @@ select is(public.get_game_state('60000000-0000-0000-0000-000000000003')->'batter
 select is(
   public.record_ball_in_play('60000000-0000-0000-0000-000000000003', 'groundout', 'ground', 0.5, 0.5, 0.2, 0.2,
     '[{"runner_id":"a0000000-0000-0000-0000-000000000004","from_base":0,"is_out":true,"advance_reason":"forced"}]'::jsonb
-  ) - 'linescore' - 'on_deck' - 'in_hole' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required',
+  ) - 'linescore' - 'on_deck' - 'in_hole' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required' - 'end_reason',
   jsonb_build_object(
     'status', 'in_progress', 'inning', 1, 'half', 'top', 'outs', 1,
     'balls', 0, 'strikes', 0, 'fouls', 0,
@@ -427,7 +427,7 @@ select is(public.record_pitch('60000000-0000-0000-0000-000000000007', 'ball')->>
 select is(
   public.record_ball_in_play('60000000-0000-0000-0000-000000000007', 'flyout', 'fly', 0.5, 0.5, 0.2, 0.2,
     '[{"runner_id":"a0000000-0000-0000-0000-000000000002","from_base":0,"is_out":true,"advance_reason":"forced"}]'::jsonb
-  ) - 'linescore' - 'on_deck' - 'in_hole' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required',
+  ) - 'linescore' - 'on_deck' - 'in_hole' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required' - 'end_reason',
   jsonb_build_object(
     'status', 'in_progress', 'inning', 1, 'half', 'top', 'outs', 1,
     'balls', 0, 'strikes', 0, 'fouls', 0,
@@ -487,7 +487,7 @@ select is((select pa.batter_id from public.plate_appearances pa
 select is(
   public.substitute('60000000-0000-0000-0000-000000000008', '33333333-3333-3333-3333-333333333333',
     'a0000000-0000-0000-0000-0000000000c1', 'a0000000-0000-0000-0000-0000000000c2', 'pinch_hit', null
-  ) - 'linescore' - 'on_deck' - 'in_hole' - 'runners' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required',
+  ) - 'linescore' - 'on_deck' - 'in_hole' - 'runners' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required' - 'end_reason',
   jsonb_build_object(
     'status', 'in_progress', 'inning', 1, 'half', 'top', 'outs', 0,
     'balls', 1, 'strikes', 0, 'fouls', 0,

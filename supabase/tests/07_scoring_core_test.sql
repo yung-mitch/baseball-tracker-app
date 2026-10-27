@@ -159,7 +159,7 @@ select is(public.get_game_state('60000000-0000-0000-0000-000000000001') - 'lines
     'pa_open', false, 'pitch_number_in_pa', 0,
     'version', 1,
     'pitcher', jsonb_build_object('player_id', 'b0000000-0000-0000-0000-000000000001', 'pitches', 0),
-    'pitch_limit', null, 'rest_rules', '[]'::jsonb, 'pitcher_change_required', false),
+    'pitch_limit', null, 'rest_rules', '[]'::jsonb, 'pitcher_change_required', false, 'end_reason', null),
   'get_game_state returns the exact GameState shape for a fresh game');
 
 select is(public.get_game_state('60000000-0000-0000-0000-000000000001')->'linescore',
@@ -224,7 +224,7 @@ select public.record_pitch('60000000-0000-0000-0000-000000000003', 'foul');
 
 select is(public.get_game_state('60000000-0000-0000-0000-000000000003') - 'linescore' - 'score' - 'runners'
             - 'batter' - 'on_deck' - 'in_hole' - 'batting_team_id' - 'fielding_team_id'
-            - 'status' - 'inning' - 'half' - 'balls' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required',
+            - 'status' - 'inning' - 'half' - 'balls' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required' - 'end_reason',
   '{"outs":0,"strikes":2,"fouls":1,"pa_open":true,"pitch_number_in_pa":3}'::jsonb,
   'a foul with two strikes stays at two strikes, leaves the PA open, and counts the pitch');
 
@@ -265,7 +265,7 @@ select is((select pa.result from public.plate_appearances pa
             where pa.game_id = '60000000-0000-0000-0000-000000000003' and pa.pa_number_in_game = 3),
           'strikeout_swinging', 'a foul tip on two strikes is a swinging strikeout');
 
-select is(public.get_game_state('60000000-0000-0000-0000-000000000003') - 'linescore' - 'score' - 'runners' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required',
+select is(public.get_game_state('60000000-0000-0000-0000-000000000003') - 'linescore' - 'score' - 'runners' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required' - 'end_reason',
   jsonb_build_object(
     'status', 'in_progress', 'inning', 1, 'half', 'bottom', 'outs', 0,
     'balls', 0, 'strikes', 0, 'fouls', 0,
@@ -293,7 +293,7 @@ begin
   end loop;
 end $$;
 
-select is(public.get_game_state('60000000-0000-0000-0000-000000000003') - 'linescore' - 'score' - 'runners' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required',
+select is(public.get_game_state('60000000-0000-0000-0000-000000000003') - 'linescore' - 'score' - 'runners' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required' - 'end_reason',
   jsonb_build_object(
     'status', 'in_progress', 'inning', 2, 'half', 'top', 'outs', 0,
     'balls', 0, 'strikes', 0, 'fouls', 0,

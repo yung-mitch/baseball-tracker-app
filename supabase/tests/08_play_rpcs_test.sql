@@ -249,7 +249,7 @@ begin
 end $$;
 
 select is(public.get_game_state('60000000-0000-0000-0000-000000000003') - 'linescore' - 'batter' - 'on_deck' - 'in_hole'
-            - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required',
+            - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required' - 'end_reason',
   jsonb_build_object(
     'status', 'in_progress', 'inning', 1, 'half', 'top', 'outs', 2,
     'balls', 0, 'strikes', 0, 'fouls', 0,

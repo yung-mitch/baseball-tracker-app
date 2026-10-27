@@ -1,6 +1,6 @@
 # Overview and glossary
 
-Last verified: 2026-10-26 against f78b2ae
+Last verified: 2026-10-26 against 1de4b9a
 
 This page explains what MLLB is, who it is for, what is built today, and what the words used in the app and the code mean. It is the place to start if you are new to the project.
 
@@ -53,7 +53,7 @@ The work is delivered in phases. The scoring core came first, then Phases 1 and 
 
 **Not built yet** (from the platform spec and the build handoff)
 - **Phase 3, league operations** (in progress on `feat/league-ops`): the League settings, Seasons and Rules screens, team details and coaching staff, and league-level players with per-season rosters (the player directory, player pages, "Add existing player" and the roster edit sheet), transfers between teams, and the league schedule (scheduling and editing games, postponing, cancelling, forfeiting, restoring and reopening them) are built. Still to come: lineups for a scheduled game and starting it from the schedule.
-- **Phase 4, scoring depth:** baserunning events between pitches (stolen bases, wild pitches and so on), sac-fly detection, pitch-count and rest-day enforcement, and automatic game end for regulation innings and the mercy rule.
+- **Phase 4, scoring depth:** baserunning events between pitches (stolen bases, wild pitches and so on), sac-fly detection, pitch-count and rest-day enforcement, the end-of-game suggestion for regulation innings and the mercy rule (the scorer still ends the game), and forfeiting a game that has started.
 - **Phase 5, stats and viewers:** season and career stats, standings, leaderboards, a pitcher eligibility board, a live game view, and a Home tab. The Stats tab is a placeholder today.
 - **Phase 6, quality:** automated CI, a README rewrite, and web layout fixes.
 
@@ -115,7 +115,7 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Force (forced runner).** A runner who must move up because the batter (or the runner behind) needs their base. The app uses forces to suggest runner movement. (Whether a run counts on a third out is decided by the type of play instead: if a groundout, flyout or fielder's choice makes the third out, no run counts.)
 
-**Forfeit (forfeited game).** A game one team wins without it being played, for example because the other team could not field enough players (status `forfeited`). League staff forfeit a scheduled game from its page and must pick the winner, the home or away team (`forfeit_winner_team_id`). A forfeit is final: a forfeited game cannot be moved to any other status, though staff can still correct its date, time and venue.
+**Forfeit (forfeited game).** A game one team wins without it being played, for example because the other team could not field enough players (status `forfeited`). League staff forfeit a game and must pick the winner, the home or away team (`forfeit_winner_team_id`). A scheduled game is forfeited from its page; since Phase 4 the database also lets staff forfeit a game that is in progress, suspended or final, keeping the plays already scored (D-53). A forfeit is final: a forfeited game cannot be moved to any other status, though staff can still correct its date, time and venue.
 
 **Free base.** The app's name for an intentional walk or a hit-by-pitch (HBP), sent with `record_free_base`. An ordinary walk happens on ball four through `record_pitch`.
 
@@ -143,7 +143,7 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Membership.** A person's role in a league (`league_memberships`: commissioner, league admin or viewer) or on a team (`team_memberships`: manager, team admin or viewer). The app loads all of a user's memberships with the `my_memberships` function.
 
-**Mercy rule.** A rule that ends a game early when one team leads by a set number of runs after a set inning. A ruleset can store it (`mercy_rule_enabled`, `mercy_run_differential`, `mercy_after_inning`; set in Settings > Rules, where the run difference is 1 to 99 and the inning must be within regulation), but the app does not apply it yet (Phase 4).
+**Mercy rule.** A rule that ends a game early when one team leads by a set number of runs after a set inning. A ruleset can store it (`mercy_rule_enabled`, `mercy_run_differential`, `mercy_after_inning`; set in Settings > Rules, where the run difference is 1 to 99 and the inning must be within regulation). Since Phase 4 the database works out when it applies and suggests the end (`end_reason` `mercy` in the game state): with the home team ahead by the run difference once the top half of the set inning (or a later one) is over, or the away team ahead once the bottom half is over. Nothing ends a game automatically; the scorer ends it, or plays on (D-52).
 
 **On deck, in the hole.** The batter after the current one, and the one after that. Shown on the game overview.
 
@@ -153,7 +153,7 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Pickoff.** A baserunning event: the pitcher or catcher throws out a runner who is off his base, not while he is stealing. Exactly one runner, out.
 
-**Pitch count and rest rules.** Limits on how many pitches a pitcher may throw in one outing (`max_pitches_per_outing`) and how many days of rest a number of pitches requires (`pitch_count_rest_rules`, a ladder such as "66 or more pitches needs 4 days"). Stored on the ruleset (see **Rest-day tiers**) and summarised by the `v_pitcher_workload` view. Enforced since Phase 4 from each game's snapshot: the limit counts the pitcher's whole game and he finishes the batter he is facing (D-50); rest is full calendar days off on the league-local date, so pitching today rules out another game today (D-51). See **Rest override**.
+**Pitch count and rest rules.** Limits on how many pitches a pitcher may throw in one outing (`max_pitches_per_outing`) and how many days of rest a number of pitches requires (`pitch_count_rest_rules`, a ladder such as "66 or more pitches needs 4 days"). Stored on the ruleset (see **Rest-day tiers**) and summarised by the `v_pitcher_workload` view. Enforced since Phase 4 from each game's snapshot: the limit counts the pitcher's whole game and he finishes the batter he is facing (D-50); rest is full calendar days off on the league-local date, so in a league with pitch rules a pitcher who threw a pitch today can't pitch another game today. A league with no ladder and no limit, or a pitcher relieved before his first pitch, has no same-day rule (D-51). See **Rest override**.
 
 **Pitching appearance (`pitching_appearances`).** One pitcher's stint on the mound in one game, from the event they entered to the event they left. A team has exactly one open appearance at a time: its current pitcher.
 
@@ -169,7 +169,9 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Redeem.** Using an invite code to join a league or team.
 
-**Regulation innings.** How many innings a full game lasts in this league (`regulation_innings` on the ruleset, 1 to 15, default 6). Stored but not used to end games yet (Phase 4).
+**Regulation game.** A game that has gone its full length (see **Regulation innings**), so it may end. Since Phase 4 the database suggests the end (`end_reason` `regulation` in the game state) when the home team leads in the bottom of the last regulation inning or a later one (it needn't bat once it leads after the top half, and a walk-off ends it at once), or when such a bottom half ends with the score not tied. A tie goes to extra innings. The scorer still ends the game (D-52).
+
+**Regulation innings.** How many innings a full game lasts in this league (`regulation_innings` on the ruleset, 1 to 15, default 6). Used for the end-of-game suggestion (see **Regulation game**).
 
 **Reopen.** League staff putting a final game back in progress, for a game ended by mistake. Asked for confirmation; nobody else can do it. The game's end is taken back in the log (the `game_end` event is marked undone, as Undo would), so scoring carries on and the next Undo takes back the last real play.
 

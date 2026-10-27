@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-26 against f78b2ae
+Last verified: 2026-10-26 against 1de4b9a
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -225,7 +225,7 @@ Phase 3's seasons work must design for this.
 - League staff can still reopen a final game (`final` to `in_progress`), so a mistaken "End game" never strands a game; correction tooling comes in Phase 4. A final game can't be moved back to `scheduled`, and a forfeit can't be turned back into a game by anyone but the service role.
 - Reopening is still a plain status update, but since `20261025000800_reopen_and_lineup_team_guard.sql` the same transaction marks the game's latest live `game_end` undone (`games_reopen_undo_game_end`, the marker Undo uses), so the next Undo takes back the last real play and ending the game again writes a fresh `game_end`. Before that, the stale `game_end` sat in the undo stack and one Undo press appeared to do nothing.
 - Adding a status means changing the trigger, the CHECK and the app's mirror together.
-- A forfeit is possible only from `scheduled`. A game that is in progress (a team walks off or runs out of players) or final (a protest is upheld, an ineligible player is found) can't be forfeited, by staff or anyone else. Forfeiting an in-progress or final game is left to the Phase 4 correction tooling, which also has to decide what happens to its events and statistics.
+- A forfeit was possible only from `scheduled`. **Revised by D-53** (`20261026000500`): league staff may now forfeit an in-progress, suspended or final game too, keeping its events; how standings and stats treat them is Phase 5's call.
 
 ## App, continued (Phase 3)
 
@@ -587,20 +587,51 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 *2026-10-26 · Active*
 **Decision:**
 - A game's date is its league-local date: `(coalesce(scheduled_at, created_at) at time zone leagues.timezone)::date` (`private.game_local_date`, inlined in `v_pitcher_workload`).
-- Rest days are full calendar days off, as Little League counts them: `eligible_to_pitch_on = game_date + rest_days_required + 1`. Four days after pitching on the 10th, he may pitch on the 15th. With 0 rest days he still may not pitch another game the same day.
+- Rest days are full calendar days off, as Little League counts them: `eligible_to_pitch_on = game_date + rest_days_required + 1`. Four days after pitching on the 10th, he may pitch on the 15th.
+- **The same-day rule (revised in `20261026000500`).** The "+ 1" applies only when that game's `ruleset_snapshot` has pitch rules (a non-empty ladder or a `max_pitches_per_outing`; `private.snapshot_has_pitch_rules`) and the pitcher threw at least one pitch in it. Then, even at 0 rest days, he may not pitch another game the same day. With no pitch rules, or no pitch thrown (a starter relieved before his first pitch), he may pitch again that day: `eligible_to_pitch_on = game_date + rest_days_required`. The earlier game's snapshot decides, because it is the game whose pitches are being rested.
 - A pitcher is resting for a game when the latest `eligible_to_pitch_on` of his other live games on or before that game's date is after it (`private.pitcher_rest_until`; soft-deleted games don't count). It is enforced by `pitching_appearances_rules_guard`, before insert, for every writer, so a start, a pitching change and a direct SQL write are all checked.
 - League staff (commissioner, league admin, super admin) may override it for one game with a reason: `start_game` or `substitute` with `p_rest_override_reason` writes a `pitcher_rest_overrides` row (reason trimmed, 1 to 200 characters, with who and when). The row is the override: it shows in the record, and it covers the same pitcher re-entering that game after an undo. Rows are never updated or deleted.
 
 **Why:**
 - A 7 pm game in Los Angeles is 02:00 UTC the next day. Dating by UTC moved it a day and could clear a pitcher a day early.
 - "Full calendar days" is how the Little League rest table reads, and it gives the same-day rule for free.
+- A league that turned off pitch rules has said it doesn't count pitching, so blocking a pickup double-header there (and needing a staff override for it) was a rule users would feel with no rule behind it. A pitcher who never threw a pitch did no work to rest from.
 - A trigger on `pitching_appearances` is the one place every way of entering a game goes through.
 - A row with a reason, not a flag on the call, makes the override part of the game's record. Keeping it per game means an undo and redo, or a second entry, needs no second approval.
 
 **Trade-off:**
-- The same-day rule applies even in a league with no rest ladder: one game a day per pitcher, for everyone. Test fixtures that started several games on one day with the same pitcher now give each game its own date.
+- With pitch rules, the same-day rule holds even for a pitcher who threw one pitch. Without them a pitcher may pitch any number of games in a day, and nothing warns about it.
+- The earlier game's snapshot decides. A league that adds pitch rules mid-day doesn't block a pitcher who pitched earlier that day under no rules.
 - A pitcher who pitched a later-dated game (a game scored out of order) does not block an earlier one; only games on or before this one's date count.
 - An override is for one game and one pitcher, and the scorer team's own staff can't give one; a tournament weekend needs league staff on hand.
+
+### D-52 · The server suggests the end; only the scorer ends the game
+*2026-10-26 · Active*
+**Decision:** `get_game_state` returns `end_reason` (`private.game_end_reason`): `mercy`, `regulation` or null, from the game's `ruleset_snapshot`, and null unless the game is in progress. Nothing ends a game automatically: `end_game` is unchanged. R is `regulation_innings` (6 when missing). Mercy is on only when `mercy_rule_enabled` is true, with D = `mercy_run_differential` and A = `mercy_after_inning`. With h and a the home and away runs, in inning N:
+- **In the bottom of N** (the top is over): **mercy** when N ≥ A and h − a ≥ D; **regulation** when N ≥ R and h > a. This covers the home team leading after the top half, and a walk-off.
+- **In the top of N** (the bottom of N − 1 is over), judged on the score that inning ended on (the away runs of the current half taken off): **mercy** when N − 1 ≥ A and the lead is at least D, either way; **regulation** when N − 1 ≥ R and the score is not tied.
+- Mercy is checked first. A tie after regulation is null (extra innings).
+
+**Why:**
+- Real games end early for reasons the database can't see (time limits, darkness, an umpire's call), and they sometimes go on past a mercy end (a league playing the inning out). The scorer is at the field, so the scorer decides; the server only says when the rules say it's over, so every device agrees.
+- Judging a top half by the score its inning ended on means an away lead taken in the top of an extra inning isn't an end (the home team still bats), and a suggestion the scorer declined still stands while the next half is scored. Read literally, "the bottom of an inning ≥ R is over and h ≠ a" would call a tie game over the moment the away team scores in the 7th.
+- Computing it on the server keeps one definition for every client, tested in pgTAP ("end_reason table").
+
+**Trade-off:**
+- A scorer can keep scoring past a mercy or regulation end, and the extra plays count. The app asks once and then shows an "End game" banner (Task 8).
+- `end_reason` doesn't look at the time limit or a suspended game's resume rules; those stay with the scorer and league staff.
+
+### D-53 · A started or final game can be forfeited by league staff; its plays are kept
+*2026-10-26 · Active*
+**Decision:** `games_update_guard` lets league staff (commissioner, league admin, super admin) move a game from `in_progress`, `suspended` or `final` to `forfeited`, naming the winner in the same update (`games_forfeit_winner_iff_forfeited`, `23514`). The game's events are kept, and no `game_end` is written or undone: a final game keeps its `game_end`, and an in-progress one gets none. `forfeited` still has no way out (D-27). Scorers who are not league staff can't forfeit (`42501`).
+
+**Why:**
+- A team walks off or runs out of players in the middle of a game, a protest is upheld, or an ineligible player is found after the game. These are league decisions, made after the fact, and D-27 had left them nowhere to go.
+- Keeping the plays keeps the record of what happened on the field. Deleting or undoing them would lose it, and a forfeit can't be undone to get them back.
+
+**Trade-off:**
+- This revises D-27's trade-off: the plays of a forfeited game are still in the stats views. How standings and stats treat them (count them, drop them, or count the forfeit as a fixed score) is Phase 5's call.
+- A forfeit is still final for everyone but the service role, so a mistaken forfeit of a started game can't be taken back in the app.
 
 ## Sources
 

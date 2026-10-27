@@ -260,7 +260,7 @@ select is(public.record_pitch('70000000-0000-0000-0000-000000000004', 'ball')->'
           '2', 'g4 setup: #1 struck out, #2 took a ball');
 
 select is(public.undo_last('70000000-0000-0000-0000-000000000004') - 'linescore' - 'on_deck' - 'in_hole' - 'runners'
-            - 'score' - 'batting_team_id' - 'fielding_team_id' - 'status' - 'inning' - 'half' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required',
+            - 'score' - 'batting_team_id' - 'fielding_team_id' - 'status' - 'inning' - 'half' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required' - 'end_reason',
           jsonb_build_object('outs', 1, 'balls', 0, 'strikes', 0, 'fouls', 0,
                              'batter', jsonb_build_object('player_id', 'a0000000-0000-0000-0000-000000000002', 'batting_order', 2),
                              'pa_open', false, 'pitch_number_in_pa', 0),
@@ -270,7 +270,7 @@ select is((select string_agg(event_type, ',' order by seq) from public.game_even
           'pa_start,pitch', 'the ball and its pa_start were undone as one unit');
 
 select is(public.undo_last('70000000-0000-0000-0000-000000000004') - 'linescore' - 'on_deck' - 'in_hole' - 'runners'
-            - 'score' - 'batting_team_id' - 'fielding_team_id' - 'status' - 'inning' - 'half' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required',
+            - 'score' - 'batting_team_id' - 'fielding_team_id' - 'status' - 'inning' - 'half' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required' - 'end_reason',
           jsonb_build_object('outs', 0, 'balls', 0, 'strikes', 2, 'fouls', 0,
                              'batter', jsonb_build_object('player_id', 'a0000000-0000-0000-0000-000000000001', 'batting_order', 1),
                              'pa_open', true, 'pitch_number_in_pa', 2),
@@ -283,7 +283,7 @@ select public.start_game('70000000-0000-0000-0000-000000000005');
 select public.record_pitch('70000000-0000-0000-0000-000000000005', 'ball');
 select public.record_pitch('70000000-0000-0000-0000-000000000005', 'called_strike');
 select is(public.undo_last('70000000-0000-0000-0000-000000000005') - 'linescore' - 'on_deck' - 'in_hole' - 'runners'
-            - 'score' - 'batting_team_id' - 'fielding_team_id' - 'status' - 'inning' - 'half' - 'outs' - 'batter' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required',
+            - 'score' - 'batting_team_id' - 'fielding_team_id' - 'status' - 'inning' - 'half' - 'outs' - 'batter' - 'version' - 'pitcher' - 'pitch_limit' - 'rest_rules' - 'pitcher_change_required' - 'end_reason',
           jsonb_build_object('balls', 1, 'strikes', 0, 'fouls', 0, 'pa_open', true, 'pitch_number_in_pa', 1),
           'undoing the second of two pitches leaves one pitch in an open plate appearance');
 select is((select string_agg(event_type, ',' order by seq) from public.game_events

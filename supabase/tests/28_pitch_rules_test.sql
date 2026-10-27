@@ -306,8 +306,8 @@ select is(pg_temp.sum(pg_temp.throw(1, pg_temp.k(30) || pg_temp.k(30) || pg_temp
 select lives_ok($$select public.end_game(pg_temp.g(1))$$, 'WORK: end G1');
 select is(pg_temp.wl(1, 1), '2026-06-10/70/4/2026-06-15',
   'WORK: 70 pitches on the league-local 10th: 4 rest days, eligible on the 15th');
-select is(pg_temp.wl(1, 7), '2026-06-10/0/0/2026-06-11',
-  'WORK: P7, no pitches: no rest days, but not again on the 10th');
+select is(pg_temp.wl(1, 7), '2026-06-10/0/0/2026-06-10',
+  'WORK: P7 threw no pitch: he may pitch again on the 10th (D-51)');
 
 select throws_ok($$select public.start_game(pg_temp.g(2))$$,
   '55000', 'pitcher 28c00000-0000-0000-0000-000000000001 must rest: eligible on 2026-06-15',
@@ -421,8 +421,10 @@ select lives_ok($$select public.start_game(pg_temp.g(6), '   District rule   ')$
   'OVR ladmin: the league admin starts G6 with a padded reason');
 select is(pg_temp.ovr(6), '01:01:District rule:03', 'OVR ladmin: the row stores the trimmed reason, who and the pitcher');
 
--- G2 on the 14th: P1 rests until the 15th, and P7 pitched G6 the same day.
+-- G2 on the 14th: P1 rests until the 15th, and P7 throws a pitch in G6 the same day
+-- (with pitch rules, one pitch rules out a second game that day; D-51).
 set local request.jwt.claims = '{"sub":"28000000-0000-0000-0000-000000000005","role":"authenticated"}';
+select pg_temp.throw(6, pg_temp.k(0) || pg_temp.k(0) || pg_temp.k(0) || array['ball']);
 select throws_ok($$select public.start_game(pg_temp.g(2), 'Needed')$$, '42501', null,
   'OVR mgr: the scorer team''s manager starting with a reason gets 42501');
 set local request.jwt.claims = '{"sub":"28000000-0000-0000-0000-000000000006","role":"authenticated"}';
