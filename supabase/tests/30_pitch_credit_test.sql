@@ -8,7 +8,8 @@
 --          change brings in P5 from the bench, and P5 throws three strikes.
 --          Each pitcher has 3: in get_game_state while the at-bat is open,
 --          in pitcher_game_pitches, v_pitch_pitcher, v_pitching_stats (the
---          strikeout is still charged to the plate appearance's pitcher, P1)
+--          strikeout goes to P5, who was pitching when the at-bat ended,
+--          since 20261027000300, D-61)
 --          and v_pitcher_workload.
 --   LIMIT  The reliever is at his limit after that batter: a change is
 --          required and the next pitch is 55000 "pitch limit reached".
@@ -190,9 +191,10 @@ select is(pg_temp.sum(pg_temp.throw(array['called_strike', 'swinging_strike'])),
 select is(pg_temp.gp(1) || '/' || pg_temp.gp(5), '3/3',
   'MID: pitcher_game_pitches: P1 3, P5 3 (it was 6 and 0)');
 select is(pg_temp.credits(), '01,01,01,05,05,05', 'MID: v_pitch_pitcher credits each pitch to who threw it');
-select is(pg_temp.ps(1), '3/1/1',
-  'MID: v_pitching_stats P1: 3 pitches, and the batter and strikeout stay with the plate appearance''s pitcher');
-select is(pg_temp.ps(5), '3/0/0', 'MID: v_pitching_stats P5: 3 pitches');
+select is(pg_temp.ps(1), '3/0/0',
+  'MID: v_pitching_stats P1: 3 pitches; the strikeout is not his (D-61, 20261027000300)');
+select is(pg_temp.ps(5), '3/1/1',
+  'MID: v_pitching_stats P5: 3 pitches, and the batter and strikeout go to the pitcher at the end of the at-bat (D-61)');
 
 -- ============================================================
 -- LIMIT

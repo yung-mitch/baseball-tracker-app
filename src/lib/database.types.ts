@@ -1008,6 +1008,34 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"v_career_batting": {
+                  Row: {
+                    "ab": number | null,"avg": number | null,"bb": number | null,"cs": number | null,"doubles": number | null,"g": number | null,"h": number | null,"hbp": number | null,"hr": number | null,"k": number | null,"league_id": string,"obp": number | null,"ops": number | null,"pa": number | null,"player_id": string | null,"rbi": number | null,"sb": number | null,"sf": number | null,"singles": number | null,"slg": number | null,"triples": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "games_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"v_career_pitching": {
+                  Row: {
+                    "bb": number | null,"bf": number | null,"bk": number | null,"er": number | null,"era": number | null,"g": number | null,"gs": number | null,"h": number | null,"ip": number | null,"k": number | null,"league_id": string,"outs_recorded": number | null,"pitches": number | null,"player_id": string | null,"r": number | null,"whip": number | null,"wp": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "games_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"v_fielding_stats": {
                   Row: {
                     "a": number | null,"e": number | null,"fielding_pct": number | null,"game_id": string,"player_id": string,"po": number | null,"position": string
@@ -1033,6 +1061,66 @@ isOneToOne: false
       referencedRelation: "v_game_totals"
       referencedColumns: ["game_id"]
     }
+                  ]
+                },"v_game_batting_log": {
+                  Row: {
+                    "ab": number | null,"avg": number | null,"bb": number | null,"cs": number | null,"doubles": number | null,"game_date": string | null,"game_id": string | null,"h": number | null,"hbp": number | null,"hr": number | null,"is_home": boolean | null,"k": number | null,"league_id": string,"obp": number | null,"opponent_team_id": string | null,"ops": number | null,"pa": number | null,"player_id": string | null,"rbi": number | null,"sb": number | null,"season_id": string,"sf": number | null,"singles": number | null,"slg": number | null,"status": string,"team_id": string | null,"triples": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "games_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_id_fkey"
+      columns: ["season_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_in_league"
+      columns: ["season_id","league_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id","league_id"]
+    }
+                  ]
+                },"v_game_pitching_log": {
+                  Row: {
+                    "bb": number | null,"bf": number | null,"bk": number | null,"er": number | null,"era": number | null,"game_date": string | null,"game_id": string | null,"h": number | null,"ip": number | null,"is_home": boolean | null,"k": number | null,"league_id": string,"opponent_team_id": string | null,"outs_recorded": number | null,"pitches": number | null,"player_id": string | null,"r": number | null,"season_id": string,"status": string,"team_id": string | null,"whip": number | null,"wp": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "games_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_id_fkey"
+      columns: ["season_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_in_league"
+      columns: ["season_id","league_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id","league_id"]
+    }
+                  ]
+                },"v_game_player_team": {
+                  Row: {
+                    "game_id": string | null,"player_id": string | null,"team_id": string | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
                   ]
                 },"v_game_totals": {
                   Row: {
@@ -1228,6 +1316,50 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"v_pitcher_eligibility": {
+                  Row: {
+                    "available_today": boolean | null,"eligible_on": string | null,"last_pitched_on": string | null,"last_pitches": number | null,"league_id": string,"player_id": string,"season_id": string,"team_id": string,"today": string | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "roster_entries_player_id_fkey"
+      columns: ["player_id"]
+isOneToOne: false
+      referencedRelation: "players"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "roster_entries_season_id_fkey"
+      columns: ["season_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "roster_entries_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "teams"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "roster_entries_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "roster_entries_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: false
+      referencedRelation: "v_team_season_stats"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "seasons_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"v_pitcher_workload": {
                   Row: {
                     "eligible_to_pitch_on": string | null,"game_date": string | null,"game_id": string,"pitcher_id": string,"pitches_thrown": number | null,"rest_days_required": number | null
@@ -1336,6 +1468,90 @@ isOneToOne: true
 isOneToOne: false
       referencedRelation: "game_events"
       referencedColumns: ["id","game_id"]
+    }
+                  ]
+                },"v_season_batting": {
+                  Row: {
+                    "ab": number | null,"avg": number | null,"bb": number | null,"cs": number | null,"doubles": number | null,"g": number | null,"h": number | null,"hbp": number | null,"hr": number | null,"k": number | null,"league_id": string,"obp": number | null,"ops": number | null,"pa": number | null,"player_id": string | null,"qualified": boolean | null,"rbi": number | null,"sb": number | null,"season_id": string,"sf": number | null,"singles": number | null,"slg": number | null,"team_id": string | null,"triples": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "games_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_id_fkey"
+      columns: ["season_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_in_league"
+      columns: ["season_id","league_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id","league_id"]
+    }
+                  ]
+                },"v_season_fielding": {
+                  Row: {
+                    "a": number | null,"e": number | null,"fielding_pct": number | null,"league_id": string,"player_id": string,"po": number | null,"season_id": string,"team_id": string | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "fielding_credits_player_id_fkey"
+      columns: ["player_id"]
+isOneToOne: false
+      referencedRelation: "players"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_id_fkey"
+      columns: ["season_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_in_league"
+      columns: ["season_id","league_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id","league_id"]
+    }
+                  ]
+                },"v_season_pitching": {
+                  Row: {
+                    "bb": number | null,"bf": number | null,"bk": number | null,"er": number | null,"era": number | null,"g": number | null,"gs": number | null,"h": number | null,"ip": number | null,"k": number | null,"league_id": string,"outs_recorded": number | null,"pitches": number | null,"player_id": string | null,"qualified": boolean | null,"r": number | null,"season_id": string,"team_id": string | null,"whip": number | null,"wp": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "games_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_id_fkey"
+      columns: ["season_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "games_season_in_league"
+      columns: ["season_id","league_id"]
+isOneToOne: false
+      referencedRelation: "seasons"
+      referencedColumns: ["id","league_id"]
     }
                   ]
                 },"v_standings": {

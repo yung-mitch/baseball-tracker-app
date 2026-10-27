@@ -197,6 +197,10 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Standings (`v_standings`).** A season's table of teams: games played, wins, losses and ties (W-L-T), PCT (winning percentage, a tie counting as half a win), GB (games behind the leader), runs scored and allowed, the current streak and the rank. Only final and forfeited games count; a forfeit is a win and a loss with no runs (D-58, D-59).
 
+**Qualified.** A season line long enough to rank on a leaderboard: at least 2 plate appearances, or half an inning pitched, per team game played (D-60).
+
+**Eligibility board (`v_pitcher_eligibility`).** For each rostered player, when he last pitched, how many pitches, the first date he may pitch again under the rest rules, and whether he is available today (D-63).
+
 **Stolen base (SB).** A baserunning event: one or more runners take a base on their own, with no hit or error. Counted for each runner as `sb`; a runner caught is a **caught stealing** instead.
 
 **Soft delete (`deleted_at`).** Eight tables (leagues, rulesets, seasons, teams, team staff, players, roster entries and games) are never emptied: a row is "deleted" by setting `deleted_at`. The app's own list queries skip such rows, but the database's access rules and the stats views do not yet, which is a known gap (see [Data model](data-model.md)). This keeps game history intact.

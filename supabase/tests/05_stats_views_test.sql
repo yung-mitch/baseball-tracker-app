@@ -528,12 +528,16 @@ select is(
   'that row carries the out he actually recorded'
 );
 
+-- Since 20261027000300 (D-61) a batter goes to the pitcher on the mound when
+-- the at-bat ended, so Walk Er's walk (seq 14-15, on No Pa's watch) is his
+-- even though the fixture names Re Entry on it: bf 1, bb 1. His hit and
+-- strikeout columns still read 0, not null.
 select is(
-  (select bf::int from public.v_pitching_stats
+  (select format('%s/%s/%s/%s', bf, bb, h, k) from public.v_pitching_stats
     where game_id = '66666666-6666-6666-6666-666666666668'
       and player_id = 'aaaaaaaa-0000-0000-0000-000000000008'),
-  0,
-  'the plate-appearance columns read 0 for him, not null'
+  '1/1/0/0',
+  'the plate-appearance columns read 0 for him, not null (the walk on his watch is his, D-61)'
 );
 
 -- ------------------------------------------------------------

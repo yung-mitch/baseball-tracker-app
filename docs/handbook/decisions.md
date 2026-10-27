@@ -682,7 +682,7 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 
 **Trade-off:**
 - Each count joins the appearances and events per pitch instead of reading a column. Games are small (a few hundred pitches), and `get_game_state` counts one pitcher.
-- The batter's result still goes to the first pitcher whatever the count when he left. Official scoring rule 9.16(h) charges a walk to him only from a ball-heavy count and anything else to the reliever; `bf`, `h`, `bb` and `k` don't follow that yet (Phase 5 stats).
+- The batter's result still goes to the first pitcher whatever the count when he left. Official scoring rule 9.16(h) charges a walk to him only from a ball-heavy count and anything else to the reliever; `bf`, `h`, `bb` and `k` don't follow that yet (Phase 5 stats). *Revised by D-61 (`20261027000300`): the batter now goes to the pitcher at the end of the at-bat, with 9.16(h) for walks.*
 
 ### D-57 · Fielding credits are a fielder sequence per play; strikeout putouts are not credited
 *2026-10-27 · Active. Supersedes D-55's first bullet.*
@@ -729,6 +729,56 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 **Trade-off:**
 - No head-to-head or other league-specific tie-breakers; teams equal on PCT, wins and run differential are separated by name.
 - GB ignores ties, so a team with several ties can show a GB that disagrees with its PCT order.
+
+### D-60 · Leader qualification: 2 PA and half an inning per team game
+*2026-10-27 · Active.*
+**Decision:** A season batting line is `qualified` when `pa` ≥ 2 × the team's games played, and a season pitching line when `outs_recorded` ≥ 1.5 × the team's games played, which is half an inning per team game. Games played is `v_standings.gp` for that team and season, so only final and forfeited games count (D-58). `v_season_batting` and `v_season_pitching` carry the flag (`20261027000300`); career lines have none.
+
+**Why:**
+- Youth leagues play about 6 innings, with pitch limits and rest days that spread innings over many pitchers. MLB's 3.1 PA and 1 IP per team game would leave few or no qualifiers on a leaderboard.
+- Using the team's own games played keeps the threshold fair to a team that has played fewer games.
+
+**Trade-off:**
+- The thresholds are fixed, not a league setting. A league that wants other thresholds needs a ruleset field.
+- A player who joined a team mid-season is measured against all of that team's games.
+
+### D-61 · `bf`, `h`, `bb` and `k` follow the pitcher at the end of the at-bat, with 9.16(h) for walks
+*2026-10-27 · Active. Revises D-56's attribution note.*
+**Decision:** In `v_pitching_stats` (`20261027000300`) a plate appearance's batter faced and its hit, walk or strikeout go to the pitcher whose appearance for the fielding team was open at the plate appearance's result event, found by event `seq` as `v_play_pitcher` does for plays. One exception applies official scoring rule 9.16(h): when the at-bat spans a pitching change, the count when the reliever came in was 2-0, 2-1, 3-0, 3-1 or 3-2, and the result is a walk or intentional walk, the batter faced and the walk go to the pitcher who left. The count at the change is rebuilt from the last pitch before it (its `balls_before`/`strikes_before` plus its own outcome). Pitches keep following who threw them (D-56). `plate_appearances.pitcher_id` is unchanged and is used only when a plate appearance has no result event or no open appearance.
+
+**Why:**
+- The reliever finishes the at-bat, so in nearly every case the result is his: that is what 9.16(h) says for everything but ball-heavy walks.
+- The walk exception matters most in youth games, where a pitcher at his limit is often relieved in the middle of a walk; charging that walk to the reliever would hide the starter's control trouble.
+- Deriving the pitcher from events, as for pitches, needs no backfill and survives undo.
+
+**Trade-off:**
+- The two-strike half of 9.16(h) is not applied: when the first pitcher leaves with two strikes and the reliever completes the strikeout, the strikeout goes to the reliever, where the rule charges it to the first pitcher. It is rare and costs a lookup on every strikeout.
+- With more than one change in one at-bat, only the last one is considered.
+
+### D-62 · Season lines per team stint; career per league; no pitcher W/L/SV yet
+*2026-10-27 · Active.*
+**Decision:** `v_season_batting`, `v_season_pitching` and `v_season_fielding` (`20261027000300`) have one row per (season, team, player): a player who moves teams mid-season has a line for each team. A player's team in a game comes from `v_game_player_team` (lineup slot, incoming substitution or pitching appearance), the same mapping the team season stats use. Career lines (`v_career_batting`, `v_career_pitching`) are per (league, player), summed over every season and team. There are no pitcher wins, losses or saves.
+
+**Why:**
+- A line per team keeps each team's stats page and its leaders consistent with the team totals, and is how box-score services show a traded player.
+- Players belong to one league, so the league is the natural career scope.
+- Deciding a win, loss or save needs the lead-change history of each game (who was pitching when the winning run scored, the save situation), which the views don't reconstruct yet. That belongs to a later phase.
+
+**Trade-off:**
+- A player's season total across teams has to be summed by the app (or read from the career line, for a one-season career).
+- A player who moves to another league starts a new career.
+
+### D-63 · The eligibility board uses the league-local today and `v_pitcher_workload`
+*2026-10-27 · Active.*
+**Decision:** `v_pitcher_eligibility` (`20261027000300`) shows, for every active roster entry in a non-archived season, the pitcher's latest game with a pitch (`last_pitched_on`, `last_pitches`), `eligible_on` (the latest `eligible_to_pitch_on` over every non-deleted game in the league in `v_pitcher_workload`, null if he never appeared), `today` (the league's current date in its time zone) and `available_today` (`eligible_on` is null or not after `today`).
+
+**Why:**
+- `v_pitcher_workload` is what scoring enforces (D-51, D-56), so the board and the scorer can't disagree: same-day rest after a pitch under pitch rules and the rest ladder behave exactly as they do when a pitcher is brought in.
+- The league-local date is what a coach means by "today", and it is the date the workload's `game_date` uses.
+
+**Trade-off:**
+- A rest override is granted per game (`pitcher_rest_overrides`) and is not shown on the board: a pitcher shown as unavailable can still pitch in a game where league staff override his rest.
+- The board takes every game in the league, including in-progress ones, and is not limited to games on or before today, as scoring is for a given game.
 
 ## Sources
 
