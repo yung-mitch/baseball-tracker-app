@@ -141,3 +141,15 @@ it('ignores a picked season that is not in the active league after a switch', as
   await ui.rerender(<TeamStatsScreen />);
   expect(useStandings).toHaveBeenLastCalledWith('x1');
 });
+
+it('pull-to-refresh refetches the team and season queries', async () => {
+  const hooks = [useStandings, useTeamSeasonStats, useSeasonBatting, useSeasonPitching];
+  const refetches = hooks.map((hook) => {
+    const refetch = jest.fn();
+    (hook as jest.Mock).mockReturnValue({ ...(hook as jest.Mock)(), refetch });
+    return refetch;
+  });
+  const ui = await render(<TeamStatsScreen />);
+  await ui.getByTestId('stats-scroll').props.refreshControl.props.onRefresh();
+  for (const refetch of refetches) expect(refetch).toHaveBeenCalledTimes(1);
+});

@@ -126,3 +126,11 @@ it('shows the error, not "No current season", when the current season fails', as
   expect(ui.getByText("Couldn't load pitcher availability.")).toBeTruthy();
   expect(ui.queryByText('No current season')).toBeNull();
 });
+
+it('pull-to-refresh refetches the board and the teams', async () => {
+  const refetch = jest.fn();
+  (usePitcherEligibility as jest.Mock).mockReturnValue({ ...ok(ROWS), refetch });
+  const ui = await render(<PitchersScreen />);
+  await ui.getByTestId('stats-scroll').props.refreshControl.props.onRefresh();
+  expect(refetch).toHaveBeenCalledTimes(1);
+});

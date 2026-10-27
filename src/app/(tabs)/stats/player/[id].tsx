@@ -1,6 +1,6 @@
 import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
-import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ViewOnlyBadge } from '@/components/role-ui';
 import { StatTable, type StatRow } from '@/components/stat-table';
@@ -10,6 +10,7 @@ import { ThemedView } from '@/components/themed-view';
 import { ChipGroup, EmptyState, ListError, LoadingState, MIN_TOUCH } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { usePullRefresh } from '@/hooks/use-pull-refresh';
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { usePermissions } from '@/lib/permissions';
 import { usePlayer, useTeams } from '@/lib/roster-api';
@@ -39,11 +40,25 @@ const pitCells = (p: PitTotals) => [
 ];
 
 /** The game log for one season: a row per counted game, opening its box score. */
-function GameLog({ playerId, seasonId }: { playerId: string; seasonId: string }) {
+function GameLog({
+  playerId,
+  seasonId,
+  refetchRef,
+}: {
+  playerId: string;
+  seasonId: string;
+  refetchRef: MutableRefObject<(() => unknown) | null>;
+}) {
   const router = useRouter();
   const theme = useTheme();
   const teams = useTeams();
   const log = usePlayerGameLog(playerId, seasonId);
+  useEffect(() => {
+    refetchRef.current = log.refetch;
+    return () => {
+      refetchRef.current = null;
+    };
+  }, [log.refetch, refetchRef]);
   const teamMap = new Map((teams.data ?? []).map((t) => [t.id, t]));
 
   if (log.isError || teams.isError) {
@@ -126,6 +141,14 @@ export default function PlayerStatsScreen() {
   const currentSeason = useCurrentSeason();
   const [pickedSeasonId, setPickedSeasonId] = useState<string | null>(null);
 
+  // The game log below registers its own refetch here while it is shown.
+  const logRefetch = useRef<(() => unknown) | null>(null);
+  const refresh = usePullRefresh(() => [
+    player.refetch,
+    lines.refetch,
+    career.refetch,
+    ...(logRefetch.current ? [logRefetch.current] : []),
+  ]);
   const failed = [player, lines, career, seasons].find((q) => q.isError);
   let body;
   if (player.isPending) {
@@ -249,7 +272,7 @@ export default function PlayerStatsScreen() {
                   }}
                 />
               ) : null}
-              <GameLog playerId={id} seasonId={logSeasonId} />
+              <GameLog playerId={id} seasonId={logSeasonId} refetchRef={logRefetch} />
             </>
           )}
         </View>
@@ -265,7 +288,11 @@ export default function PlayerStatsScreen() {
           headerRight: isViewerOnly ? () => <ViewOnlyBadge /> : () => null,
         }}
       />
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
+      <ScrollView
+        testID="stats-scroll"
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={styles.page}
+        refreshControl={<RefreshControl refreshing={refresh.refreshing} onRefresh={refresh.onRefresh} />}>
         {body}
       </ScrollView>
     </ThemedView>

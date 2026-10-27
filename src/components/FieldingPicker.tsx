@@ -28,7 +28,7 @@ export function FieldingPicker({ title, mode, value, onChange, disabled = false 
       <View style={styles.header}>
         <ThemedText type="smallBold" themeColor="textSecondary" style={styles.flex}>
           {title}
-          {value.length > 0 ? `: ${value.join('-')}` : ' (optional)'}
+          {value.length > 0 ? `: ${value.join('-')}` : mode === 'single' ? '' : ' (optional)'}
         </ThemedText>
         {mode === 'sequence' && value.length > 0 ? (
           <Pressable

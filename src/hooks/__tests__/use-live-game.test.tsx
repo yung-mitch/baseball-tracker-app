@@ -6,6 +6,7 @@ import { useLiveGame } from '@/hooks/use-live-game';
 import { supabase } from '@/lib/supabase';
 
 const mockChannel = { on: jest.fn(), subscribe: jest.fn() };
+jest.mock('@/lib/league-context', () => ({ useLeague: () => ({ activeLeague: { id: 'L1' } }) }));
 jest.mock('@/lib/supabase', () => ({
   supabase: { channel: jest.fn(), removeChannel: jest.fn() },
 }));
@@ -85,10 +86,41 @@ describe('useLiveGame', () => {
       ['game-state', 'g1'],
       ['box-score', 'g1'],
       ['play-by-play', 'g1'],
+      ['game-totals'],
     ]);
 
     await view.unmount();
     expect(supabase.removeChannel).toHaveBeenCalledWith(mockChannel);
+  });
+
+  it('on a game_end event also refreshes the games list, standings and stats', async () => {
+    const { invalidate, wrap } = setup();
+    await render(wrap(true));
+    const onMessage = mockChannel.on.mock.calls[0][2] as (p: unknown) => void;
+
+    onMessage({ new: { event_type: 'pitch' } });
+    let keys = invalidate.mock.calls.map((c) => (c[0] as { queryKey: unknown }).queryKey);
+    expect(keys).not.toContainEqual(['standings', 'L1']);
+    expect(keys).not.toContainEqual(['games']);
+
+    invalidate.mockClear();
+    onMessage({ new: { event_type: 'game_end' } });
+    keys = invalidate.mock.calls.map((c) => (c[0] as { queryKey: unknown }).queryKey);
+    expect(keys).toEqual(
+      expect.arrayContaining([['games'], ['game-totals'], ['standings', 'L1'], ['season-batting', 'L1']])
+    );
+  });
+
+  it('uses a new topic on every effect run, even while the old channel is still leaving', async () => {
+    (supabase.removeChannel as jest.Mock).mockReturnValue(new Promise(() => {}));
+    const { wrap } = setup();
+    const view = await render(wrap(true));
+    await view.rerender(wrap(false));
+    await view.rerender(wrap(true));
+
+    const topics = (supabase.channel as jest.Mock).mock.calls.map((c) => c[0] as string);
+    expect(topics).toHaveLength(2);
+    expect(topics[0]).not.toBe(topics[1]);
   });
 
   it('opens no channel when disabled, and removes it when it becomes disabled', async () => {

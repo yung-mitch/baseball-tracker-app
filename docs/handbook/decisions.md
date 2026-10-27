@@ -792,7 +792,9 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 - Every event costs a refetch of three queries on every watching device, which adds up on a busy game.
 - The scorer's own write is invalidated by the write and again by its event.
 - Suspend, forfeit and postpone write no game event, so a live view shows them only on a refetch (pull-to-refresh or foreground).
-- Each hook instance uses its own channel topic (`game:<id>:<instance>`), because realtime-js returns the existing channel for a repeated topic; the overview and the box score of one game therefore hold two channels.
+- Each effect run uses its own channel topic (`game:<id>:<n>`, a module counter), because realtime-js returns the existing channel for a repeated topic, and one still leaving would swallow a re-subscribe (a Fast Refresh or StrictMode re-run); the overview and the box score of one game therefore hold two channels.
+- Every event also invalidates `game-totals`; an event whose `event_type` is `game_end` (the only payload field read) also refreshes the games list, standings and stats (`invalidateGameDerived`), so Home and Stats agree with the game screen that just saw it end.
+- A scorer's own write also invalidates the play-by-play, so the feed does not depend on the echo (the game may have ended and the channel closed before it arrives, or Realtime may be down).
 - A dropped connection misses events; pull-to-refresh and the foreground refetch are the fallback.
 
 ### D-65 · Home is the first tab
@@ -804,7 +806,7 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 
 **Trade-off:**
 - Scorers take one tap more to reach the Games list.
-- Home does not subscribe to Realtime; it refreshes by pull-to-refresh, when the app refetches, and when a write in the app invalidates the totals (every play) or also the standings and stats queries (end game, status, schedule, season and team changes: `invalidateGameDerived`, `stats-api.ts`), so a live score there can lag behind the game's own view.
+- Home does not subscribe to Realtime; it refreshes by pull-to-refresh (Stats screens have it too), when a watched game ends (`useLiveGame`), when the app refetches, and when a write in the app invalidates the totals (every play) or also the standings and stats queries (end game, status, schedule, season and team changes: `invalidateGameDerived`, `stats-api.ts`), so a live score there can lag behind the game's own view.
 - When the device cannot use the league's time zone, Home drops the day windows and shows the next scheduled games and latest results under the same banner as the Games list.
 
 ### D-66 · Play-by-play fielding text drops a repeated position

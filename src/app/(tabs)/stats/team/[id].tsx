@@ -1,6 +1,6 @@
 import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ViewOnlyBadge } from '@/components/role-ui';
 import { StatTable } from '@/components/stat-table';
@@ -9,6 +9,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { ChipGroup, EmptyState, ListError, LoadingState, SecondaryButton } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { usePullRefresh } from '@/hooks/use-pull-refresh';
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { usePermissions } from '@/lib/permissions';
 import { useTeams } from '@/lib/roster-api';
@@ -39,6 +40,11 @@ export default function TeamStatsScreen() {
   const batting = useSeasonBatting(ready ? seasonId : null);
   const pitching = useSeasonPitching(ready ? seasonId : null);
 
+  // A refetch ignores `enabled`, so a query with no season to read is left out.
+  const refresh = usePullRefresh(() => [
+    teams.refetch,
+    ...(ready && seasonId ? [standings.refetch, totals.refetch, batting.refetch, pitching.refetch] : []),
+  ]);
   const team = (teams.data ?? []).find((t) => t.id === id);
   const failed = [currentSeason, teams, standings, totals, batting, pitching].find((q) => q.isError);
 
@@ -231,7 +237,11 @@ export default function TeamStatsScreen() {
       <Stack.Screen
         options={{ title: team?.name ?? 'Team', headerRight: isViewerOnly ? () => <ViewOnlyBadge /> : () => null }}
       />
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
+      <ScrollView
+        testID="stats-scroll"
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={styles.page}
+        refreshControl={<RefreshControl refreshing={refresh.refreshing} onRefresh={refresh.onRefresh} />}>
         {seasonList.length > 1 ? (
           <ChipGroup
             label="Season"

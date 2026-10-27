@@ -595,7 +595,15 @@ function useStateMutation<TVars>(
     onSuccess: (state) => {
       queryClient.setQueryData(gameStateKey(gameId), state);
       // Background refetches: the cache already holds the new state, so do not wait on them.
-      for (const queryKey of [gameStateKey(gameId), allGamesKey, boxScoreKey(gameId), ...extraKeys]) {
+      // The play-by-play too: the Realtime echo may arrive after the screen stopped listening
+      // (the game just ended) or never (no connection).
+      for (const queryKey of [
+        gameStateKey(gameId),
+        allGamesKey,
+        boxScoreKey(gameId),
+        playByPlayKey(gameId),
+        ...extraKeys,
+      ]) {
         void queryClient.invalidateQueries({ queryKey });
       }
       // Season stats count only final and forfeited games, so play in a live game moves just the totals.

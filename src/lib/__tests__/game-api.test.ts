@@ -5,6 +5,7 @@ import { createElement, type PropsWithChildren } from 'react';
 import {
   type BallInPlayArgs,
   boxScoreKey,
+  playByPlayKey,
   createGameAndStart,
   currentPitcherKey,
   endGame,
@@ -1546,7 +1547,9 @@ describe('scoring mutations', () => {
     );
     expect(queryClient.getQueryData(gameStateKey('g1'))).toEqual(AFTER);
     const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
-    expect(keys).toEqual(expect.arrayContaining([gameStateKey('g1'), boxScoreKey('g1'), ['game-totals']]));
+    expect(keys).toEqual(
+      expect.arrayContaining([gameStateKey('g1'), boxScoreKey('g1'), playByPlayKey('g1'), ['game-totals']])
+    );
     // Play in a live game moves only the score: no standings or stats refetch per pitch.
     expect(keys).not.toContainEqual(['standings']);
     expect(keys).not.toContainEqual(['season-batting']);

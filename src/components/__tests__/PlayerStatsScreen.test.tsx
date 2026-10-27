@@ -148,3 +148,15 @@ it('shows a game-log error with the fallback', async () => {
   const ui = await render(<PlayerStatsScreen />);
   expect(ui.getByText("Couldn't load this player's stats.")).toBeTruthy();
 });
+
+it('pull-to-refresh refetches the player, season lines, career and game log', async () => {
+  const hooks = [usePlayer, usePlayerSeasonLines, useCareer, usePlayerGameLog];
+  const refetches = hooks.map((hook) => {
+    const refetch = jest.fn();
+    (hook as jest.Mock).mockReturnValue({ ...(hook as jest.Mock)(), refetch });
+    return refetch;
+  });
+  const ui = await render(<PlayerStatsScreen />);
+  await ui.getByTestId('stats-scroll').props.refreshControl.props.onRefresh();
+  for (const refetch of refetches) expect(refetch).toHaveBeenCalledTimes(1);
+});

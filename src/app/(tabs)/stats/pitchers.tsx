@@ -1,6 +1,6 @@
 import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ViewOnlyBadge } from '@/components/role-ui';
 import { TeamBadge } from '@/components/TeamBadge';
@@ -9,6 +9,7 @@ import { ThemedView } from '@/components/themed-view';
 import { ChipGroup, EmptyState, ListError, LoadingState, MIN_TOUCH } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { usePullRefresh } from '@/hooks/use-pull-refresh';
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { usePermissions } from '@/lib/permissions';
 import { pitcherBoard } from '@/lib/pitcher-board';
@@ -79,6 +80,7 @@ export default function PitchersScreen() {
   const eligibility = usePitcherEligibility(currentSeason.isSuccess ? seasonId : null, teamId);
   const teamMap = new Map(teamList.map((t) => [t.id, t]));
 
+  const refresh = usePullRefresh(() => [teams.refetch, ...(currentSeason.isSuccess && seasonId ? [eligibility.refetch] : [])]);
   const failed = [currentSeason, teams, eligibility].find((q) => q.isError);
   let body;
   if (currentSeason.isPending || teams.isPending) {
@@ -140,7 +142,11 @@ export default function PitchersScreen() {
   return (
     <ThemedView style={styles.flex}>
       <Stack.Screen options={{ headerRight: isViewerOnly ? () => <ViewOnlyBadge /> : () => null }} />
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
+      <ScrollView
+        testID="stats-scroll"
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={styles.page}
+        refreshControl={<RefreshControl refreshing={refresh.refreshing} onRefresh={refresh.onRefresh} />}>
         {teamList.length > 1 ? (
           <ChipGroup
             label="Team"

@@ -150,3 +150,14 @@ it('marks ERA leaders as approximate', async () => {
   const ui = await render(<StatsScreen />);
   expect(ui.getByText('* Earned runs are approximate.')).toBeTruthy();
 });
+
+it('pull-to-refresh refetches standings, batting, pitching and teams', async () => {
+  const refetches = [useStandings, useSeasonBatting, useSeasonPitching].map((hook) => {
+    const refetch = jest.fn();
+    (hook as jest.Mock).mockReturnValue({ ...(hook as jest.Mock)(), refetch });
+    return refetch;
+  });
+  const ui = await render(<StatsScreen />);
+  await ui.getByTestId('stats-scroll').props.refreshControl.props.onRefresh();
+  for (const refetch of refetches) expect(refetch).toHaveBeenCalledTimes(1);
+});

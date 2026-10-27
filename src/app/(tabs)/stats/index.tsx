@@ -1,6 +1,6 @@
 import { Stack, useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ViewOnlyBadge } from '@/components/role-ui';
 import { TeamBadge } from '@/components/TeamBadge';
@@ -8,6 +8,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { ChipGroup, EmptyState, ListError, LoadingState, MIN_TOUCH, SecondaryButton } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { usePullRefresh } from '@/hooks/use-pull-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { LEADER_CATEGORIES, topLeaders, type LeaderCategory } from '@/lib/leaders';
@@ -226,6 +227,7 @@ export default function StatsScreen() {
   const batting = useSeasonBatting(ready ? seasonId : null);
   const pitching = useSeasonPitching(ready ? seasonId : null);
 
+  const refresh = usePullRefresh(() => [teams.refetch, ...(ready && seasonId ? [standings.refetch, batting.refetch, pitching.refetch] : [])]);
   const teamMap = new Map((teams.data ?? []).map((t) => [t.id, t]));
 
   const seasonPicker =
@@ -316,7 +318,11 @@ export default function StatsScreen() {
   return (
     <ThemedView style={styles.flex}>
       <Stack.Screen options={{ headerRight: isViewerOnly ? () => <ViewOnlyBadge /> : () => null }} />
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
+      <ScrollView
+        testID="stats-scroll"
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={styles.page}
+        refreshControl={<RefreshControl refreshing={refresh.refreshing} onRefresh={refresh.onRefresh} />}>
         {seasonPicker}
         <SecondaryButton label="Pitcher availability" onPress={() => router.push('/stats/pitchers' as Href)} />
         {body}
