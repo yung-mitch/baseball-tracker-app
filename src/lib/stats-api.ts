@@ -518,3 +518,30 @@ export function usePitcherEligibility(seasonId: string | null, teamId?: string |
     },
   });
 }
+
+/** The first part of every query key that is worked out from games: game totals, standings and all stats. */
+const GAME_DERIVED_KEYS = [
+  'game-totals',
+  'standings',
+  'season-batting',
+  'season-pitching',
+  'team-season-stats',
+  'player-season-lines',
+  'career',
+  'player-game-log',
+  'pitcher-eligibility',
+] as const;
+
+/**
+ * Marks everything worked out from games as stale (and refetches what is on screen): call it
+ * wherever the games list is invalidated, since a game ending, being forfeited or scoring a run
+ * changes totals, standings and stats too. With no `leagueId` (a caller that only has the games
+ * prefix) every league's entries are marked.
+ */
+export function invalidateGameDerived(queryClient: QueryClient, leagueId?: string): Promise<unknown> {
+  return Promise.all(
+    GAME_DERIVED_KEYS.map((name) =>
+      queryClient.invalidateQueries({ queryKey: leagueId ? [name, leagueId] : [name] })
+    )
+  );
+}

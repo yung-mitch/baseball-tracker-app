@@ -32,6 +32,7 @@ import {
   undoLast,
   useGameState,
   useRecordPitch,
+  useEndGame,
   useRecordRunnerEvent,
   useSaveLineup,
   useStartGame,
@@ -1546,6 +1547,29 @@ describe('scoring mutations', () => {
     expect(queryClient.getQueryData(gameStateKey('g1'))).toEqual(AFTER);
     const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
     expect(keys).toEqual(expect.arrayContaining([gameStateKey('g1'), boxScoreKey('g1')]));
+  });
+
+  it('ending a game refreshes game totals, standings and stats', async () => {
+    client.rpc.mockImplementation(() => rpcBuilder({ data: FRESH_STATE, error: null }));
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+
+    const { result } = await renderHook(() => useEndGame('g1'), { wrapper: Wrapper });
+    await act(async () => {
+      await result.current.mutateAsync({ expectedVersion: 7 });
+      await flushNotifications();
+    });
+
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        ['game-totals'],
+        ['standings'],
+        ['season-batting'],
+        ['season-pitching'],
+        ['team-season-stats'],
+        ['player-game-log'],
+      ])
+    );
   });
 
   it('substitute sends the rest override reason only when one is given', async () => {

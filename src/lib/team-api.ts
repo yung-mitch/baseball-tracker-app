@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { FriendlyError } from '@/lib/friendly-error';
 import { gamesKey } from '@/lib/games-api';
+import { invalidateGameDerived } from '@/lib/stats-api';
 import { newId } from '@/lib/ids';
 import { useLeague } from '@/lib/league-context';
 import { teamsKey } from '@/lib/roster-api';
@@ -71,6 +72,7 @@ export function useUpdateTeam() {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: teamsKey(leagueId ?? '') }),
         queryClient.invalidateQueries({ queryKey: gamesKey(leagueId ?? '') }),
+        invalidateGameDerived(queryClient, leagueId ?? undefined),
         queryClient.invalidateQueries({ queryKey: ALL_GAME_TEAMS_KEY }),
       ]),
   });

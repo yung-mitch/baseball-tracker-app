@@ -12,6 +12,7 @@ import type { FieldPoint } from '@/lib/coords';
 import type { FieldingCredit } from '@/lib/fielding';
 import { parseGameState, type GameState, type PlayerInfo } from '@/lib/game-state';
 import { allGamesKey } from '@/lib/games-api';
+import { invalidateGameDerived } from '@/lib/stats-api';
 import { newId } from '@/lib/ids';
 import type { PlayByPlayRow } from '@/lib/play-by-play';
 import { useLeague } from '@/lib/league-context';
@@ -154,7 +155,7 @@ export function useStartGame() {
   return useMutation({
     mutationFn: async (draft: NewGameDraft) =>
       createGameAndStart(draft, await requireSeasonScope(queryClient, leagueId)),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: allGamesKey }),
+    onSuccess: () => Promise.all([queryClient.invalidateQueries({ queryKey: allGamesKey }), invalidateGameDerived(queryClient)]),
   });
 }
 
@@ -595,6 +596,7 @@ function useStateMutation<TVars>(
       for (const queryKey of [gameStateKey(gameId), allGamesKey, boxScoreKey(gameId), ...extraKeys]) {
         void queryClient.invalidateQueries({ queryKey });
       }
+      void invalidateGameDerived(queryClient);
     },
     onError: () => {
       // The write may have gone through, so what hangs off it (the lineups after a substitution)
@@ -963,6 +965,7 @@ export function useStartScheduledGame(gameId: string) {
     onSettled: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: allGamesKey }),
+        invalidateGameDerived(queryClient),
         queryClient.invalidateQueries({ queryKey: gameStateKey(gameId) }),
         queryClient.invalidateQueries({ queryKey: gameTeamsKey(gameId) }),
         queryClient.invalidateQueries({ queryKey: pitcherRestKey(gameId) }),

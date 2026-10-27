@@ -1,5 +1,5 @@
 import { Stack, useRouter, type Href } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ViewOnlyBadge } from '@/components/role-ui';
 import { TeamBadge } from '@/components/TeamBadge';
@@ -172,7 +172,14 @@ export default function HomeScreen() {
   return (
     <ThemedView style={styles.flex}>
       <Stack.Screen options={{ headerRight: isViewerOnly ? () => <ViewOnlyBadge /> : () => null }} />
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content} style={styles.flex}>
+      <ScrollView
+        testID="home-scroll"
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={styles.content}
+        style={styles.flex}
+        refreshControl={
+          <RefreshControl refreshing={games.isRefetching || totals.isRefetching} onRefresh={refetch} />
+        }>
         {canManageLeague ? (
           <PrimaryButton label="Schedule a game" onPress={() => router.push('/games/schedule-game' as Href)} />
         ) : null}

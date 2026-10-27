@@ -804,7 +804,7 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 
 **Trade-off:**
 - Scorers take one tap more to reach the Games list.
-- Home does not subscribe to Realtime; it refreshes when the app refetches (reopened or returned to), so a live score there can lag behind the game's own view.
+- Home does not subscribe to Realtime; it refreshes by pull-to-refresh, when the app refetches, and when a game write in the app invalidates the games, totals, standings and stats queries (`invalidateGameDerived`, `stats-api.ts`), so a live score there can lag behind the game's own view.
 - When the device cannot use the league's time zone, Home drops the day windows and shows the next scheduled games and latest results under the same banner as the Games list.
 
 ### D-66 · Play-by-play fielding text drops a repeated position

@@ -158,3 +158,15 @@ it.each(['homeManager', 'homeTeamAdmin', 'awayManager', 'awayTeamAdmin'] as cons
     expect(ui.queryByText('Schedule a game')).toBeNull();
   }
 );
+
+it('pull-to-refresh refetches the games and the totals', async () => {
+  const gamesRefetch = jest.fn();
+  const totalsRefetch = jest.fn();
+  (useGames as jest.Mock).mockReturnValue({ ...ok(GAMES), refetch: gamesRefetch });
+  (useGameTotals as jest.Mock).mockReturnValue({ ...ok(TOTALS), refetch: totalsRefetch });
+  const ui = await render(<HomeScreen />);
+
+  await ui.getByTestId('home-scroll').props.refreshControl.props.onRefresh();
+  expect(gamesRefetch).toHaveBeenCalledTimes(1);
+  expect(totalsRefetch).toHaveBeenCalledTimes(1);
+});
