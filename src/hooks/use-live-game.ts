@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useId } from 'react';
 
 import { boxScoreKey, gameStateKey, playByPlayKey } from '@/lib/game-api';
 import { supabase } from '@/lib/supabase';
@@ -10,10 +10,13 @@ import { supabase } from '@/lib/supabase';
  */
 export function useLiveGame(gameId: string, enabled: boolean): void {
   const queryClient = useQueryClient();
+  // One topic per hook instance: realtime-js returns the existing channel for a repeated topic,
+  // so a shared one would throw on the second `.on` and be removed under the first screen.
+  const instance = useId();
   useEffect(() => {
     if (!enabled) return;
     const channel = supabase
-      .channel('game:' + gameId)
+      .channel('game:' + gameId + ':' + instance)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'game_events', filter: 'game_id=eq.' + gameId },
@@ -25,7 +28,7 @@ export function useLiveGame(gameId: string, enabled: boolean): void {
       )
       .subscribe();
     return () => {
-      void supabase.removeChannel(channel);
+      supabase.removeChannel(channel).catch(() => {});
     };
-  }, [gameId, enabled, queryClient]);
+  }, [gameId, enabled, instance, queryClient]);
 }

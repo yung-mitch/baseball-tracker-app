@@ -26,11 +26,43 @@ function setup() {
   return { invalidate, wrap };
 }
 
+it('gives two hooks for one game distinct topics; unmounting one removes only its channel', async () => {
+  const topics = new Map<string, { on: jest.Mock; subscribe: jest.Mock }>();
+  (supabase.channel as jest.Mock).mockImplementation((topic: string) => {
+    // Like realtime-js: a repeated topic returns the existing channel.
+    if (!topics.has(topic)) {
+      const ch = { on: jest.fn(), subscribe: jest.fn() };
+      ch.on.mockReturnValue(ch);
+      ch.subscribe.mockReturnValue(ch);
+      topics.set(topic, ch);
+    }
+    return topics.get(topic);
+  });
+  (supabase.removeChannel as jest.Mock).mockResolvedValue('ok');
+  const client = new QueryClient();
+  const tree = (a: boolean, b: boolean) => (
+    <QueryClientProvider client={client}>
+      <Probe enabled={a} />
+      <Probe enabled={b} />
+    </QueryClientProvider>
+  );
+  const view = await render(tree(true, true));
+  expect(topics.size).toBe(2);
+  const [first, second] = [...topics.values()];
+  expect(first.on).toHaveBeenCalledTimes(1);
+  expect(second.on).toHaveBeenCalledTimes(1);
+
+  await view.rerender(tree(true, false));
+  expect(supabase.removeChannel).toHaveBeenCalledTimes(1);
+  expect(supabase.removeChannel).toHaveBeenCalledWith(second);
+});
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockChannel.on.mockReturnValue(mockChannel);
   mockChannel.subscribe.mockReturnValue(mockChannel);
   (supabase.channel as jest.Mock).mockReturnValue(mockChannel);
+  (supabase.removeChannel as jest.Mock).mockResolvedValue('ok');
 });
 
 describe('useLiveGame', () => {
@@ -38,7 +70,7 @@ describe('useLiveGame', () => {
     const { invalidate, wrap } = setup();
     const view = await render(wrap(true));
 
-    expect(supabase.channel).toHaveBeenCalledWith('game:g1');
+    expect(supabase.channel).toHaveBeenCalledWith(expect.stringMatching(/^game:g1:.+/));
     expect(mockChannel.on).toHaveBeenCalledWith(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'game_events', filter: 'game_id=eq.g1' },

@@ -791,6 +791,8 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 **Trade-off:**
 - Every event costs a refetch of three queries on every watching device, which adds up on a busy game.
 - The scorer's own write is invalidated by the write and again by its event.
+- Suspend, forfeit and postpone write no game event, so a live view shows them only on a refetch (pull-to-refresh or foreground).
+- Each hook instance uses its own channel topic (`game:<id>:<instance>`), because realtime-js returns the existing channel for a repeated topic; the overview and the box score of one game therefore hold two channels.
 - A dropped connection misses events; pull-to-refresh and the foreground refetch are the fallback.
 
 ### D-66 · Play-by-play fielding text drops a repeated position
