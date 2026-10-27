@@ -24,10 +24,22 @@ export const LOAD_GAME_ERROR = "Couldn't load the game. Check your connection an
 export const STALE_STATE_MESSAGE =
   'This game changed on another device, or your last tap already went through. The screen now shows the latest; check it before trying again.';
 
+/**
+ * The fallback for a refusal the server did answer (it carries a code) that no rule above maps,
+ * such as a CHECK failure (23514). "Couldn't reach the server" would send the scorer looking for
+ * a network problem that isn't there.
+ */
+export const SCORING_SERVER_ERROR = `Something went wrong. ${CHECK_COUNT_HINT}`;
+
+/** The fallback for a failure with no code: the request never got an answer (a network failure). */
+export const SCORING_NETWORK_ERROR = `Couldn't reach the server. ${CHECK_COUNT_HINT}`;
+
 function codeOf(error: unknown): string {
-  return typeof error === 'object' && error !== null && 'code' in error
-    ? String((error as { code: unknown }).code)
-    : '';
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? (error as { code: unknown }).code
+      : null;
+  return code === null || code === undefined ? '' : String(code);
 }
 
 function rawMessageOf(error: unknown): string {
@@ -38,8 +50,9 @@ function rawMessageOf(error: unknown): string {
 
 /**
  * Plain words for a failed scoring write. A `FriendlyError` or a timeout is shown as it is;
- * a database refusal is matched by its SQLSTATE (and, for 55000, the two pinned phrases);
- * anything else gets the fallback, never the raw text.
+ * a database refusal is matched by its SQLSTATE (and, for 55000, the two pinned phrases).
+ * Anything else gets a fallback, never the raw text: `SCORING_SERVER_ERROR` when the error has a
+ * code (the server answered), `SCORING_NETWORK_ERROR` when it has none.
  */
 export function scoringErrorMessage(error: unknown): string {
   if (error instanceof FriendlyError || error instanceof ScoringTimeoutError) return error.message;
@@ -57,7 +70,7 @@ export function scoringErrorMessage(error: unknown): string {
     return "That play isn't possible from the current situation. Check the runners and try again.";
   }
   if (code === 'P0002' || code === '42501') return "You can't score this game.";
-  return `Couldn't reach the server. ${CHECK_COUNT_HINT}`;
+  return code !== '' ? SCORING_SERVER_ERROR : SCORING_NETWORK_ERROR;
 }
 
 /**

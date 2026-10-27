@@ -892,14 +892,18 @@ describe('PitchScreen end of game banner', () => {
     expect(pitchMutate).toHaveBeenCalledTimes(1);
   });
 
-  it('disables End game, with the reason, mid at-bat', async () => {
-    setup({ end_reason: 'mercy', pa_open: true, pitch_number_in_pa: 3 });
-    const { getByLabelText, getByText } = await render(<PitchScreen />);
+  it('keeps End game enabled mid at-bat when the end is suggested (a walk-off on a runner event)', async () => {
+    setup({ end_reason: 'regulation', score: { home: 4, away: 3 }, pa_open: true, pitch_number_in_pa: 1 });
+    const { getByLabelText, queryByText } = await render(<PitchScreen />);
 
-    expect(getByText('Finish or undo the current at-bat first.')).toBeTruthy();
-    expect(getByLabelText('End game').props.accessibilityState).toEqual(
+    expect(queryByText('Finish or undo the current at-bat first.')).toBeNull();
+    expect(getByLabelText('End game').props.accessibilityState).not.toEqual(
       expect.objectContaining({ disabled: true })
     );
+    await fireEvent.press(getByLabelText('End game'));
+    expect(mocked.confirm).toHaveBeenCalledTimes(1);
+    (mocked.confirm.mock.calls[0][1] as () => void)();
+    expect(endMutate).toHaveBeenCalledWith({ expectedVersion: 9 }, expect.any(Object));
   });
 
   it('shows no banner without a suggestion', async () => {

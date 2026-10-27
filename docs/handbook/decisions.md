@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-27 against 370b0eb
+Last verified: 2026-10-27 against 33148de
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -530,7 +530,7 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 - `save_lineup` takes `p_expected_slots`, the lineup the editor started from, and refuses with `40001` ("lineup changed") when the team's stored slots are a different set of `{batting_order, player_id, fielding_position}`.
 - The app sends the version its input began from (Phase 4 Task 6): the version on screen when the scorer started the tap or the in-play draft, not one fetched just before sending. The pitch, undo and End game taps send the version of the state on screen; the substitution form the version it opened at; the in-play form the version it mounted at (`draftVersion`).
 - The in-play screen never re-sends a draft whose at-bat may have been recorded. After a failed send, an unchanged refetched version keeps the draft for another try; a changed one replaces the form with an explanation and "Back to game" / "Start over". Substitutions and End game now share the other writes' 15 s timeout and settle only after the state is refetched.
-- Scoring screens show no raw server text: `scoringErrorMessage` maps `40001`, the two pinned `55000` phrases (pitch limit, rest), other `55000`, `22023` and `P0002`/`42501` by code, and anything else gets one fallback line.
+- Scoring screens show no raw server text: `scoringErrorMessage` maps `40001`, the two pinned `55000` phrases (pitch limit, rest), other `55000`, `22023` and `P0002`/`42501` by code, and anything else gets a fallback line: "Something went wrong." when the error carries a code (the server answered, for example a `23514`), "Couldn't reach the server." only when it has none (a network failure), each followed by "Check the count before trying again." (final review M3; it had been one network line for both). `substitutionErrorMessage` tells a pitcher brought back at his limit ("pitch limit reached: …" from the rules guard) that he can't pitch again, instead of the scoring line's "make a pitching change" (M1).
 
 **Why:**
 - Two devices scoring one game (a manager and a team admin, or a scorer and league staff) could each send a pitch or an Undo based on the same screen; both were applied, so a second Undo took back a play nobody meant to undo. The row lock only serialises them, it does not tell the second that the game moved.
@@ -574,6 +574,7 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 - `max_pitches_per_outing` (from the game's `ruleset_snapshot`) counts every pitch a pitcher throws in the game, over all his stints (`20261026000400`, `private.pitcher_game_pitches`).
 - It is enforced at two points. When the next at-bat would open, `_ensure_pa` refuses it once the pitcher on the mound is at or over the limit (`55000` "pitch limit reached: change pitchers before the next batter"); that covers pitches, balls in play and both free bases. When a pitcher enters, `pitching_appearances_rules_guard` refuses one who has already thrown the limit in this game ("pitch limit reached: …").
 - The batter at the plate when the limit is reached is finished, however many pitches that takes. Runner events are never blocked. Undoing the pitching change puts the tired pitcher back and the block with him. There is no override.
+- Letting him finish the batter does not make him the owner of that at-bat's later pitches. If he is relieved mid at-bat, the reliever's pitches count for the reliever, toward his limit and rest, not for the pitcher he replaced (`v_pitch_pitcher`, D-56, since `20261026000600`; before that they went to the plate appearance's pitcher).
 - The app warns 10 pitches before the limit (Phase 4 Task 8, from `get_game_state`'s `pitcher` and `pitch_limit`).
 
 **Why:**
@@ -628,8 +629,9 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 - `end_reason` doesn't look at the time limit or a suspended game's resume rules; those stay with the scorer and league staff.
 
 **The app half (Phase 4 Task 8).**
-- **Prompt once, banner after.** The overview asks the scorer the first time they can actually end the game (`shouldPromptEnd(state, asked)`: `end_reason` set, no at-bat open, not asked yet), with `endPromptCopy` in a `confirmAction`. A suggestion that appears mid at-bat is asked once the at-bat closes (it was missed before). Declining leaves an `EndGameBanner` ("End game" button, same words) on the overview and the pitch screen for as long as `end_reason` is set. Opening a game that already has one, or any later write while it stands, does not ask again; the suggestion going away (an undo) and returning does. There is one prompt path, the overview's; the pitch screen only shows the banner.
-- **Scorers only.** The prompt and the banner are for someone who may score (`canScoreGame`) a game in progress; a viewer sees neither. The button is disabled mid at-bat (`end_game` refuses it), and no question is asked then; it is asked when the at-bat closes.
+- **Prompt once, banner after.** The overview asks the scorer once, when the suggestion appears (`shouldPromptEnd(state, asked)`: `end_reason` set, not asked yet), with `endPromptCopy` in a `confirmAction`. That includes mid at-bat (corrected in the final review, I1): a wild pitch, passed ball, balk or steal of home can bring in a walk-off or mercy run with the batter still up, and Task 8 had held the question until the at-bat closed, which never happens in a game that is over. Declining leaves an `EndGameBanner` ("End game" button, same words) on the overview and the pitch screen for as long as `end_reason` is set. Opening a game that already has one, or any later write while it stands, does not ask again; the suggestion going away (an undo) and returning does. There is one prompt path, the overview's; the pitch screen only shows the banner.
+- **Scorers only.** The prompt and the banner are for someone who may score (`canScoreGame`) a game in progress; a viewer sees neither.
+- **Mid at-bat (corrected in the final review, I1).** Task 8 disabled the banner's button mid at-bat on the belief that `end_game` refuses an open at-bat. It doesn't: `end_game` ends the game and leaves the open at-bat open with no result, so the batter is charged with no plate appearance, which is the right scoring for a walk-off (pinned in `30_pitch_credit_test.sql`). With the button disabled, a walk-off on a runner event could only be ended by undoing the winning run or recording made-up pitches. So with an end suggested, the prompt and the banner's "End game" work mid at-bat. The plain "End game" (no end suggested) still waits for the at-bat to close ("Finish or undo the current at-bat first.").
 - **Why the app does not just end it.** The scorer is at the field and may play the inning out; the suggestion must be impossible to lose, not impossible to refuse.
 - **What it costs.** Any mounted scorer overview is asked, on whichever device, so two scorers' devices can each be asked once; the end is versioned, so the second `end_game` is refused as stale. A prompt dismissed by closing the app is not asked again (the banner is there).
 
@@ -669,6 +671,18 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 
 **Trade-off:**
 - A mistake several plays back means undoing back to it and re-scoring the plays since. The other Phase 4 deferrals are listed in `docs/HANDOFF.md` §5.
+
+### D-56 · A pitch counts for the pitcher who threw it, found by event order
+*2026-10-27 · Active*
+**Decision:** Every pitch count (the pitch limit, the rules guard on re-entry, `get_game_state`'s `pitcher.pitches`, `v_pitcher_workload` and so rest days, and `v_pitching_stats.pitches`) credits each live pitch to the pitcher whose appearance for the fielding team was open when it was thrown: the appearance whose entry event's `seq` is at or before the pitch event's and whose exit is after it or absent (`v_pitch_pitcher`, `20261026000600`). It is the rule `v_play_pitcher` already uses for plays. The plate appearance's `pitcher_id` is unchanged: it still names the pitcher charged with the batter (`bf`, `h`, `bb`, `k`).
+
+**Why:**
+- `substitute` keeps the plate appearance on the old pitcher once a pitch has been thrown, so counting by `plate_appearances.pitcher_id` gave the reliever's pitches to the pitcher he replaced (final review I2). Phase 4 made that count rule enforcement: the old pitcher's rest tier could cross a threshold (49 becoming 52 is 3 rest days, not 2), and the reliever's limit and rest were understated by the same number. The thresholds protect youth pitchers, so even one at-bat's pitches matter.
+- **Event order rather than a `pitches.pitcher_id` column.** Every pitch already has its own event, and the appearances already record their entry and exit events, so who threw a pitch is fully determined by data that exists. A derived view needs no backfill, no change to the three RPCs that insert pitches (`record_pitch`, `record_ball_in_play`, `record_free_base`), and nothing a future writer or a direct insert could forget to set. Undo needs no extra handling either: an undone pitching change already drops out of the window (its entry) or reopens the old one (its exit), exactly as for plays. A stored column would duplicate that fact and could disagree with it after an undo.
+
+**Trade-off:**
+- Each count joins the appearances and events per pitch instead of reading a column. Games are small (a few hundred pitches), and `get_game_state` counts one pitcher.
+- The batter's result still goes to the first pitcher whatever the count when he left. Official scoring rule 9.16(h) charges a walk to him only from a ball-heavy count and anything else to the reliever; `bf`, `h`, `bb` and `k` don't follow that yet (Phase 5 stats).
 
 ## Sources
 

@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CountBadge } from '@/components/CountBadge';
-import { EndGameBanner, END_GAME_BLOCKED, useEndGameFlow } from '@/components/EndGameBanner';
+import { EndGameBanner, useEndGameFlow } from '@/components/EndGameBanner';
 import { PitchCountBanner } from '@/components/PitchCountBanner';
 import { ScoringGuard } from '@/components/role-ui';
 import { StrikeZone } from '@/components/StrikeZone';
@@ -31,7 +31,7 @@ import {
   type PitchOutcome,
   type PitchZone,
 } from '@/lib/game-api';
-import { formatHalfInning, isMidAtBat, type GameState, type PlayerInfo } from '@/lib/game-state';
+import { formatHalfInning, type GameState, type PlayerInfo } from '@/lib/game-state';
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { endPromptCopy, pitchBanner } from '@/lib/pitch-rules';
 import { LOAD_GAME_ERROR, scoringErrorText } from '@/lib/scoring-errors';
@@ -246,7 +246,6 @@ function PitchEntry({
   const count = pitchBanner(state);
   const endText =
     state.end_reason && teams ? endPromptCopy(state.end_reason, state.score, teams) : null;
-  const midAtBat = isMidAtBat(state);
 
   const hasRunners = state.runners.first !== null || state.runners.second !== null || state.runners.third !== null;
   const onRunners = () => {
@@ -289,9 +288,8 @@ function PitchEntry({
           <EndGameBanner
             text={endText}
             onEnd={() => confirmEnd(state)}
-            disabled={midAtBat || locked}
+            disabled={locked}
             loading={endGame.isPending}
-            blockedHint={midAtBat ? END_GAME_BLOCKED : null}
             error={endGame.isError ? scoringErrorText(endGame.error) : null}
           />
         ) : null}

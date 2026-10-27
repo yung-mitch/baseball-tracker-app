@@ -9,6 +9,7 @@ import {
 } from '@/lib/scoring-errors';
 
 const FALLBACK = `Couldn't reach the server. ${CHECK_COUNT_HINT}`;
+const SERVER_FALLBACK = `Something went wrong. ${CHECK_COUNT_HINT}`;
 
 describe('scoringErrorMessage', () => {
   it('shows a FriendlyError and a timeout as they are', () => {
@@ -43,10 +44,32 @@ describe('scoringErrorMessage', () => {
     expect(scoringErrorMessage({ code: '42501', message: 'not allowed' })).toBe("You can't score this game.");
   });
 
-  it('gives anything else the fallback and never the raw text', () => {
-    for (const error of [new Error('boom'), { code: 'XX000', message: 'boom' }, 'boom', null, undefined, 42]) {
+  it('gives a network failure (no code) the network fallback and never the raw text', () => {
+    const failures = [
+      new Error('boom'),
+      { message: 'FetchError: boom' },
+      { code: '', message: 'boom' },
+      { code: undefined, message: 'boom' },
+      'boom',
+      null,
+      undefined,
+      42,
+    ];
+    for (const error of failures) {
       expect(scoringErrorMessage(error)).toBe(FALLBACK);
     }
+  });
+
+  it('gives an unmapped refusal the server answered (it has a code) the generic fallback, not the network one', () => {
+    const refusals = [
+      { code: '23514', message: 'boom' },
+      { code: 'XX000', message: 'boom' },
+      { code: 'PGRST202', message: 'boom' },
+    ];
+    for (const error of refusals) {
+      expect(scoringErrorMessage(error)).toBe(SERVER_FALLBACK);
+    }
+    expect(SERVER_FALLBACK).toBe('Something went wrong. Check the count before trying again.');
   });
 
   it('scoringErrorText is the same mapper', () => {

@@ -138,18 +138,21 @@ Every Phase 4 carry-over is done or deferred:
 | `_` helpers to `private` | Stay in `public` (D-46) |
 | Fielding credits | **Deferred to Phase 5** (D-55) |
 | Editing an event deep in the log | **Deferred** (D-55); undo plus reopen cover corrections during play. Reopen stays as D-27 |
+| Final review: walk-off or mercy end mid at-bat; pitches credited to who threw them; minors M1 to M3 | Done (final fix wave; D-52 corrected, D-56) |
 
 ### Carry-overs into Phase 5
 - **Fielding credits:** write them in the stats work that first reads `v_fielding_stats` (D-55).
 - **Forfeits in stats:** how standings and stats treat a forfeited game, including a started one whose plays are kept (D-53).
-- **Minor review findings deferred in Phase 4.** Details are in `.superpowers/sdd/2026-10-26-phase4-scoring-depth/progress.md` (lines marked `minor (deferred)`) and the `task-N-review.md` files beside it:
-  - Task 2: lineup (`LIN`) tests lack super admin and league admin personas and a team admin's `start_game`; a comment-only edit to the applied migration `000100` (local-only, harmless).
-  - Task 3: pgTAP gaps for undoing a run-scoring runner event and for a third out on the bases with no plate appearance open.
-  - Task 4: persona gaps for `substitute` and direct-insert RLS; a mid-at-bat pitching change at the limit is untested; the 22023 reason-on-a-non-pitching-sub check runs before the visibility check; a plan-cache quirk could not be reproduced.
-  - Task 5: no super-admin forfeit test for suspended or final games; the `Last verified` stamp names the base commit; two more minors in `task-5-review.md`.
-  - Task 6: minors 4 to 6 in `task-6-review.md`.
-  - Task 7: the undo test mocks state (restoring the count is covered by the Task 3 pgTAP); a steal-of-home suggestion; the stale check compares message equality; the trailer names the wrong model; the re-entry default position.
-  - Task 8: minor 5 in `task-8-review.md`.
+- **Minor review findings deferred in Phase 4.** Each is listed here in full (the build workspace that held the reviews is deleted after the phase):
+  - Task 2: the lineup (`LIN`) tests lack the super admin and league admin personas, and no test has a team admin call `start_game`.
+  - Task 3: no pgTAP test undoes a run-scoring runner event, or makes a third out on the bases with no at-bat open (both were probe-proven in the final review).
+  - Task 4: `substitute` and direct-insert RLS have no viewer, other-league or super-admin cases; the `22023` for a rest override reason on a non-pitching substitution comes before the game-visibility check (it leaks nothing).
+  - Task 5: no super-admin forfeit test for suspended or final games; the handbook's `Last verified` stamps name the task's base commit, not its own.
+  - Task 6: no `PitchScreen` or `SubstitutionsScreen` test renders the `40001` (changed on another device) text.
+  - Task 7: the Undo screen test uses hand-made state (the pgTAP in `27_baserunning_test.sql` covers the restore); `isStaleStateError` matches by message equality; re-entry defaults to the replaced player's position.
+  - Task 8: no test that "Runners…" stays enabled while a pitching change is required.
+  - Task 9: the comment in `28_pitch_rules_test.sql` cites `lineup.ts` and `substitution.ts`; the constants are now in `pitch-rules.ts`.
+  - Final review: nothing deferred. I1 (end a walk-off or mercy mid at-bat), I2 (pitches credited to who threw them, D-56) and M1 to M3 (the at-limit pitcher's error text, the steal-of-home suggestion, the "Something went wrong" fallback for unmapped refusals) were fixed in `fix(db,app): Phase 4 final review fixes`. The pitching line's `bf`, `h`, `bb` and `k` still follow the plate appearance's pitcher after a mid at-bat change (rule 9.16(h) is not applied); that belongs with the Phase 5 stats work (D-56).
 
 ### Phase 5: stats and viewers
 - season and career stats, standings, leaderboards, team stats;

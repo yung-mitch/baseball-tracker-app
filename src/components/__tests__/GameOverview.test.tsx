@@ -666,29 +666,33 @@ describe('GameOverviewScreen end of game', () => {
     }
   );
 
-  it('does not ask, and disables the banner button, while an at-bat is open', async () => {
+  it('asks at once when a runner event mid at-bat brings the suggestion, and ends it from there', async () => {
+    // A walk-off: tie game, bottom of the last inning, one pitch thrown, then a wild pitch scores
+    // the winning run. end_game accepts the open at-bat and leaves it uncharged.
     setup({});
     const ui = await render(<GameOverviewScreen />);
-    await writeLands(ui, { ...MERCY, pa_open: true, pitch_number_in_pa: 2 });
+    await writeLands(ui, { ...MERCY, pa_open: true, pitch_number_in_pa: 1 });
 
-    expect(mocked.confirmAction).not.toHaveBeenCalled();
-    expect(ui.getByText('Finish or undo the current at-bat first.')).toBeTruthy();
-    expect(ui.getByLabelText('End game').props.accessibilityState).toEqual(
-      expect.objectContaining({ disabled: true })
-    );
-  });
-
-  it('asks once, when the at-bat closes, for a suggestion that appeared mid at-bat', async () => {
-    setup({});
-    const ui = await render(<GameOverviewScreen />);
-    await writeLands(ui, { ...MERCY, pa_open: true, pitch_number_in_pa: 2 });
-    expect(mocked.confirmAction).not.toHaveBeenCalled();
-
-    await writeLands(ui, { ...MERCY, version: 5 });
     expect(mocked.confirmAction).toHaveBeenCalledTimes(1);
     expect(mocked.confirmAction.mock.calls[0][0]).toMatchObject({ message: QUESTION });
+    (mocked.confirmAction.mock.calls[0][1] as () => void)();
+    expect(mutate).toHaveBeenCalledWith({ expectedVersion: 4 }, expect.any(Object));
+  });
 
-    await writeLands(ui, { ...MERCY, version: 6 });
+  it('keeps the banner button enabled mid at-bat, and does not ask again when the at-bat closes', async () => {
+    setup({});
+    const ui = await render(<GameOverviewScreen />);
+    await writeLands(ui, { ...MERCY, pa_open: true, pitch_number_in_pa: 2 });
+    expect(mocked.confirmAction).toHaveBeenCalledTimes(1);
+
+    expect(ui.queryByText('Finish or undo the current at-bat first.')).toBeNull();
+    expect(ui.getByLabelText('End game').props.accessibilityState).not.toEqual(
+      expect.objectContaining({ disabled: true })
+    );
+    await fireEvent.press(ui.getByLabelText('End game'));
+    expect(mocked.confirm).toHaveBeenCalledTimes(1);
+
+    await writeLands(ui, { ...MERCY, version: 5 });
     expect(mocked.confirmAction).toHaveBeenCalledTimes(1);
   });
 

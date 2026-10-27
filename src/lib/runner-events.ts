@@ -58,7 +58,9 @@ const up = (id: string, base: Base): RunnerMove => ({
 /**
  * The most likely account of an event, for the scorer to correct. Lead runner first.
  *
- * - Stolen base: the lead runner whose next base is open moves up one.
+ * - Stolen base: the trailing runner whose next base is open moves up one (with runners on 1st
+ *   and 3rd, the runner on 1st takes 2nd). A steal of home, which scores a run on one tap, is
+ *   suggested only when no other runner can steal.
  * - Caught stealing and pickoff: the lead runner is out.
  * - Balk: every runner moves up one (the database requires exactly that).
  * - Wild pitch, passed ball, defensive indifference, advance on error: every runner moves up one.
@@ -70,7 +72,9 @@ export function suggestRunnerMoves(kind: RunnerEventKind, runners: RunnerIds): R
   switch (kind) {
     case 'stolen_base': {
       const taken = new Set<number>(lead.map((r) => r.base));
-      const stealer = lead.find((r) => r.base === 3 || !taken.has(r.base + 1));
+      const trailing = [...lead].reverse();
+      const stealer =
+        trailing.find((r) => r.base !== 3 && !taken.has(r.base + 1)) ?? lead.find((r) => r.base === 3);
       return stealer ? [up(stealer.id, stealer.base)] : [];
     }
     case 'caught_stealing':

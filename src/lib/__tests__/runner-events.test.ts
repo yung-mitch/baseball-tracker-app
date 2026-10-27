@@ -35,18 +35,31 @@ describe('RUNNER_EVENT_KINDS', () => {
 });
 
 describe('suggestRunnerMoves with runners on first and third', () => {
-  it('stolen base: the lead runner whose next base is open moves up one', () => {
-    expect(suggestRunnerMoves('stolen_base', FIRST_AND_THIRD)).toEqual([move('r3', 3, 4)]);
+  it('stolen base: the runner on first takes second, not a one-tap steal of home', () => {
+    expect(suggestRunnerMoves('stolen_base', FIRST_AND_THIRD)).toEqual([move('r1', 1, 2)]);
   });
 
-  it('stolen base: a runner blocked by the one ahead is passed over', () => {
+  it('stolen base: the trailing runner whose next base is open moves up one', () => {
+    // The runner on first is blocked by the one on second, who takes third.
     expect(suggestRunnerMoves('stolen_base', { first: 'r1', second: 'r2', third: null })).toEqual([
       move('r2', 2, 3),
     ]);
-    // Nobody ahead of the runner on first: he steals second.
     expect(suggestRunnerMoves('stolen_base', { first: 'r1', second: null, third: null })).toEqual([
       move('r1', 1, 2),
     ]);
+    expect(suggestRunnerMoves('stolen_base', { first: null, second: 'r2', third: null })).toEqual([
+      move('r2', 2, 3),
+    ]);
+  });
+
+  it('stolen base: home only when no other runner can steal', () => {
+    expect(suggestRunnerMoves('stolen_base', { first: null, second: null, third: 'r3' })).toEqual([
+      move('r3', 3, 4),
+    ]);
+    expect(suggestRunnerMoves('stolen_base', { first: null, second: 'r2', third: 'r3' })).toEqual([
+      move('r3', 3, 4),
+    ]);
+    expect(suggestRunnerMoves('stolen_base', LOADED)).toEqual([move('r3', 3, 4)]);
   });
 
   it('caught stealing and pickoff: the lead runner is out', () => {

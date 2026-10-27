@@ -6,6 +6,7 @@ import {
   canSubmitSubstitution,
   defaultPosition,
   incomingCandidates,
+  PITCHER_AT_LIMIT_MESSAGE,
   positionRequired,
   reEntryOptions,
   substitutionErrorMessage,
@@ -173,6 +174,18 @@ describe('substitutionErrorMessage', () => {
     );
   });
 
+  it('tells someone bringing back a pitcher at his limit that he cannot pitch again, not to make a change', () => {
+    const text = PITCHER_AT_LIMIT_MESSAGE;
+    expect(text).toBe("That pitcher has reached the pitch limit in this game and can't pitch again. Pick another pitcher.");
+    expect(
+      substitutionErrorMessage({
+        code: '55000',
+        message: 'pitch limit reached: pitcher p1 has thrown 85 pitches in this game (limit 85)',
+      })
+    ).toBe(text);
+    expect(substitutionErrorMessage({ code: '55000', message: 'pitch limit reached' })).toBe(text);
+  });
+
   it('explains a game that is not in progress, by message or by code', () => {
     const text = 'This game is not in progress, so substitutions are closed.';
     expect(
@@ -183,9 +196,6 @@ describe('substitutionErrorMessage', () => {
 
   it('uses the scoring refusals by code and the pinned phrases, and a general line for other 22023s', () => {
     expect(substitutionErrorMessage({ code: '40001', message: 'changed' })).toBe(STALE_STATE_MESSAGE);
-    expect(substitutionErrorMessage({ code: '55000', message: 'pitch limit reached' })).toBe(
-      'Pitch limit reached. Make a pitching change before the next batter.'
-    );
     expect(substitutionErrorMessage({ code: '55000', message: 'pitcher must rest' })).toBe(
       'That pitcher must rest today. Only league staff can override.'
     );
@@ -200,7 +210,9 @@ describe('substitutionErrorMessage', () => {
       'That took too long. Check the count before trying again.'
     );
     const fallback = "Couldn't reach the server. Check the count before trying again.";
-    expect(substitutionErrorMessage({ code: 'XX000', message: 'boom' })).toBe(fallback);
+    expect(substitutionErrorMessage({ code: 'XX000', message: 'boom' })).toBe(
+      'Something went wrong. Check the count before trying again.'
+    );
     expect(substitutionErrorMessage(new Error('boom'))).toBe(fallback);
     expect(substitutionErrorMessage(42)).toBe(fallback);
   });

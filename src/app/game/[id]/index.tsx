@@ -114,11 +114,10 @@ function Overview({
   );
   const live = state.status === 'in_progress';
 
-  // The end-of-game question is asked once, the first time the scorer can actually end the game:
-  // the suggestion is set (mercy or regulation complete), no at-bat is open, and they have not been
-  // asked yet. A suggestion that appears mid at-bat is asked once the at-bat closes. A game opened
-  // with the suggestion already standing, or one the scorer declined, gets the banner below
-  // instead. Only a scorer is asked, and only while the game is on. `asked` is undefined until
+  // The end-of-game question is asked once, when the suggestion appears (mercy or regulation
+  // complete), mid at-bat included: a runner event can bring in the winning run with the batter
+  // still up, and end_game accepts that (D-52). A game opened with the suggestion already
+  // standing, or one the scorer declined, gets the banner below instead. Only a scorer is asked, and only while the game is on. `asked` is undefined until
   // the first state is seen; the suggestion going away (an undo) lets it be asked again.
   const asked = useRef<boolean | undefined>(undefined);
   useEffect(() => {
@@ -208,9 +207,7 @@ function Overview({
         <EndGameBanner
           text={endText}
           onEnd={onEndGame}
-          disabled={midAtBat}
           loading={endGame.isPending}
-          blockedHint={midAtBat ? END_GAME_BLOCKED : null}
           error={endGame.isError ? scoringErrorText(endGame.error) : null}
         />
       ) : null}

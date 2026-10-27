@@ -3,7 +3,7 @@
  * numbers come from `get_game_state`, which reads the game's own ruleset snapshot (D-26). The
  * database enforces the limit and the rest days; this only tells the scorer what is coming.
  */
-import { isMidAtBat, type EndReason, type GameState, type RestRule } from '@/lib/game-state';
+import { type EndReason, type GameState, type RestRule } from '@/lib/game-state';
 
 /** The warning starts this many pitches before the limit. */
 export const PITCH_WARNING_MARGIN = 10;
@@ -72,14 +72,15 @@ export function pitchBanner(
 }
 
 /**
- * True the first time the scorer can actually end the game: the suggestion is set, no at-bat is
- * open (`end_game` refuses one), and they have not been asked yet (`asked`). A suggestion that
- * appears mid at-bat is therefore asked once the at-bat closes. The caller tracks `asked`: false
- * when the suggestion is absent, true once asked, and true from the start for a game opened with
- * the suggestion already standing (declined earlier), which gets the banner only.
+ * True the first time the suggestion is seen: it is set and the scorer has not been asked yet
+ * (`asked`). That includes mid at-bat: a wild pitch, passed ball, balk or steal of home can bring
+ * in a walk-off or mercy run with the batter still up, and `end_game` accepts an open at-bat
+ * (it stays uncharged, D-52). The caller tracks `asked`: false when the suggestion is absent, true
+ * once asked, and true from the start for a game opened with the suggestion already standing
+ * (declined earlier), which gets the banner only.
  */
 export function shouldPromptEnd(state: GameState, asked: boolean): boolean {
-  return state.end_reason !== null && !isMidAtBat(state) && !asked;
+  return state.end_reason !== null && !asked;
 }
 
 /** "12–2": the leader's runs first. */

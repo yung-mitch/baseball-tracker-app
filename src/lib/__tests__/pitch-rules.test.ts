@@ -129,7 +129,7 @@ describe('shouldPromptEnd', () => {
   const state = (end_reason: GameState['end_reason'], pa_open = false, pitch_number_in_pa = 0) =>
     ({ end_reason, pa_open, pitch_number_in_pa }) as GameState;
 
-  it('is true when the suggestion is set, no at-bat is open and the scorer has not been asked', () => {
+  it('is true when the suggestion is set and the scorer has not been asked', () => {
     expect(shouldPromptEnd(state('mercy'), false)).toBe(true);
     expect(shouldPromptEnd(state('regulation'), false)).toBe(true);
   });
@@ -142,9 +142,10 @@ describe('shouldPromptEnd', () => {
     expect(shouldPromptEnd(state(null), false)).toBe(false);
   });
 
-  it('is false while an at-bat is open, and true once it closes', () => {
-    expect(shouldPromptEnd(state('mercy', true, 2), false)).toBe(false);
-    expect(shouldPromptEnd(state('mercy', false, 0), false)).toBe(true);
+  it('is true mid at-bat too: a runner event can bring in the winning run, and end_game accepts it', () => {
+    expect(shouldPromptEnd(state('regulation', true, 1), false)).toBe(true);
+    expect(shouldPromptEnd(state('mercy', true, 2), false)).toBe(true);
+    expect(shouldPromptEnd(state('mercy', true, 2), true)).toBe(false);
   });
 });
 

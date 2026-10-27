@@ -876,6 +876,38 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"v_pitch_pitcher": {
+                  Row: {
+                    "game_id": string,"half_inning_id": string,"pitch_id": string,"pitcher_id": string,"plate_appearance_id": string
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "game_events_game_id_fkey"
+      columns: ["game_id"]
+isOneToOne: false
+      referencedRelation: "games"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pitches_plate_appearance_id_fkey"
+      columns: ["plate_appearance_id"]
+isOneToOne: false
+      referencedRelation: "plate_appearances"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pitches_plate_appearance_id_fkey"
+      columns: ["plate_appearance_id"]
+isOneToOne: false
+      referencedRelation: "v_scored_plate_appearances"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pitching_appearances_pitcher_id_fkey"
+      columns: ["pitcher_id"]
+isOneToOne: false
+      referencedRelation: "players"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"v_pitcher_workload": {
                   Row: {
                     "eligible_to_pitch_on": string | null,"game_date": string | null,"game_id": string,"pitcher_id": string,"pitches_thrown": number | null,"rest_days_required": number | null

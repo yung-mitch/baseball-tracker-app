@@ -107,6 +107,14 @@ export function incomingCandidates(
 
 const NOT_IN_PROGRESS = 'This game is not in progress, so substitutions are closed.';
 
+/**
+ * A pitcher who has already thrown the limit in this game cannot come back in
+ * (`pitching_appearances_rules_guard`, "pitch limit reached: …", pinned in 28_pitch_rules_test.sql).
+ * The scoring wording ("make a pitching change") would tell someone already making one to do it.
+ */
+export const PITCHER_AT_LIMIT_MESSAGE =
+  "That pitcher has reached the pitch limit in this game and can't pitch again. Pick another pitcher.";
+
 const SUB_ERRORS: readonly { match: RegExp; text: string }[] = [
   { match: /is not being scored/i, text: NOT_IN_PROGRESS },
   { match: /already in the lineup/i, text: 'That player is already in the lineup.' },
@@ -141,7 +149,8 @@ export function substitutionErrorMessage(error: unknown): string {
     typeof error === 'object' && error !== null && 'code' in error
       ? String((error as { code: unknown }).code)
       : '';
-  if (code === '55000' && !/pitch limit reached|must rest/i.test(raw)) return NOT_IN_PROGRESS;
+  if (code === '55000' && /pitch limit reached/i.test(raw)) return PITCHER_AT_LIMIT_MESSAGE;
+  if (code === '55000' && !/must rest/i.test(raw)) return NOT_IN_PROGRESS;
   if (code === '22023') return "That substitution isn't allowed. Check the lineup and try again.";
   return scoringErrorMessage(error);
 }

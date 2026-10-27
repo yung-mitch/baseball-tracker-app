@@ -1065,7 +1065,7 @@ describe('substitutions', () => {
       error: { code: 'XX000', message: 'odd failure' },
     }));
     await expect(substitute('g1', sub, 7)).rejects.toThrow(
-      "Couldn't reach the server. Check the count before trying again."
+      'Something went wrong. Check the count before trying again.'
     );
 
     client.rpc.mockReturnValueOnce(rpcBuilder({ data: { status: 'in_progress' }, error: null }));
