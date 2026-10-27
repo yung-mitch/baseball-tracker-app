@@ -107,7 +107,7 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Event spine (`game_events`).** The append-only log of everything that happens in a game, in order (`seq`): game start, plate-appearance start, pitch, ball in play, baserunning event, substitution, plate-appearance end, inning end, game end. Rows are never deleted, and the only thing ever changed on one is `undone_at`; every other scoring table hangs off an event. Undo marks events rather than deleting them.
 
-**Fielding credit (`fielding_credits`).** Which fielder made a putout, an assist or an error on a play. The table and the fielding view exist, but the app does not record fielding credits yet.
+**Fielding credit (`fielding_credits`).** Which fielder made a putout, an assist or an error on a play. Since `20261027000100` the database writes them when the scorer sends the fielders in order with a ball in play or a baserunning event (D-57); the app's screens for entering them come later in Phase 5.
 
 **Fielding position.** Where a player plays: `P`, `C`, `1B`, `2B`, `3B`, `SS`, `LF`, `CF`, `RF`, plus `DH` and `EH`.
 

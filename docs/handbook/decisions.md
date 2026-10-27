@@ -661,7 +661,7 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 - Scoring a walk takes four taps instead of one. The scorer is already tapping every pitch, so it is the same work as any other plate appearance.
 
 ### D-55 · Deferred from Phase 4
-*2026-10-27 · Active*
+*2026-10-27 · Active; its first bullet is superseded by D-57*
 **Decision:** Two items from the Phase 4 carry-over list are not built in Phase 4:
 - **Writing fielding credits** waits for the Phase 5 stats work that first reads `v_fielding_stats`. Nothing reads them today, so what to record (and how an error is scored) is settled when a reader exists.
 - **Correcting an event deep in the log.** Undo (the last event) plus reopening a final game covers corrections during play. Editing an older event would mean replaying every later event, and is left until real use shows it is needed.
@@ -683,6 +683,19 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 **Trade-off:**
 - Each count joins the appearances and events per pitch instead of reading a column. Games are small (a few hundred pitches), and `get_game_state` counts one pitcher.
 - The batter's result still goes to the first pitcher whatever the count when he left. Official scoring rule 9.16(h) charges a walk to him only from a ball-heavy count and anything else to the reliever; `bf`, `h`, `bb` and `k` don't follow that yet (Phase 5 stats).
+
+### D-57 · Fielding credits are a fielder sequence per play; strikeout putouts are not credited
+*2026-10-27 · Active. Supersedes D-55's first bullet.*
+**Decision:** The app sends the fielders who handled a play, in order, as `p_fielding` on `record_ball_in_play` and `record_runner_event` (`20261027000100`): a JSON array of `{position, credit, error_type?}`, positions as scorebook numbers 1 to 9 (1 P, 2 C, 3 1B, 4 2B, 5 3B, 6 SS, 7 LF, 8 CF, 9 RF). The server resolves each position to the fielding team's player there at that moment, from the lineup replayed through substitutions (`private.fielder_at`; `P` is the open pitching appearance), and writes one `fielding_credits` row per element with `sequence` = its index. It refuses (`22023`) a position nobody holds, more putouts than the play's outs, and an error play (`reached_on_error`, `advance_on_error`) whose credits have no error. Credits are optional: null writes none. A strikeout's catcher putout is not recorded, because strikeouts don't carry fielders. Multi-out plays are credited only as the scorer enters them.
+
+**Why:**
+- A sequence is how a scorebook writes a play ("6-3", "2-6", "E6"), so the app can offer it as taps and `sequence` rebuilds the notation exactly.
+- The scorer names positions, not players: the server already knows who is where, and resolving it there means a credit can never go to a player who isn't on the field.
+- Optional credits keep scoring fast; a game scored without them is still a complete game.
+
+**Trade-off:**
+- Catchers' PO are low (no strikeout putouts), and PO, A and E undercount whenever a scorer skips credits.
+- Positions come from the lineup's slots, not a separate defensive alignment, so a fielder who moves to pitch leaves his old position empty until a substitution fills it, and two players already in the game swapping positions can't be recorded (`substitute` needs an incoming player from the bench), so credits follow their old positions.
 
 ## Sources
 

@@ -1135,7 +1135,7 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
 "record_ball_in_play":
-{ Args: { "p_advances": Json,"p_batted_ball_type": string,"p_expected_version"?: number,"p_game_id": string,"p_landing_x": number,"p_landing_y": number,"p_rbi"?: number,"p_result": string,"p_zone_x": number,"p_zone_y": number }; Returns: Json
+{ Args: { "p_advances": Json,"p_batted_ball_type": string,"p_expected_version"?: number,"p_fielding"?: Json,"p_game_id": string,"p_landing_x": number,"p_landing_y": number,"p_rbi"?: number,"p_result": string,"p_zone_x": number,"p_zone_y": number }; Returns: Json
                            },
 "record_free_base":
 { Args: { "p_expected_version"?: number,"p_game_id": string,"p_kind": string,"p_zone_x"?: number,"p_zone_y"?: number }; Returns: Json
@@ -1144,7 +1144,7 @@ isOneToOne: false
 { Args: { "p_expected_version"?: number,"p_game_id": string,"p_outcome": string,"p_zone_x"?: number,"p_zone_y"?: number }; Returns: Json
                            },
 "record_runner_event":
-{ Args: { "p_advances": Json,"p_expected_version"?: number,"p_game_id": string,"p_kind": string }; Returns: Json
+{ Args: { "p_advances": Json,"p_expected_version"?: number,"p_fielding"?: Json,"p_game_id": string,"p_kind": string }; Returns: Json
                            },
 "redeem_invite":
 { Args: { "p_code": string }; Returns: Json
