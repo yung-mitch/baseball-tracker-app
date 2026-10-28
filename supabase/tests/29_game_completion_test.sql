@@ -40,7 +40,7 @@
 -- ============================================================
 
 begin;
-select plan(72);
+select plan(77);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
@@ -353,6 +353,14 @@ select is(pg_temp.forfeit(12, 2), 1, 'FFT ladmin: forfeits a final game');
 -- Super admin.
 set local request.jwt.claims = '{"sub":"29000000-0000-0000-0000-000000000001","role":"authenticated"}';
 select is(pg_temp.forfeit(13, 1), 1, 'FFT super: forfeits an in-progress game');
+-- G14 (the refusals' game, still in progress) suspended, and G6 (the END game) ended.
+select is(pg_temp.n_rows($$update public.games set status = 'suspended' where id = pg_temp.g(14)$$), 1,
+  'FFT super: suspends G14');
+select is(pg_temp.forfeit(14, 2), 1, 'FFT super: forfeits a suspended game');
+select lives_ok($$select public.end_game(pg_temp.g(6))$$, 'FFT super: ends G6');
+select is(pg_temp.forfeit(6, 1), 1, 'FFT super: forfeits a final game');
+select is(pg_temp.status(14) || ',' || pg_temp.status(6) || ' ' || pg_temp.ends(6), 'forfeited/02,forfeited/01 1 live/0 undone',
+  'FFT super: both name their winner, and the final game keeps its game_end');
 
 select is(
   (select string_agg(pg_temp.status(n), ',' order by n) from generate_series(7, 13) n),

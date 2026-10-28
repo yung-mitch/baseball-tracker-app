@@ -79,4 +79,37 @@ it('without a usable zone it lists the next games and latest results without day
   expect(g.today).toEqual([]);
   expect(ids(g.upcoming)).toEqual(['far']);
   expect(ids(g.recent)).toEqual(['old']);
+  expect(g.attention).toEqual([]);
+});
+
+it('needs attention: a past scheduled game never started, and a postponed game dated today or earlier', () => {
+  const g = groupHomeGames(
+    [
+      game('pp-today', '2026-03-10T23:00:00Z', 'postponed'),
+      game('stale', '2026-03-09T23:00:00Z'),
+      game('pp-old', '2026-02-01T18:00:00Z', 'postponed'),
+      // 8 PM Mar 10 in Chicago: still today, so it is Today's, not stuck.
+      game('tonight', '2026-03-11T01:00:00Z'),
+      game('pp-next', '2026-03-12T18:00:00Z', 'postponed'),
+      game('undated', null),
+    ],
+    [], NOW, ZONE
+  );
+  expect(ids(g.attention)).toEqual(['pp-old', 'stale', 'pp-today']);
+  expect(ids(g.today)).toEqual(['tonight']);
+  expect(ids(g.upcoming)).toEqual(['pp-next']);
+});
+
+it('keeps a suspended game, whatever its date, under live after the games in progress', () => {
+  const g = groupHomeGames(
+    [
+      game('susp-old', '2026-03-01T18:00:00Z', 'suspended'),
+      game('live', '2026-03-10T18:00:00Z', 'in_progress'),
+      game('susp-today', '2026-03-10T16:00:00Z', 'suspended'),
+    ],
+    [totals('susp-old', 3, 2)], NOW, ZONE
+  );
+  expect(ids(g.live)).toEqual(['live', 'susp-old', 'susp-today']);
+  expect(g.live[1].score).toEqual({ away: 3, home: 2 });
+  expect([...g.today, ...g.upcoming, ...g.recent, ...g.attention]).toEqual([]);
 });

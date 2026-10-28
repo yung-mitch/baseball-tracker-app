@@ -753,7 +753,7 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 
 **Trade-off:**
 - The two-strike half of 9.16(h) is not applied: when the first pitcher leaves with two strikes and the reliever completes the strikeout, the strikeout goes to the reliever, where the rule charges it to the first pitcher. It is rare and costs a lookup on every strikeout.
-- With more than one change in one at-bat, only the last one is considered.
+- With more than one change in one at-bat, the count is taken at the last change, and a 9.16(h) walk charges the last pitcher who threw a pitch before the final reliever came in (not necessarily the one who started the at-bat). *Since `20261028000200`, the pitcher on the mound at the result is picked in a set order (latest entry first) rather than by an unordered `limit 1`.*
 
 ### D-62 · Season lines per team stint; career per league; no pitcher W/L/SV yet
 *2026-10-27 · Active.*
@@ -850,6 +850,17 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 **Why:** `NativeTabs` on the web renders a pill fixed over the top of the page, which covered every stack screen's header (the Back control and the title) at all widths.
 
 **Trade-off:** Two layout files to keep in step (the tab list is short and rarely changes). The web bar has no icons; labels were enough and avoid a web icon set.
+
+### D-71 · Home lists stuck games for league staff, and suspended games under Live now
+*2026-10-28 · Active. D-69 is reserved for CI.*
+**Decision:** `groupHomeGames` (`src/lib/home.ts`) adds an `attention` group: scheduled games dated before today in the league's zone (never started) and postponed games dated today or earlier, earliest first, at most 10. Home shows it as "Needs attention", after Today, to league staff only (`usePermissions().canManageLeague`); everyone else sees neither the section nor those games. A suspended game goes under "Live now", after the games in progress, whatever its date, and its row reads "Suspended". Without a usable zone there is no `attention` group.
+
+**Why:**
+- Before, these games fell into no Home section: a past scheduled game is not "Coming up", a postponed game dated today is not "Today", and a suspended game is neither live nor a result. Each needs a decision (start, reschedule, cancel, forfeit or resume) that only league staff can make.
+- For a viewer or team staff the list would be noise they can't act on; the Games tab still lists every game.
+- A suspended game is a started game with no result. "Live now" keeps it on top until it is resumed or forfeited, as the Games list already does.
+
+**Trade-off:** A suspended game from weeks ago still sits under "Live now". Phase 7 rebuilds Home around the user's team, so this stays a small change to the existing sections.
 
 ## Sources
 

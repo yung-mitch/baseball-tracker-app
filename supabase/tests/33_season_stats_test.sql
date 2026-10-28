@@ -2,7 +2,10 @@
 -- Phase 5, Task 3: player season and career stats, 9.16(h) walks, pitcher
 -- eligibility (20261027000300_season_stats.sql, D-60 to D-63).
 --
---   FN     every new view is security invoker, select for authenticated only.
+--   FN     every new view is security invoker, select for authenticated only;
+--          anon reading any of them (or v_pitching_stats) is 42501;
+--          v_pitching_stats orders the pitcher at the result event before its
+--          limit 1 (20261028000200_season_stats_order.sql).
 --   916    "9.16(h) attribution table": changes at 2-0 then a single (to the
 --          reliever), 2-1 then a walk (to the old pitcher), 1-1 then a walk
 --          (to the reliever), 3-2 then a strikeout (to the reliever); bf, h,
@@ -36,7 +39,7 @@
 -- ============================================================
 
 begin;
-select plan(51);
+select plan(62);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
@@ -226,6 +229,20 @@ select ok(
 from unnest(array['v_game_player_team', 'v_game_batting_log', 'v_game_pitching_log', 'v_season_batting',
                   'v_season_pitching', 'v_season_fielding', 'v_career_batting', 'v_career_pitching',
                   'v_pitcher_eligibility']) as v;
+set local role anon;
+select throws_ok(format('select count(*) from public.%I', v), '42501', null,
+  format('FN anon: reading %s is refused', v))
+from unnest(array['v_game_player_team', 'v_game_batting_log', 'v_game_pitching_log', 'v_season_batting',
+                  'v_season_pitching', 'v_season_fielding', 'v_career_batting', 'v_career_pitching',
+                  'v_pitcher_eligibility', 'v_pitching_stats']) as v;
+reset role;
+-- 20261028000200: the pitcher at a plate appearance's result is picked in a set order.
+select ok(
+  (select c.reloptions @> array['security_invoker=true']
+          and has_table_privilege('authenticated', 'public.v_pitching_stats', 'select')
+          and pg_get_viewdef('public.v_pitching_stats'::regclass) ~* 'order by ent\.seq desc, app\.id\s+limit 1'
+     from pg_class c where c.oid = 'public.v_pitching_stats'::regclass),
+  'FN: v_pitching_stats is still invoker and readable, and orders the pitcher at the result before its limit 1');
 
 -- ============================================================
 -- 916: G1, as the commissioner. B bats first against P1.

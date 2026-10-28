@@ -98,11 +98,12 @@ function Section({
 }
 
 /**
- * The first tab: what is on in the league now. "Live now", "Today", "Coming up" (the next 7 days)
- * and "Recent results" (the last 7 days), by the league's local days, for the current season (every
- * season when the league has no current one). When this device can't use the league's zone it
- * lists the same games without days or times, under a banner that says why. League staff get a
- * "Schedule a game" shortcut.
+ * The first tab: what is on in the league now. "Live now" (in progress, then suspended), "Today",
+ * "Coming up" (the next 7 days) and "Recent results" (the last 7 days), by the league's local days,
+ * for the current season (every season when the league has no current one). When this device can't
+ * use the league's zone it lists the same games without days or times, under a banner that says
+ * why. League staff get a "Schedule a game" shortcut and a "Needs attention" section: past scheduled
+ * games that never started, and postponed games dated today or earlier (D-71).
  */
 export default function HomeScreen() {
   const router = useRouter();
@@ -141,7 +142,10 @@ export default function HomeScreen() {
     const zone = league.data.timezone;
     const timeZone = isUsableTimeZone(zone) ? zone : null;
     const groups = groupHomeGames(games.data, totals.data, new Date(), timeZone);
-    const empty = groups.live.length + groups.today.length + groups.upcoming.length + groups.recent.length === 0;
+    // Only league staff can act on a game stuck in the past, so only they see it (D-71).
+    const attention = canManageLeague ? groups.attention : [];
+    const empty =
+      groups.live.length + groups.today.length + groups.upcoming.length + groups.recent.length + attention.length === 0;
     body = (
       <>
         {timeZone === null ? (
@@ -161,6 +165,7 @@ export default function HomeScreen() {
           <>
             <Section title="Live now" items={groups.live} timeZone={timeZone} onOpen={open} />
             <Section title="Today" items={groups.today} timeZone={timeZone} onOpen={open} />
+            <Section title="Needs attention" items={attention} timeZone={timeZone} onOpen={open} />
             <Section title="Coming up" items={groups.upcoming} timeZone={timeZone} onOpen={open} />
             <Section title="Recent results" items={groups.recent} timeZone={timeZone} onOpen={open} />
           </>

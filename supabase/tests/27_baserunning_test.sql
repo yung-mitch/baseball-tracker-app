@@ -27,6 +27,13 @@
 --         gets a row with pa = 0); wp and bk for the pitcher on the mound.
 --   LIN   save_lineup refuses a malformed p_expected_slots element with
 --         22023, not 40001.
+--   RUN   "undo of a run-scoring runner event": a wild pitch scores a run;
+--         undo puts the runner back on third and the score, linescore and
+--         state back exactly as before.
+--   OUT3  "third out on the bases with no at-bat": between batters (no
+--         pitch thrown to the next one) a caught stealing ends the half;
+--         no plate appearance is opened or closed for the batter due up,
+--         inning_end is written; undo restores the state exactly.
 --
 -- Personas (27000000-0000-0000-0000-0000000000NN):
 --   01 super   02 comm   03 ladmin   04 lview (L1 viewer)
@@ -38,15 +45,15 @@
 -- L1 (27a...01), S1 27b...01 (current). Teams T1, T2 (27d...0N). L2 27a...02.
 -- Players (27c...NN) P1-P12 in L1: P1-P6 on T1, P7-P12 on T2 in S1.
 -- Games (T1 home, T2 away, S1), 27e...0N, all scheduled at first.
---   G1-G4 lineups T1: 1 P1 P, 2 P2 C, 3 P3 1B, 4 P4 SS;
---                 T2: 1 P7 P, 2 P8 C, 3 P9 1B, 4 P10 SS.
---   G1 PER, VER   G2 KIND, ER, STAT   G3 CS3   G4 SF
+--   G1-G4, G6 lineups T1: 1 P1 P, 2 P2 C, 3 P3 1B, 4 P4 SS;
+--                     T2: 1 P7 P, 2 P8 C, 3 P9 1B, 4 P10 SS.
+--   G1 PER, VER   G2 KIND, ER, STAT   G3 CS3   G4 SF   G6 RUN, OUT3
 --   G5 lineups T1 only (1 P1 P, 2 P2 C, 3 P3 1B), never started: 55000, LIN.
 -- T2 bats first (top), so T1's P1 is the pitcher on the mound for every event.
 -- ============================================================
 
 begin;
-select plan(124);
+select plan(136);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
@@ -92,7 +99,7 @@ select format('27e00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uu
        '27a00000-0000-0000-0000-000000000001', '27b00000-0000-0000-0000-000000000001',
        '27d00000-0000-0000-0000-000000000001', '27d00000-0000-0000-0000-000000000002',
        '2026-01-01 18:00+00'::timestamptz + make_interval(days => n)
-from generate_series(1, 5) as n;
+from generate_series(1, 6) as n;
 
 -- A player's id: P<n>; a game's: G<n>; a team's: T<n>.
 create function pg_temp.p(p_n int) returns uuid language sql immutable as $$
@@ -107,7 +114,7 @@ $$;
 
 insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
 select pg_temp.g(x.g), pg_temp.t(x.t), x.o, pg_temp.p(x.p), x.pos
-from (values (1), (2), (3), (4)) as gs(g)
+from (values (1), (2), (3), (4), (6)) as gs(g)
 cross join lateral (values
   (gs.g, 1, 1, 1, 'P'), (gs.g, 1, 2, 2, 'C'), (gs.g, 1, 3, 3, '1B'), (gs.g, 1, 4, 4, 'SS'),
   (gs.g, 2, 1, 7, 'P'), (gs.g, 2, 2, 8, 'C'), (gs.g, 2, 3, 9, '1B'), (gs.g, 2, 4, 10, 'SS')) as x(g, t, o, p, pos)
@@ -605,6 +612,56 @@ select throws_ok(
   $$select public.save_lineup(pg_temp.g(5), pg_temp.t(1), '[]'::jsonb,
       jsonb_build_array(jsonb_build_object('batting_order', 1, 'player_id', pg_temp.p(1), 'fielding_position', 'P')))$$,
   '40001', 'lineup changed', 'LIN: a well-formed but different set is still 40001');
+
+-- ============================================================
+-- RUN on G6, as the scorer team's manager: undo of a run-scoring runner event.
+-- ============================================================
+select lives_ok($$select public.start_game(pg_temp.g(6)); select pg_temp.ibb(6);
+                  select pg_temp.rre(6, 'stolen_base', jsonb_build_array(pg_temp.safe(7, 1, 2)));
+                  select pg_temp.rre(6, 'stolen_base', jsonb_build_array(pg_temp.safe(7, 2, 3)))$$,
+  'RUN: start G6; P7 walks and steals to third');
+select pg_temp.keep('before', (public.get_game_state(pg_temp.g(6)) - 'version')::text);
+select pg_temp.keep('live', pg_temp.live(6)::text);
+select is(pg_temp.rre(6, 'wild_pitch', jsonb_build_array(pg_temp.safe(7, 3, 4))) -> 'score',
+  jsonb_build_object('home', 0, 'away', 1), 'RUN: P7 scores on a wild pitch');
+select is(public.undo_last(pg_temp.g(6)) - 'version', pg_temp.kept('before')::jsonb,
+  'RUN undo: P7 back on third, the score and linescore exactly as before the run');
+select is(public.get_game_state(pg_temp.g(6)) -> 'score', jsonb_build_object('home', 0, 'away', 0),
+  'RUN undo: the run is off the score');
+select is(pg_temp.live(6), pg_temp.kept('live')::int, 'RUN undo: only the wild pitch was undone');
+
+-- ============================================================
+-- OUT3 on G6: two out, P7 on third, P10 due up with no pitch thrown to him.
+-- ============================================================
+select lives_ok($$select pg_temp.k(6); select pg_temp.k(6)$$, 'OUT3: P8 and P9 strike out');
+select pg_temp.keep('before', (public.get_game_state(pg_temp.g(6)) - 'version')::text);
+select is(
+  jsonb_build_object('outs', pg_temp.kept('before')::jsonb -> 'outs', 'pa_open', pg_temp.kept('before')::jsonb -> 'pa_open',
+                     'batter', pg_temp.kept('before')::jsonb -> 'batter' -> 'batting_order',
+                     'bases', pg_temp.bases(pg_temp.kept('before')::jsonb)),
+  jsonb_build_object('outs', 2, 'pa_open', false, 'batter', 4, 'bases', '-,-,07'),
+  'OUT3: 2 out, P7 on third, P10 up with no at-bat open');
+select pg_temp.keep('s', pg_temp.rre(6, 'caught_stealing', jsonb_build_array(pg_temp.out(7, 3)))::text);
+select is(
+  jsonb_build_object('inning', pg_temp.kept('s')::jsonb -> 'inning', 'half', pg_temp.kept('s')::jsonb -> 'half',
+                     'outs', pg_temp.kept('s')::jsonb -> 'outs', 'pa_open', pg_temp.kept('s')::jsonb -> 'pa_open',
+                     'batting_team_id', pg_temp.kept('s')::jsonb -> 'batting_team_id'),
+  jsonb_build_object('inning', 1, 'half', 'bottom', 'outs', 0, 'pa_open', false, 'batting_team_id', pg_temp.t(1)),
+  'OUT3: P7 caught stealing home is the third out; the half flips to the bottom of the 1st');
+select is(pg_temp.pa_of(6, 10), null, 'OUT3: no plate appearance was opened or closed for P10');
+select is(
+  (select count(*)::int from public.game_events e
+     join public.half_innings hi on hi.id = e.half_inning_id
+    where e.game_id = pg_temp.g(6) and e.event_type = 'inning_end' and e.undone_at is null
+      and hi.inning_number = 1 and hi.half = 'top'),
+  1, 'OUT3: inning_end is written for the top of the 1st');
+select is(public.undo_last(pg_temp.g(6)) - 'version', pg_temp.kept('before')::jsonb,
+  'OUT3 undo: 2 out, P7 back on third, P10 up, exactly the state before');
+select is(
+  (pg_temp.rre(6, 'caught_stealing', jsonb_build_array(pg_temp.out(7, 3))) ->> 'half')
+  || ' ' || (public.record_pitch(pg_temp.g(6), 'ball') -> 'batter' ->> 'player_id'),
+  'bottom ' || pg_temp.p(1)::text,
+  'OUT3: caught stealing again; the next pitch goes to T1''s leadoff hitter');
 
 select * from finish();
 rollback;

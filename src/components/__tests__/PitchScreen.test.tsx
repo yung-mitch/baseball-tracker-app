@@ -14,7 +14,8 @@ import {
 } from '@/lib/game-api';
 import type { GameState } from '@/lib/game-state';
 import { useLeague } from '@/lib/league-context';
-import { ScoringTimeoutError } from '@/lib/scoring-errors';
+import { FriendlyError } from '@/lib/friendly-error';
+import { ScoringTimeoutError, scoringErrorMessage, STALE_STATE_MESSAGE } from '@/lib/scoring-errors';
 import { leagueContext, type PersonaName } from '@/test/personas';
 
 const mockPush = jest.fn();
@@ -341,6 +342,24 @@ describe('PitchScreen', () => {
     });
 
     expect(getByText('That took too long. Check the count before trying again.')).toBeTruthy();
+  });
+
+  it('explains a stale write (40001) in plain words, and allows another try', async () => {
+    setup();
+    const { getByLabelText, getByText, queryByText } = await render(<PitchScreen />);
+
+    await fireEvent.press(getByLabelText('Ball'));
+    await act(async () => {
+      const cb = callbacksOf(pitchMutate);
+      // What useRecordPitch rejects with when record_pitch answers 40001.
+      cb.onError(new FriendlyError(scoringErrorMessage({ code: '40001', message: 'game state changed' })));
+      cb.onSettled();
+    });
+
+    expect(getByText(STALE_STATE_MESSAGE)).toBeTruthy();
+    expect(queryByText(/game state changed/)).toBeNull();
+    await fireEvent.press(getByLabelText('Ball'));
+    expect(pitchMutate).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the scoring controls, the marker and the count when a background refetch fails', async () => {
@@ -822,6 +841,17 @@ describe('PitchScreen pitch counts', () => {
     expect(pitchMutate).not.toHaveBeenCalled();
     expect(freeBaseMutate).not.toHaveBeenCalled();
     expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('keeps Runners… available while a change is required, with a runner on', async () => {
+    setup({ ...CHANGE, runners: { first: 'r1', second: null, third: null } });
+    const { getByLabelText } = await render(<PitchScreen />);
+
+    expect(getByLabelText('Runners…').props.accessibilityState).toEqual(
+      expect.objectContaining({ disabled: false })
+    );
+    await fireEvent.press(getByLabelText('Runners…'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/game/[id]/runners', params: { id: 'g1' } });
   });
 
   it('keeps Undo available while a change is required, and sends it', async () => {

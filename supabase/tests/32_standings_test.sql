@@ -3,8 +3,9 @@
 -- (20261027000200_standings.sql, D-58, D-59).
 --
 --   FN     v_game_totals, v_standings and v_team_season_stats are security
---          invoker, select for authenticated only.
---   TOT    "v_game_totals hits and errors match v_linescore"; an undone
+--          invoker, select for authenticated only; anon reading them is
+--          42501.
+--   TOT   "v_game_totals hits and errors match v_linescore"; an undone
 --          error play adds no error; a scheduled game reads 0 with no
 --          innings; a forfeit keeps the runs scored before it.
 --   STD    "final W/L/T and pct", "gb vs leader", "home/away split",
@@ -15,6 +16,8 @@
 --   TSS    "avg and team_era over two games", then the whole season; a
 --          forfeited game's plays count, its runs do not.
 --   VIS    a viewer sees every row; "another league sees no rows".
+--   STR    "streak across a forfeit": G8 (C-A, added after VIS) gives C W3
+--          over two forfeit wins and a played win.
 --
 -- Every game is built with the scoring RPCs as L1's commissioner: runs are
 -- solo home runs, outs are strikeouts, an error is a reach on error charged
@@ -33,7 +36,7 @@
 -- ============================================================
 
 begin;
-select plan(47);
+select plan(52);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
@@ -159,6 +162,11 @@ select ok(
      from pg_class c where c.oid = format('public.%s', v)::regclass),
   format('FN: %s is security invoker, select for authenticated only', v))
 from unnest(array['v_game_totals', 'v_standings', 'v_team_season_stats']) as v;
+set local role anon;
+select throws_ok(format('select count(*) from public.%I', v), '42501', null,
+  format('FN anon: reading %s is refused', v))
+from unnest(array['v_game_totals', 'v_standings', 'v_team_season_stats']) as v;
+reset role;
 
 -- ============================================================
 -- Games, as L1's commissioner
@@ -311,6 +319,27 @@ select is((select count(*)::int from public.v_standings where season_id = pg_tem
   'VIS: another league sees no rows in v_standings');
 select is((select count(*)::int from public.v_team_season_stats where season_id = pg_temp.s()), 0,
   'VIS: another league sees no rows in v_team_season_stats');
+
+-- ============================================================
+-- STR: a streak across a forfeit. C won G3, tied G4, then won G5 and G6 by
+-- forfeit (W2). G8 (C at home to A, day 8) is added now and C wins it 1-0.
+-- ============================================================
+reset role;
+set local request.jwt.claims = '';
+insert into public.games (id, league_id, season_id, home_team_id, away_team_id, scheduled_at)
+values (pg_temp.g(8), '32a00000-0000-0000-0000-000000000001', pg_temp.s(), pg_temp.t(3), pg_temp.t(1),
+        '2026-03-09 18:00+00');
+insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+select pg_temp.g(8), pg_temp.t(x.t), o.o, pg_temp.p((x.t - 1) * 4 + o.o), o.pos
+from (values (1), (3)) as x(t)
+cross join (values (1, 'P'), (2, 'C'), (3, '1B'), (4, 'SS')) as o(o, pos);
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"32000000-0000-0000-0000-000000000002","role":"authenticated"}';
+select lives_ok($$select public.start_game(pg_temp.g(8)); select pg_temp.ks(8, 3); select pg_temp.hrs(8, 1);
+                  select public.end_game(pg_temp.g(8))$$,
+  'STR: G8 ends C 1, A 0');
+select is((select streak from public.v_standings where team_id = pg_temp.t(3)), 'W3',
+  'STR: streak across a forfeit: the two forfeit wins and G8 make W3');
 
 select * from finish();
 rollback;

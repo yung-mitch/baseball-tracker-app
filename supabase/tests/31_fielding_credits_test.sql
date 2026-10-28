@@ -18,6 +18,8 @@
 --         makes a run unearned in v_pitching_stats.
 --   CALL  p_fielding null (or left out) writes no credits, and that run is
 --         earned; the fielders follow substitutions; every persona.
+--   PIT   position 1 is the pitcher on the mound: after a pitching change
+--         it is the reliever; after that change is undone, the starter again.
 --
 -- Personas (31000000-0000-0000-0000-0000000000NN):
 --   01 super   02 comm   03 ladmin   04 lview (L1 viewer)
@@ -27,16 +29,16 @@
 --   08 other   L2 commissioner only
 --
 -- L1 31a...01, S1 31b...01 (current), L2 31a...02. Teams T1, T2 (31d...0N).
--- Players (31c...NN) P1-P14 in L1: P1-P6, P13, P14 on T1; P7-P12 on T2.
+-- Players (31c...NN) P1-P15 in L1: P1-P6, P13-P15 on T1; P7-P12 on T2.
 -- Lineups (every game):
 --   T1: 1 P1 P, 2 P2 C, 3 P3 1B, 4 P4 2B, 5 P5 SS, 6 P6 3B (no outfield)
 --   T2: 1 P7 P, 2 P8 C, 3 P9 1B, 4 P10 SS, 5 P11 2B, 6 P12 3B
 -- Games (T1 home, T2 away, S1) 31e...0N: G1 SHAPE, REF, UNDO; G2 PER;
--- G3 CALL. T2 bats first, so T1 fields in the top of each inning.
+-- G3 CALL; G4 PIT. T2 bats first, so T1 fields in the top of each inning.
 -- ============================================================
 
 begin;
-select plan(74);
+select plan(80);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
@@ -67,14 +69,14 @@ insert into public.team_memberships (team_id, user_id, role) values
 insert into public.players (id, league_id, first_name, last_name)
 select format('31c00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid,
        '31a00000-0000-0000-0000-000000000001', 'P', n::text
-from generate_series(1, 14) as n;
+from generate_series(1, 15) as n;
 
 insert into public.roster_entries (team_id, season_id, player_id)
 select case when n between 7 and 12 then '31d00000-0000-0000-0000-000000000002'::uuid
             else '31d00000-0000-0000-0000-000000000001'::uuid end,
        '31b00000-0000-0000-0000-000000000001',
        format('31c00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid
-from generate_series(1, 14) as n;
+from generate_series(1, 15) as n;
 
 -- Each game on its own day: a pitcher may pitch one game a day (D-51).
 insert into public.games (id, league_id, season_id, home_team_id, away_team_id, scheduled_at)
@@ -82,7 +84,7 @@ select format('31e00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uu
        '31a00000-0000-0000-0000-000000000001', '31b00000-0000-0000-0000-000000000001',
        '31d00000-0000-0000-0000-000000000001', '31d00000-0000-0000-0000-000000000002',
        '2026-02-01 18:00+00'::timestamptz + make_interval(days => n)
-from generate_series(1, 3) as n;
+from generate_series(1, 4) as n;
 
 create function pg_temp.p(p_n int) returns uuid language sql immutable as $$
   select format('31c00000-0000-0000-0000-0000000000%s', lpad(p_n::text, 2, '0'))::uuid;
@@ -96,7 +98,7 @@ $$;
 
 insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
 select pg_temp.g(gs.g), pg_temp.t(x.t), x.o, pg_temp.p(x.p), x.pos
-from (values (1), (2), (3)) as gs(g)
+from (values (1), (2), (3), (4)) as gs(g)
 cross join (values
   (1, 1, 1, 'P'), (1, 2, 2, 'C'), (1, 3, 3, '1B'), (1, 4, 4, '2B'), (1, 5, 5, 'SS'), (1, 6, 6, '3B'),
   (2, 1, 7, 'P'), (2, 2, 8, 'C'), (2, 3, 9, '1B'), (2, 4, 10, 'SS'), (2, 5, 11, '2B'), (2, 6, 12, '3B'))
@@ -469,6 +471,26 @@ select lives_ok(
                        jsonb_build_array(pg_temp.f(7, 'putout')))$$,
   'CALL: F7 is recorded');
 select is(pg_temp.credits(3), 'putout:LF:14:1', 'CALL: the LF putout goes to P14');
+
+-- ============================================================
+-- PIT on G4: position 1 after a pitching change and its undo.
+-- ============================================================
+select lives_ok(
+  $$select public.start_game(pg_temp.g(4));
+    select public.substitute(pg_temp.g(4), pg_temp.t(1), pg_temp.p(1), pg_temp.p(15), 'pitching_change')$$,
+  'PIT: start G4; P15 relieves P1');
+select lives_ok(
+  $$select pg_temp.bip(4, 'groundout', 'ground', jsonb_build_array(pg_temp.bout(7)),
+                       jsonb_build_array(pg_temp.f(1, 'assist'), pg_temp.f(3, 'putout')))$$,
+  'PIT: a 1-3 ground out');
+select is(pg_temp.credits(4), 'assist:P:15:1,putout:1B:03:2', 'PIT: position 1 is the reliever, P15');
+select lives_ok($$select public.undo_last(pg_temp.g(4)); select public.undo_last(pg_temp.g(4))$$,
+  'PIT: undo the ground out, then the pitching change');
+select lives_ok(
+  $$select pg_temp.bip(4, 'groundout', 'ground', jsonb_build_array(pg_temp.bout(7)),
+                       jsonb_build_array(pg_temp.f(1, 'assist'), pg_temp.f(3, 'putout')))$$,
+  'PIT: the same 1-3 ground out');
+select is(pg_temp.credits(4), 'assist:P:01:1,putout:1B:03:2', 'PIT: after the undo, position 1 is the starter, P1');
 
 select * from finish();
 rollback;
