@@ -274,7 +274,7 @@ describe('My team', () => {
     expect(ui.queryByText('Coming up')).toBeNull();
     expect(ui.queryByText('Schedule a game')).toBeNull();
     expect(ui.getByLabelText('AVG leader Ann Ash, .400')).toBeTruthy();
-    expect(ui.getByLabelText('ERA leader Bo Birch, 2.50')).toBeTruthy();
+    expect(ui.getByLabelText('ERA leader Bo Birch, 2.50, approximate')).toBeTruthy();
   });
 
   it('gives a team viewer their team too', async () => {
@@ -418,6 +418,44 @@ describe('My team', () => {
     expect(battingRefetch).toHaveBeenCalledTimes(1);
     expect(pitchingRefetch).toHaveBeenCalledTimes(1);
     expect(gamesRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('footnotes the ERA leaders as approximate, as the Stats screen does', async () => {
+    ctx(null, [bears]);
+    const ui = await render(<HomeScreen />);
+
+    expect(ui.getByLabelText('ERA leader Bo Birch, 2.50, approximate')).toBeTruthy();
+    expect(ui.getByText('* Earned runs are approximate.')).toBeTruthy();
+    expect(ui.getByLabelText('AVG leader Ann Ash, .400')).toBeTruthy();
+  });
+
+  it('shows the team with no record, not loading, when the league has no current season', async () => {
+    ctx(null, [bears]);
+    (useCurrentSeason as jest.Mock).mockReturnValue(ok(null));
+    (useGames as jest.Mock).mockReturnValue(ok([]));
+    (useGameTotals as jest.Mock).mockReturnValue(ok([]));
+    (useStandings as jest.Mock).mockReturnValue({ ...pending, isPending: true });
+    (useSeasonBatting as jest.Mock).mockReturnValue({ ...pending, isPending: true });
+    (useSeasonPitching as jest.Mock).mockReturnValue({ ...pending, isPending: true });
+    const ui = await render(<HomeScreen />);
+
+    expect(ui.queryByLabelText('Loading')).toBeNull();
+    expect(ui.getByLabelText(/^Bears, record —, No games played yet/)).toBeTruthy();
+    expect(ui.getByText('No games yet')).toBeTruthy();
+  });
+
+  it('lets a chip tap before the stored pick loads win over it', async () => {
+    let release: (v: string | null) => void = () => {};
+    jest.spyOn(AsyncStorage, 'getItem').mockImplementationOnce(() => new Promise((r) => (release = r)));
+    ctx(null, [bears, tigers]);
+    const ui = await render(<HomeScreen />);
+
+    await fireEvent.press(ui.getByLabelText('Tigers'));
+    await waitFor(() => expect(ui.getByLabelText(/^Tigers, record/)).toBeTruthy());
+    release('bears');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(ui.getByLabelText(/^Tigers, record/)).toBeTruthy();
+    expect(ui.queryByLabelText(/^Bears, record/)).toBeNull();
   });
 
   it('opens the team, a leader, pitcher availability and a game', async () => {

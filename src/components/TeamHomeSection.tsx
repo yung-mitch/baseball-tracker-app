@@ -98,17 +98,19 @@ function LeaderLine({
   label,
   row,
   value,
+  approximate,
   onPress,
 }: {
   label: string;
   row: LeaderRow;
   value: string;
+  approximate: boolean;
   onPress: () => void;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${label} leader ${row.name}, ${value}`}
+      accessibilityLabel={`${label} leader ${row.name}, ${value}${approximate ? ', approximate' : ''}`}
       onPress={onPress}
       style={({ pressed }) => [styles.leaderRow, pressed && styles.pressed]}>
       <ThemedText type="small" style={styles.flexShrink} numberOfLines={1}>
@@ -213,9 +215,15 @@ export function TeamHomeSection({
                     label={g.label}
                     row={row}
                     value={g.format(row.value)}
+                    approximate={g.key === 'era'}
                     onPress={() => onOpenPlayer(row.playerId)}
                   />
                 ))}
+                {g.key === 'era' ? (
+                  <ThemedText type="small" themeColor="textSecondary">
+                    * Earned runs are approximate.
+                  </ThemedText>
+                ) : null}
               </View>
             ))}
           </View>

@@ -73,6 +73,8 @@ export default function HomeScreen() {
   const totals = useGameTotals(seasonId, { enabled: currentSeason.isSuccess });
   // The team's numbers are only fetched for someone with a team.
   const teamSeasonId = hasTeam ? seasonId : null;
+  // A league with no current season has no season numbers; its team shows with no record.
+  const noSeason = currentSeason.isSuccess && seasonId === null;
   const standings = useStandings(teamSeasonId);
   const batting = useSeasonBatting(teamSeasonId);
   const pitching = useSeasonPitching(teamSeasonId);
@@ -83,7 +85,8 @@ export default function HomeScreen() {
     if (leagueId === null) return;
     let live = true;
     void loadTeamPick(leagueId).then((teamId) => {
-      if (live) setStored({ leagueId, teamId });
+      // A tap on a chip before this resolves wins over the stored pick.
+      if (live) setStored((prev) => (prev && prev.leagueId === leagueId ? prev : { leagueId, teamId }));
     });
     return () => {
       live = false;
@@ -182,7 +185,7 @@ export default function HomeScreen() {
         ),
         onRetry: refetch,
       };
-    } else if (sharedLoading || !standings.data || !batting.data || !pitching.data) {
+    } else if (sharedLoading || (!noSeason && (!standings.data || !batting.data || !pitching.data))) {
       state = { kind: 'loading' };
     } else {
       state = {
@@ -191,9 +194,9 @@ export default function HomeScreen() {
           teamId: selected.id,
           games: games.data,
           totals: totals.data,
-          standings: standings.data,
-          batting: batting.data,
-          pitching: pitching.data,
+          standings: standings.data ?? [],
+          batting: batting.data ?? [],
+          pitching: pitching.data ?? [],
           now: new Date(),
           timeZone,
         }),
