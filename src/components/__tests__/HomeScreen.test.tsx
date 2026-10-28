@@ -1,10 +1,12 @@
-import { fireEvent, render, within } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { fireEvent, render, waitFor, within } from '@testing-library/react-native';
 
 import HomeScreen from '@/app/(tabs)/home/index';
 import { useGames, useGameTotals, type GameListItem, type GameTotals } from '@/lib/games-api';
 import { useLeagueDetails } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
 import { useCurrentSeason } from '@/lib/season';
+import { useSeasonBatting, useSeasonPitching, useStandings } from '@/lib/stats-api';
 import { fromUtcIso, toUtcIso } from '@/lib/schedule';
 import { leagueContext, type PersonaName } from '@/test/personas';
 
@@ -27,6 +29,11 @@ jest.mock('@/lib/games-api', () => ({
   useGameTotals: jest.fn(),
 }));
 jest.mock('@/lib/league-api', () => ({ useLeagueDetails: jest.fn() }));
+jest.mock('@/lib/stats-api', () => ({
+  useStandings: jest.fn(),
+  useSeasonBatting: jest.fn(),
+  useSeasonPitching: jest.fn(),
+}));
 jest.mock('@/lib/season', () => ({ ...jest.requireActual('@/lib/season'), useCurrentSeason: jest.fn() }));
 
 const ZONE = 'America/Chicago';
@@ -68,8 +75,22 @@ const GAMES = [
 ];
 const TOTALS = [total('live', 1, 2), total('done', 4, 6)];
 
-beforeEach(() => {
+const STANDINGS = [
+  { teamId: 'bears', rank: 1, gp: 4, w: 3, l: 1, t: 0, pct: 0.75, gb: 0, rs: 20, ra: 10, runDiff: 10, streak: 'W2' },
+];
+const BATTING = [
+  { playerId: 'p1', teamId: 'bears', name: 'Ann Ash', qualified: true, g: 4, pa: 10, ab: 10, h: 4, hr: 2, rbi: 5, avg: 0.4 },
+];
+const PITCHING = [
+  { playerId: 'p2', teamId: 'bears', name: 'Bo Birch', qualified: true, g: 2, outsRecorded: 9, er: 3, k: 7, era: 2.5 },
+];
+
+beforeEach(async () => {
   jest.clearAllMocks();
+  await AsyncStorage.clear();
+  (useStandings as jest.Mock).mockReturnValue(ok(STANDINGS));
+  (useSeasonBatting as jest.Mock).mockReturnValue(ok(BATTING));
+  (useSeasonPitching as jest.Mock).mockReturnValue(ok(PITCHING));
   (useGames as jest.Mock).mockReturnValue(ok(GAMES));
   (useGameTotals as jest.Mock).mockReturnValue(ok(TOTALS));
   (useCurrentSeason as jest.Mock).mockReturnValue(ok({ id: 's1', name: '2026', leagueId: 'L' }));
@@ -128,8 +149,18 @@ describe('games that need attention', () => {
     }
   );
 
-  it.each(['viewer', 'homeManager', 'homeTeamAdmin', 'awayManager'] as const)(
-    'shows %s neither the section nor those games',
+  it('shows a league viewer neither the section nor those games', async () => {
+    (useGames as jest.Mock).mockReturnValue(ok(STUCK));
+    (useGameTotals as jest.Mock).mockReturnValue(ok([]));
+    const ui = await render(<HomeScreen />);
+
+    expect(ui.queryByText('Needs attention')).toBeNull();
+    expect(ui.queryByLabelText(/^Tigers at Bears/)).toBeNull();
+    expect(ui.getByText('No games this week')).toBeTruthy();
+  });
+
+  it.each(['homeManager', 'homeTeamAdmin', 'awayManager'] as const)(
+    'shows %s no "Needs attention" section',
     async (persona) => {
       as(persona);
       (useGames as jest.Mock).mockReturnValue(ok(STUCK));
@@ -137,8 +168,7 @@ describe('games that need attention', () => {
       const ui = await render(<HomeScreen />);
 
       expect(ui.queryByText('Needs attention')).toBeNull();
-      expect(ui.queryByLabelText(/^Tigers at Bears/)).toBeNull();
-      expect(ui.getByText('No games this week')).toBeTruthy();
+      expect(ui.queryByText('No games this week')).toBeNull();
     }
   );
 });
@@ -216,4 +246,191 @@ it('pull-to-refresh refetches the games and the totals', async () => {
   await ui.getByTestId('home-scroll').props.refreshControl.props.onRefresh();
   expect(gamesRefetch).toHaveBeenCalledTimes(1);
   expect(totalsRefetch).toHaveBeenCalledTimes(1);
+});
+
+describe('My team', () => {
+  const bears = { id: 'bears', name: 'Bears' };
+  const tigers = { id: 'tigers', name: 'Tigers' };
+  const headers = (ui: Awaited<ReturnType<typeof render>>) =>
+    ui.getAllByRole('header').map((h) => within(h).getByText(/./).props.children);
+  /** A membership with the given league role and team roles. */
+  function ctx(
+    role: 'commissioner' | 'league_admin' | 'viewer' | null,
+    teams: { id: string; name: string }[],
+    teamRole = 'manager'
+  ) {
+    const base = leagueContext('viewer');
+    const activeLeague = { ...base.activeLeague, role, teams: teams.map((t) => ({ ...t, role: teamRole })) };
+    (useLeague as jest.Mock).mockReturnValue({ ...base, memberships: [activeLeague], activeLeague });
+  }
+
+  it('gives a team manager with one team their team and nothing else', async () => {
+    ctx(null, [bears]);
+    const ui = await render(<HomeScreen />);
+
+    expect(ui.getByLabelText(/^Bears, record 3-1-0, Rank 1 · Streak W2 · RS 20 · RA 10/)).toBeTruthy();
+    expect(headers(ui)).toEqual(['Live now', 'Upcoming', 'Recent results', 'Team leaders']);
+    expect(ui.queryByLabelText('My team')).toBeNull();
+    expect(ui.queryByText('Coming up')).toBeNull();
+    expect(ui.queryByText('Schedule a game')).toBeNull();
+    expect(ui.getByLabelText('AVG leader Ann Ash, .400')).toBeTruthy();
+    expect(ui.getByLabelText('ERA leader Bo Birch, 2.50')).toBeTruthy();
+  });
+
+  it('gives a team viewer their team too', async () => {
+    ctx(null, [bears], 'viewer');
+    const ui = await render(<HomeScreen />);
+
+    expect(ui.getByLabelText(/^Bears, record 3-1-0/)).toBeTruthy();
+    expect(ui.queryByText('Coming up')).toBeNull();
+  });
+
+  it('shows a team chip row for two teams, picks one and remembers it', async () => {
+    ctx(null, [bears, tigers]);
+    const ui = await render(<HomeScreen />);
+
+    expect(ui.getByLabelText('My team')).toBeTruthy();
+    expect(ui.getByLabelText(/^Bears, record 3-1-0/)).toBeTruthy();
+    await fireEvent.press(ui.getByLabelText('Tigers'));
+    expect(ui.getByLabelText(/^Tigers, record —, No games played yet/)).toBeTruthy();
+    await waitFor(async () => expect(await AsyncStorage.getItem('home-team:L')).toBe('tigers'));
+  });
+
+  it('opens the remembered team', async () => {
+    await AsyncStorage.setItem('home-team:L', 'tigers');
+    ctx(null, [bears, tigers]);
+    const ui = await render(<HomeScreen />);
+
+    await waitFor(() => expect(ui.getByLabelText(/^Tigers, record/)).toBeTruthy());
+  });
+
+  it('falls back to the first team when the remembered one is no longer the user\'s', async () => {
+    await AsyncStorage.setItem('home-team:L', 'gone');
+    ctx(null, [bears, tigers]);
+    const ui = await render(<HomeScreen />);
+
+    await waitFor(() => expect(AsyncStorage.getItem).toHaveBeenCalled());
+    expect(ui.getByLabelText(/^Bears, record 3-1-0/)).toBeTruthy();
+    expect(ui.queryByLabelText(/^Tigers, record/)).toBeNull();
+  });
+
+  it('still works when the stored pick cannot be read', async () => {
+    jest.spyOn(AsyncStorage, 'getItem').mockRejectedValueOnce(new Error('denied'));
+    ctx(null, [bears, tigers]);
+    const ui = await render(<HomeScreen />);
+
+    expect(ui.getByLabelText(/^Bears, record 3-1-0/)).toBeTruthy();
+  });
+
+  it('shows league staff with a team their team and the league sections', async () => {
+    ctx('commissioner', [bears]);
+    (useGames as jest.Mock).mockReturnValue(ok([...GAMES, game('stale', noon(-1), 'scheduled')]));
+    const ui = await render(<HomeScreen />);
+
+    expect(ui.getByLabelText(/^Bears, record 3-1-0/)).toBeTruthy();
+    expect(headers(ui)).toEqual([
+      'Live now', 'Upcoming', 'Recent results', 'Team leaders',
+      'Live now', 'Today', 'Needs attention', 'Coming up', 'Recent results',
+    ]);
+    expect(ui.getByText('Schedule a game')).toBeTruthy();
+  });
+
+  it('shows league staff with no team only the league sections', async () => {
+    as('leagueAdmin');
+    const ui = await render(<HomeScreen />);
+
+    expect(headers(ui)).toEqual(['Live now', 'Today', 'Coming up', 'Recent results']);
+    expect(ui.queryByText('Pitcher availability')).toBeNull();
+    expect(ui.queryByLabelText('My team')).toBeNull();
+  });
+
+  it('shows a league viewer with no team the league sections and fetches no team numbers', async () => {
+    const ui = await render(<HomeScreen />);
+
+    expect(headers(ui)).toEqual(['Live now', 'Today', 'Coming up', 'Recent results']);
+    expect(useStandings).toHaveBeenCalledWith(null);
+    expect(useSeasonBatting).toHaveBeenCalledWith(null);
+    expect(useSeasonPitching).toHaveBeenCalledWith(null);
+  });
+
+  it('shows a team with nothing yet as empty', async () => {
+    ctx(null, [bears]);
+    (useGames as jest.Mock).mockReturnValue(ok([]));
+    (useGameTotals as jest.Mock).mockReturnValue(ok([]));
+    (useStandings as jest.Mock).mockReturnValue(ok([]));
+    (useSeasonBatting as jest.Mock).mockReturnValue(ok([]));
+    (useSeasonPitching as jest.Mock).mockReturnValue(ok([]));
+    const ui = await render(<HomeScreen />);
+
+    expect(ui.getByText('No games yet')).toBeTruthy();
+    expect(ui.getByLabelText(/^Bears, record —, No games played yet/)).toBeTruthy();
+  });
+
+  it('shows loading while the team numbers load', async () => {
+    ctx(null, [bears]);
+    (useStandings as jest.Mock).mockReturnValue(pending);
+    const ui = await render(<HomeScreen />);
+
+    expect(ui.getByLabelText('Loading')).toBeTruthy();
+  });
+
+  it('shows an error, never raw server text, when the team numbers fail', async () => {
+    ctx(null, [bears]);
+    (useSeasonBatting as jest.Mock).mockReturnValue(failed(new Error('relation "v_season_batting" does not exist')));
+    const ui = await render(<HomeScreen />);
+
+    expect(ui.getByText("Couldn't load your team's numbers.")).toBeTruthy();
+    expect(ui.queryByText(/relation/)).toBeNull();
+    expect(ui.queryByText('No games yet')).toBeNull();
+  });
+
+  it('shows a games error once when staff have a team', async () => {
+    ctx('commissioner', [bears]);
+    (useGames as jest.Mock).mockReturnValue(failed(new Error('boom')));
+    const ui = await render(<HomeScreen />);
+
+    expect(ui.getAllByText("Couldn't load the games.")).toHaveLength(1);
+  });
+
+  it('shows a games error to a team member', async () => {
+    ctx(null, [bears]);
+    (useGames as jest.Mock).mockReturnValue(failed(new Error('boom')));
+    const ui = await render(<HomeScreen />);
+
+    expect(ui.getByText("Couldn't load the games.")).toBeTruthy();
+    expect(ui.queryByText(/boom/)).toBeNull();
+  });
+
+  it('pull-to-refresh refetches the team numbers too', async () => {
+    ctx(null, [bears]);
+    const standingsRefetch = jest.fn();
+    const battingRefetch = jest.fn();
+    const pitchingRefetch = jest.fn();
+    const gamesRefetch = jest.fn();
+    (useStandings as jest.Mock).mockReturnValue({ ...ok(STANDINGS), refetch: standingsRefetch });
+    (useSeasonBatting as jest.Mock).mockReturnValue({ ...ok(BATTING), refetch: battingRefetch });
+    (useSeasonPitching as jest.Mock).mockReturnValue({ ...ok(PITCHING), refetch: pitchingRefetch });
+    (useGames as jest.Mock).mockReturnValue({ ...ok(GAMES), refetch: gamesRefetch });
+    const ui = await render(<HomeScreen />);
+
+    await ui.getByTestId('home-scroll').props.refreshControl.props.onRefresh();
+    expect(standingsRefetch).toHaveBeenCalledTimes(1);
+    expect(battingRefetch).toHaveBeenCalledTimes(1);
+    expect(pitchingRefetch).toHaveBeenCalledTimes(1);
+    expect(gamesRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the team, a leader, pitcher availability and a game', async () => {
+    ctx(null, [bears]);
+    const ui = await render(<HomeScreen />);
+
+    await fireEvent.press(ui.getByLabelText(/^Bears, record 3-1-0/));
+    expect(mockPush).toHaveBeenLastCalledWith('/stats/team/bears');
+    await fireEvent.press(ui.getByLabelText('HR leader Ann Ash, 2'));
+    expect(mockPush).toHaveBeenLastCalledWith('/stats/player/p1');
+    await fireEvent.press(ui.getByText('Pitcher availability'));
+    expect(mockPush).toHaveBeenLastCalledWith('/stats/pitchers?teamId=bears');
+    await fireEvent.press(ui.getByLabelText(/^Tigers 4, Bears 6/));
+    expect(mockPush).toHaveBeenLastCalledWith('/game/done');
+  });
 });
