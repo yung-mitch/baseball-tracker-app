@@ -23,6 +23,18 @@ function Side({ team, name, value }: { team: HomeGame['game']['homeTeam']; name:
   );
 }
 
+/** "W", "L" or "T" for `teamId` in a finished game; null when there is no result to read. */
+function outcomeFor({ game, score, forfeit }: HomeGame, teamId: string): string | null {
+  const home = game.homeTeamId === teamId;
+  if (forfeit) {
+    const text = home ? forfeit.home : forfeit.away;
+    return text === 'W' || text === 'L' ? text : null;
+  }
+  if (!score) return null;
+  const [mine, theirs] = home ? [score.home, score.away] : [score.away, score.home];
+  return mine > theirs ? 'W' : mine < theirs ? 'L' : 'T';
+}
+
 function whenText(scheduledAt: string | null, timeZone: string | null): string | null {
   if (!scheduledAt || !timeZone) return null;
   const { date, time } = fromUtcIso(scheduledAt, timeZone);
@@ -30,11 +42,23 @@ function whenText(scheduledAt: string | null, timeZone: string | null): string |
 }
 
 /** A game as a tappable card: both sides with their runs, then status, time and venue. */
-export function HomeRow({ item, timeZone, onPress }: { item: HomeGame; timeZone: string | null; onPress: () => void }) {
+export function HomeRow({
+  item,
+  timeZone,
+  onPress,
+  resultFor,
+}: {
+  item: HomeGame;
+  timeZone: string | null;
+  onPress: () => void;
+  /** A team's id: the row then starts its detail with that team's W, L or T. */
+  resultFor?: string;
+}) {
   const theme = useTheme();
   const { game, score, forfeit } = item;
   const status = STATUS_LABELS[game.status] ?? game.status;
-  const detail = [status, whenText(game.scheduledAt, timeZone), game.venue].filter(Boolean).join(' · ');
+  const outcome = resultFor ? outcomeFor(item, resultFor) : null;
+  const detail = [outcome, status, whenText(game.scheduledAt, timeZone), game.venue].filter(Boolean).join(' · ');
   const awayValue = forfeit ? forfeit.away : score ? String(score.away) : null;
   const homeValue = forfeit ? forfeit.home : score ? String(score.home) : null;
   let result = `${game.awayName} at ${game.homeName}`;
@@ -65,11 +89,13 @@ function GameList({
   items,
   timeZone,
   onOpen,
+  resultFor,
 }: {
   title: string;
   items: HomeGame[];
   timeZone: string | null;
   onOpen: (id: string) => void;
+  resultFor?: string;
 }) {
   if (items.length === 0) return null;
   return (
@@ -80,7 +106,13 @@ function GameList({
         </ThemedText>
       </View>
       {items.map((item) => (
-        <HomeRow key={item.game.id} item={item} timeZone={timeZone} onPress={() => onOpen(item.game.id)} />
+        <HomeRow
+          key={item.game.id}
+          item={item}
+          timeZone={timeZone}
+          resultFor={resultFor}
+          onPress={() => onOpen(item.game.id)}
+        />
       ))}
     </View>
   );
@@ -195,7 +227,13 @@ export function TeamHomeSection({
         <GameList title="Live now" items={home.live ? [home.live] : []} timeZone={timeZone} onOpen={onOpenGame} />
         <GameList title="Next game" items={home.next ? [home.next] : []} timeZone={timeZone} onOpen={onOpenGame} />
         <GameList title="Upcoming" items={home.upcoming} timeZone={timeZone} onOpen={onOpenGame} />
-        <GameList title="Recent results" items={home.recent} timeZone={timeZone} onOpen={onOpenGame} />
+        <GameList
+          title="Recent results"
+          items={home.recent}
+          timeZone={timeZone}
+          onOpen={onOpenGame}
+          resultFor={home.teamId}
+        />
         {nothingToShow ? (
           <EmptyState title="No games yet" body="This team's games and results show up here." />
         ) : null}

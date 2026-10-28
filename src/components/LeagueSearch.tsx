@@ -1,4 +1,5 @@
 import { useRouter, type Href } from 'expo-router';
+import type { UseQueryResult } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
 
@@ -10,7 +11,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { searchLeague, type SearchResult } from '@/lib/player-search';
 import type { Team } from '@/lib/roster-api';
-import { useLeaguePlayers } from '@/lib/stats-api';
+import type { LeaguePlayer } from '@/lib/stats-api';
 
 export const SEARCH_LABEL = 'Search players and teams';
 export const SEARCH_ERROR = "Couldn't load the players.";
@@ -36,10 +37,18 @@ export function SearchField({ value, onChangeText }: { value: string; onChangeTe
 }
 
 /** Players and teams matching `query`. Local and cheap, so it runs on every keystroke. */
-export function SearchResults({ query, teams }: { query: string; teams: readonly Team[] }) {
+export function SearchResults({
+  query,
+  teams,
+  players,
+}: {
+  query: string;
+  teams: readonly Team[];
+  /** The screen owns the query (`useSearchPlayers`), so its pull-to-refresh can refetch it. */
+  players: UseQueryResult<LeaguePlayer[]>;
+}) {
   const router = useRouter();
   const theme = useTheme();
-  const players = useLeaguePlayers();
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
   const results = useMemo(
     () => (players.data ? searchLeague(query, players.data, teams) : []),

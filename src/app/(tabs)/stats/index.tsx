@@ -23,6 +23,7 @@ import { fmtEra, fmtGb, fmtIp, fmtPct, fmtRate } from '@/lib/stat-format';
 import {
   useSeasonBatting,
   useSeasonPitching,
+  useSearchPlayers,
   useStandings,
   type BattingLine,
   type PitchingLine,
@@ -238,7 +239,8 @@ export default function StatsScreen() {
   const batting = useSeasonBatting(ready ? seasonId : null);
   const pitching = useSeasonPitching(ready ? seasonId : null);
 
-  const refresh = usePullRefresh(() => [teams.refetch, ...(ready && seasonId ? [standings.refetch, batting.refetch, pitching.refetch] : [])]);
+  const players = useSearchPlayers({ enabled: searching });
+  const refresh = usePullRefresh(() => [teams.refetch, ...(searching ? [players.refetch] : []), ...(ready && seasonId ? [standings.refetch, batting.refetch, pitching.refetch] : [])]);
   const teamMap = new Map((teams.data ?? []).map((t) => [t.id, t]));
 
   const seasonPicker =
@@ -338,7 +340,7 @@ export default function StatsScreen() {
         <SearchField value={query} onChangeText={setQuery} />
         {seasonPicker}
         <SecondaryButton label="Pitcher availability" onPress={() => router.push('/stats/pitchers' as Href)} />
-        {searching ? <SearchResults query={query} teams={teams.data ?? []} /> : body}
+        {searching ? <SearchResults query={query} teams={teams.data ?? []} players={players} /> : body}
       </ScrollView>
     </ThemedView>
   );

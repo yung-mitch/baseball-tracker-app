@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { fireEvent, render, waitFor, within } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 
 import HomeScreen from '@/app/(tabs)/home/index';
 import { useGames, useGameTotals, type GameListItem, type GameTotals } from '@/lib/games-api';
@@ -49,7 +49,10 @@ const LOOK = {
 
 /** Noon in the league's zone, `days` from today. */
 function noon(days: number): string {
-  const day = fromUtcIso(new Date(Date.now() + days * 86_400_000).toISOString(), ZONE).date;
+  // Step the local calendar date, not 24-hour blocks: a clock-change day is 23 or 25 hours long.
+  const today = fromUtcIso(new Date().toISOString(), ZONE).date;
+  const [y, m, d] = today.split('-').map(Number);
+  const day = new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
   return toUtcIso(day, '12:00', ZONE);
 }
 
@@ -277,6 +280,27 @@ describe('My team', () => {
     expect(ui.getByLabelText('ERA leader Bo Birch, 2.50, approximate')).toBeTruthy();
   });
 
+  it("marks recent results W or L from the team's side", async () => {
+    ctx(null, [bears, tigers]);
+    const ui = await render(<HomeScreen />);
+
+    expect(ui.getByLabelText(/^Tigers 4, Bears 6, W · /)).toBeTruthy();
+    expect(ui.getByLabelText(/^Tigers W, Bears L, L · /)).toBeTruthy();
+    await fireEvent.press(ui.getByLabelText('Tigers'));
+    expect(ui.getByLabelText(/^Tigers 4, Bears 6, L · /)).toBeTruthy();
+    expect(ui.getByLabelText(/^Tigers W, Bears L, W · /)).toBeTruthy();
+  });
+
+  it('shows no games of other seasons when the league has no current season', async () => {
+    ctx(null, [bears]);
+    (useCurrentSeason as jest.Mock).mockReturnValue(ok(null));
+    for (const hook of [useStandings, useSeasonBatting, useSeasonPitching]) (hook as jest.Mock).mockReturnValue(ok(undefined));
+    const ui = await render(<HomeScreen />);
+
+    expect(ui.getByLabelText(/^Bears, record —, No games played yet/)).toBeTruthy();
+    expect(ui.queryByText('Recent results')).toBeNull();
+  });
+
   it('gives a team viewer their team too', async () => {
     ctx(null, [bears], 'viewer');
     const ui = await render(<HomeScreen />);
@@ -310,6 +334,8 @@ describe('My team', () => {
     const ui = await render(<HomeScreen />);
 
     await waitFor(() => expect(AsyncStorage.getItem).toHaveBeenCalled());
+    // Let the stored pick resolve and be applied before asserting the fallback.
+    await act(async () => {});
     expect(ui.getByLabelText(/^Bears, record 3-1-0/)).toBeTruthy();
     expect(ui.queryByLabelText(/^Tigers, record/)).toBeNull();
   });

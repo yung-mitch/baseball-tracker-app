@@ -886,13 +886,13 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 
 ### D-73 · Search runs in the app over the cached league player list
 *2026-10-28 · Active.*
-**Decision:** Player and team search is `searchLeague` (`src/lib/player-search.ts`) over the list `useLeaguePlayers` caches (key `['league-players', leagueId, currentSeasonId]`). Names are lower-cased with accents stripped; every query word must prefix-match a word of the name (words split on spaces, hyphens and apostrophes); a query under 2 characters matches nothing. Results rank whole-name prefix, then words in order, then words in any order; then players before teams, active before inactive, then name; the first 25 show.
+**Decision:** Player and team search is `searchLeague` (`src/lib/player-search.ts`) over the list `useSearchPlayers` caches (key `['players', leagueId, 'search', currentSeasonId]`, under the roster prefix so any roster write that invalidates `['players', leagueId]` refreshes it; Stats pull-to-refresh refetches it while searching). Names are lower-cased with accents stripped; every query word must prefix-match a word of the name (words split on spaces, hyphens and apostrophes); a query under 2 characters matches nothing. Results rank whole-name prefix, then words in order, then words in any order; then players before teams, active before inactive, then name; the first 25 show.
 
 **Why:**
-- The list is already needed (names for stats, rosters) and is small for a league; searching it costs no request per keystroke and works while the connection is poor.
+- The league's players are a small list, and one paged fetch (`useSearchPlayers`, separate from the stats name map and the roster directory, which fetch on their own) lets every keystroke search locally: no request per keystroke, and it works while the connection is poor.
 - Prefix matching on words is what people type ("jo smith", "smith j", "jose" for "José"), and needs no database search function (this phase adds no database objects).
 
-**Trade-off:** The app downloads every player of the league to search. A very large league would want a server-side search instead.
+**Trade-off:** The app downloads every player of the league to search, and the league's players are now fetched three ways (name map, roster directory, search list). A very large league would want a server-side search instead.
 
 ## Sources
 

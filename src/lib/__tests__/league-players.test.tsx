@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderHook, waitFor } from '@testing-library/react-native';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
 import type { PropsWithChildren } from 'react';
 
 import { useLeague } from '@/lib/league-context';
 import { useCurrentSeason } from '@/lib/season';
-import { useLeaguePlayers } from '@/lib/stats-api';
+import { playersPrefix } from '@/lib/roster-api';
+import { searchPlayersKey, useSearchPlayers } from '@/lib/stats-api';
 import { supabase } from '@/lib/supabase';
 
 jest.mock('@/lib/supabase', () => ({ supabase: { from: jest.fn() } }));
@@ -49,21 +50,32 @@ it('maps roster entries to team, jersey, position and active', async () => {
       { id: 'c', first_name: 'Cy', last_name: 'Day' },
     ]],
   });
-  const { result } = await renderHook(() => useLeaguePlayers(), { wrapper: Wrapper });
+  const { result } = await renderHook(() => useSearchPlayers(), { wrapper: Wrapper });
   await waitFor(() => expect(result.current.isSuccess).toBe(true));
   expect(result.current.data).toEqual([
     { id: 'a', name: 'Ann Lee', teamId: 't1', jersey: '00', position: 'SS', active: true },
     { id: 'b', name: 'Bo Kay', teamId: 't2', jersey: '9', position: 'P', active: true },
     { id: 'c', name: 'Cy Day', teamId: null, jersey: null, position: null, active: false },
   ]);
-  expect(queryClient.getQueryState(['league-players', 'L1', 'S1'])).toBeDefined();
+  expect(queryClient.getQueryState(['players', 'L1', 'search', 'S1'])).toBeDefined();
 });
 
 it('lists players with no team when the league has no current season', async () => {
   (useCurrentSeason as jest.Mock).mockReturnValue({ data: null, isSuccess: true });
   fakeTables({ players: [[{ id: 'a', first_name: 'Ann', last_name: 'Lee' }]] });
-  const { result } = await renderHook(() => useLeaguePlayers(), { wrapper: Wrapper });
+  const { result } = await renderHook(() => useSearchPlayers(), { wrapper: Wrapper });
   await waitFor(() => expect(result.current.isSuccess).toBe(true));
   expect(result.current.data?.[0]).toMatchObject({ id: 'a', teamId: null, active: false });
   expect(from).not.toHaveBeenCalledWith('roster_entries');
+});
+
+it('is under the roster prefix, so a roster write that invalidates it refreshes the list', async () => {
+  expect(searchPlayersKey('L1', 'S1').slice(0, 2)).toEqual(playersPrefix('L1'));
+  fakeTables({ players: [[{ id: 'a', first_name: 'Ann', last_name: 'Lee' }], [{ id: 'a', first_name: 'Ann', last_name: 'Lee' }, { id: 'n', first_name: 'New', last_name: 'Kid' }]] });
+  const { result } = await renderHook(() => useSearchPlayers(), { wrapper: Wrapper });
+  await waitFor(() => expect(result.current.data).toHaveLength(1));
+  await act(async () => {
+    await queryClient.invalidateQueries({ queryKey: playersPrefix('L1') });
+  });
+  await waitFor(() => expect(result.current.data).toHaveLength(2));
 });

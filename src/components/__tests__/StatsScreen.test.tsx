@@ -5,7 +5,7 @@ import { useLeague } from '@/lib/league-context';
 import { useTeams } from '@/lib/roster-api';
 import { useCurrentSeason } from '@/lib/season';
 import { useSeasons } from '@/lib/seasons-api';
-import { useLeaguePlayers, useSeasonBatting, useSeasonPitching, useStandings } from '@/lib/stats-api';
+import { useSearchPlayers, useSeasonBatting, useSeasonPitching, useStandings } from '@/lib/stats-api';
 import { leagueContext, type PersonaName } from '@/test/personas';
 
 const mockPush = jest.fn();
@@ -26,7 +26,7 @@ jest.mock('@/lib/season', () => ({ ...jest.requireActual('@/lib/season'), useCur
 jest.mock('@/lib/seasons-api', () => ({ useSeasons: jest.fn() }));
 jest.mock('@/lib/stats-api', () => ({
   useStandings: jest.fn(),
-  useLeaguePlayers: jest.fn(),
+  useSearchPlayers: jest.fn(),
   useSeasonBatting: jest.fn(),
   useSeasonPitching: jest.fn(),
 }));
@@ -68,7 +68,7 @@ beforeEach(() => {
   (useStandings as jest.Mock).mockReturnValue(ok([standing('bears', 1, 3, 1, 0), standing('tigers', 2, 2, 2, 1.5)]));
   (useSeasonBatting as jest.Mock).mockReturnValue(ok([hitter('p1', 'Ann Lee', 0.4), hitter('p2', 'Bo Fox', 0.3, false)]));
   (useSeasonPitching as jest.Mock).mockReturnValue(ok([arm('p3', 'Cy Young')]));
-  (useLeaguePlayers as jest.Mock).mockReturnValue(ok(PLAYERS));
+  (useSearchPlayers as jest.Mock).mockReturnValue(ok(PLAYERS));
   as('viewer');
 });
 
@@ -180,6 +180,17 @@ describe('search', () => {
     expect(ui.queryByText('Leaders')).toBeNull();
   });
 
+  it('pull-to-refresh also refetches the player list while searching', async () => {
+    const refetch = jest.fn();
+    (useSearchPlayers as jest.Mock).mockReturnValue({ ...ok(PLAYERS), refetch });
+    const ui = await render(<StatsScreen />);
+    await ui.getByTestId('stats-scroll').props.refreshControl.props.onRefresh();
+    expect(refetch).not.toHaveBeenCalled();
+    await type(ui, 'smi');
+    await ui.getByTestId('stats-scroll').props.refreshControl.props.onRefresh();
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
   it('shows nothing for a single letter', async () => {
     const ui = await render(<StatsScreen />);
     await type(ui, 's');
@@ -214,7 +225,7 @@ describe('search', () => {
   });
 
   it('says players are loading', async () => {
-    (useLeaguePlayers as jest.Mock).mockReturnValue(pending);
+    (useSearchPlayers as jest.Mock).mockReturnValue(pending);
     const ui = await render(<StatsScreen />);
     await type(ui, 'smi');
     expect(ui.getByText('Loading players…')).toBeTruthy();
@@ -222,7 +233,7 @@ describe('search', () => {
 
   it('shows the fallback, never raw server text, and retries', async () => {
     const refetch = jest.fn();
-    (useLeaguePlayers as jest.Mock).mockReturnValue({ ...failed(new Error('relation players denied')), refetch });
+    (useSearchPlayers as jest.Mock).mockReturnValue({ ...failed(new Error('relation players denied')), refetch });
     const ui = await render(<StatsScreen />);
     await type(ui, 'smi');
     expect(ui.getByText("Couldn't load the players.")).toBeTruthy();

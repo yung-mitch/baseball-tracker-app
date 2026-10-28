@@ -99,8 +99,9 @@ function useActiveLeagueId(): string | null {
   return useLeague().activeLeague?.id ?? null;
 }
 
-export const leaguePlayersKey = (leagueId: string, seasonId: string) =>
-  ['league-players', leagueId, seasonId] as const;
+/** Under the roster prefix (`['players', L]`), so every roster write that invalidates it refreshes search too. */
+export const searchPlayersKey = (leagueId: string, seasonId: string) =>
+  ['players', leagueId, 'search', seasonId] as const;
 
 /** A league player with the current season's roster entry (no entry: no team, not active). */
 export type LeaguePlayer = {
@@ -117,13 +118,13 @@ export type LeaguePlayer = {
  * A player with several entries shows the active one. Idle until the league and its current
  * season are known; a league with no current season lists its players with no team.
  */
-export function useLeaguePlayers(): UseQueryResult<LeaguePlayer[]> {
+export function useSearchPlayers({ enabled = true }: { enabled?: boolean } = {}): UseQueryResult<LeaguePlayer[]> {
   const leagueId = useActiveLeagueId();
   const season = useCurrentSeason();
   const seasonId = season.data?.id ?? null;
   return useQuery({
-    queryKey: leaguePlayersKey(leagueId ?? '', seasonId ?? ''),
-    enabled: leagueId !== null && season.isSuccess,
+    queryKey: searchPlayersKey(leagueId ?? '', seasonId ?? ''),
+    enabled: enabled && leagueId !== null && season.isSuccess,
     queryFn: async (): Promise<LeaguePlayer[]> => {
       const entries = new Map<
         string,

@@ -192,8 +192,9 @@ export default function HomeScreen() {
         kind: 'ready',
         home: buildTeamHome({
           teamId: selected.id,
-          games: games.data,
-          totals: totals.data,
+          // No current season: no games of this team's season (the league sections list every season).
+          games: noSeason ? [] : games.data,
+          totals: noSeason ? [] : totals.data,
           standings: standings.data ?? [],
           batting: batting.data ?? [],
           pitching: pitching.data ?? [],
