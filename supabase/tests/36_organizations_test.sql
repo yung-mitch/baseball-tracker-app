@@ -14,7 +14,7 @@
 --                commissioner of Springfield Minors (Review Focus 1, G5)
 --   09 sowner    owner of Springfield
 --   10 bowner    owner of Shelbyville
---   11 founder   no memberships; calls create_league
+--   11 founder   no memberships; calls create_organization_with_league
 --   12 oldc1, 13 oldc2  commissioners of the league created the old way
 --   14 oldadmin  league_admin of the league created the old way
 --
@@ -93,8 +93,6 @@ insert into public.leagues (id, name, organization_id) values
   ('36a00000-0000-0000-0000-000000000006', 'Shelbyville League',  '36b00000-0000-0000-0000-000000000004'),
   ('36a00000-0000-0000-0000-000000000007', 'Ogdenville League',   '36b00000-0000-0000-0000-000000000005');
 
-insert into public.league_accounts (league_id)
-select id from public.leagues where id::text like '36a00000-%';
 
 insert into public.teams (id, league_id, name) values
   ('36d00000-0000-0000-0000-000000000001', '36a00000-0000-0000-0000-000000000001', 'TX1'),
@@ -159,8 +157,6 @@ insert into public.league_memberships (league_id, user_id, role) values
   ('36a00000-0000-0000-0000-000000000008', '36000000-0000-0000-0000-000000000012', 'commissioner'),
   ('36a00000-0000-0000-0000-000000000008', '36000000-0000-0000-0000-000000000013', 'commissioner'),
   ('36a00000-0000-0000-0000-000000000008', '36000000-0000-0000-0000-000000000014', 'league_admin');
-insert into public.league_accounts (league_id, plan, status, billing_contact_name, billing_email, notes) values
-  ('36a00000-0000-0000-0000-000000000008', 'standard', 'past_due', 'Pat', 'pat@example.com', 'old notes');
 
 select is(private.migrate_leagues_to_organizations(), 2,
   'migration: the backfill gives each league without an organization one');
@@ -175,16 +171,17 @@ select set_eq(
                                  where id = '36a00000-0000-0000-0000-000000000008')$$,
   array['36000000-0000-0000-0000-000000000012:owner', '36000000-0000-0000-0000-000000000013:owner'],
   'migration: the league''s commissioners, and only they, become owners');
+-- 20261028000400 copied each league_accounts row to the organization's
+-- account; 20261028000500 dropped league_accounts, so the backfill now gives
+-- a migrated league's organization a default account.
 select is(
-  (select row(a.plan, a.status, a.billing_contact_name, a.billing_email, a.notes)::text
-     from public.organization_accounts a
+  (select a.plan || '|' || a.status from public.organization_accounts a
     where a.organization_id = (select organization_id from public.leagues
                                 where id = '36a00000-0000-0000-0000-000000000008')),
-  row('standard', 'past_due', 'Pat', 'pat@example.com', 'old notes')::text,
-  'migration: the league account is copied to the organization account');
-select is(
-  (select count(*)::int from public.league_accounts where league_id = '36a00000-0000-0000-0000-000000000008'),
-  1, 'migration: the league account row stays (dropped in Task 2)');
+  'free|active',
+  'migration: the organization gets its account (default, now that league_accounts is gone)');
+select hasnt_table('public', 'league_accounts',
+  'migration: league_accounts is retired (dropped in 20261028000500, G7)');
 select is(
   (select (select count(*) from public.organization_memberships m where m.organization_id = l.organization_id)::text
           || '|' || a.plan || '|' || a.status
@@ -231,24 +228,27 @@ select lives_ok($$update public.leagues set organization_id = '36b00000-0000-000
 set local role authenticated;
 
 -- ------------------------------------------------------------
--- create_league (same signature until Task 2): the caller owns a new
--- organization named after the league, with its account.
+-- Onboarding (create_organization_with_league, 20261028000500): the caller
+-- owns a new organization, with its account, and commissions its league.
+-- The full RPC coverage is in 37_org_rpcs_test.sql.
 -- ------------------------------------------------------------
 set local request.jwt.claims = '{"sub":"36000000-0000-0000-0000-000000000011","role":"authenticated"}';
-select set_config('t.founder_league', public.create_league('Founder League')::text, true);
+select set_config('t.founder_league',
+  public.create_organization_with_league('Founder Org', 'Founder League')->>'league_id', true);
 
 select is(private.league_role(current_setting('t.founder_league')::uuid), 'commissioner',
-  'create_league: the creator is the league''s commissioner');
+  'onboarding: the creator is the league''s commissioner');
 select is(private.org_role(private.org_of_league(current_setting('t.founder_league')::uuid)), 'owner',
-  'create_league: the creator owns the league''s new organization');
+  'onboarding: the creator owns the league''s new organization');
 select is(
   (select o.name from public.organizations o where o.id = private.org_of_league(current_setting('t.founder_league')::uuid)),
-  'Founder League', 'create_league: the organization is named after the league');
+  'Founder Org', 'onboarding: the organization has its own name');
 select is(
   (select count(*)::int from public.organization_accounts a
     where a.organization_id = private.org_of_league(current_setting('t.founder_league')::uuid)),
-  1, 'create_league: the organization has its account, which its owner reads');
-select throws_ok(format($$select public.create_league(%L)$$, repeat('x', 101)),
+  1, 'onboarding: the organization has its account, which its owner reads');
+select throws_ok(format($$select public.create_league(%L, %L)$$,
+                        private.org_of_league(current_setting('t.founder_league')::uuid), repeat('x', 101)),
   '22023', 'league name must be 1 to 100 characters',
   'create_league: a 101-character name is still 22023');
 

@@ -180,15 +180,16 @@ select is(
 select is(pg_temp.l1(), 'Super Renamed|Europe/London', 'RLS: L1 is unchanged by non-staff');
 
 -- ============================================================
--- INS: inserts are checked too (create_league is the client path)
+-- INS: inserts are checked too (create_league, through onboarding's
+-- create_organization_with_league, is the client path)
 -- ============================================================
 set local request.jwt.claims = '{"sub":"17000000-0000-0000-0000-000000000004","role":"authenticated"}';
 select throws_ok(
-  format($$select public.create_league(%L, 'America/Chicago')$$, repeat('x', 101)),
+  format($$select public.create_organization_with_league('INS Org', %L, 'America/Chicago')$$, repeat('x', 101)),
   '22023', 'league name must be 1 to 100 characters',
   'INS: create_league refuses a 101-character name');
 select isnt(
-  public.create_league(repeat('y', 100), 'Asia/Kolkata'), null,
+  public.create_organization_with_league('INS Org', repeat('y', 100), 'Asia/Kolkata'), null,
   'INS: create_league accepts a 100-character name and a current IANA zone');
 select throws_ok(
   $$insert into public.leagues (name) values ('Direct')$$,

@@ -4,7 +4,7 @@ import type { PropsWithChildren } from 'react';
 
 import { useSession } from '@/lib/auth';
 import {
-  accountKey,
+  createLeague,
   invitesKey,
   leagueKey,
   membersKey,
@@ -12,13 +12,11 @@ import {
   useChangeMember,
   useCreateInvite,
   useInvites,
-  useLeagueAccount,
   useLeagueDetails,
   useLeagueMembers,
   useMyProfile,
   useRevokeInvite,
   useUpdateLeague,
-  useUpdateLeagueAccount,
   useUpdateMyProfile,
 } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
@@ -98,7 +96,6 @@ async function runError(fn: () => Promise<unknown>): Promise<unknown> {
 it('uses league-prefixed keys', () => {
   expect(membersKey('L1')).toEqual(['members', 'L1']);
   expect(invitesKey('L1')).toEqual(['invites', 'L1']);
-  expect(accountKey('L1')).toEqual(['account', 'L1']);
   expect(profileKey('u')).toEqual(['profile', 'u']);
 });
 
@@ -254,45 +251,25 @@ describe('invites', () => {
   });
 });
 
-describe('account', () => {
-  it('stays idle unless enabled', async () => {
-    await renderHook(() => useLeagueAccount({ enabled: false }), { wrapper: Wrapper });
-    expect(from).not.toHaveBeenCalled();
+describe('createLeague', () => {
+  it('creates the organization and its league together (onboarding RPC) and returns the league id', async () => {
+    rpc.mockResolvedValue({ data: { organization_id: 'O1', league_id: 'L9' }, error: null });
+
+    await expect(createLeague('  Sunday League ', 'America/Chicago')).resolves.toBe('L9');
+
+    expect(rpc).toHaveBeenCalledWith('create_organization_with_league', {
+      p_org_name: 'Sunday League',
+      p_league_name: 'Sunday League',
+      p_timezone: 'America/Chicago',
+    });
   });
 
-  it('reads the account row', async () => {
-    const row = { plan: 'free', status: 'active', billing_contact_name: null, billing_email: null, notes: null };
-    const c = chain({ data: row, error: null });
-    from.mockReturnValue(c);
+  it('throws the server error, and on an unexpected payload', async () => {
+    rpc.mockResolvedValueOnce({ data: null, error: { code: '22023', message: 'unknown timezone: X' } });
+    await expect(createLeague('A', 'X')).rejects.toMatchObject({ code: '22023' });
 
-    const { result } = await renderHook(() => useLeagueAccount({ enabled: true }), { wrapper: Wrapper });
-
-    await waitFor(() => expect(result.current.data).toEqual(row));
-    expect(from).toHaveBeenCalledWith('league_accounts');
-    expect(c.eq).toHaveBeenCalledWith('league_id', 'L1');
-  });
-
-  it('updates only the billing fields', async () => {
-    const c = chain({ data: [{ league_id: 'L1' }], error: null });
-    from.mockReturnValue(c);
-    const values = { billing_contact_name: 'Pat', billing_email: null, notes: null };
-    const { result } = await renderHook(() => useUpdateLeagueAccount(), { wrapper: Wrapper });
-
-    await run(() => result.current.mutateAsync(values));
-
-    expect(c.update).toHaveBeenCalledWith(values);
-    expect(c.eq).toHaveBeenCalledWith('league_id', 'L1');
-  });
-
-  it('reports a hidden row as not allowed', async () => {
-    from.mockReturnValue(chain({ data: [], error: null }));
-    const { result } = await renderHook(() => useUpdateLeagueAccount(), { wrapper: Wrapper });
-
-    expect(
-      await runError(() =>
-        result.current.mutateAsync({ billing_contact_name: null, billing_email: null, notes: null })
-      )
-    ).toMatchObject({ code: '42501' });
+    rpc.mockResolvedValueOnce({ data: 'L9', error: null });
+    await expect(createLeague('A', 'America/Chicago')).rejects.toThrow('Unexpected response from the server.');
   });
 });
 

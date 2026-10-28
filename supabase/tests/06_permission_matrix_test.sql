@@ -93,10 +93,6 @@ insert into public.leagues (id, name, organization_id) values
   ('06a00000-0000-0000-0000-00000000000a', 'League A', '06900000-0000-0000-0000-00000000000a'),
   ('06a00000-0000-0000-0000-00000000000b', 'League B', '06900000-0000-0000-0000-00000000000b');
 
-insert into public.league_accounts (league_id) values
-  ('06a00000-0000-0000-0000-00000000000a'),
-  ('06a00000-0000-0000-0000-00000000000b');
-
 insert into public.rulesets (id, league_id, name) values
   ('06b00000-0000-0000-0000-00000000000a', '06a00000-0000-0000-0000-00000000000a', 'A rules'),
   ('06b00000-0000-0000-0000-00000000000b', '06a00000-0000-0000-0000-00000000000b', 'B rules');
@@ -283,8 +279,8 @@ select is((select count(*)::int from public.games where id = '06f00000-0000-0000
 select ok(exists (select 1 from public.v_linescore where game_id = '06f00000-0000-0000-0000-000000000001')
       and exists (select 1 from public.v_pitcher_workload where game_id = '06f00000-0000-0000-0000-000000000001'),
   'super: reads league A stats views');
-select is(pg_temp.n_rows($$update public.league_accounts set notes = 'super' where league_id = '06a00000-0000-0000-0000-00000000000a'$$), 1,
-  'super: updates league_accounts');
+select is(pg_temp.n_rows($$update public.organization_accounts set notes = 'super' where organization_id = '06900000-0000-0000-0000-00000000000a'$$), 1,
+  'super: updates organization_accounts');
 select is(pg_temp.soft_delete_league_a(), 1,
   'super: soft-deletes the league');
 select is(pg_temp.n_rows($$update public.rulesets set name = 'super' where id = '06b00000-0000-0000-0000-00000000000a'$$), 1,
@@ -317,8 +313,8 @@ select is((select count(*)::int from public.games where id = '06f00000-0000-0000
 select ok(exists (select 1 from public.v_linescore where game_id = '06f00000-0000-0000-0000-000000000001')
       and exists (select 1 from public.v_pitcher_workload where game_id = '06f00000-0000-0000-0000-000000000001'),
   'comm: reads league A stats views');
-select is(pg_temp.n_rows($$update public.league_accounts set notes = 'comm' where league_id = '06a00000-0000-0000-0000-00000000000a'$$), 1,
-  'comm: updates league_accounts');
+select is(pg_temp.n_rows($$update public.organization_accounts set notes = 'comm' where organization_id = '06900000-0000-0000-0000-00000000000a'$$), 0,
+  'comm: cannot update organization_accounts (billing is the organization owners'', G7)');
 select is(pg_temp.soft_delete_league_a(), 1,
   'comm: soft-deletes the league');
 select is(pg_temp.n_rows($$update public.rulesets set name = 'comm' where id = '06b00000-0000-0000-0000-00000000000a'$$), 1,
@@ -341,8 +337,8 @@ select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_ord
 select lives_ok($$select public.record_pitch('06f00000-0000-0000-0000-000000000001', 'foul')$$,
   'comm: record_pitch');
 -- extras
-select is((select count(*)::int from public.league_accounts where league_id = '06a00000-0000-0000-0000-00000000000a'), 1,
-  'comm: reads league_accounts');
+select is((select count(*)::int from public.organization_accounts where organization_id = '06900000-0000-0000-0000-00000000000a'), 0,
+  'comm: cannot read organization_accounts (a direct commissioner is not an owner)');
 select throws_ok($$insert into public.leagues (name) values ('direct insert')$$, '42501', null,
   'comm: cannot insert a league directly (no INSERT policy; create_league RPC in Task 3)');
 select throws_ok($$insert into public.league_memberships (league_id, user_id, role)
@@ -367,8 +363,8 @@ select is((select count(*)::int from public.games where id = '06f00000-0000-0000
 select ok(exists (select 1 from public.v_linescore where game_id = '06f00000-0000-0000-0000-000000000001')
       and exists (select 1 from public.v_pitcher_workload where game_id = '06f00000-0000-0000-0000-000000000001'),
   'ladmin: reads league A stats views');
-select is(pg_temp.n_rows($$update public.league_accounts set notes = 'ladmin' where league_id = '06a00000-0000-0000-0000-00000000000a'$$), 0,
-  'ladmin: cannot update league_accounts');
+select is(pg_temp.n_rows($$update public.organization_accounts set notes = 'ladmin' where organization_id = '06900000-0000-0000-0000-00000000000a'$$), 0,
+  'ladmin: cannot update organization_accounts');
 select throws_ok($$select pg_temp.soft_delete_league_a()$$, '42501',
   'only the league commissioner may delete or restore a league',
   'ladmin: cannot soft-delete the league');
@@ -392,8 +388,8 @@ select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_ord
 select lives_ok($$select public.record_pitch('06f00000-0000-0000-0000-000000000001', 'foul')$$,
   'ladmin: record_pitch');
 -- extras
-select is((select count(*)::int from public.league_accounts), 0,
-  'ladmin: cannot read league_accounts (commissioner only)');
+select is((select count(*)::int from public.organization_accounts), 0,
+  'ladmin: cannot read organization_accounts (owners only)');
 select lives_ok($$insert into public.seasons (league_id, name) values ('06a00000-0000-0000-0000-00000000000a', 'by ladmin')$$,
   'ladmin: inserts a season');
 select lives_ok($$insert into public.games (league_id, season_id, home_team_id, away_team_id, ruleset_snapshot)
@@ -426,8 +422,8 @@ select is((select count(*)::int from public.games where id = '06f00000-0000-0000
 select ok(exists (select 1 from public.v_linescore where game_id = '06f00000-0000-0000-0000-000000000001')
       and exists (select 1 from public.v_pitcher_workload where game_id = '06f00000-0000-0000-0000-000000000001'),
   'lview: reads league A stats views');
-select is(pg_temp.n_rows($$update public.league_accounts set notes = 'lview' where league_id = '06a00000-0000-0000-0000-00000000000a'$$), 0,
-  'lview: cannot update league_accounts');
+select is(pg_temp.n_rows($$update public.organization_accounts set notes = 'lview' where organization_id = '06900000-0000-0000-0000-00000000000a'$$), 0,
+  'lview: cannot update organization_accounts');
 select is(pg_temp.soft_delete_league_a(), 0,
   'lview: cannot soft-delete the league');
 select is(pg_temp.n_rows($$update public.rulesets set name = 'lview' where id = '06b00000-0000-0000-0000-00000000000a'$$), 0,
@@ -469,8 +465,8 @@ select is((select count(*)::int from public.games where id = '06f00000-0000-0000
 select ok(exists (select 1 from public.v_linescore where game_id = '06f00000-0000-0000-0000-000000000001')
       and exists (select 1 from public.v_pitcher_workload where game_id = '06f00000-0000-0000-0000-000000000001'),
   'm1: reads league A stats views');
-select is(pg_temp.n_rows($$update public.league_accounts set notes = 'm1' where league_id = '06a00000-0000-0000-0000-00000000000a'$$), 0,
-  'm1: cannot update league_accounts');
+select is(pg_temp.n_rows($$update public.organization_accounts set notes = 'm1' where organization_id = '06900000-0000-0000-0000-00000000000a'$$), 0,
+  'm1: cannot update organization_accounts');
 select is(pg_temp.soft_delete_league_a(), 0,
   'm1: cannot soft-delete the league');
 select is(pg_temp.n_rows($$update public.rulesets set name = 'm1' where id = '06b00000-0000-0000-0000-00000000000a'$$), 0,
@@ -525,8 +521,8 @@ select is((select count(*)::int from public.games where id = '06f00000-0000-0000
 select ok(exists (select 1 from public.v_linescore where game_id = '06f00000-0000-0000-0000-000000000001')
       and exists (select 1 from public.v_pitcher_workload where game_id = '06f00000-0000-0000-0000-000000000001'),
   'ta1: reads league A stats views');
-select is(pg_temp.n_rows($$update public.league_accounts set notes = 'ta1' where league_id = '06a00000-0000-0000-0000-00000000000a'$$), 0,
-  'ta1: cannot update league_accounts');
+select is(pg_temp.n_rows($$update public.organization_accounts set notes = 'ta1' where organization_id = '06900000-0000-0000-0000-00000000000a'$$), 0,
+  'ta1: cannot update organization_accounts');
 select is(pg_temp.soft_delete_league_a(), 0,
   'ta1: cannot soft-delete the league');
 select is(pg_temp.n_rows($$update public.rulesets set name = 'ta1' where id = '06b00000-0000-0000-0000-00000000000a'$$), 0,
@@ -581,8 +577,8 @@ select is((select count(*)::int from public.games where id = '06f00000-0000-0000
 select ok(exists (select 1 from public.v_linescore where game_id = '06f00000-0000-0000-0000-000000000001')
       and exists (select 1 from public.v_pitcher_workload where game_id = '06f00000-0000-0000-0000-000000000001'),
   'm2: reads league A stats views');
-select is(pg_temp.n_rows($$update public.league_accounts set notes = 'm2' where league_id = '06a00000-0000-0000-0000-00000000000a'$$), 0,
-  'm2: cannot update league_accounts');
+select is(pg_temp.n_rows($$update public.organization_accounts set notes = 'm2' where organization_id = '06900000-0000-0000-0000-00000000000a'$$), 0,
+  'm2: cannot update organization_accounts');
 select is(pg_temp.soft_delete_league_a(), 0,
   'm2: cannot soft-delete the league');
 select is(pg_temp.n_rows($$update public.rulesets set name = 'm2' where id = '06b00000-0000-0000-0000-00000000000a'$$), 0,
@@ -630,8 +626,8 @@ select is((select count(*)::int from public.games where id = '06f00000-0000-0000
 select ok(exists (select 1 from public.v_linescore where game_id = '06f00000-0000-0000-0000-000000000001')
       and exists (select 1 from public.v_pitcher_workload where game_id = '06f00000-0000-0000-0000-000000000001'),
   'ta2: reads league A stats views');
-select is(pg_temp.n_rows($$update public.league_accounts set notes = 'ta2' where league_id = '06a00000-0000-0000-0000-00000000000a'$$), 0,
-  'ta2: cannot update league_accounts');
+select is(pg_temp.n_rows($$update public.organization_accounts set notes = 'ta2' where organization_id = '06900000-0000-0000-0000-00000000000a'$$), 0,
+  'ta2: cannot update organization_accounts');
 select is(pg_temp.soft_delete_league_a(), 0,
   'ta2: cannot soft-delete the league');
 select is(pg_temp.n_rows($$update public.rulesets set name = 'ta2' where id = '06b00000-0000-0000-0000-00000000000a'$$), 0,
@@ -664,8 +660,8 @@ select is((select count(*)::int from public.games where id = '06f00000-0000-0000
 select ok(exists (select 1 from public.v_linescore where game_id = '06f00000-0000-0000-0000-000000000001')
       and exists (select 1 from public.v_pitcher_workload where game_id = '06f00000-0000-0000-0000-000000000001'),
   'tv1: reads league A stats views');
-select is(pg_temp.n_rows($$update public.league_accounts set notes = 'tv1' where league_id = '06a00000-0000-0000-0000-00000000000a'$$), 0,
-  'tv1: cannot update league_accounts');
+select is(pg_temp.n_rows($$update public.organization_accounts set notes = 'tv1' where organization_id = '06900000-0000-0000-0000-00000000000a'$$), 0,
+  'tv1: cannot update organization_accounts');
 select is(pg_temp.soft_delete_league_a(), 0,
   'tv1: cannot soft-delete the league');
 select is(pg_temp.n_rows($$update public.rulesets set name = 'tv1' where id = '06b00000-0000-0000-0000-00000000000a'$$), 0,
@@ -704,8 +700,8 @@ select is((select count(*)::int from public.games where id = '06f00000-0000-0000
 select ok(exists (select 1 from public.v_linescore where game_id = '06f00000-0000-0000-0000-000000000001')
       and exists (select 1 from public.v_pitcher_workload where game_id = '06f00000-0000-0000-0000-000000000001'),
   'oown: reads league A stats views');
-select is(pg_temp.n_rows($$update public.league_accounts set notes = 'oown' where league_id = '06a00000-0000-0000-0000-00000000000a'$$), 1,
-  'oown: updates league_accounts (as commissioner, until Task 2 drops the table)');
+select is(pg_temp.n_rows($$update public.organization_accounts set notes = 'oown' where organization_id = '06900000-0000-0000-0000-00000000000a'$$), 1,
+  'oown: updates organization_accounts (owner, G7)');
 select is(pg_temp.soft_delete_league_a(), 1,
   'oown: soft-deletes the league');
 select is(pg_temp.n_rows($$update public.rulesets set name = 'oown' where id = '06b00000-0000-0000-0000-00000000000a'$$), 1,
@@ -728,8 +724,8 @@ select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_ord
 select lives_ok($$select public.record_pitch('06f00000-0000-0000-0000-000000000001', 'foul')$$,
   'oown: record_pitch');
 -- extras
-select is((select count(*)::int from public.league_accounts where league_id = '06a00000-0000-0000-0000-00000000000a'), 1,
-  'oown: reads league_accounts');
+select is((select count(*)::int from public.organization_accounts where organization_id = '06900000-0000-0000-0000-00000000000a'), 1,
+  'oown: reads organization_accounts');
 select is((select count(*)::int from public.invites), 2,
   'oown: sees both league A invites, as a commissioner does');
 select is((select count(*)::int from public.leagues), 1,
@@ -745,8 +741,8 @@ select is((select count(*)::int from public.games where id = '06f00000-0000-0000
 select ok(exists (select 1 from public.v_linescore where game_id = '06f00000-0000-0000-0000-000000000001')
       and exists (select 1 from public.v_pitcher_workload where game_id = '06f00000-0000-0000-0000-000000000001'),
   'oadm: reads league A stats views');
-select is(pg_temp.n_rows($$update public.league_accounts set notes = 'oadm' where league_id = '06a00000-0000-0000-0000-00000000000a'$$), 0,
-  'oadm: cannot update league_accounts');
+select is(pg_temp.n_rows($$update public.organization_accounts set notes = 'oadm' where organization_id = '06900000-0000-0000-0000-00000000000a'$$), 0,
+  'oadm: cannot update organization_accounts');
 select throws_ok($$select pg_temp.soft_delete_league_a()$$, '42501',
   'only the league commissioner may delete or restore a league',
   'oadm: cannot soft-delete the league');
@@ -770,8 +766,8 @@ select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_ord
 select lives_ok($$select public.record_pitch('06f00000-0000-0000-0000-000000000001', 'foul')$$,
   'oadm: record_pitch');
 -- extras
-select is((select count(*)::int from public.league_accounts), 0,
-  'oadm: cannot read league_accounts (commissioner only)');
+select is((select count(*)::int from public.organization_accounts), 0,
+  'oadm: cannot read organization_accounts (owners only)');
 select is((select count(*)::int from public.invites), 2,
   'oadm: sees both league A invites (league staff may issue both)');
 select lives_ok($$insert into public.seasons (league_id, name) values ('06a00000-0000-0000-0000-00000000000a', 'by oadm')$$,
@@ -791,8 +787,8 @@ select is((select count(*)::int from public.games where id = '06f00000-0000-0000
 select ok(exists (select 1 from public.v_linescore where game_id = '06f00000-0000-0000-0000-000000000001')
       and exists (select 1 from public.v_pitcher_workload where game_id = '06f00000-0000-0000-0000-000000000001'),
   'oview: reads league A stats views');
-select is(pg_temp.n_rows($$update public.league_accounts set notes = 'oview' where league_id = '06a00000-0000-0000-0000-00000000000a'$$), 0,
-  'oview: cannot update league_accounts');
+select is(pg_temp.n_rows($$update public.organization_accounts set notes = 'oview' where organization_id = '06900000-0000-0000-0000-00000000000a'$$), 0,
+  'oview: cannot update organization_accounts');
 select is(pg_temp.soft_delete_league_a(), 0,
   'oview: cannot soft-delete the league');
 select is(pg_temp.n_rows($$update public.rulesets set name = 'oview' where id = '06b00000-0000-0000-0000-00000000000a'$$), 0,
@@ -847,10 +843,10 @@ select is((select count(*)::int from public.v_pitching_stats), 0,
   'commB: sees no league A rows in v_pitching_stats');
 select is((select count(*)::int from public.league_memberships where league_id = '06a00000-0000-0000-0000-00000000000a'), 0,
   'commB: sees no league A memberships');
-select is(pg_temp.n_rows($$update public.league_accounts set notes = 'commB' where league_id = '06a00000-0000-0000-0000-00000000000a'$$), 0,
-  'commB: cannot update league A''s league_accounts');
-select is(pg_temp.n_rows($$update public.league_accounts set notes = 'commB' where league_id = '06a00000-0000-0000-0000-00000000000b'$$), 1,
-  'commB: updates own league_accounts');
+select is(pg_temp.n_rows($$update public.organization_accounts set notes = 'commB' where organization_id = '06900000-0000-0000-0000-00000000000a'$$), 0,
+  'commB: cannot update Org A''s organization_accounts');
+select is(pg_temp.n_rows($$update public.organization_accounts set notes = 'commB' where organization_id = '06900000-0000-0000-0000-00000000000b'$$), 0,
+  'commB: cannot update Org B''s account either (a commissioner is not an owner, G7)');
 select throws_ok($$insert into public.teams (league_id, name) values ('06a00000-0000-0000-0000-00000000000a', 'by commB')$$,
   '42501', null, 'commB: cannot insert a team into League A');
 select throws_ok($$select public.record_pitch('06f00000-0000-0000-0000-000000000001', 'foul')$$,

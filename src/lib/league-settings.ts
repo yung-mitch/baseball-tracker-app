@@ -68,23 +68,25 @@ export function settingsSections(perms: Permissions, league: LeagueMembership): 
   };
 }
 
-export const LAST_COMMISSIONER_MESSAGE = 'A league needs at least one commissioner';
+export const LAST_OWNER_MESSAGE = 'An organization must keep at least one owner.';
 export const NOT_ALLOWED_MESSAGE = "You don't have permission to do that.";
 export const NOT_FOUND_MESSAGE = 'That no longer exists. Refresh and try again.';
 
 type ErrorLike = { code?: unknown; message?: unknown } | null | undefined;
 
 /**
- * Friendly text for an RPC / PostgREST error from the Settings screens: `55000` the last
- * commissioner, `42501` not allowed, `P0002` gone. Any other error shows its message only when it
- * is a `FriendlyError` (the hooks' own checks); everything else, a network failure (postgrest-js
- * reports one as code `''`) or an unmapped database refusal included, gets `fallback`, so raw
- * technical text never reaches a screen.
+ * Friendly text for an RPC / PostgREST error from the Settings screens: `55000` "last owner: …"
+ * (`set_organization_role` / `remove_organization_member`, the phrase pinned in
+ * `37_org_rpcs_test.sql`), `42501` not allowed, `P0002` gone. Any other error shows its message
+ * only when it is a `FriendlyError` (the hooks' own checks); everything else, another `55000`, a
+ * network failure (postgrest-js reports one as code `''`) or an unmapped database refusal
+ * included, gets `fallback`, so raw technical text never reaches a screen.
  */
 export function adminErrorMessage(error: unknown, fallback: string): string {
   const e = error as ErrorLike;
   const code = e && typeof e.code === 'string' ? e.code : null;
-  if (code === '55000') return LAST_COMMISSIONER_MESSAGE;
+  const message = e && typeof e.message === 'string' ? e.message : '';
+  if (code === '55000' && message.startsWith('last owner')) return LAST_OWNER_MESSAGE;
   if (code === '42501') return NOT_ALLOWED_MESSAGE;
   if (code === 'P0002') return NOT_FOUND_MESSAGE;
   return error instanceof FriendlyError && error.message ? error.message : fallback;
@@ -126,7 +128,7 @@ export type AccountValues = {
 };
 
 
-/** The league_accounts billing fields to save: trimmed, blanks as null. */
+/** The account billing fields to save (organization_accounts since Phase 8): trimmed, blanks as null. */
 export function normalizeAccountForm(
   form: AccountForm
 ): { values: AccountValues } | { error: string } {

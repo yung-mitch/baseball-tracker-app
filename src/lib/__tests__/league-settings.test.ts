@@ -1,7 +1,7 @@
 import { FriendlyError } from '@/lib/friendly-error';
 import {
   adminErrorMessage,
-  LAST_COMMISSIONER_MESSAGE,
+  LAST_OWNER_MESSAGE,
   leagueSettingsErrorMessage,
   membershipRoleSummary,
   normalizeAccountForm,
@@ -118,8 +118,16 @@ describe('leagueSettingsErrorMessage', () => {
 
 describe('adminErrorMessage', () => {
   it('maps the RPC error codes', () => {
-    expect(adminErrorMessage({ code: '55000', message: 'x' }, 'fb')).toBe(LAST_COMMISSIONER_MESSAGE);
-    expect(LAST_COMMISSIONER_MESSAGE).toBe('A league needs at least one commissioner');
+    // The organization RPCs' last-owner guard (message pinned in 37_org_rpcs_test.sql).
+    expect(
+      adminErrorMessage(
+        { code: '55000', message: 'last owner: an organization must keep at least one owner' },
+        'fb'
+      )
+    ).toBe(LAST_OWNER_MESSAGE);
+    expect(LAST_OWNER_MESSAGE).toBe('An organization must keep at least one owner.');
+    // Any other wrong-state error is not a last-owner refusal.
+    expect(adminErrorMessage({ code: '55000', message: 'x' }, 'fb')).toBe('fb');
     expect(adminErrorMessage({ code: '42501', message: 'x' }, 'fb')).toBe(NOT_ALLOWED_MESSAGE);
     expect(adminErrorMessage({ code: 'P0002', message: 'x' }, 'fb')).toBe(NOT_FOUND_MESSAGE);
   });

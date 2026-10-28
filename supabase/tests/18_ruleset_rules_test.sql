@@ -301,7 +301,7 @@ select is(
 -- DEF: the defaults and the seed pass
 -- ============================================================
 set local request.jwt.claims = '{"sub":"18000000-0000-0000-0000-000000000004","role":"authenticated"}';
-select isnt(public.create_league('Fresh League', 'America/Chicago'), null,
+select isnt(public.create_organization_with_league('Fresh Org', 'Fresh League', 'America/Chicago'), null,
   'DEF: create_league''s default ruleset passes the rules');
 
 reset role;

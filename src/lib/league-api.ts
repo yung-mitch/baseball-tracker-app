@@ -9,20 +9,27 @@ import {
   validateLeagueSettings,
   type RedeemResult,
 } from '@/lib/league-onboarding';
-import type { AccountValues } from '@/lib/league-settings';
 import type { LeagueMember, LeagueRole, TeamRole } from '@/lib/memberships';
 import { NO_LEAGUE_MESSAGE } from '@/lib/season';
 import { supabase } from '@/lib/supabase';
 
-/** Creates a league (the caller becomes its commissioner) and returns its id. */
+/**
+ * Creates a league and returns its id. Since Phase 8 a league needs an organization, so this
+ * calls onboarding's `create_organization_with_league` with the league's name for both: the
+ * caller owns the new organization and commissions its league. Until the Organization screens
+ * (Phase 8 Task 7), every league made here gets an organization of its own.
+ */
 export async function createLeague(name: string, timezone: string): Promise<string> {
-  const { data, error } = await supabase.rpc('create_league', {
-    p_name: name.trim(),
+  const trimmed = name.trim();
+  const { data, error } = await supabase.rpc('create_organization_with_league', {
+    p_org_name: trimmed,
+    p_league_name: trimmed,
     p_timezone: timezone,
   });
   if (error) throw error;
-  if (typeof data !== 'string') throw new Error('Unexpected response from the server.');
-  return data;
+  const leagueId = (data as { league_id?: unknown } | null)?.league_id;
+  if (typeof leagueId !== 'string') throw new Error('Unexpected response from the server.');
+  return leagueId;
 }
 
 /** Redeems an invite code. The server matches codes case-insensitively and trims them. */
@@ -33,13 +40,13 @@ export async function redeemInvite(code: string): Promise<RedeemResult> {
 }
 
 // ---------------------------------------------------------------------------
-// Settings: profile, members, invites, account, league details.
+// Settings: profile, members, invites, league details. (Billing moved to the organization in
+// Phase 8; its hooks arrive with the Organization screen.)
 // League data is keyed `[kind, leagueId]`, so switching league drops it (league-context).
 // ---------------------------------------------------------------------------
 
 export const membersKey = (leagueId: string) => ['members', leagueId] as const;
 export const invitesKey = (leagueId: string) => ['invites', leagueId] as const;
-export const accountKey = (leagueId: string) => ['account', leagueId] as const;
 /** The league row itself: name and time zone. */
 export const leagueKey = (leagueId: string) => ['league', leagueId] as const;
 /** The signed-in user's own profile; not league data. */
@@ -288,49 +295,5 @@ export function useUpdateLeague() {
         refresh().catch(() => undefined),
       ]);
     },
-  });
-}
-
-export type LeagueAccount = AccountValues & { plan: string; status: string };
-
-/**
- * The active league's account row. Only a commissioner or super admin can read it (RLS), so
- * pass `enabled: false` for anyone else.
- */
-export function useLeagueAccount({ enabled }: { enabled: boolean }) {
-  const leagueId = useActiveLeagueId();
-  return useQuery({
-    queryKey: accountKey(leagueId ?? ''),
-    enabled: enabled && leagueId !== null,
-    queryFn: async (): Promise<LeagueAccount | null> => {
-      const { data, error } = await supabase
-        .from('league_accounts')
-        .select('plan, status, billing_contact_name, billing_email, notes')
-        .eq('league_id', leagueId ?? '')
-        .maybeSingle();
-      if (error) throw error;
-      return data;
-    },
-  });
-}
-
-/** Saves the billing contact fields. Plan and status are super admin only and never sent. */
-export function useUpdateLeagueAccount() {
-  const queryClient = useQueryClient();
-  const leagueId = useActiveLeagueId();
-  return useMutation({
-    mutationFn: async (values: AccountValues) => {
-      const { data, error } = await supabase
-        .from('league_accounts')
-        .update(values)
-        .eq('league_id', requireLeague(leagueId))
-        .select('league_id');
-      if (error) throw error;
-      // RLS hides the row from non-commissioners, so the update matches nothing.
-      if (!data || data.length === 0) {
-        throw Object.assign(new Error('Not allowed to edit this account.'), { code: '42501' });
-      }
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: accountKey(leagueId ?? '') }),
   });
 }

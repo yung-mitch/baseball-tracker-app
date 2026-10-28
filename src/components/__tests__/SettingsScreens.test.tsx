@@ -13,11 +13,9 @@ import {
   useChangeMember,
   useCreateInvite,
   useInvites,
-  useLeagueAccount,
   useLeagueMembers,
   useMyProfile,
   useRevokeInvite,
-  useUpdateLeagueAccount,
   useUpdateMyProfile,
 } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
@@ -52,8 +50,6 @@ jest.mock('@/lib/league-api', () => ({
   useInvites: jest.fn(),
   useCreateInvite: jest.fn(),
   useRevokeInvite: jest.fn(),
-  useLeagueAccount: jest.fn(),
-  useUpdateLeagueAccount: jest.fn(),
 }));
 
 // ---------------------------------------------------------------------------
@@ -142,7 +138,6 @@ const profileSave = jest.fn();
 const changeMutate = jest.fn();
 const createInvite = jest.fn();
 const revokeMutate = jest.fn();
-const accountSave = jest.fn();
 
 function setChange(overrides: object = {}) {
   (useChangeMember as jest.Mock).mockReturnValue({
@@ -163,7 +158,6 @@ beforeEach(() => {
   setActiveLeague.mockResolvedValue(undefined);
   profileSave.mockResolvedValue(undefined);
   createInvite.mockResolvedValue({ id: 'new', code: 'NEWC0DE9' });
-  accountSave.mockResolvedValue(undefined);
   (useMyProfile as jest.Mock).mockReturnValue({
     data: { displayName: 'Ann' },
     isError: false,
@@ -197,19 +191,6 @@ beforeEach(() => {
     isError: false,
     error: null,
   });
-  (useLeagueAccount as jest.Mock).mockReturnValue({
-    isPending: false,
-    isError: false,
-    data: {
-      plan: 'free',
-      status: 'active',
-      billing_contact_name: 'Pat',
-      billing_email: null,
-      notes: null,
-    },
-    refetch: jest.fn(),
-  });
-  (useUpdateLeagueAccount as jest.Mock).mockReturnValue({ mutateAsync: accountSave, isPending: false });
 });
 
 // ---------------------------------------------------------------------------
@@ -478,10 +459,13 @@ describe('MembersScreen', () => {
     scrollTo.mockRestore();
   });
 
-  it('maps the last-commissioner error', async () => {
-    setChange({ isError: true, error: { code: '55000', message: 'a league must keep…' } });
+  it('maps the last-owner error', async () => {
+    setChange({
+      isError: true,
+      error: { code: '55000', message: 'last owner: an organization must keep at least one owner' },
+    });
     const ui = await render(<MembersScreen />);
-    expect(ui.getByText('A league needs at least one commissioner')).toBeTruthy();
+    expect(ui.getByText('An organization must keep at least one owner.')).toBeTruthy();
   });
 
   it('maps a permission error', async () => {
@@ -664,56 +648,16 @@ describe('InvitesScreen', () => {
 // ---------------------------------------------------------------------------
 
 describe('AccountScreen', () => {
-  it.each(['commissioner', 'superAdmin'] as const)(
-    'lets a %s edit billing contact fields, with plan and status read-only',
+  // Billing moved to the organization (Phase 8, G7): the screen is a stub with no query.
+  it.each(['commissioner', 'superAdmin', 'viewer'] as const)(
+    'tells a %s that billing moved to the organization',
     async (persona) => {
       as(persona);
       const ui = await render(<AccountScreen />);
 
-      expect(useLeagueAccount).toHaveBeenCalledWith({ enabled: true });
-      expect(ui.getByText('Plan: free')).toBeTruthy();
-      expect(ui.getByText('Status: active')).toBeTruthy();
-      expect(ui.getByText("Billing isn't connected yet")).toBeTruthy();
-      expect(ui.getByLabelText('Billing contact name').props.value).toBe('Pat');
-
-      await fireEvent.changeText(ui.getByLabelText('Billing email'), ' pat@club.org ');
-      await fireEvent.changeText(ui.getByLabelText('Notes'), 'Cash');
-      await fireEvent.press(ui.getByLabelText('Save'));
-
-      await waitFor(() =>
-        expect(accountSave).toHaveBeenCalledWith({
-          billing_contact_name: 'Pat',
-          billing_email: 'pat@club.org',
-          notes: 'Cash',
-        })
-      );
-      expect(await ui.findByText('Saved.')).toBeTruthy();
+      expect(ui.getByText('Billing moved to Organization')).toBeTruthy();
+      expect(ui.queryByLabelText('Billing email')).toBeNull();
+      expect(ui.queryByText(/commissioner/i)).toBeNull();
     }
   );
-
-  it('rejects a malformed email', async () => {
-    const ui = await render(<AccountScreen />);
-    await fireEvent.changeText(ui.getByLabelText('Billing email'), 'pat@');
-    await fireEvent.press(ui.getByLabelText('Save'));
-
-    expect(ui.getByText('Enter a valid billing email, or leave it blank.')).toBeTruthy();
-    expect(accountSave).not.toHaveBeenCalled();
-  });
-
-  it('maps a save permission error', async () => {
-    accountSave.mockRejectedValue({ code: '42501', message: 'nope' });
-    const ui = await render(<AccountScreen />);
-    await fireEvent.changeText(ui.getByLabelText('Notes'), 'x');
-    await fireEvent.press(ui.getByLabelText('Save'));
-
-    expect(await ui.findByText("You don't have permission to do that.")).toBeTruthy();
-  });
-
-  it.each(['leagueAdmin', 'manager', 'viewer'] as const)('blocks a %s', async (persona) => {
-    as(persona);
-    const ui = await render(<AccountScreen />);
-
-    expect(ui.getByText('Only the commissioner can manage the league account.')).toBeTruthy();
-    expect(useLeagueAccount).toHaveBeenCalledWith({ enabled: false });
-  });
 });

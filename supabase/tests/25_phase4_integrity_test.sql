@@ -445,7 +445,7 @@ select is(pg_temp.n_rows($$update public.profiles set display_name = E' Bo '
   'WS comm: a padded direct update is accepted');
 select is((select display_name from public.profiles where id = '25000000-0000-0000-0000-000000000002'), 'Bo',
   'WS comm: and stored trimmed');
-select throws_ok($$select public.create_league(E' ')$$,
+select throws_ok($$select public.create_organization_with_league('WS Org', E' ')$$,
   '22023', 'league name is required', 'WS comm: create_league refuses a name of one NBSP');
 
 -- ============================================================
@@ -490,7 +490,7 @@ select lives_ok($$select public.archive_season('25b00000-0000-0000-0000-00000000
 select is(pg_temp.season(1), 'S1:false:true', 'SEA: S1 is archived');
 
 set local request.jwt.claims = '{"sub":"25000000-0000-0000-0000-000000000006","role":"authenticated"}';
-select lives_ok($$select public.create_league(E' Fresh League　')$$,
+select lives_ok($$select public.create_organization_with_league('WS Org', E' Fresh League　')$$,
   'SEA awayadm: create_league still inserts its current season (and takes a padded name)');
 select is((select format('%s:%s', l.name, s.is_current::text) from public.leagues l join public.seasons s on s.league_id = l.id
             where l.created_by = '25000000-0000-0000-0000-000000000006'),

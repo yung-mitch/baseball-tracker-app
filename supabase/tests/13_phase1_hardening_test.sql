@@ -15,11 +15,12 @@
 --   I4  no poaching (a manager may not roster, or reactivate, a player who has
 --       an active entry on another team this season); soft-deleting players
 --       and teams is league staff only.
---   M1  league_accounts.plan and .status are super admin only.
+--   M1  organization_accounts.plan and .status are super admin only (league_accounts
+--       until 20261028000500, G7).
 --
 -- Personas (13000000-0000-0000-0000-0000000000NN):
 --   01 super   profiles.is_super_admin, no memberships
---   02 comm    L1 commissioner
+--   02 comm    L1 commissioner, owner of L1's organization (M1)
 --   03 ladmin  L1 league_admin
 --   04 m1      T1 manager
 --   05 ta1     T1 team_admin (T1 scores every game here)
@@ -65,7 +66,10 @@ insert into public.leagues (id, name) values
   ('13a00000-0000-0000-0000-000000000001', 'Hardening One'),
   ('13a00000-0000-0000-0000-000000000002', 'Hardening Two');
 
-insert into public.league_accounts (league_id) values ('13a00000-0000-0000-0000-000000000001');
+-- League One's billing row is its organization's (G7); comm owns that organization.
+insert into public.organization_memberships (organization_id, user_id, role)
+select organization_id, '13000000-0000-0000-0000-000000000002', 'owner'
+  from public.leagues where id = '13a00000-0000-0000-0000-000000000001';
 
 insert into public.seasons (id, league_id, name, is_current) values
   ('13c00000-0000-0000-0000-000000000001', '13a00000-0000-0000-0000-000000000001', 'S1', true),
@@ -179,7 +183,7 @@ select is(
                        'public.roster_entries_no_poach()',
                        'public.players_soft_delete_guard()',
                        'public.teams_soft_delete_guard()',
-                       'public.league_accounts_billing_guard()']) as f(sig)
+                       'public.organization_accounts_billing_guard()']) as f(sig)
     where to_regprocedure(f.sig) is not null
       and not has_function_privilege('authenticated', to_regprocedure(f.sig), 'execute')
       and not has_function_privilege('anon', to_regprocedure(f.sig), 'execute')),
@@ -389,25 +393,25 @@ select is(pg_temp.n_rows($$update public.roster_entries set jersey_number = '22'
 -- M1. Billing plan and status are super admin only.
 -- ============================================================
 set local request.jwt.claims = '{"sub":"13000000-0000-0000-0000-000000000002","role":"authenticated"}';
-select throws_ok($$update public.league_accounts set plan = 'premium' where league_id = '13a00000-0000-0000-0000-000000000001'$$,
+select throws_ok($$update public.organization_accounts set plan = 'premium' where organization_id = (select organization_id from public.leagues where id = '13a00000-0000-0000-0000-000000000001')$$,
   '42501', null, 'M1 comm: cannot upgrade the plan');
-select throws_ok($$update public.league_accounts set status = 'cancelled' where league_id = '13a00000-0000-0000-0000-000000000001'$$,
+select throws_ok($$update public.organization_accounts set status = 'cancelled' where organization_id = (select organization_id from public.leagues where id = '13a00000-0000-0000-0000-000000000001')$$,
   '42501', null, 'M1 comm: cannot change the account status');
-select is(pg_temp.n_rows($$update public.league_accounts
+select is(pg_temp.n_rows($$update public.organization_accounts
                               set billing_contact_name = 'Pat', billing_email = 'pat@example.com', notes = 'n'
-                            where league_id = '13a00000-0000-0000-0000-000000000001'$$), 1,
+                            where organization_id = (select organization_id from public.leagues where id = '13a00000-0000-0000-0000-000000000001')$$), 1,
   'M1 comm: updates billing contact, billing email and notes');
 
 set local request.jwt.claims = '{"sub":"13000000-0000-0000-0000-000000000001","role":"authenticated"}';
-select is(pg_temp.n_rows($$update public.league_accounts set plan = 'standard', status = 'past_due'
-                            where league_id = '13a00000-0000-0000-0000-000000000001'$$), 1,
+select is(pg_temp.n_rows($$update public.organization_accounts set plan = 'standard', status = 'past_due'
+                            where organization_id = (select organization_id from public.leagues where id = '13a00000-0000-0000-0000-000000000001')$$), 1,
   'M1 super: changes plan and status');
 
 reset role;
-select is((select array[plan, status, billing_email] from public.league_accounts
-            where league_id = '13a00000-0000-0000-0000-000000000001'),
+select is((select array[plan, status, billing_email] from public.organization_accounts
+            where organization_id = (select organization_id from public.leagues where id = '13a00000-0000-0000-0000-000000000001')),
   array['standard', 'past_due', 'pat@example.com'],
-  'M1: the account holds the super admin''s plan/status and the commissioner''s billing email');
+  'M1: the account holds the super admin''s plan/status and the owner''s billing email');
 set local role authenticated;
 
 -- ============================================================
