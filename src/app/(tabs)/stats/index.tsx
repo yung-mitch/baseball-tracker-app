@@ -223,6 +223,8 @@ export default function StatsScreen() {
   // The query remembers its league, so a league switch clears the search.
   const [typed, setTyped] = useState<{ leagueId: string | null; text: string }>({ leagueId, text: '' });
   const query = typed.leagueId === leagueId ? typed.text : '';
+  // Drop the old league's text for good, so switching back does not restore it.
+  if (typed.leagueId !== leagueId) setTyped({ leagueId, text: '' });
   const setQuery = (text: string) => setTyped({ leagueId, text });
   const searching = isSearching(query);
   const [pickedSeasonId, setPickedSeasonId] = useState<string | null>(null);
@@ -329,6 +331,7 @@ export default function StatsScreen() {
       <Stack.Screen options={{ headerRight: isViewerOnly ? () => <ViewOnlyBadge /> : () => null }} />
       <ScrollView
         testID="stats-scroll"
+        keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={styles.page}
         refreshControl={<RefreshControl refreshing={refresh.refreshing} onRefresh={refresh.onRefresh} />}>

@@ -231,6 +231,24 @@ describe('search', () => {
     expect(refetch).toHaveBeenCalled();
   });
 
+  it('comes back empty when switching league A, B, A', async () => {
+    const ui = await render(<StatsScreen />);
+    await type(ui, 'smi');
+    const base = leagueContext('viewer');
+    const inLeague = (id: string) => ({ ...base, activeLeague: { ...base.activeLeague, id } });
+    (useLeague as jest.Mock).mockReturnValue(inLeague('M'));
+    await ui.rerender(<StatsScreen />);
+    (useLeague as jest.Mock).mockReturnValue(inLeague('L'));
+    await ui.rerender(<StatsScreen />);
+    expect(ui.getByLabelText('Search players and teams').props.value).toBe('');
+    expect(ui.getByText('Standings')).toBeTruthy();
+  });
+
+  it('keeps taps on results working with the keyboard open', async () => {
+    const ui = await render(<StatsScreen />);
+    expect(ui.getByTestId('stats-scroll').props.keyboardShouldPersistTaps).toBe('handled');
+  });
+
   it('clears the query on a league switch', async () => {
     const ui = await render(<StatsScreen />);
     await type(ui, 'smi');
