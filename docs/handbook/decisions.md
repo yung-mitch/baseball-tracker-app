@@ -833,6 +833,16 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 - The control is a "Back" label, not the previous screen's title, because a `headerLeft` that returns nothing hides the platform's own control.
 - The router's `canGoBack()` also counts other tabs, so `BackButton` takes "is there history" from the header (the screen's own stack) instead.
 
+### D-68 · The field drawing leaves room beyond the fence
+*2026-10-28 · Active.*
+**Decision:** The in-play field drawing is 260 by 222 units (was 260 by 190), home plate at (130, 210) and the fence radius still 172. That leaves a band from the top edge down to the fence arc, drawn lightly shaded (theme `backgroundSelected`) and named in the control's accessible label. A fair tap beyond the fence radius is announced "Marked over the fence, left|center|right field". Stored positions stay 0 to 1 over the whole drawing and are not clamped inside the fence; the `hit_locations` column comments are re-run for the new numbers (`20261028000100`).
+
+**Why:** With the old geometry the fence arc touched the top edge, so a home run to dead center could only be marked at the fence line (or clamped to it).
+
+**Trade-off:**
+- No data migration: there is no production data and no reader (spray charts) yet. Any position stored under the old drawing would read a little differently (y was over 190, now over 222).
+- The control is taller, so it scales a little smaller in the same space.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions
