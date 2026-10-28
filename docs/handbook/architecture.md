@@ -448,6 +448,8 @@ League staff forfeit from the game's page with `GameScheduleActions` ("Forfeit",
 
 **Search.** `useLeaguePlayers` (`stats-api.ts`, key `['league-players', leagueId, currentSeasonId]`) pages the league's players and the current season's roster entries (1000 rows a page) and joins them into `LeaguePlayer` (team, jersey, position, active; a player with no entry has no team and is not active). `searchLeague` (`player-search.ts`) filters that cached list and the teams in the app (D-73).
 
+**Search on Stats.** The Stats screen starts with a "Search players and teams" field (`SearchField` in `src/components/LeagueSearch.tsx`; the "search" return key dismisses the keyboard). The query lives in the screen, with no debounce (the search is local); at 2 or more characters `SearchResults` replaces Standings and Leaders, and clearing the field brings them back. A player result shows the name, team badge and name (or "No team this season"), `#jersey`, position and an "Inactive" tag, and opens `/stats/player/[id]`; a team result opens `/stats/team/[id]`. Results are buttons with full-text labels. While the players load it reads "Loading players…", a failed load shows the mapped fallback ("Couldn't load the players.") with Try again, and no matches reads "No players or teams match". A league switch (a change of `activeLeague.id`) clears the query. Viewers search like anyone else.
+
 ### A role-gated screen in "View only"
 
 Take a viewer opening a game:

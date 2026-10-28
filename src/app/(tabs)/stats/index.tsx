@@ -2,6 +2,7 @@ import { Stack, useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
+import { isSearching, SearchField, SearchResults } from '@/components/LeagueSearch';
 import { ViewOnlyBadge } from '@/components/role-ui';
 import { TeamBadge } from '@/components/TeamBadge';
 import { ThemedText } from '@/components/themed-text';
@@ -12,6 +13,7 @@ import { usePullRefresh } from '@/hooks/use-pull-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { LEADER_CATEGORIES, topLeaders, type LeaderCategory } from '@/lib/leaders';
+import { useLeague } from '@/lib/league-context';
 import { usePermissions } from '@/lib/permissions';
 import { useTeams, type Team } from '@/lib/roster-api';
 import { useCurrentSeason } from '@/lib/season';
@@ -216,6 +218,13 @@ export default function StatsScreen() {
   const currentSeason = useCurrentSeason();
   const seasons = useSeasons();
   const teams = useTeams();
+  const { activeLeague } = useLeague();
+  const leagueId = activeLeague?.id ?? null;
+  // The query remembers its league, so a league switch clears the search.
+  const [typed, setTyped] = useState<{ leagueId: string | null; text: string }>({ leagueId, text: '' });
+  const query = typed.leagueId === leagueId ? typed.text : '';
+  const setQuery = (text: string) => setTyped({ leagueId, text });
+  const searching = isSearching(query);
   const [pickedSeasonId, setPickedSeasonId] = useState<string | null>(null);
   const seasonList = seasons.data ?? [];
   // A pick from another league (before a switch) is not in this league's list: ignore it.
@@ -323,9 +332,10 @@ export default function StatsScreen() {
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={styles.page}
         refreshControl={<RefreshControl refreshing={refresh.refreshing} onRefresh={refresh.onRefresh} />}>
+        <SearchField value={query} onChangeText={setQuery} />
         {seasonPicker}
         <SecondaryButton label="Pitcher availability" onPress={() => router.push('/stats/pitchers' as Href)} />
-        {body}
+        {searching ? <SearchResults query={query} teams={teams.data ?? []} /> : body}
       </ScrollView>
     </ThemedView>
   );
