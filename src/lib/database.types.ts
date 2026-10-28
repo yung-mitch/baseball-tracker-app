@@ -377,14 +377,14 @@ isOneToOne: false
                   ]
                 },"leagues": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"deleted_at": string | null,"id": string,"name": string,"ruleset_id": string | null,"slug": string | null,"timezone": string,"updated_at": string
+                    "created_at": string,"created_by": string | null,"deleted_at": string | null,"id": string,"name": string,"organization_id": string,"ruleset_id": string | null,"slug": string | null,"timezone": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"deleted_at"?: string | null,"id"?: string,"name": string,"ruleset_id"?: string | null,"slug"?: string | null,"timezone"?: string,"updated_at"?: string
+                    "created_at"?: string,"created_by"?: string | null,"deleted_at"?: string | null,"id"?: string,"name": string,"organization_id": string,"ruleset_id"?: string | null,"slug"?: string | null,"timezone"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"deleted_at"?: string | null,"id"?: string,"name"?: string,"ruleset_id"?: string | null,"slug"?: string | null,"timezone"?: string,"updated_at"?: string
+                    "created_at"?: string,"created_by"?: string | null,"deleted_at"?: string | null,"id"?: string,"name"?: string,"organization_id"?: string,"ruleset_id"?: string | null,"slug"?: string | null,"timezone"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -392,6 +392,12 @@ isOneToOne: false
       columns: ["created_by"]
 isOneToOne: false
       referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "leagues_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "leagues_ruleset_id_fkey"
@@ -449,6 +455,72 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_team_season_stats"
       referencedColumns: ["team_id"]
+    }
+                  ]
+                },"organization_accounts": {
+                  Row: {
+                    "billing_contact_name": string | null,"billing_email": string | null,"created_at": string,"notes": string | null,"organization_id": string,"plan": string,"status": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "billing_contact_name"?: string | null,"billing_email"?: string | null,"created_at"?: string,"notes"?: string | null,"organization_id": string,"plan"?: string,"status"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "billing_contact_name"?: string | null,"billing_email"?: string | null,"created_at"?: string,"notes"?: string | null,"organization_id"?: string,"plan"?: string,"status"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "organization_accounts_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: true
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"organization_memberships": {
+                  Row: {
+                    "created_at": string,"organization_id": string,"role": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"organization_id": string,"role": string,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"organization_id"?: string,"role"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "organization_memberships_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "organization_memberships_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"organizations": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"deleted_at": string | null,"id": string,"name": string,"slug": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"deleted_at"?: string | null,"id"?: string,"name": string,"slug"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"deleted_at"?: string | null,"id"?: string,"name"?: string,"slug"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "organizations_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
     }
                   ]
                 },"pitcher_rest_overrides": {
@@ -1027,14 +1099,14 @@ isOneToOne: false
                   ]
                 },"teams": {
                   Row: {
-                    "abbreviation": string | null,"created_at": string,"deleted_at": string | null,"id": string,"league_id": string,"name": string,"primary_color": string | null,"secondary_color": string | null,"short_name": string | null,"updated_at": string
+                    "abbreviation": string | null,"created_at": string,"deleted_at": string | null,"id": string,"league_id": string,"name": string,"primary_color": string | null,"secondary_color": string | null,"short_name": string | null,"updated_at": string,"viewer_invites_enabled": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "abbreviation"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"league_id": string,"name": string,"primary_color"?: string | null,"secondary_color"?: string | null,"short_name"?: string | null,"updated_at"?: string
+                    "abbreviation"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"league_id": string,"name": string,"primary_color"?: string | null,"secondary_color"?: string | null,"short_name"?: string | null,"updated_at"?: string,"viewer_invites_enabled"?: boolean
                   }
                   Update: {
-                    "abbreviation"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"league_id"?: string,"name"?: string,"primary_color"?: string | null,"secondary_color"?: string | null,"short_name"?: string | null,"updated_at"?: string
+                    "abbreviation"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"league_id"?: string,"name"?: string,"primary_color"?: string | null,"secondary_color"?: string | null,"short_name"?: string | null,"updated_at"?: string,"viewer_invites_enabled"?: boolean
                   }
                   Relationships: [
                     {

@@ -41,7 +41,7 @@
 -- ============================================================
 
 begin;
-select plan(175);
+select plan(177);
 
 -- ------------------------------------------------------------
 -- Users
@@ -673,13 +673,19 @@ select lives_ok($$select public.set_league_role('12a00000-0000-0000-0000-0000000
   'set_league_role: a commissioner may grant commissioner');
 select lives_ok($$select public.set_league_role('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000013', 'league_admin')$$,
   'set_league_role: a commissioner may demote another commissioner');
-select throws_ok($$select public.set_league_role('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000002', 'league_admin')$$,
-  '55000', null, 'set_league_role: the last commissioner cannot be demoted');
+-- G8 (20261028000400): a league no longer needs its own commissioner; the
+-- organization keeps an owner instead (Task 2). The last one may step down.
+select lives_ok($$select public.set_league_role('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000002', 'league_admin')$$,
+  'set_league_role: the last commissioner may be demoted (G8)');
+select is(
+  (select count(*)::int from public.league_memberships
+    where league_id = '12a00000-0000-0000-0000-000000000001' and role = 'commissioner'),
+  0, 'set_league_role: L1 is left with no direct commissioner');
 
 -- super admin
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000001","role":"authenticated"}';
-select throws_ok($$select public.set_league_role('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000002', 'viewer')$$,
-  '55000', null, 'set_league_role: not even a super admin can demote the last commissioner');
+select lives_ok($$select public.set_league_role('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000002', 'commissioner')$$,
+  'set_league_role: a super admin may appoint a commissioner in a league that has none');
 select lives_ok($$select public.set_league_role('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000013', 'commissioner')$$,
   'set_league_role: a super admin may grant commissioner');
 
@@ -697,8 +703,13 @@ select lives_ok($$select public.remove_league_member('12a00000-0000-0000-0000-00
   'remove_league_member: a commissioner may leave while another commissioner remains');
 
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000002","role":"authenticated"}';
-select throws_ok($$select public.remove_league_member('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000002')$$,
-  '55000', null, 'remove_league_member: the last commissioner cannot leave');
+select lives_ok($$select public.remove_league_member('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000002')$$,
+  'remove_league_member: the last commissioner may leave (G8)');
+
+-- Put comm back, so the sections below see L1 as before.
+set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000001","role":"authenticated"}';
+select lives_ok($$select public.set_league_role('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000002', 'commissioner')$$,
+  'set_league_role: a super admin re-appoints the commissioner who left');
 
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000004","role":"authenticated"}';
 select lives_ok($$select public.remove_league_member('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000004')$$,

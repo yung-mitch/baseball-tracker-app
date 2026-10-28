@@ -17,7 +17,14 @@
 --   ta2     T2 team_admin                                ...008
 --   tv1     T1 viewer                                    ...009
 --   commB   League B commissioner                        ...010
+--   oown    owner of Org A (League A's organization)     ...011
+--   oadm    admin of Org A                               ...012
+--   oview   viewer of Org A                              ...013
+--   The three organization personas hold no league or team membership: their
+--   rights in League A come only from the organization role (D-74), owner
+--   acting as commissioner, admin as league_admin, viewer as viewer.
 --
+-- Org A (069...a) holds League A; Org B (069...b) holds League B.
 -- League A: ruleset RA, season SA, teams T1 and T2, players p11/p12 (T1) and
 -- p21/p22 (T2) plus unrostered players 102..110, game G = T1 (home, scorer
 -- by default) vs T2. G2 (started and ended by ta1) and G3 (never started; the
@@ -39,7 +46,7 @@
 -- ============================================================
 
 begin;
-select plan(171);
+select plan(218);
 
 -- ------------------------------------------------------------
 -- Users (as postgres)
@@ -57,7 +64,10 @@ from (values
   ('06000000-0000-0000-0000-000000000007', 'm2@example.com'),
   ('06000000-0000-0000-0000-000000000008', 'ta2@example.com'),
   ('06000000-0000-0000-0000-000000000009', 'tv1@example.com'),
-  ('06000000-0000-0000-0000-000000000010', 'commb@example.com')
+  ('06000000-0000-0000-0000-000000000010', 'commb@example.com'),
+  ('06000000-0000-0000-0000-000000000011', 'oown@example.com'),
+  ('06000000-0000-0000-0000-000000000012', 'oadm@example.com'),
+  ('06000000-0000-0000-0000-000000000013', 'oview@example.com')
 ) as u(id, email);
 
 update public.profiles set is_super_admin = true
@@ -66,9 +76,22 @@ update public.profiles set is_super_admin = true
 -- ------------------------------------------------------------
 -- League fixtures (as postgres)
 -- ------------------------------------------------------------
-insert into public.leagues (id, name) values
-  ('06a00000-0000-0000-0000-00000000000a', 'League A'),
-  ('06a00000-0000-0000-0000-00000000000b', 'League B');
+insert into public.organizations (id, name) values
+  ('06900000-0000-0000-0000-00000000000a', 'Org A'),
+  ('06900000-0000-0000-0000-00000000000b', 'Org B');
+
+insert into public.organization_accounts (organization_id) values
+  ('06900000-0000-0000-0000-00000000000a'),
+  ('06900000-0000-0000-0000-00000000000b');
+
+insert into public.organization_memberships (organization_id, user_id, role) values
+  ('06900000-0000-0000-0000-00000000000a', '06000000-0000-0000-0000-000000000011', 'owner'),
+  ('06900000-0000-0000-0000-00000000000a', '06000000-0000-0000-0000-000000000012', 'admin'),
+  ('06900000-0000-0000-0000-00000000000a', '06000000-0000-0000-0000-000000000013', 'viewer');
+
+insert into public.leagues (id, name, organization_id) values
+  ('06a00000-0000-0000-0000-00000000000a', 'League A', '06900000-0000-0000-0000-00000000000a'),
+  ('06a00000-0000-0000-0000-00000000000b', 'League B', '06900000-0000-0000-0000-00000000000b');
 
 insert into public.league_accounts (league_id) values
   ('06a00000-0000-0000-0000-00000000000a'),
@@ -111,24 +134,26 @@ insert into public.players (id, league_id, first_name, last_name) values
   ('06e00000-0000-0000-0000-000000000022', '06a00000-0000-0000-0000-00000000000a', 'P', 'TwentyTwo');
 
 -- Unrostered players, one per persona's "insert a roster entry on T1" cell
--- (super ...102 through tv1 ...110): roster_entries_unique_active allows only
--- one live entry per team, season and player.
+-- (super ...102 through tv1 ...110, oown ...111 to oview ...113):
+-- roster_entries_unique_active allows only one live entry per team, season
+-- and player.
 insert into public.players (id, league_id, first_name, last_name)
 select format('06e00000-0000-0000-0000-000000000%s', n)::uuid,
        '06a00000-0000-0000-0000-00000000000a', 'Free', 'Agent ' || n
-from generate_series(102, 110) as n;
+from generate_series(102, 113) as n;
 
 -- One player per persona's "insert a lineup slot" cell on G3 (T1: ...2NN,
--- T2: ...3NN, NN the batting order): a player holds one slot in a team's
--- lineup (lineup_slots_one_slot_per_player, since 20261026000100).
+-- T2: ...3NN, NN the batting order; the organization personas use 20 to
+-- 22): a player holds one slot in a team's lineup
+-- (lineup_slots_one_slot_per_player, since 20261026000100).
 insert into public.players (id, league_id, first_name, last_name)
 select format('06e00000-0000-0000-0000-000000000%s', n)::uuid,
        '06a00000-0000-0000-0000-00000000000a'::uuid, 'Slot', 'Filler ' || n
-from generate_series(211, 219) as n
+from generate_series(211, 222) as n
 union all
 select format('06e00000-0000-0000-0000-000000000%s', n)::uuid,
        '06a00000-0000-0000-0000-00000000000a'::uuid, 'Slot', 'Filler ' || n
-from generate_series(311, 319) as n;
+from generate_series(311, 322) as n;
 
 insert into public.roster_entries (team_id, season_id, player_id) values
   ('06d00000-0000-0000-0000-000000000001', '06c00000-0000-0000-0000-00000000000a', '06e00000-0000-0000-0000-000000000011'),
@@ -670,6 +695,136 @@ select ok((select count(*) from public.pitches) > 0,
   'tv1: reads pitches');
 
 -- ============================================================
+-- Org A owner: acts as commissioner of League A with no league membership
+-- ============================================================
+set local request.jwt.claims = '{"sub":"06000000-0000-0000-0000-000000000011","role":"authenticated"}';
+
+select is((select count(*)::int from public.games where id = '06f00000-0000-0000-0000-000000000001'), 1,
+  'oown: reads league A games');
+select ok(exists (select 1 from public.v_linescore where game_id = '06f00000-0000-0000-0000-000000000001')
+      and exists (select 1 from public.v_pitcher_workload where game_id = '06f00000-0000-0000-0000-000000000001'),
+  'oown: reads league A stats views');
+select is(pg_temp.n_rows($$update public.league_accounts set notes = 'oown' where league_id = '06a00000-0000-0000-0000-00000000000a'$$), 1,
+  'oown: updates league_accounts (as commissioner, until Task 2 drops the table)');
+select is(pg_temp.soft_delete_league_a(), 1,
+  'oown: soft-deletes the league');
+select is(pg_temp.n_rows($$update public.rulesets set name = 'oown' where id = '06b00000-0000-0000-0000-00000000000a'$$), 1,
+  'oown: updates the ruleset');
+select lives_ok($$insert into public.teams (league_id, name) values ('06a00000-0000-0000-0000-00000000000a', 'by oown')$$,
+  'oown: inserts a team');
+select is(pg_temp.n_rows($$update public.teams set primary_color = '#000011' where id = '06d00000-0000-0000-0000-000000000001'$$), 1,
+  'oown: updates T1 colors');
+select lives_ok($$insert into public.team_staff (team_id, name) values ('06d00000-0000-0000-0000-000000000001', 'by oown')$$,
+  'oown: inserts team_staff on T1');
+select lives_ok($$insert into public.roster_entries (team_id, season_id, player_id)
+                  values ('06d00000-0000-0000-0000-000000000001', '06c00000-0000-0000-0000-00000000000a', '06e00000-0000-0000-0000-000000000111')$$,
+  'oown: inserts a roster entry on T1');
+select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 20, '06e00000-0000-0000-0000-000000000220', 'EH')$$,
+  'oown: inserts a T1 lineup slot');
+select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 20, '06e00000-0000-0000-0000-000000000320', 'EH')$$,
+  'oown: inserts a T2 lineup slot');
+select lives_ok($$select public.record_pitch('06f00000-0000-0000-0000-000000000001', 'foul')$$,
+  'oown: record_pitch');
+-- extras
+select is((select count(*)::int from public.league_accounts where league_id = '06a00000-0000-0000-0000-00000000000a'), 1,
+  'oown: reads league_accounts');
+select is((select count(*)::int from public.invites), 2,
+  'oown: sees both league A invites, as a commissioner does');
+select is((select count(*)::int from public.leagues), 1,
+  'oown: sees only League A (Org B''s league is another organization)');
+
+-- ============================================================
+-- Org A admin: acts as league_admin of League A
+-- ============================================================
+set local request.jwt.claims = '{"sub":"06000000-0000-0000-0000-000000000012","role":"authenticated"}';
+
+select is((select count(*)::int from public.games where id = '06f00000-0000-0000-0000-000000000001'), 1,
+  'oadm: reads league A games');
+select ok(exists (select 1 from public.v_linescore where game_id = '06f00000-0000-0000-0000-000000000001')
+      and exists (select 1 from public.v_pitcher_workload where game_id = '06f00000-0000-0000-0000-000000000001'),
+  'oadm: reads league A stats views');
+select is(pg_temp.n_rows($$update public.league_accounts set notes = 'oadm' where league_id = '06a00000-0000-0000-0000-00000000000a'$$), 0,
+  'oadm: cannot update league_accounts');
+select throws_ok($$select pg_temp.soft_delete_league_a()$$, '42501',
+  'only the league commissioner may delete or restore a league',
+  'oadm: cannot soft-delete the league');
+select is(pg_temp.n_rows($$update public.rulesets set name = 'oadm' where id = '06b00000-0000-0000-0000-00000000000a'$$), 1,
+  'oadm: updates the ruleset');
+select lives_ok($$insert into public.teams (league_id, name) values ('06a00000-0000-0000-0000-00000000000a', 'by oadm')$$,
+  'oadm: inserts a team');
+select is(pg_temp.n_rows($$update public.teams set primary_color = '#000012' where id = '06d00000-0000-0000-0000-000000000001'$$), 1,
+  'oadm: updates T1 colors');
+select lives_ok($$insert into public.team_staff (team_id, name) values ('06d00000-0000-0000-0000-000000000001', 'by oadm')$$,
+  'oadm: inserts team_staff on T1');
+select lives_ok($$insert into public.roster_entries (team_id, season_id, player_id)
+                  values ('06d00000-0000-0000-0000-000000000001', '06c00000-0000-0000-0000-00000000000a', '06e00000-0000-0000-0000-000000000112')$$,
+  'oadm: inserts a roster entry on T1');
+select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 21, '06e00000-0000-0000-0000-000000000221', 'EH')$$,
+  'oadm: inserts a T1 lineup slot');
+select lives_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+                  values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 21, '06e00000-0000-0000-0000-000000000321', 'EH')$$,
+  'oadm: inserts a T2 lineup slot');
+select lives_ok($$select public.record_pitch('06f00000-0000-0000-0000-000000000001', 'foul')$$,
+  'oadm: record_pitch');
+-- extras
+select is((select count(*)::int from public.league_accounts), 0,
+  'oadm: cannot read league_accounts (commissioner only)');
+select is((select count(*)::int from public.invites), 2,
+  'oadm: sees both league A invites (league staff may issue both)');
+select lives_ok($$insert into public.seasons (league_id, name) values ('06a00000-0000-0000-0000-00000000000a', 'by oadm')$$,
+  'oadm: inserts a season');
+select lives_ok($$insert into public.games (league_id, season_id, home_team_id, away_team_id, ruleset_snapshot)
+                  values ('06a00000-0000-0000-0000-00000000000a', '06c00000-0000-0000-0000-00000000000a',
+                          '06d00000-0000-0000-0000-000000000002', '06d00000-0000-0000-0000-000000000001', '{}'::jsonb)$$,
+  'oadm: schedules a game');
+
+-- ============================================================
+-- Org A viewer: reads League A, writes nothing
+-- ============================================================
+set local request.jwt.claims = '{"sub":"06000000-0000-0000-0000-000000000013","role":"authenticated"}';
+
+select is((select count(*)::int from public.games where id = '06f00000-0000-0000-0000-000000000001'), 1,
+  'oview: reads league A games');
+select ok(exists (select 1 from public.v_linescore where game_id = '06f00000-0000-0000-0000-000000000001')
+      and exists (select 1 from public.v_pitcher_workload where game_id = '06f00000-0000-0000-0000-000000000001'),
+  'oview: reads league A stats views');
+select is(pg_temp.n_rows($$update public.league_accounts set notes = 'oview' where league_id = '06a00000-0000-0000-0000-00000000000a'$$), 0,
+  'oview: cannot update league_accounts');
+select is(pg_temp.soft_delete_league_a(), 0,
+  'oview: cannot soft-delete the league');
+select is(pg_temp.n_rows($$update public.rulesets set name = 'oview' where id = '06b00000-0000-0000-0000-00000000000a'$$), 0,
+  'oview: cannot update the ruleset');
+select throws_ok($$insert into public.teams (league_id, name) values ('06a00000-0000-0000-0000-00000000000a', 'by oview')$$,
+  '42501', null, 'oview: cannot insert a team');
+select is(pg_temp.n_rows($$update public.teams set primary_color = '#000013' where id = '06d00000-0000-0000-0000-000000000001'$$), 0,
+  'oview: cannot update T1 colors');
+select throws_ok($$insert into public.team_staff (team_id, name) values ('06d00000-0000-0000-0000-000000000001', 'by oview')$$,
+  '42501', null, 'oview: cannot insert team_staff on T1');
+select throws_ok($$insert into public.roster_entries (team_id, season_id, player_id)
+                   values ('06d00000-0000-0000-0000-000000000001', '06c00000-0000-0000-0000-00000000000a', '06e00000-0000-0000-0000-000000000113')$$,
+  '42501', null, 'oview: cannot insert a roster entry on T1');
+select throws_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+                   values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000001', 22, '06e00000-0000-0000-0000-000000000222', 'EH')$$,
+  '42501', null, 'oview: cannot insert a T1 lineup slot');
+select throws_ok($$insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+                   values ('06f00000-0000-0000-0000-000000000003', '06d00000-0000-0000-0000-000000000002', 22, '06e00000-0000-0000-0000-000000000322', 'EH')$$,
+  '42501', null, 'oview: cannot insert a T2 lineup slot');
+select throws_ok($$select public.record_pitch('06f00000-0000-0000-0000-000000000001', 'foul')$$,
+  'P0002', null, 'oview: record_pitch is refused');
+-- extras
+select is((select count(*)::int from public.league_memberships where league_id = '06a00000-0000-0000-0000-00000000000a'), 3,
+  'oview: reads league A league_memberships');
+select is((select count(*)::int from public.invites), 0,
+  'oview: cannot read invites');
+select ok((select count(*) from public.pitches) > 0,
+  'oview: reads pitches');
+select is((select count(*)::int from public.leagues), 1,
+  'oview: sees only League A');
+
+-- ============================================================
 -- League B commissioner: sees nothing of League A, changes nothing in it
 -- ============================================================
 set local request.jwt.claims = '{"sub":"06000000-0000-0000-0000-000000000010","role":"authenticated"}';
@@ -703,19 +858,19 @@ select throws_ok($$select public.record_pitch('06f00000-0000-0000-0000-000000000
 
 -- ============================================================
 -- End to end: the allowed record_pitch calls really landed (m1 x2, super,
--- comm, ladmin, ta1 = 6 fouls) and the recreated views count them.
--- Top of the 1st: T2 bats, so T1's pitcher p11 threw them.
+-- comm, ladmin, ta1, oown, oadm = 8 fouls) and the recreated views count
+-- them. Top of the 1st: T2 bats, so T1's pitcher p11 threw them.
 -- ============================================================
 set local request.jwt.claims = '{"sub":"06000000-0000-0000-0000-000000000005","role":"authenticated"}';
 
-select is((public.get_game_state('06f00000-0000-0000-0000-000000000001')->>'pitch_number_in_pa')::int, 6,
-  'end to end: get_game_state counts the 6 allowed pitches and none of the refused ones');
+select is((public.get_game_state('06f00000-0000-0000-0000-000000000001')->>'pitch_number_in_pa')::int, 8,
+  'end to end: get_game_state counts the 8 allowed pitches and none of the refused ones');
 select is((select pitches::int from public.v_pitching_stats
-            where game_id = '06f00000-0000-0000-0000-000000000001' and player_id = '06e00000-0000-0000-0000-000000000011'), 6,
-  'end to end: v_pitching_stats credits p11 with 6 pitches');
+            where game_id = '06f00000-0000-0000-0000-000000000001' and player_id = '06e00000-0000-0000-0000-000000000011'), 8,
+  'end to end: v_pitching_stats credits p11 with 8 pitches');
 select is((select pitches_thrown::int from public.v_pitcher_workload
-            where game_id = '06f00000-0000-0000-0000-000000000001' and pitcher_id = '06e00000-0000-0000-0000-000000000011'), 6,
-  'end to end: v_pitcher_workload credits p11 with 6 pitches');
+            where game_id = '06f00000-0000-0000-0000-000000000001' and pitcher_id = '06e00000-0000-0000-0000-000000000011'), 8,
+  'end to end: v_pitcher_workload credits p11 with 8 pitches');
 
 -- ============================================================
 -- anon: no policy applies, so zero rows, not an error (policies are
