@@ -141,6 +141,22 @@ Run `npx expo start --web`, sign in as `commish@example.test` and `viewer@exampl
 - [ ] Headers show a Back control on non-root screens (D-67); text is not clipped or overlapping.
 - [ ] The in-play field and the score form fit at 375 px without scrolling the field (D-68).
 
+## CI
+
+`.github/workflows/ci.yml` (named `CI`) runs on pull requests to `main` and on pushes to `main` and `feat/**`; a newer push to the same ref cancels the older run. Four jobs run in parallel on `ubuntu-latest` with Node 24 (D-69):
+
+| Job | What it runs |
+|---|---|
+| `app` | `npx tsc --noEmit`, `npm run lint`, `npx jest --maxWorkers=2 --ci` |
+| `db` | Starts the local Supabase stack (CLI 2.122.0), `supabase db reset`, `supabase test db` |
+| `types` | Starts the stack, generates types, and diffs them against `src/lib/database.types.ts` |
+| `web` | `npx expo export --platform web --output-dir dist-ci`, with the public local demo URL and anon key |
+
+- **Reading a failure.** Open the run under the repository's Actions tab, then the red job and its first red step. `app` and `web` fail the same way locally (`tsc`, `lint`, `jest`, `expo export`). `db` shows the pgTAP file and test number. `types` prints a unified diff: run `npx supabase gen types typescript --local > src/lib/database.types.ts` after the migration and commit the result.
+- **The stack in CI** leaves out Studio, imgproxy, Mailpit, the edge runtime, logs, vector, supavisor, storage and realtime. Realtime is not needed: the `supabase_realtime` publication is a Postgres object that the migrations create. Postgres-meta stays, because `gen types` uses it.
+- **Line endings (`types`).** On Windows, git can check files out with CRLF, and the generated file has LF. The job strips carriage returns from both sides before diffing, so only real differences fail. Locally, a CRLF working copy of `database.types.ts` is harmless.
+- **Time zones.** Nothing to set: the zone-sensitive tests choose theirs through `jest.timezone-env.js` (see "Time zones" above).
+
 ## Troubleshooting
 
 | Symptom | Cause and fix |

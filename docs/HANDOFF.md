@@ -61,6 +61,7 @@ The user asked Claude to **own the design and build end to end, using best judgm
   - DB checks: `npx supabase db reset`, `npx supabase test db`.
   - App checks: `npx tsc --noEmit`, `npm run lint`, `npm test`.
   - Full details are in `docs/handbook/testing.md`.
+- **CI.** `.github/workflows/ci.yml` runs the `app`, `db`, `types` and `web` jobs on pushes to `main` and `feat/**` and on pull requests to `main` (D-69; see "CI" in `testing.md`). **For the user, in GitHub (Settings, Branches, rule for `main`):** require status checks to pass before merging, and select `app`, `db`, `types` and `web`.
 - **Seed logins** use password `devtest123`, all `@example.test`:
   - `super@`, `commish@`, `leagueadmin@`, `viewer@`;
   - `manager.<team>@` and `scorer.<team>@` for tigers, hawks, bears, sharks and eagles;

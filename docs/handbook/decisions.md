@@ -843,6 +843,17 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 - No data migration: there is no production data and no reader (spray charts) yet. Any position stored under the old drawing would read a little differently (y was over 190, now over 222).
 - The control is taller, so it scales a little smaller in the same space.
 
+### D-69 · CI runs app, db, types and web jobs on every push to main and to feature branches
+*2026-10-28 · Active.*
+**Decision:** GitHub Actions (`.github/workflows/ci.yml`) runs four jobs on pull requests to `main` and on pushes to `main` and `feat/**`: `app` (tsc, lint, Jest), `db` (reset and pgTAP on a local Supabase stack), `types` (generated types must equal the committed `database.types.ts`) and `web` (an Expo web export). The user should require all four checks on `main`.
+
+**Why:** Every merge so far relied on someone running the local checks by hand. A stale `database.types.ts` and a broken web build were not covered by any single local command.
+
+**Trade-off:**
+- The `db` and `types` jobs start Postgres, auth, the gateway and PostgREST (plus postgres-meta for types) and skip the rest, which keeps them quick; a test that needs realtime, storage or mail would have to add that container.
+- The web job builds against the public local demo key, so it proves the bundle compiles, not that it works against a real project.
+- A push to `feat/**` and its pull request can both trigger a run for the same commit.
+
 ### D-70 · The web build has its own bottom tab bar
 *2026-10-28 · Active.*
 **Decision:** `(tabs)/_layout.web.tsx` uses the JS `Tabs` from `expo-router/js-tabs` with text labels, docked at the bottom, instead of `NativeTabs`. iOS and Android keep `NativeTabs` (`_layout.tsx`). Both layouts share `useResetTabsOnLeagueSwitch` and the same five tabs.
