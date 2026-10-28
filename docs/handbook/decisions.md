@@ -873,6 +873,16 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 
 **Trade-off:** A suspended game from weeks ago still sits under "Live now". Phase 7 rebuilds Home around the user's team, so this stays a small change to the existing sections.
 
+### D-73 · Search runs in the app over the cached league player list
+*2026-10-28 · Active.*
+**Decision:** Player and team search is `searchLeague` (`src/lib/player-search.ts`) over the list `useLeaguePlayers` caches (key `['league-players', leagueId, currentSeasonId]`). Names are lower-cased with accents stripped; every query word must prefix-match a word of the name (words split on spaces, hyphens and apostrophes); a query under 2 characters matches nothing. Results rank whole-name prefix, then words in order, then words in any order; then players before teams, active before inactive, then name; the first 25 show.
+
+**Why:**
+- The list is already needed (names for stats, rosters) and is small for a league; searching it costs no request per keystroke and works while the connection is poor.
+- Prefix matching on words is what people type ("jo smith", "smith j", "jose" for "José"), and needs no database search function (this phase adds no database objects).
+
+**Trade-off:** The app downloads every player of the league to search. A very large league would want a server-side search instead.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

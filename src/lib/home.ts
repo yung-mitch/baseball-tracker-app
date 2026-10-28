@@ -1,5 +1,6 @@
 import type { GameListItem, GameTotals } from '@/lib/games-api';
 import { fromUtcIso } from '@/lib/schedule';
+import type { BattingLine, PitchingLine, StandingRow } from '@/lib/stats-api';
 
 /** How many days ahead "Coming up" looks, and how many days back "Recent results" looks. */
 export const HOME_WINDOW_DAYS = 7;
@@ -104,5 +105,109 @@ export function groupHomeGames(
     upcoming: pick(ahead),
     recent: pick(done),
     attention: pick(stuck),
+  };
+}
+
+export type LeaderRow = { playerId: string; name: string; value: number | null };
+
+export type TeamHome = {
+  teamId: string;
+  record: { w: number; l: number; t: number; rank: number | null; streak: string | null; rs: number; ra: number } | null;
+  /** An in-progress game of this team (a suspended one when none is in progress). */
+  live: HomeGame | null;
+  /** The first scheduled or postponed game from league-local today on; null while a game is live. */
+  next: HomeGame | null;
+  /** Up to 5 scheduled or postponed games after `next` (the first 5 while a game is live). */
+  upcoming: HomeGame[];
+  /** Up to 5 final or forfeited games, newest first. */
+  recent: HomeGame[];
+  /** Each list holds the top 3. */
+  leaders: { avg: LeaderRow[]; hr: LeaderRow[]; rbi: LeaderRow[]; era: LeaderRow[]; k: LeaderRow[] };
+};
+
+const TEAM_UPCOMING_LIMIT = 5;
+const TEAM_RECENT_LIMIT = 5;
+const LEADER_LIMIT = 3;
+
+function leaders<T extends { playerId: string; name: string }>(
+  lines: readonly T[],
+  value: (l: T) => number | null,
+  better: 'high' | 'low',
+  keep: (l: T) => boolean
+): LeaderRow[] {
+  return lines
+    .filter((l) => keep(l) && value(l) !== null)
+    .map((l) => ({ playerId: l.playerId, name: l.name, value: value(l) }))
+    .sort((a, b) => {
+      const d = (a.value as number) - (b.value as number);
+      if (d !== 0) return better === 'high' ? -d : d;
+      return a.name.localeCompare(b.name);
+    })
+    .slice(0, LEADER_LIMIT);
+}
+
+/**
+ * One team's Home: its record, live game, next game, the five after, its last five results and its
+ * top three in AVG, HR, RBI, ERA and K. Days are the league's local days (never the device's). With
+ * `timeZone` null there are no days to count, so a pending game counts only while it has not passed
+ * (a UTC instant needs no zone), as in `groupHomeGames`.
+ * Leaders: AVG needs a plate appearance and ERA three outs; HR, RBI and K skip zeros; ties go by name.
+ */
+export function buildTeamHome(input: {
+  teamId: string;
+  games: readonly GameListItem[];
+  totals: readonly GameTotals[];
+  standings: readonly StandingRow[];
+  batting: readonly BattingLine[];
+  pitching: readonly PitchingLine[];
+  now: Date;
+  timeZone: string | null;
+}): TeamHome {
+  const { teamId, now, timeZone } = input;
+  const byGame = new Map(input.totals.map((t) => [t.gameId, t]));
+  const mine = input.games.filter((g) => g.homeTeamId === teamId || g.awayTeamId === teamId);
+  const earliestFirst = (a: GameListItem, b: GameListItem) => ms(a) - ms(b);
+  const today = timeZone ? fromUtcIso(now.toISOString(), timeZone).date : '';
+  const notPast = (g: GameListItem) =>
+    timeZone
+      ? fromUtcIso(g.scheduledAt as string, timeZone).date >= today
+      : Date.parse(g.scheduledAt as string) >= now.getTime();
+
+  const inProgress = mine.filter((g) => g.status === 'in_progress').sort(earliestFirst);
+  const suspended = mine.filter((g) => g.status === 'suspended').sort(earliestFirst);
+  const liveGame = inProgress[0] ?? suspended[0] ?? null;
+
+  const pending = mine
+    .filter((g) => (g.status === 'scheduled' || g.status === 'postponed') && g.scheduledAt !== null)
+    .filter(notPast)
+    .sort(earliestFirst);
+  const nextGame = liveGame ? null : (pending[0] ?? null);
+  const after = liveGame ? pending : pending.slice(1);
+
+  const done = mine
+    .filter((g) => g.status === 'final' || g.status === 'forfeited')
+    .sort((a, b) => ms(b) - ms(a))
+    .slice(0, TEAM_RECENT_LIMIT);
+
+  const row = input.standings.find((s) => s.teamId === teamId);
+  const batting = input.batting.filter((b) => b.teamId === teamId);
+  const pitching = input.pitching.filter((p) => p.teamId === teamId);
+
+  return {
+    teamId,
+    record: row
+      ? { w: row.w, l: row.l, t: row.t, rank: row.rank ?? null, streak: row.streak, rs: row.rs, ra: row.ra }
+      : null,
+    live: liveGame ? homeGame(liveGame, byGame) : null,
+    next: nextGame ? homeGame(nextGame, byGame) : null,
+    upcoming: after.slice(0, TEAM_UPCOMING_LIMIT).map((g) => homeGame(g, byGame)),
+    recent: done.map((g) => homeGame(g, byGame)),
+    leaders: {
+      avg: leaders(batting, (b) => b.avg, 'high', (b) => b.pa >= 1),
+      hr: leaders(batting, (b) => b.hr, 'high', (b) => b.hr > 0),
+      rbi: leaders(batting, (b) => b.rbi, 'high', (b) => b.rbi > 0),
+      era: leaders(pitching, (p) => p.era, 'low', (p) => p.outsRecorded >= 3),
+      k: leaders(pitching, (p) => p.k, 'high', (p) => p.k > 0),
+    },
   };
 }
