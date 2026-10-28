@@ -1,4 +1,4 @@
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, type Href } from 'expo-router';
 import { useRef, useState } from 'react';
 
 import { NoAccess } from '@/components/role-ui';
@@ -29,18 +29,19 @@ import {
   type RosterEntryErrors,
 } from '@/lib/roster';
 import { usePlayer, useTeams, useTransferPlayer, type Team } from '@/lib/roster-api';
+import { useGoBackOr } from '@/lib/nav';
 
 /**
  * The modal's Cancel button, on every state of the screen (a modal has no other way out on web).
  * It is disabled while a transfer is going: leaving then would pop the sheet twice when the
- * transfer succeeds (the sheet's own `router.back()` and the Cancel's).
+ * transfer succeeds (the sheet's own `goBack()` and the Cancel's).
  */
 function CancelHeader({ disabled = false }: { disabled?: boolean }) {
-  const router = useRouter();
+  const goBack = useGoBackOr('/rosters');
   return (
     <Stack.Screen
       options={{
-        headerLeft: () => <HeaderButton label="Cancel" disabled={disabled} onPress={() => router.back()} />,
+        headerLeft: () => <HeaderButton label="Cancel" disabled={disabled} onPress={() => goBack()} />,
       }}
     />
   );
@@ -61,7 +62,7 @@ type TransferContext = {
  * player's page was showing, passed in the route, so it can be a past (not archived) season too.
  */
 function TransferForm({ playerId, seasonId }: { playerId: string; seasonId: string }) {
-  const router = useRouter();
+  const goBack = useGoBackOr(`/rosters/player/${playerId}` as Href);
   const player = usePlayer(playerId);
   const teams = useTeams();
   const transfer = useTransferPlayer();
@@ -177,7 +178,7 @@ function TransferForm({ playerId, seasonId }: { playerId: string; seasonId: stri
         ...(checked.values.jersey_number ? { jerseyNumber: checked.values.jersey_number } : {}),
         ...(checked.values.primary_position ? { primaryPosition: checked.values.primary_position } : {}),
       });
-      router.back();
+      goBack();
     } catch (e) {
       setConfirmed(null);
       setSaveError(transferErrorMessage(e, 'Could not transfer the player.'));

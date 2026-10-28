@@ -54,7 +54,7 @@ const ms = (g: GameListItem) => Date.parse(g.scheduledAt ?? g.createdAt);
  *   who can start, reschedule or cancel them (D-71).
  * A game's date is its scheduled time, or its creation time when it has none.
  * With `timeZone` null (this device can't use the league's zone) there are no days to count: `today` and
- * `attention` are empty, `upcoming` is the next scheduled or postponed games, and `recent` the latest results.
+ * `attention` are empty, `upcoming` is the next scheduled or postponed games that have not passed (a UTC instant needs no zone), and `recent` the latest results.
  */
 export function groupHomeGames(
   games: readonly GameListItem[],
@@ -80,7 +80,9 @@ export function groupHomeGames(
   const todays = timeZone ? games.filter((g) => g.status === 'scheduled' && dayOf(g) === today) : [];
   const ahead = pending
     .filter((g) => g.scheduledAt !== null)
-    .filter((g) => (timeZone ? dateOf(g) > today && dateOf(g) <= weekAhead : true))
+    .filter((g) =>
+      timeZone ? dateOf(g) > today && dateOf(g) <= weekAhead : Date.parse(g.scheduledAt as string) >= now.getTime()
+    )
     .sort(earliestFirst)
     .slice(0, HOME_LIST_LIMIT);
   const done = games

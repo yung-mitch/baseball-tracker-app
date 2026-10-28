@@ -31,6 +31,8 @@ jest.mock('expo-router', () => ({
     },
   },
   useLocalSearchParams: () => mockParams,
+  // A form opened from another screen: its stack has history, so Back goes back.
+  useNavigation: () => ({ getState: () => ({ type: 'stack', index: 1 }), getParent: () => undefined }),
   useRouter: () => ({ back: mockBack, replace: jest.fn(), push: jest.fn(), canGoBack: () => true }),
 }));
 // The real schedule hooks run, so the test sees the row the form sends to the database.

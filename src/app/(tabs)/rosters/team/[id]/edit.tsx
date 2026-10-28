@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { useLocalSearchParams, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -32,6 +32,7 @@ import {
   type TeamInputErrors,
 } from '@/lib/team';
 import { useUpdateTeam } from '@/lib/team-api';
+import { useGoBackOr } from '@/lib/nav';
 
 const toForm = (team: Team): TeamInput => ({
   name: team.name,
@@ -102,7 +103,7 @@ function ColorField({
 }
 
 function TeamEditForm({ team }: { team: Team }) {
-  const router = useRouter();
+  const goBack = useGoBackOr(`/rosters/team/${team.id}` as Href);
   const update = useUpdateTeam();
   // null until the user edits a field; until then the form shows the saved values.
   const [draft, setDraft] = useState<TeamInput | null>(null);
@@ -119,7 +120,7 @@ function TeamEditForm({ team }: { team: Team }) {
     if (checked.errors) return;
     try {
       await update.mutateAsync({ teamId: team.id, ...form });
-      router.back();
+      goBack();
     } catch (e) {
       setSaveError(teamErrorMessage(e));
     }

@@ -1,4 +1,4 @@
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, type Href } from 'expo-router';
 import { useRef, useState } from 'react';
 
 import { NoAccess } from '@/components/role-ui';
@@ -18,6 +18,7 @@ import {
   type Throws,
 } from '@/lib/roster';
 import { useCreatePlayer } from '@/lib/roster-api';
+import { useGoBackOr } from '@/lib/nav';
 
 /**
  * Creates a player in the league and puts them on this team's current-season roster
@@ -26,7 +27,7 @@ import { useCreatePlayer } from '@/lib/roster-api';
  * again would create the same player twice. (The new-game flow reuses this screen.)
  */
 function NewPlayerForm({ teamId }: { teamId: string }) {
-  const router = useRouter();
+  const goBack = useGoBackOr(`/rosters/team/${teamId}` as Href);
   const createPlayer = useCreatePlayer();
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -61,7 +62,7 @@ function NewPlayerForm({ teamId }: { teamId: string }) {
         bats,
         throws,
       });
-      router.back();
+      goBack();
     } catch (e) {
       if (e instanceof PlayerNotRosteredError) setHalfSaved(true);
       setSaveError(rosterErrorMessage(e, 'Could not save the player.'));
@@ -74,7 +75,7 @@ function NewPlayerForm({ teamId }: { teamId: string }) {
     <FormScreen>
       <Stack.Screen
         options={{
-          headerLeft: () => <HeaderButton label={halfSaved ? "Close" : "Cancel"} onPress={() => router.back()} />,
+          headerLeft: () => <HeaderButton label={halfSaved ? "Close" : "Cancel"} onPress={() => goBack()} />,
           headerRight: () => (
             <HeaderButton label="Save" bold disabled={locked} onPress={() => void save()} />
           ),

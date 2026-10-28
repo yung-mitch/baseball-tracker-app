@@ -113,3 +113,11 @@ it('keeps a suspended game, whatever its date, under live after the games in pro
   expect(g.live[1].score).toEqual({ away: 3, home: 2 });
   expect([...g.today, ...g.upcoming, ...g.recent, ...g.attention]).toEqual([]);
 });
+
+it('without a usable zone it leaves out scheduled games that are already past', () => {
+  const g = groupHomeGames(
+    [game('past', '2025-01-01T18:00:00Z'), game('past-pp', '2025-01-02T18:00:00Z', 'postponed'), game('far', '2027-01-01T18:00:00Z')],
+    [], NOW, null
+  );
+  expect(ids(g.upcoming)).toEqual(['far']);
+});

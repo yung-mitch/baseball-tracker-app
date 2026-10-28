@@ -14,6 +14,8 @@ let mockParams: Record<string, string> = { id: 'home' };
 jest.mock('expo-router', () => ({
   Stack: { Screen: () => null },
   useLocalSearchParams: () => mockParams,
+  // A form opened from another screen: its stack has history, so Back goes back.
+  useNavigation: () => ({ getState: () => ({ type: 'stack', index: 1 }), getParent: () => undefined }),
   useRouter: () => ({ back: mockBack, replace: mockReplace, canGoBack: () => true }),
 }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));

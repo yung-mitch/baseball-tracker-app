@@ -93,7 +93,7 @@ describe('back returns to the opener', () => {
     await app;
     await go('/game/g1');
     expect(app.getPathname()).toBe('/game/g1');
-    await back();
+    await settle(() => fireEvent.press(screen.getByRole('button', { name: 'Back' })));
     expect(app.getPathname()).toBe('/home');
   });
 });

@@ -1485,7 +1485,7 @@ describe('scoring mutations', () => {
     await waitFor(() => expect(stateCalls).toBe(2));
     // Still locked: the refetch has not come back yet.
     expect(settled).toBe(false);
-    expect(result.current.pitch.isPending).toBe(true);
+    await waitFor(() => expect(result.current.pitch.isPending).toBe(true));
 
     await act(async () => releaseRefetch());
     await waitFor(() => expect(settled).toBe(true));

@@ -20,6 +20,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # expo-env.d.ts is git-ignored (Expo writes it on start); tsc needs it for the .css imports.
+      - run: echo '/// <reference types="expo/types" />' > expo-env.d.ts
       - run: npx tsc --noEmit
       - run: npm run lint
       # Time-zone tests pick their zone from the test file's docblock (jest.timezone-env.js),

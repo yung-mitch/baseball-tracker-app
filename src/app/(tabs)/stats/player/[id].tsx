@@ -209,7 +209,7 @@ export default function PlayerStatsScreen() {
             </ThemedText>
             <StatTable
               title="Batting by season"
-              labelWidth={88}
+              labelWidth={112}
               columns={[
                 { label: 'G', width: 32 },
                 { label: 'AB', width: 40 },
@@ -233,7 +233,7 @@ export default function PlayerStatsScreen() {
             </ThemedText>
             <StatTable
               title="Pitching by season"
-              labelWidth={88}
+              labelWidth={112}
               columns={[
                 { label: 'G', width: 32 },
                 { label: 'IP', width: 44 },

@@ -807,7 +807,7 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 **Trade-off:**
 - Scorers take one tap more to reach the Games list.
 - Home does not subscribe to Realtime; it refreshes by pull-to-refresh (Stats screens have it too), when a watched game ends (`useLiveGame`), when the app refetches, and when a write in the app invalidates the totals (every play) or also the standings and stats queries (end game, status, schedule, season and team changes: `invalidateGameDerived`, `stats-api.ts`), so a live score there can lag behind the game's own view.
-- When the device cannot use the league's time zone, Home drops the day windows and shows the next scheduled games and latest results under the same banner as the Games list.
+- When the device cannot use the league's time zone, Home drops the day windows and shows the next scheduled games (past-dated ones left out, by their UTC instant) and latest results under the same banner as the Games list.
 
 ### D-66 · Play-by-play fielding text drops a repeated position
 *2026-10-27 · Active.*
@@ -831,7 +831,7 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 
 **Trade-off:**
 - The control is a "Back" label, not the previous screen's title, because a `headerLeft` that returns nothing hides the platform's own control.
-- The router's `canGoBack()` also counts other tabs, so `BackButton` takes "is there history" from the header (the screen's own stack) instead.
+- The router's `canGoBack()` also counts other tabs, so `BackButton` takes "is there history" from the header (the screen's own stack) and forms use `useGoBackOr`, which reads the navigator state (`hasStackHistory`) instead.
 
 ### D-68 · The field drawing leaves room beyond the fence
 *2026-10-28 · Active.*

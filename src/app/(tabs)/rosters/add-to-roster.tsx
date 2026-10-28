@@ -1,4 +1,4 @@
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, type Href } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet } from 'react-native';
 
@@ -34,6 +34,7 @@ import {
 } from '@/lib/roster';
 import { useAddToRoster, useLeaguePlayers, useTeams } from '@/lib/roster-api';
 import { NO_SEASON_MESSAGE, useCurrentSeason } from '@/lib/season';
+import { useGoBackOr } from '@/lib/nav';
 
 /** What the picker says under a candidate: where they are active this season, if anywhere. */
 function candidateNote(player: LeaguePlayer): string {
@@ -42,7 +43,7 @@ function candidateNote(player: LeaguePlayer): string {
 }
 
 function AddToRosterForm({ teamId }: { teamId: string }) {
-  const router = useRouter();
+  const goBack = useGoBackOr(`/rosters/team/${teamId}` as Href);
   const theme = useTheme();
   const { canManageLeague } = usePermissions();
   const teams = useTeams();
@@ -59,7 +60,7 @@ function AddToRosterForm({ teamId }: { teamId: string }) {
 
   const header = (
     <Stack.Screen
-      options={{ headerLeft: () => <HeaderButton label="Cancel" onPress={() => router.back()} /> }}
+      options={{ headerLeft: () => <HeaderButton label="Cancel" onPress={() => goBack()} /> }}
     />
   );
 
@@ -116,7 +117,7 @@ function AddToRosterForm({ teamId }: { teamId: string }) {
     inFlight.current = true;
     try {
       await add.mutateAsync({ playerId: player.id, teamId, seasonId, jerseyNumber, primaryPosition: position });
-      router.back();
+      goBack();
     } catch (e) {
       setSaveError(rosterErrorMessage(e, 'Could not add the player to the roster.'));
     } finally {
