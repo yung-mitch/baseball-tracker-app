@@ -193,7 +193,7 @@ Points worth knowing:
 
 ### Tabs and nested stacks
 
-`(tabs)/_layout.tsx` uses `NativeTabs` from `expo-router/unstable-native-tabs`: the platform's own tab bar, with SF Symbols on iOS and Material icons on Android. The tabs are Home, Games, Rosters, Stats and Settings, in that order; Home is first, so it is the tab the app opens on (D-65). Home, Games, Rosters, Stats and Settings each have their own native stack, so they can push screens and show a header.
+`(tabs)/_layout.tsx` uses `NativeTabs` from `expo-router/unstable-native-tabs`: the platform's own tab bar, with SF Symbols on iOS and Material icons on Android. The tabs are Home, Games, Rosters, Stats and Settings, in that order; Home is first, so it is the tab the app opens on (D-65). Home, Games, Rosters, Stats and Settings each have their own native stack, so they can push screens and show a header. On the web, `(tabs)/_layout.web.tsx` is used instead: the JS `Tabs` from `expo-router/js-tabs`, docked at the bottom with text labels, because `NativeTabs` on the web is a pill fixed over the top of the page that covers the headers (D-70).
 
 Native tabs keep each tab's stack when you switch tabs. That is a problem after a league switch: a team from the old league could still be open in Rosters. `useResetTabsOnLeagueSwitch` (called in the tabs layout) watches the active league id and, when it changes, resets the tab navigator so every tab is back at its root screen and the focused tab stays focused. The reset state is worked out by the pure `tabsResetTarget` in `src/lib/league-nav.ts`.
 

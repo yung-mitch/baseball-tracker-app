@@ -132,6 +132,15 @@ These have only been verified in code and tests, never on a real device or brows
 - [ ] **Seed games for the stats and live screens** (Phase 5): after `npx supabase db reset`, Standings lists all five teams with games (Hawks, Tigers and Eagles 1-0, Bears 0-1, Sharks 0-2; the forfeit counts for the Eagles with no runs); the Hawks-Sharks final's play-by-play shows `6-3` on the leadoff ground out, the walk, the stolen base and the run on the single; the Sharks-Eagles game is live in the bottom of the 1st (Eagles 1-0, a runner on first, 1-1). Scoring a pitch in it as `scorer.sharks@` updates another signed-in device (for example `viewer@`) without a refresh once the live view subscribes.
 - [ ] **Games list** on a device: a game in progress shows under "Live now" at the top; with no live game the list opens at today's (or the next) games. Editing a game with no time and leaving date and time blank keeps it under "Unscheduled".
 
+## Web layout checklist
+
+Run `npx expo start --web`, sign in as `commish@example.test` and `viewer@example.test`, and visit every route at 375, 768 and 1280 px wide, in light and dark. Check:
+
+- [ ] The tab bar sits at the bottom and never covers a header (D-70).
+- [ ] The page never scrolls sideways. A table may scroll inside itself (box score, line score, standings).
+- [ ] Headers show a Back control on non-root screens (D-67); text is not clipped or overlapping.
+- [ ] The in-play field and the score form fit at 375 px without scrolling the field (D-68).
+
 ## Troubleshooting
 
 | Symptom | Cause and fix |

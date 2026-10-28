@@ -843,6 +843,14 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 - No data migration: there is no production data and no reader (spray charts) yet. Any position stored under the old drawing would read a little differently (y was over 190, now over 222).
 - The control is taller, so it scales a little smaller in the same space.
 
+### D-70 · The web build has its own bottom tab bar
+*2026-10-28 · Active.*
+**Decision:** `(tabs)/_layout.web.tsx` uses the JS `Tabs` from `expo-router/js-tabs` with text labels, docked at the bottom, instead of `NativeTabs`. iOS and Android keep `NativeTabs` (`_layout.tsx`). Both layouts share `useResetTabsOnLeagueSwitch` and the same five tabs.
+
+**Why:** `NativeTabs` on the web renders a pill fixed over the top of the page, which covered every stack screen's header (the Back control and the title) at all widths.
+
+**Trade-off:** Two layout files to keep in step (the tab list is short and rarely changes). The web bar has no icons; labels were enough and avoid a web icon set.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions
