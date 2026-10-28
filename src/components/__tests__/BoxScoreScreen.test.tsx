@@ -76,6 +76,35 @@ describe('BoxScoreScreen', () => {
     expect(getAllByText('No pitching yet.')).toHaveLength(1);
   });
 
+  it('keeps each table in its own horizontal scroller, so a narrow screen never scrolls the page sideways', async () => {
+    ready(
+      [{ player_id: 'a-1', ab: 3, h: 2, rbi: 1, bb: 1, k: 0, sb: 0, cs: 0 }],
+      [{ player_id: 'h-1', outs_recorded: 19, h: 4, r: 2, er: 1, bb: 1, k: 5, pitches: 71, wp: 0, bk: 0 }]
+    );
+    const { getAllByTestId } = await render(<BoxScoreScreen />);
+
+    for (const id of ['batting-table', 'pitching-table']) {
+      for (const table of getAllByTestId(id)) expect(table.props.horizontal).toBe(true);
+    }
+  });
+
+  it('shows "Scroll for more" only on a table wider than its view', async () => {
+    ready(
+      [{ player_id: 'a-1', ab: 3, h: 2, rbi: 1, bb: 1, k: 0, sb: 0, cs: 0 }],
+      [{ player_id: 'h-1', outs_recorded: 19, h: 4, r: 2, er: 1, bb: 1, k: 5, pitches: 71, wp: 0, bk: 0 }]
+    );
+    const { getAllByTestId, queryByText, getByText } = await render(<BoxScoreScreen />);
+    expect(queryByText('Scroll for more →')).toBeNull();
+
+    const [pitching] = getAllByTestId('pitching-table');
+    await fireEvent(pitching, 'layout', { nativeEvent: { layout: { width: 343, height: 80 } } });
+    await fireEvent(pitching, 'contentSizeChange', 400, 80);
+    expect(getByText('Scroll for more →')).toBeTruthy();
+
+    await fireEvent(pitching, 'contentSizeChange', 343, 80);
+    expect(queryByText('Scroll for more →')).toBeNull();
+  });
+
   it('shows empty states for both teams before anything is scored', async () => {
     ready([], []);
     const { getAllByText } = await render(<BoxScoreScreen />);

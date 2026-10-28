@@ -29,6 +29,7 @@ import { draftFromSlots, lineupCandidates } from '@/lib/lineup-candidates';
 import { useLeague } from '@/lib/league-context';
 import { usePermissions } from '@/lib/permissions';
 import { usePlayers, type RosterPlayer } from '@/lib/roster-api';
+import { goBackOr } from '@/lib/nav';
 
 const NO_SLOTS: LineupSlot[] = [];
 const LINEUP_LOCKED_TEXT = 'Lineups can be changed only while the game is scheduled.';
@@ -134,8 +135,7 @@ function LineupForm({
   const { slots, errors } = validateDraft(draft);
 
   const done = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace(`/game/${gameId}` as Href);
+    goBackOr(router, `/game/${gameId}` as Href);
   };
   const send = (next: LineupSlot[]) => {
     if (inFlight.current) return;

@@ -753,7 +753,7 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 
 **Trade-off:**
 - The two-strike half of 9.16(h) is not applied: when the first pitcher leaves with two strikes and the reliever completes the strikeout, the strikeout goes to the reliever, where the rule charges it to the first pitcher. It is rare and costs a lookup on every strikeout.
-- With more than one change in one at-bat, only the last one is considered.
+- With more than one change in one at-bat, the count is taken at the last change, and a 9.16(h) walk charges the last pitcher who threw a pitch before the final reliever came in (not necessarily the one who started the at-bat). *Since `20261028000200`, the pitcher on the mound at the result is picked in a set order (latest entry first) rather than by an unordered `limit 1`.*
 
 ### D-62 · Season lines per team stint; career per league; no pitcher W/L/SV yet
 *2026-10-27 · Active.*
@@ -807,7 +807,7 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 **Trade-off:**
 - Scorers take one tap more to reach the Games list.
 - Home does not subscribe to Realtime; it refreshes by pull-to-refresh (Stats screens have it too), when a watched game ends (`useLiveGame`), when the app refetches, and when a write in the app invalidates the totals (every play) or also the standings and stats queries (end game, status, schedule, season and team changes: `invalidateGameDerived`, `stats-api.ts`), so a live score there can lag behind the game's own view.
-- When the device cannot use the league's time zone, Home drops the day windows and shows the next scheduled games and latest results under the same banner as the Games list.
+- When the device cannot use the league's time zone, Home drops the day windows and shows the next scheduled games (past-dated ones left out, by their UTC instant) and latest results under the same banner as the Games list.
 
 ### D-66 · Play-by-play fielding text drops a repeated position
 *2026-10-27 · Active.*
@@ -820,6 +820,58 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 **Trade-off:**
 - Two credits in a row for one fielder always print once, even when he handled the ball twice; `po` and `a` in the stats views still count both.
 - An error is never merged: an assist then an error elsewhere reads `6-E3`, and an error next to a putout at the same position shows both.
+
+### D-67 · Back returns to the previous screen; with no history, to the logical parent
+*2026-10-27 · Active.*
+**Decision:** Back goes to the screen the user came from, whatever it was. A screen that is not the first of a tab shows a Back control; modals and forms show Cancel or Close. With no history (a deep link, a web reload) Back goes to the screen's logical parent (`parentOf`, `src/lib/nav.ts`), never out of the app. The fixed `headerBackTitle` values on the game screens are gone. `replace` is kept only where a flow must not be returned to.
+
+**Why:**
+- The reported case (Stats, a team, a player, then Back) could not be reproduced: with history, Back returned to the team in the test and in the web build. What was broken was the no-history case: a deep link or reload to a stats screen had no Back control at all on web.
+- A fixed parent is wrong whenever a screen opens from more than one place (the game overview opens from Home, Games and Stats).
+
+**Trade-off:**
+- The control is a "Back" label, not the previous screen's title, because a `headerLeft` that returns nothing hides the platform's own control.
+- The router's `canGoBack()` also counts other tabs, so `BackButton` takes "is there history" from the header (the screen's own stack) and forms use `useGoBackOr`, which reads the navigator state (`hasStackHistory`) instead.
+
+### D-68 · The field drawing leaves room beyond the fence
+*2026-10-28 · Active.*
+**Decision:** The in-play field drawing is 260 by 222 units (was 260 by 190), home plate at (130, 210) and the fence radius still 172. That leaves a band from the top edge down to the fence arc, drawn lightly shaded (theme `backgroundSelected`) and named in the control's accessible label. A fair tap beyond the fence radius is announced "Marked over the fence, left|center|right field". Stored positions stay 0 to 1 over the whole drawing and are not clamped inside the fence; the `hit_locations` column comments are re-run for the new numbers (`20261028000100`).
+
+**Why:** With the old geometry the fence arc touched the top edge, so a home run to dead center could only be marked at the fence line (or clamped to it).
+
+**Trade-off:**
+- No data migration: there is no production data and no reader (spray charts) yet. Any position stored under the old drawing would read a little differently (y was over 190, now over 222).
+- The control is taller, so it scales a little smaller in the same space.
+
+### D-69 · CI runs app, db, types and web jobs on every push to main and to feature branches
+*2026-10-28 · Active.*
+**Decision:** GitHub Actions (`.github/workflows/ci.yml`) runs four jobs on pull requests to `main` and on pushes to `main` and `feat/**`: `app` (tsc, lint, Jest), `db` (reset and pgTAP on a local Supabase stack), `types` (generated types must equal the committed `database.types.ts`) and `web` (an Expo web export). The user should require all four checks on `main`.
+
+**Why:** Every merge so far relied on someone running the local checks by hand. A stale `database.types.ts` and a broken web build were not covered by any single local command.
+
+**Trade-off:**
+- The `db` and `types` jobs start Postgres, auth, the gateway and PostgREST (plus postgres-meta for types) and skip the rest, which keeps them quick; a test that needs realtime, storage or mail would have to add that container.
+- The web job builds against the public local demo key, so it proves the bundle compiles, not that it works against a real project.
+- A push to `feat/**` and its pull request can both trigger a run for the same commit.
+
+### D-70 · The web build has its own bottom tab bar
+*2026-10-28 · Active.*
+**Decision:** `(tabs)/_layout.web.tsx` uses the JS `Tabs` from `expo-router/js-tabs` with text labels, docked at the bottom, instead of `NativeTabs`. iOS and Android keep `NativeTabs` (`_layout.tsx`). Both layouts share `useResetTabsOnLeagueSwitch` and the same five tabs.
+
+**Why:** `NativeTabs` on the web renders a pill fixed over the top of the page, which covered every stack screen's header (the Back control and the title) at all widths.
+
+**Trade-off:** Two layout files to keep in step (the tab list is short and rarely changes). The web bar has no icons; labels were enough and avoid a web icon set.
+
+### D-71 · Home lists stuck games for league staff, and suspended games under Live now
+*2026-10-28 · Active. D-69 is reserved for CI.*
+**Decision:** `groupHomeGames` (`src/lib/home.ts`) adds an `attention` group: scheduled games dated before today in the league's zone (never started) and postponed games dated today or earlier, earliest first, at most 10. Home shows it as "Needs attention", after Today, to league staff only (`usePermissions().canManageLeague`); everyone else sees neither the section nor those games. A suspended game goes under "Live now", after the games in progress, whatever its date, and its row reads "Suspended". Without a usable zone there is no `attention` group.
+
+**Why:**
+- Before, these games fell into no Home section: a past scheduled game is not "Coming up", a postponed game dated today is not "Today", and a suspended game is neither live nor a result. Each needs a decision (start, reschedule, cancel, forfeit or resume) that only league staff can make.
+- For a viewer or team staff the list would be noise they can't act on; the Games tab still lists every game.
+- A suspended game is a started game with no result. "Live now" keeps it on top until it is resumed or forfeited, as the Games list already does.
+
+**Trade-off:** A suspended game from weeks ago still sits under "Live now". Phase 7 rebuilds Home around the user's team, so this stays a small change to the existing sections.
 
 ## Sources
 

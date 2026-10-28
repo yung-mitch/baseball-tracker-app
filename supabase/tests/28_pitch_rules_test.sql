@@ -27,8 +27,12 @@
 --          pitcher who is not resting writes nothing; a pitching change to a
 --          resting pitcher with a staff reason succeeds, and the row covers
 --          re-entry after an undo. The version and roster checks come first.
---   RLS    Direct writes to pitcher_rest_overrides: staff may insert; a team
---          admin and the other team's manager may not; nobody updates or
+--          substitute with a reason: a viewer and another league's member get
+--          P0002; a super admin's pitching change to a resting pitcher with a
+--          reason succeeds and stores his row.
+--   RLS    Direct writes to pitcher_rest_overrides: staff (league admin,
+--          super admin) may insert; a team admin, the other team's manager, a
+--          viewer and another league's member may not; nobody updates or
 --          deletes; a viewer reads, another league does not.
 --   SNAP   A malformed snapshot: rest_rules [] and no pitch limit.
 --
@@ -52,7 +56,7 @@
 -- ============================================================
 
 begin;
-select plan(91);
+select plan(100);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
@@ -384,7 +388,10 @@ set local request.jwt.claims = '{"sub":"28000000-0000-0000-0000-000000000005","r
 select throws_ok($$select pg_temp.sub(4, 2, 1)$$,
   '55000', 'pitcher 28c00000-0000-0000-0000-000000000001 must rest: eligible on 2026-06-15',
   'OVR mgr: a pitching change to resting P1 is refused');
--- The exact wording is pinned: the app matches it (src/lib/lineup.ts, src/lib/substitution.ts).
+-- The exact wording is pinned: the app matches it (REST_OVERRIDE_STAFF_ONLY_PHRASE and
+-- REST_REASON_PHRASE in src/lib/pitch-rules.ts, read by startGameErrorMessage in src/lib/lineup.ts;
+-- substitutionErrorMessage in src/lib/substitution.ts; "must rest" and "pitch limit reached" in
+-- src/lib/scoring-errors.ts and src/lib/substitution.ts).
 select throws_ok($$select pg_temp.sub(4, 2, 1, 'Needed')$$, '42501', 'only league staff may override a pitcher''s rest',
   'OVR mgr: the scorer team''s manager may not override');
 set local request.jwt.claims = '{"sub":"28000000-0000-0000-0000-000000000006","role":"authenticated"}';
@@ -413,6 +420,25 @@ select lives_ok($$select public.undo_last(pg_temp.g(4))$$, 'OVR mgr: undo the ch
 select is(pg_temp.sum(pg_temp.sub(4, 2, 1)), '0-0 pa:false p:01/0 req:false',
   'OVR mgr: redoing it needs no reason: the override row covers re-entry after an undo');
 select is(pg_temp.ovr(4), '01:01:Ace needed:02', 'OVR: still one override row');
+
+-- substitute with a reason, for the personas who may not score G4 and a super admin.
+set local request.jwt.claims = '{"sub":"28000000-0000-0000-0000-000000000004","role":"authenticated"}';
+select throws_ok($$select pg_temp.sub(4, 1, 2, 'Needed')$$, 'P0002', null,
+  'OVR lview: a viewer''s substitute with a reason gets P0002');
+set local request.jwt.claims = '{"sub":"28000000-0000-0000-0000-000000000008","role":"authenticated"}';
+select throws_ok($$select pg_temp.sub(4, 1, 2, 'Needed')$$, 'P0002', null,
+  'OVR other: so does another league''s commissioner''s');
+-- Drop the commissioner's row (as postgres) so P1 needs a reason again, then the super admin
+-- undoes the change to P1 and makes it himself.
+reset role;
+set local request.jwt.claims = '';
+delete from public.pitcher_rest_overrides where game_id = pg_temp.g(4);
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"28000000-0000-0000-0000-000000000001","role":"authenticated"}';
+select lives_ok($$select public.undo_last(pg_temp.g(4))$$, 'OVR super: undo the change, P2 is back');
+select is(pg_temp.sum(pg_temp.sub(4, 2, 1, 'Super call')), '0-0 pa:false p:01/0 req:false',
+  'OVR super: a pitching change to resting P1 with a super admin''s reason succeeds');
+select is(pg_temp.ovr(4), '01:01:Super call:01', 'OVR super: the row has his reason and his id');
 
 -- G5 on the 13th and G6 on the 14th: P1 is resting until the 15th.
 set local request.jwt.claims = '{"sub":"28000000-0000-0000-0000-000000000002","role":"authenticated"}';
@@ -506,6 +532,16 @@ select lives_ok(
     values (pg_temp.g(7), pg_temp.t(1), pg_temp.p(1), 'Direct')$$,
   'RLS ladmin: league staff may insert directly');
 select is(pg_temp.ovr(7), '01:01:Direct:03', 'RLS ladmin: created_by defaults to the caller');
+set local request.jwt.claims = '{"sub":"28000000-0000-0000-0000-000000000004","role":"authenticated"}';
+select throws_ok(
+  $$insert into public.pitcher_rest_overrides (game_id, team_id, pitcher_id, reason)
+    values (pg_temp.g(7), pg_temp.t(2), pg_temp.p(7), 'Direct')$$,
+  '42501', null, 'RLS lview: a viewer''s direct insert is refused');
+set local request.jwt.claims = '{"sub":"28000000-0000-0000-0000-000000000008","role":"authenticated"}';
+select throws_ok(
+  $$insert into public.pitcher_rest_overrides (game_id, team_id, pitcher_id, reason)
+    values (pg_temp.g(7), pg_temp.t(2), pg_temp.p(7), 'Direct')$$,
+  '42501', null, 'RLS other: another league''s commissioner''s direct insert is refused');
 set local request.jwt.claims = '{"sub":"28000000-0000-0000-0000-000000000002","role":"authenticated"}';
 select throws_ok($$update public.pitcher_rest_overrides set reason = 'Changed' where game_id = pg_temp.g(7)$$,
   '42501', null, 'RLS comm: nobody updates an override');
@@ -515,6 +551,12 @@ set local request.jwt.claims = '{"sub":"28000000-0000-0000-0000-000000000004","r
 select is((select count(*)::int from public.pitcher_rest_overrides), 6, 'RLS lview: a viewer reads the league''s overrides');
 set local request.jwt.claims = '{"sub":"28000000-0000-0000-0000-000000000008","role":"authenticated"}';
 select is((select count(*)::int from public.pitcher_rest_overrides), 0, 'RLS other: another league reads none');
+set local request.jwt.claims = '{"sub":"28000000-0000-0000-0000-000000000001","role":"authenticated"}';
+select lives_ok(
+  $$insert into public.pitcher_rest_overrides (game_id, team_id, pitcher_id, reason)
+    values (pg_temp.g(7), pg_temp.t(2), pg_temp.p(7), 'Direct')$$,
+  'RLS super: a super admin may insert directly');
+select is(pg_temp.ovr(7), '01:01:Direct:03,07:02:Direct:01', 'RLS super: his row is stored in his name');
 
 -- With ladmin's override row (RLS above), the same insert passes.
 reset role;

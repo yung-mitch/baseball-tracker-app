@@ -11,7 +11,8 @@
 --        persona whose update reaches the row (staff, the scorer team's
 --        manager) and postgres; the others' update matches no row.
 --   LIN  With a game_start written directly, a lineup player who is no longer
---        on the roster is 55000 "fix the lineup first"; once he is back the
+--        on the roster is 55000 "fix the lineup first" for the commissioner,
+--        the league admin, the super admin and postgres; once he is back the
 --        plain update starts the game.
 --   PIT  With a game_start written directly, a lineup without a P is 22023.
 --   STA  start_game still starts a valid game.
@@ -47,7 +48,7 @@
 -- ============================================================
 
 begin;
-select plan(88);
+select plan(90);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
@@ -254,6 +255,12 @@ set local request.jwt.claims = '{"sub":"25000000-0000-0000-0000-000000000002","r
 select throws_ok($$update public.games set status = 'in_progress' where id = '25e00000-0000-0000-0000-000000000002'$$,
   '55000', 'player 25c00000-0000-0000-0000-000000000004 in team 25d00000-0000-0000-0000-000000000001''s lineup is not active on its roster this season; fix the lineup first',
   'LIN comm: with a game_start but a player no longer on the roster, the start is refused (message pinned)');
+set local request.jwt.claims = '{"sub":"25000000-0000-0000-0000-000000000003","role":"authenticated"}';
+select throws_ok($$update public.games set status = 'in_progress' where id = '25e00000-0000-0000-0000-000000000002'$$,
+  '55000', null, 'LIN ladmin: a league admin gets the same refusal');
+set local request.jwt.claims = '{"sub":"25000000-0000-0000-0000-000000000001","role":"authenticated"}';
+select throws_ok($$update public.games set status = 'in_progress' where id = '25e00000-0000-0000-0000-000000000002'$$,
+  '55000', null, 'LIN super: and so does a super admin');
 select is(pg_temp.status(2), 'scheduled', 'LIN: G2 is still scheduled');
 
 reset role;

@@ -31,7 +31,7 @@
 -- ============================================================
 
 begin;
-select plan(23);
+select plan(24);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
@@ -143,6 +143,10 @@ select ok(
   and not has_table_privilege('anon', 'public.v_play_by_play', 'select')
   and not has_table_privilege('authenticated', 'public.v_play_by_play', 'insert'),
   'SHAPE: v_play_by_play is security invoker, SELECT for authenticated only');
+set local role anon;
+select throws_ok($$select count(*) from public.v_play_by_play$$, '42501', null,
+  'SHAPE anon: reading v_play_by_play is refused');
+reset role;
 select ok(
   exists (select 1 from pg_publication_tables
            where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'game_events'),

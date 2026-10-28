@@ -16,6 +16,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { useNewGame } from '@/lib/new-game-store';
 import { useTeams, type Team } from '@/lib/roster-api';
+import { useGoBackOr } from '@/lib/nav';
 
 function TeamChoice({
   label,
@@ -72,6 +73,7 @@ const TEAMS_LOAD_ERROR = "Couldn't load the teams. Check your connection and try
 
 export default function NewGameTeams() {
   const router = useRouter();
+  const goBack = useGoBackOr('/games');
   const { homeTeamId, awayTeamId, setHomeTeamId, setAwayTeamId } = useNewGame();
   const { data, isPending, isError, error, refetch } = useTeams();
 
@@ -86,7 +88,7 @@ export default function NewGameTeams() {
         title="Add two teams first"
         body="A game needs a home team and an away team. Add them from the Rosters tab."
         actionLabel="Close"
-        onAction={() => router.back()}
+        onAction={() => goBack()}
       />
     );
   } else {
@@ -119,7 +121,7 @@ export default function NewGameTeams() {
     <>
       <Stack.Screen
         options={{
-          headerLeft: () => <HeaderButton label="Cancel" onPress={() => router.back()} />,
+          headerLeft: () => <HeaderButton label="Cancel" onPress={() => goBack()} />,
         }}
       />
       {body}

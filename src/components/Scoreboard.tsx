@@ -7,7 +7,7 @@ import { useTheme } from '@/hooks/use-theme';
 import type { GameState, Half, LinescoreEntry } from '@/lib/game-state';
 
 const MIN_INNINGS = 6;
-const NAME_WIDTH = 128;
+const NAME_WIDTH = 112;
 const CELL_WIDTH = 32;
 const TOTAL_WIDTH = 40;
 
@@ -20,7 +20,11 @@ export type ScoreboardProps = {
   home: BadgeTeam;
 };
 
-/** Away row, then Home row, each with its team badge; innings 1..max(6, current) and an R total. */
+/**
+ * Away row, then Home row, each with its team badge; innings 1..max(6, current) and an R total.
+ * The team names (left) and the R totals (right) stay put; only the innings scroll sideways
+ * between them, so the score is visible at any width.
+ */
 export function Scoreboard({ linescore, state, away, home }: ScoreboardProps) {
   const theme = useTheme();
   const lastInning = Math.max(MIN_INNINGS, state.inning ?? 0, ...linescore.map((l) => l.inning));
@@ -34,84 +38,101 @@ export function Scoreboard({ linescore, state, away, home }: ScoreboardProps) {
     { key: 'home', team: home, name: home.name, half: 'bottom', total: state.score.home },
   ] as const;
 
+  const inningCell = (row: (typeof rows)[number], inning: number) => {
+    const runs = runsFor(inning, row.half);
+    const current = state.inning === inning && state.half === row.half;
+    return (
+      <View
+        key={inning}
+        testID={`cell-${row.key}-${inning}`}
+        accessible
+        accessibilityLabel={
+          runs === null
+            ? `${row.name}, inning ${inning}: not played`
+            : `${row.name}, inning ${inning}: ${runs} ${runs === 1 ? 'run' : 'runs'}${current ? ', current' : ''}`
+        }
+        accessibilityState={{ selected: current }}
+        style={[
+          styles.cell,
+          current && {
+            backgroundColor: theme.backgroundSelected,
+            borderColor: theme.accent,
+            borderWidth: 2,
+          },
+        ]}>
+        <ThemedText style={styles.centered}>{runs === null ? '' : String(runs)}</ThemedText>
+      </View>
+    );
+  };
+
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
+    <View
       accessibilityLabel="Scoreboard"
-      contentContainerStyle={styles.scroll}>
-      <View style={[styles.table, { backgroundColor: theme.backgroundElement }]}>
-        <View style={styles.row}>
-          <View style={styles.name} />
-          {innings.map((inning) => (
-            <View key={inning} style={styles.cell}>
-              <ThemedText type="small" themeColor="textSecondary" style={styles.centered}>
-                {inning}
-              </ThemedText>
-            </View>
-          ))}
-          <View style={styles.total}>
-            <ThemedText type="smallBold" themeColor="textSecondary" style={styles.centered}>
-              R
-            </ThemedText>
-          </View>
-        </View>
+      style={[styles.table, { backgroundColor: theme.backgroundElement }]}>
+      <View testID="scoreboard-names" style={styles.names}>
+        <View style={styles.row} />
         {rows.map((row) => (
-          <View key={row.key} style={styles.row}>
-            <View style={[styles.name, styles.team]}>
-              <TeamBadge team={row.team} />
-              <ThemedText type="smallBold" numberOfLines={1} style={styles.teamName}>
-                {row.name}
-              </ThemedText>
-            </View>
-            {innings.map((inning) => {
-              const runs = runsFor(inning, row.half);
-              const current = state.inning === inning && state.half === row.half;
-              return (
-                <View
-                  key={inning}
-                  testID={`cell-${row.key}-${inning}`}
-                  accessible
-                  accessibilityLabel={
-                    runs === null
-                      ? `${row.name}, inning ${inning}: not played`
-                      : `${row.name}, inning ${inning}: ${runs} ${runs === 1 ? 'run' : 'runs'}${current ? ', current' : ''}`
-                  }
-                  accessibilityState={{ selected: current }}
-                  style={[
-                    styles.cell,
-                    current && {
-                      backgroundColor: theme.backgroundSelected,
-                      borderColor: theme.accent,
-                      borderWidth: 2,
-                    },
-                  ]}>
-                  <ThemedText style={styles.centered}>{runs === null ? '' : String(runs)}</ThemedText>
-                </View>
-              );
-            })}
-            <View
-              testID={`total-${row.key}`}
-              accessible
-              accessibilityLabel={`${row.name} total runs: ${row.total}`}
-              style={styles.total}>
-              <ThemedText type="smallBold" style={styles.centered}>
-                {String(row.total)}
-              </ThemedText>
-            </View>
+          <View key={row.key} style={[styles.row, styles.team]}>
+            <TeamBadge team={row.team} />
+            <ThemedText type="smallBold" numberOfLines={1} style={styles.teamName}>
+              {row.name}
+            </ThemedText>
           </View>
         ))}
       </View>
-    </ScrollView>
+      <ScrollView
+        horizontal
+        testID="scoreboard-innings"
+        showsHorizontalScrollIndicator={false}
+        style={styles.innings}>
+        <View style={styles.inningsBody}>
+          <View style={styles.row}>
+            {innings.map((inning) => (
+              <View key={inning} style={styles.cell}>
+                <ThemedText type="small" themeColor="textSecondary" style={styles.centered}>
+                  {inning}
+                </ThemedText>
+              </View>
+            ))}
+          </View>
+          {rows.map((row) => (
+            <View key={row.key} style={styles.row}>
+              {innings.map((inning) => inningCell(row, inning))}
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+      <View testID="scoreboard-totals" style={styles.totals}>
+        <View style={[styles.row, styles.total]}>
+          <ThemedText type="smallBold" themeColor="textSecondary" style={styles.centered}>
+            R
+          </ThemedText>
+        </View>
+        {rows.map((row) => (
+          <View
+            key={row.key}
+            testID={`total-${row.key}`}
+            accessible
+            accessibilityLabel={`${row.name} total runs: ${row.total}`}
+            style={[styles.row, styles.total]}>
+            <ThemedText type="smallBold" style={styles.centered}>
+              {String(row.total)}
+            </ThemedText>
+          </View>
+        ))}
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: { flexGrow: 1 },
-  table: { borderRadius: Spacing.two, padding: Spacing.two, gap: Spacing.one },
-  row: { flexDirection: 'row', alignItems: 'center' },
-  name: { width: NAME_WIDTH, paddingRight: Spacing.two },
-  team: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
+  table: { flexDirection: 'row', borderRadius: Spacing.two, padding: Spacing.two },
+  names: { width: NAME_WIDTH, gap: Spacing.one, paddingRight: Spacing.two },
+  innings: { flex: 1 },
+  inningsBody: { gap: Spacing.one },
+  totals: { width: TOTAL_WIDTH, gap: Spacing.one },
+  row: { flexDirection: 'row', alignItems: 'center', height: CELL_WIDTH },
+  team: { gap: Spacing.one },
   teamName: { flexShrink: 1 },
   cell: {
     width: CELL_WIDTH,
@@ -122,6 +143,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  total: { width: TOTAL_WIDTH, alignItems: 'center', justifyContent: 'center' },
+  total: { justifyContent: 'center' },
   centered: { textAlign: 'center' },
 });

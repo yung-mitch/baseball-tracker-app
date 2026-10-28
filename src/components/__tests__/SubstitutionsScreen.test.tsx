@@ -15,6 +15,7 @@ import { FriendlyError } from '@/lib/friendly-error';
 import { useLeague } from '@/lib/league-context';
 import { ScoringTimeoutError, STALE_STATE_MESSAGE } from '@/lib/scoring-errors';
 import { usePlayers, type RosterEntry } from '@/lib/roster-api';
+import { substitutionErrorMessage } from '@/lib/substitution';
 import { leagueContext, type PersonaName } from '@/test/personas';
 
 const mockBack = jest.fn();
@@ -296,6 +297,19 @@ describe('SubstitutionsScreen', () => {
     await fireEvent.press(getByLabelText('Team Tigers (away)'));
 
     expect(getByText('That took too long. Check the count before trying again.')).toBeTruthy();
+  });
+
+  it('explains a stale write (40001) in plain words, never the server text', async () => {
+    // What useSubstitute rejects with when substitute answers 40001.
+    setup({
+      isError: true,
+      error: new FriendlyError(substitutionErrorMessage({ code: '40001', message: 'game state changed' })),
+    });
+    const { getByLabelText, getByText, queryByText } = await render(<SubstitutionsScreen />);
+    await fireEvent.press(getByLabelText('Team Tigers (away)'));
+
+    expect(getByText(STALE_STATE_MESSAGE)).toBeTruthy();
+    expect(queryByText(/game state changed/)).toBeNull();
   });
 
   it('never shows raw server text for an unmapped failure', async () => {

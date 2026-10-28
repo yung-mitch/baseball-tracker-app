@@ -19,7 +19,9 @@
 --         matches no row; postgres may set it.
 --   LIN   save_lineup's p_expected_slots: a stale set is 40001 and the stored
 --         lineup is unchanged; the matching set (in any order) saves; one
---         team's save never blocks the other team's; the permission check
+--         team's save never blocks the other team's; league staff (the
+--         commissioner, the league admin, the super admin) get the same
+--         refusal and save from the current set; the permission check
 --         still comes first; a non-array is 22023.
 --
 -- Personas (26000000-0000-0000-0000-0000000000NN):
@@ -38,7 +40,7 @@
 -- ============================================================
 
 begin;
-select plan(87);
+select plan(92);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
@@ -461,6 +463,28 @@ select lives_ok(
   $$select public.save_lineup(pg_temp.g(2), pg_temp.t(2),
       pg_temp.mk(array[1, 2, 3], array[7, 8, 9], array['P', 'C', '1B']), '[]'::jsonb)$$,
   'LIN comm: an empty expected set matches an empty lineup');
+
+-- T2 is back to its first lineup (P7, P8, P9), so kept('t2') matches it again: the league
+-- admin saves from it, after which kept('t2') is stale for both him and the super admin.
+set local request.jwt.claims = '{"sub":"26000000-0000-0000-0000-000000000003","role":"authenticated"}';
+select lives_ok(
+  $$select public.save_lineup(pg_temp.g(2), pg_temp.t(2),
+      pg_temp.mk(array[1, 2, 3], array[7, 8, 11], array['P', 'C', '1B']), pg_temp.slots(2, 2))$$,
+  'LIN ladmin: a league admin saves from the current set');
+select throws_ok(
+  $$select public.save_lineup(pg_temp.g(2), pg_temp.t(2),
+      pg_temp.mk(array[1, 2, 3], array[7, 8, 12], array['P', 'C', '1B']), pg_temp.kept('t2')::jsonb)$$,
+  '40001', 'lineup changed', 'LIN ladmin: and is refused from a stale set');
+set local request.jwt.claims = '{"sub":"26000000-0000-0000-0000-000000000001","role":"authenticated"}';
+select throws_ok(
+  $$select public.save_lineup(pg_temp.g(2), pg_temp.t(2),
+      pg_temp.mk(array[1, 2, 3], array[7, 8, 12], array['P', 'C', '1B']), pg_temp.kept('t2')::jsonb)$$,
+  '40001', 'lineup changed', 'LIN super: a super admin is refused from a stale set');
+select lives_ok(
+  $$select public.save_lineup(pg_temp.g(2), pg_temp.t(2),
+      pg_temp.mk(array[1, 2, 3], array[7, 8, 12], array['P', 'C', '1B']), pg_temp.slots(2, 2))$$,
+  'LIN super: and saves from the current set');
+select is(pg_temp.lineup(2, 2), '1:07:P,2:08:C,3:12:1B', 'LIN: the super admin''s lineup is stored');
 
 -- The permission check still comes first.
 set local request.jwt.claims = '{"sub":"26000000-0000-0000-0000-000000000004","role":"authenticated"}';

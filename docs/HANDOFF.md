@@ -61,6 +61,7 @@ The user asked Claude to **own the design and build end to end, using best judgm
   - DB checks: `npx supabase db reset`, `npx supabase test db`.
   - App checks: `npx tsc --noEmit`, `npm run lint`, `npm test`.
   - Full details are in `docs/handbook/testing.md`.
+- **CI.** `.github/workflows/ci.yml` runs the `app`, `db`, `types` and `web` jobs on pushes to `main` and `feat/**` and on pull requests to `main` (D-69; see "CI" in `testing.md`). **For the user, in GitHub (Settings, Branches, rule for `main`):** require status checks to pass before merging, and select `app`, `db`, `types` and `web`.
 - **Seed logins** use password `devtest123`, all `@example.test`:
   - `super@`, `commish@`, `leagueadmin@`, `viewer@`;
   - `manager.<team>@` and `scorer.<team>@` for tigers, hawks, bears, sharks and eagles;
@@ -157,11 +158,17 @@ Verification on `master`: Jest 829, pgTAP 1053, `tsc` and lint clean.
 - During play only game totals refresh per write; standings and stats refresh on game end, status moves and pull-to-refresh (D-64, D-65). [standings lag while a game is live, by design]
 - Suspend, forfeit and postpone write no game event, so a live view shows them only on refetch (D-64). [a viewer may see a stale status until pull-to-refresh]
 - **Models:** opus ran the DB tasks, the DB reviews of Tasks 1 and 3 and the final review; sonnet ran the app tasks and the other reviews. [the final review was the backstop]
+### Phase 6: polish and CI. On `feat/polish-ci` (pushed; `9d99f10..6ae7fec`), ready to merge once CI is green.
+- Plan `docs/superpowers/plans/2026-10-27-phase6-polish-ci.md`. Migrations `20261028000100`–`000300`. Decisions D-67 to D-71.
+- Shipped: Back on every non-root screen with a parent fallback for cold loads (D-67, `src/lib/nav.ts`); the in-play field with an "over the fence" band (D-68); a web-only bottom tab bar (`(tabs)/_layout.web.tsx`, D-70); the pinned line score and box-score scroll cues; 10 unused dependencies removed; the Phase 4–5 test gaps closed; Home "Needs attention" for staff and suspended games under Live (D-71); GitHub Actions CI with `app`, `db`, `types` and `web` jobs (D-69); a new README; web manual checks; `get_game_state` fixed for games that have not started.
+- Verification at `6ae7fec`: Jest 93 suites / 2023 tests, tsc and lint clean; pgTAP 36 files pass. **The first GitHub CI run has not been read**: the browser pane is not signed in to GitHub (private repo). Read it before merging.
+- Rulings: the reported "Stats → team → player → Back" bug did not reproduce in Jest or on the web; the real bug was the no-history case (fixed). The line score pins team names and R. Back is always labelled "Back". `expo-constants` and `expo-system-ui` stay (peers). Parked: a dev-only duplicate-key warning on the pitch screen after a reopen; README `.env.development` note; no cancelled-game DB test.
+- Needs the user: sign in to GitHub in the browser pane (or check Actions yourself); then turn on branch protection for `main` requiring `app`, `db`, `types` and `web`.
 ## 4. Running right now: the exact next action
 
-**Phase 5 (stats and viewers) is merged into `master` (2026-10-27).** The next step is to write the **Phase 6 plan** (polish and CI) from `docs/superpowers/specs/2026-10-27-mllb-phases-6-8-design.md` (Phase 6 section, rulings R1 to R10) and the carry-overs in §5. CI targets the GitHub remote (`origin`). Phases 7 and 8 follow in that spec; the next decision number is D-67.
+**Phase 6 is done on `feat/polish-ci`** (pushed, not merged; merging is the user's call after the CI run is green). **Phase 7** (personal Home and player search, spec Phase 7) is being planned and built on `feat/team-home`, branched from `feat/polish-ci`. Phase 7 decisions start at D-72 (D-70 and D-71 were used in Phase 6).
 
-Verification: `npx tsc --noEmit`, `npm run lint`, `npx jest --maxWorkers=2`, `npx supabase db reset && npx supabase test db`.
+Verification: `npx tsc --noEmit`, `npm run lint`, `npx jest --maxWorkers=2`, `npx supabase db reset && npx supabase test db`, and the GitHub Actions run.
 
 ## 5. Still to do
 

@@ -25,17 +25,21 @@ export const LEADER_CATEGORIES: readonly LeaderCategory[] = [
   { id: 'ip', label: 'IP', source: 'pitching', field: 'outsRecorded', direction: 'desc', requiresQualified: false },
 ];
 
+/** Counting stats where 0 is no achievement: a row at 0 is not a leader. */
+const COUNTING = new Set(['h', 'hr', 'rbi', 'sb', 'k', 'ip']);
+
 export type LeaderRow = { name: string; qualified?: boolean | null };
 
 /**
  * The top `limit` rows for a category: unqualified rows dropped when the category needs
- * qualification, rows with no value dropped, sorted by the field (ties by name).
+ * qualification, rows with no value dropped (and rows at 0 in the counting categories), sorted by the field (ties by name).
  */
 export function topLeaders<T extends LeaderRow>(rows: readonly T[], category: LeaderCategory, limit = 5): T[] {
   const value = (row: T) => (row as unknown as Record<string, unknown>)[category.field];
   const sign = category.direction === 'asc' ? 1 : -1;
   return rows
     .filter((r) => (!category.requiresQualified || r.qualified === true) && typeof value(r) === 'number')
+    .filter((r) => !COUNTING.has(category.id) || (value(r) as number) > 0)
     .sort((a, b) => sign * ((value(a) as number) - (value(b) as number)) || a.name.localeCompare(b.name))
     .slice(0, limit);
 }

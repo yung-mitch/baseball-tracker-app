@@ -9,17 +9,18 @@ import { fieldFromTap, type FieldPoint, type Size } from '@/lib/coords';
 /**
  * Drawing space of the control. The same numbers feed the SVG and `fieldFromTap`, so a
  * tap is converted with one scale value and the stored 0..1 position is exactly where
- * the marker is drawn. Home plate is at the bottom centre.
+ * the marker is drawn. Home plate is at the bottom centre. The strip above the fence
+ * arc, up to the top edge, is room to mark a ball hit over the fence.
  */
-export const FIELD_VIEW: Size = { width: 260, height: 190 };
-const HOME = { x: 130, y: 178 };
+export const FIELD_VIEW: Size = { width: 260, height: 222 };
+const HOME = { x: 130, y: 210 };
 /** Fence radius, and how far the foul lines reach (45 degrees either side of straight up). */
 const FENCE = 172;
 const LINE_REACH = FENCE * Math.SQRT1_2;
 const BASE_OFFSET = 44;
 const MARKER_RADIUS = 7;
 
-export const FIELD_LABEL = 'Hit location. Tap where the ball was hit.';
+export const FIELD_LABEL = 'Hit location. Tap where the ball was hit. The shaded band above the fence is for a ball hit over it.';
 
 /**
  * Spoken description of a marked spot. Left and right are as drawn from behind home plate.
@@ -35,6 +36,7 @@ export function describeField(value: FieldPoint | null): string {
   const distance = Math.hypot(dx, dy);
   const angle = (Math.atan2(dx, dy) * 180) / Math.PI;
   const lane = angle < -15 ? 'left' : angle > 15 ? 'right' : 'middle';
+  if (distance > FENCE) return `Marked over the fence, ${lane === 'middle' ? 'center' : lane} field`;
   if (distance < BASE_OFFSET * 1.8) {
     return lane === 'middle' ? 'Marked in the infield, up the middle' : `Marked in the infield, ${lane} side`;
   }
@@ -47,7 +49,7 @@ const diamond = (cx: number, cy: number, r: number) =>
 
 /**
  * Where the ball landed: a top-down field with foul lines, an outfield arc and the
- * infield. Tapping places or moves the marker. It scales to whatever space its parent
+ * infield, and a shaded band beyond the fence. Tapping places or moves the marker. It scales to whatever space its parent
  * gives it.
  */
 export function Field({
@@ -109,6 +111,12 @@ export function Field({
           height={height}
           viewBox={`0 0 ${FIELD_VIEW.width} ${FIELD_VIEW.height}`}
           pointerEvents="none">
+          {/* Over the fence: fair territory beyond the arc, up to the top edge. */}
+          <Path
+            d={`M ${leftEnd.x} ${leftEnd.y} A ${FENCE} ${FENCE} 0 0 1 ${rightEnd.x} ${rightEnd.y} L ${rightEnd.x + rightEnd.y} 0 L ${leftEnd.x - leftEnd.y} 0 Z`}
+            fill={theme.backgroundSelected}
+            opacity={0.5}
+          />
           {/* Fair territory: wedge between the foul lines, closed by the outfield arc. */}
           <Path
             d={`M ${HOME.x} ${HOME.y} L ${leftEnd.x} ${leftEnd.y} A ${FENCE} ${FENCE} 0 0 1 ${rightEnd.x} ${rightEnd.y} Z`}

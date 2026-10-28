@@ -35,6 +35,7 @@ import { cleanRestReason, REST_REASON_MESSAGE } from '@/lib/pitch-rules';
 import { localDateTitle } from '@/lib/schedule';
 import { isStaleStateError, LOAD_GAME_ERROR, scoringErrorText } from '@/lib/scoring-errors';
 import { POSITIONS, usePlayers, type RosterPlayer } from '@/lib/roster-api';
+import { goBackOr } from '@/lib/nav';
 import {
   canSubmitSubstitution,
   defaultPosition,
@@ -411,8 +412,7 @@ function TeamSubstitution({
       },
       {
         onSuccess: () => {
-          if (router.canGoBack()) router.back();
-          else router.replace(`/game/${gameId}` as Href);
+          goBackOr(router, `/game/${gameId}` as Href);
         },
         onError: (error: Error) => {
           if (isStaleStateError(error)) onStale();

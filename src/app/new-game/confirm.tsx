@@ -71,6 +71,7 @@ export default function ConfirmScreen() {
         title="Pick your teams first"
         body="Choose the home and away teams before reviewing the game."
         actionLabel="Choose teams"
+        // The lineup has nothing to build on without teams; replace so Back does not return to the dead end.
         onAction={() => router.replace('/new-game/teams')}
       />
     );

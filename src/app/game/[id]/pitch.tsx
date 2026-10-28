@@ -35,6 +35,7 @@ import { formatHalfInning, type GameState, type PlayerInfo } from '@/lib/game-st
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { endPromptCopy, pitchBanner } from '@/lib/pitch-rules';
 import { LOAD_GAME_ERROR, scoringErrorText } from '@/lib/scoring-errors';
+import { goBackOr } from '@/lib/nav';
 
 /** How long the result banner stays up before returning to the overview. */
 export const RESULT_BANNER_MS = 900;
@@ -151,8 +152,7 @@ function PitchEntry({
   );
 
   const goToOverview = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace(`/game/${gameId}` as Href);
+    goBackOr(router, `/game/${gameId}` as Href);
   };
 
   const pending = recordPitch.isPending || recordFreeBase.isPending || undoLast.isPending;

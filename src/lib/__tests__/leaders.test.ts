@@ -29,3 +29,12 @@ it('drops null values and honours the limit', () => {
   expect(topLeaders(rows, cat('avg')).map((r) => r.name)).toEqual(['C', 'B']);
   expect(topLeaders(rows, cat('avg'), 1)).toHaveLength(1);
 });
+
+it('leaves out rows at 0 in the counting categories, but not in the rate ones', () => {
+  const rows = [
+    { name: 'A', qualified: true, hr: 0, era: 0 },
+    { name: 'B', qualified: true, hr: 2, era: 1.5 },
+  ];
+  expect(topLeaders(rows, cat('hr')).map((r) => r.name)).toEqual(['B']);
+  expect(topLeaders(rows, cat('era')).map((r) => r.name)).toEqual(['A', 'B']);
+});

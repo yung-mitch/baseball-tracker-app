@@ -1,4 +1,4 @@
-import { Stack, useRouter } from 'expo-router';
+import { Stack } from 'expo-router';
 import { useRef, useState } from 'react';
 
 import { NoAccess } from '@/components/role-ui';
@@ -6,9 +6,10 @@ import { ErrorText, FormScreen, HeaderButton, TextField } from '@/components/ui'
 import { usePermissions } from '@/lib/permissions';
 import { useCreateTeam } from '@/lib/roster-api';
 import { MAX_SHORT_NAME_LENGTH, MAX_TEAM_NAME_LENGTH, teamErrorMessage } from '@/lib/team';
+import { useGoBackOr } from '@/lib/nav';
 
 function NewTeamForm() {
-  const router = useRouter();
+  const goBack = useGoBackOr('/rosters');
   const createTeam = useCreateTeam();
   const [name, setName] = useState('');
   const [shortName, setShortName] = useState('');
@@ -31,7 +32,7 @@ function NewTeamForm() {
     inFlight.current = true;
     try {
       await createTeam.mutateAsync({ name, shortName });
-      router.back();
+      goBack();
     } catch (e) {
       setSaveError(teamErrorMessage(e));
     } finally {
@@ -43,7 +44,7 @@ function NewTeamForm() {
     <FormScreen>
       <Stack.Screen
         options={{
-          headerLeft: () => <HeaderButton label="Cancel" onPress={() => router.back()} />,
+          headerLeft: () => <HeaderButton label="Cancel" onPress={() => goBack()} />,
           headerRight: () => (
             <HeaderButton label="Save" bold disabled={createTeam.isPending} onPress={() => void save()} />
           ),

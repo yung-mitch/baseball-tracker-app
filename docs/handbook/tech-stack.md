@@ -1,6 +1,6 @@
 # Tech stack
 
-Last verified: 2026-10-26 against d145c51
+Last verified: 2026-10-27
 
 MLLB is one TypeScript codebase. It runs on iOS, Android and the web, and talks to a Supabase backend. This page lists what we are built on and what each piece is for. The reasons behind the bigger choices are in the [Decision log](decisions.md).
 
@@ -40,7 +40,8 @@ flowchart LR
 | expo-linking | 57 | Builds and receives deep links: the password-reset redirect, and the app scheme `baseballscoringapp`. |
 | react-native-svg | 15 | The strike zone, field and diamond graphics used in scoring. |
 | expo-clipboard | 57 | Copying invite codes. |
-| Others from the Expo template | matching SDK 57 (for example Reanimated 4.5, gesture handler 2.32, screens 4.26, safe-area 5.7) | Splash screen, status bar, symbols, image, fonts, gesture handler, Reanimated, screens and safe-area. |
+| Kept because a peer needs them | matching SDK 57 (screens 4.26, safe-area 5.7, `expo-constants`, `expo-system-ui`) | `expo-router` lists `react-native-screens`, `react-native-safe-area-context` and `expo-constants` as required peers, though nothing in `src/` imports `expo-constants`. `expo-system-ui` makes `app.json` `userInterfaceStyle: automatic` work on Android. Also used: `expo-splash-screen`, `expo-status-bar`. |
+| Removed template packages | — | `expo-glass-effect`, `expo-image`, `expo-symbols`, `expo-device`, `@expo/ui`, `expo-font`, `expo-web-browser`, `react-native-reanimated`, `react-native-worklets` and `react-native-gesture-handler` were unused. `expo-router` declares reanimated and gesture handler as optional peers (only a drawer navigator needs them, and the app uses none). `expo-router` still installs its own copies of `@expo/ui`, `expo-glass-effect` and `expo-symbols` as dependencies, and `expo` installs `expo-font`. |
 
 ## Backend
 

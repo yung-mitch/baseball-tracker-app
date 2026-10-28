@@ -1,4 +1,4 @@
-import { Stack, useRouter, type Href } from 'expo-router';
+import { Stack, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -38,12 +38,13 @@ import {
 } from '@/lib/schedule';
 import { useScheduleGame, useUpdateScheduledGame } from '@/lib/schedule-api';
 import { useSeasons } from '@/lib/seasons-api';
+import { useGoBackOr } from '@/lib/nav';
 
 /** The modal's Cancel button, on every state of the screen (a modal has no other way out on web). */
-function CancelHeader() {
-  const router = useRouter();
+function CancelHeader({ gameId }: { gameId?: string }) {
+  const goBack = useGoBackOr(gameId ? (`/game/${gameId}` as Href) : '/games');
   return (
-    <Stack.Screen options={{ headerLeft: () => <HeaderButton label="Cancel" onPress={() => router.back()} /> }} />
+    <Stack.Screen options={{ headerLeft: () => <HeaderButton label="Cancel" onPress={() => goBack()} /> }} />
   );
 }
 
@@ -99,12 +100,12 @@ type Mode =
 
 /** The form for a new game, an edit, or rescheduling a postponed game. */
 function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string; teams: Team[] }) {
-  const router = useRouter();
   const seasons = useSeasons();
   const schedule = useScheduleGame();
   const update = useUpdateScheduledGame();
   // One id per form, so pressing "Schedule game" again after a lost response cannot add a second game.
   const [gameId] = useState(newId);
+  const goBack = useGoBackOr(mode.kind === 'create' ? '/games' : (`/game/${mode.game.id}` as Href));
 
   const game = mode.kind === 'create' ? null : mode.game;
   const teamsEditable = game === null || canChangeTeams(game.status);
@@ -170,7 +171,7 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
           reschedule: mode.kind === 'reschedule',
         });
       }
-      router.back();
+      goBack();
     } catch (e) {
       setSaveError(scheduleErrorMessage(e, 'Could not save the game.'));
     }
@@ -312,7 +313,7 @@ export function ScheduleGameScreen({ gameId, reschedule = false }: { gameId?: st
   if (!canManageLeague) {
     return (
       <>
-        <CancelHeader />
+        <CancelHeader gameId={gameId} />
         <NoAccess
           title="You can't schedule games"
           body="Only league staff can schedule games and change their dates, times and venues."
@@ -340,7 +341,7 @@ export function ScheduleGameScreen({ gameId, reschedule = false }: { gameId?: st
   }
   return (
     <>
-      <CancelHeader />
+      <CancelHeader gameId={gameId} />
       {body}
     </>
   );

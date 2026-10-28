@@ -40,6 +40,7 @@ import { formatHalfInning, ordinal, type GameState, type LineupSpot, type Player
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { shortPlayerName } from '@/lib/format';
 import { LOAD_GAME_ERROR, scoringErrorText } from '@/lib/scoring-errors';
+import { goBackOr } from '@/lib/nav';
 
 const RESULTS: readonly { result: Result; label: string; spoken: string }[] = [
   { result: 'single', label: '1B', spoken: 'Single' },
@@ -95,8 +96,7 @@ function InPlayContent() {
 
   // Back writes nothing: it only returns to the pitch screen.
   const goBack = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace(`/game/${id}/pitch` as Href);
+    goBackOr(router, `/game/${id}/pitch` as Href);
   };
 
   // A failed refetch with data still in hand keeps the form, and the scorer's draft in it
@@ -123,6 +123,7 @@ function InPlayContent() {
             ? 'There is no batter up right now.'
             : 'This game is not in progress, so no at-bat can be recorded.'}
         </ThemedText>
+        {/* Nothing to score: dismissTo returns to the overview instead of stacking another copy of it. */}
         <PrimaryButton label="Back to game" onPress={() => router.dismissTo(`/game/${id}` as Href)} />
       </View>
     );
@@ -282,7 +283,8 @@ function InPlayForm({
         expectedVersion: draftVersion,
       },
       {
-        // The cache already holds the new state; go back to the overview (two screens up).
+        // The cache already holds the new state; dismissTo returns to the overview (two screens up)
+        // and drops the scored at-bat's screens, so Back never reopens a sent draft.
         onSuccess: () => router.dismissTo(`/game/${gameId}` as Href),
         // The failed write has refetched the game by now (see useStateMutation): if the version
         // moved, the at-bat may be recorded and the draft is not sent again.
@@ -306,6 +308,7 @@ function InPlayForm({
         <ThemedText type="subtitle" style={styles.centered}>
           This at-bat changed while it was being sent. It may already be recorded.
         </ThemedText>
+        {/* The at-bat may be recorded: dismissTo returns to the overview, never back into the draft. */}
         <PrimaryButton label="Back to game" onPress={() => router.dismissTo(`/game/${gameId}` as Href)} />
         <SecondaryButton label="Start over" onPress={onStartOver} />
       </View>

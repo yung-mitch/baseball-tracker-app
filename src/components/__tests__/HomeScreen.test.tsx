@@ -105,6 +105,53 @@ it('shows "No games this week" when there is nothing to show', async () => {
   expect(ui.getByText('No games this week')).toBeTruthy();
 });
 
+describe('games that need attention', () => {
+  const STUCK = [
+    game('stale', noon(-1), 'scheduled'),
+    game('pp', noon(0), 'postponed'),
+  ];
+
+  it.each(['commissioner', 'leagueAdmin'] as const)(
+    'shows %s a past scheduled game and a postponed one dated today under "Needs attention"',
+    async (persona) => {
+      as(persona);
+      (useGames as jest.Mock).mockReturnValue(ok([...GAMES, ...STUCK]));
+      const ui = await render(<HomeScreen />);
+
+      expect(ui.getAllByRole('header').map((h) => within(h).getByText(/./).props.children)).toEqual([
+        'Live now', 'Today', 'Needs attention', 'Coming up', 'Recent results',
+      ]);
+      expect(ui.getAllByLabelText(/^Tigers at Bears, Scheduled/).length).toBe(3);
+      expect(ui.getByLabelText(/^Tigers at Bears, Postponed/)).toBeTruthy();
+      await fireEvent.press(ui.getByLabelText(/^Tigers at Bears, Postponed/));
+      expect(mockPush).toHaveBeenCalledWith('/game/pp');
+    }
+  );
+
+  it.each(['viewer', 'homeManager', 'homeTeamAdmin', 'awayManager'] as const)(
+    'shows %s neither the section nor those games',
+    async (persona) => {
+      as(persona);
+      (useGames as jest.Mock).mockReturnValue(ok(STUCK));
+      (useGameTotals as jest.Mock).mockReturnValue(ok([]));
+      const ui = await render(<HomeScreen />);
+
+      expect(ui.queryByText('Needs attention')).toBeNull();
+      expect(ui.queryByLabelText(/^Tigers at Bears/)).toBeNull();
+      expect(ui.getByText('No games this week')).toBeTruthy();
+    }
+  );
+});
+
+it('keeps a suspended game under "Live now", labelled Suspended', async () => {
+  (useGames as jest.Mock).mockReturnValue(ok([game('susp', noon(-3), 'suspended')]));
+  (useGameTotals as jest.Mock).mockReturnValue(ok([total('susp', 2, 1)]));
+  const ui = await render(<HomeScreen />);
+
+  expect(ui.getAllByRole('header').map((h) => within(h).getByText(/./).props.children)).toEqual(['Live now']);
+  expect(ui.getByLabelText(/^Tigers 2, Bears 1, Suspended/)).toBeTruthy();
+});
+
 it('shows loading', async () => {
   (useGames as jest.Mock).mockReturnValue(pending);
   const ui = await render(<HomeScreen />);
