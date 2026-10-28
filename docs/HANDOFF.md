@@ -164,9 +164,14 @@ Verification on `master`: Jest 829, pgTAP 1053, `tsc` and lint clean.
 - Verification at `6ae7fec`: Jest 93 suites / 2023 tests, tsc and lint clean; pgTAP 36 files pass. **The first GitHub CI run has not been read**: the browser pane is not signed in to GitHub (private repo). Read it before merging.
 - Rulings: the reported "Stats → team → player → Back" bug did not reproduce in Jest or on the web; the real bug was the no-history case (fixed). The line score pins team names and R. Back is always labelled "Back". `expo-constants` and `expo-system-ui` stay (peers). Parked: a dev-only duplicate-key warning on the pitch screen after a reopen; README `.env.development` note; no cancelled-game DB test.
 - Needs the user: sign in to GitHub in the browser pane (or check Actions yourself); then turn on branch protection for `main` requiring `app`, `db`, `types` and `web`.
+### Phase 7: personal Home and search. On `feat/team-home` (pushed; branched from `feat/polish-ci`, `e569f82..4b51c04`), ready to merge after Phase 6.
+- Plan `docs/superpowers/plans/2026-10-28-phase7-team-home-search.md`. No migrations. Decisions D-72 (Home leads with your team) and D-73 (search in the app).
+- Shipped: My team on Home (record, live or next game, upcoming, recent results with W/L, team leaders, pitcher link; chip picker for several teams, remembered per device and checked against the league); player and team search on Stats (accent- and order-insensitive prefix matching, 2+ characters, 25 results).
+- Verification at `4b51c04`: Jest 97 suites / 2085 tests, tsc and lint clean; browser checks at 375 px as `manager.tigers@` and `commish@`. CI not read (same GitHub sign-in blocker as Phase 6).
+- Rulings: a suspended game counts as live; no "next" while live; the season picker stays above search results. Parked: act() warnings in Home tests (harmless).
 ## 4. Running right now: the exact next action
 
-**Phase 6 is done on `feat/polish-ci`** (pushed, not merged; merging is the user's call after the CI run is green). **Phase 7** (personal Home and player search, spec Phase 7) is being planned and built on `feat/team-home`, branched from `feat/polish-ci`. Phase 7 decisions start at D-72 (D-70 and D-71 were used in Phase 6).
+**Phases 6 and 7 are done and pushed, not merged.** Merge order: `feat/polish-ci` into `main`, then `feat/team-home` (it contains Phase 6). Merging is the user's call; read the GitHub Actions runs first (the browser pane needs a GitHub sign-in). **Next: the Phase 8 plan** (organizations, role ladder, cascading invites, league switcher) from the spec's Phase 8. Decisions continue at D-74.
 
 Verification: `npx tsc --noEmit`, `npm run lint`, `npx jest --maxWorkers=2`, `npx supabase db reset && npx supabase test db`, and the GitHub Actions run.
 

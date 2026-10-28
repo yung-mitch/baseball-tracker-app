@@ -2,6 +2,7 @@ import { Stack, useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
+import { isSearching, SearchField, SearchResults } from '@/components/LeagueSearch';
 import { ViewOnlyBadge } from '@/components/role-ui';
 import { TeamBadge } from '@/components/TeamBadge';
 import { ThemedText } from '@/components/themed-text';
@@ -12,6 +13,7 @@ import { usePullRefresh } from '@/hooks/use-pull-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { LEADER_CATEGORIES, topLeaders, type LeaderCategory } from '@/lib/leaders';
+import { useLeague } from '@/lib/league-context';
 import { usePermissions } from '@/lib/permissions';
 import { useTeams, type Team } from '@/lib/roster-api';
 import { useCurrentSeason } from '@/lib/season';
@@ -21,6 +23,7 @@ import { fmtEra, fmtGb, fmtIp, fmtPct, fmtRate } from '@/lib/stat-format';
 import {
   useSeasonBatting,
   useSeasonPitching,
+  useSearchPlayers,
   useStandings,
   type BattingLine,
   type PitchingLine,
@@ -216,6 +219,15 @@ export default function StatsScreen() {
   const currentSeason = useCurrentSeason();
   const seasons = useSeasons();
   const teams = useTeams();
+  const { activeLeague } = useLeague();
+  const leagueId = activeLeague?.id ?? null;
+  // The query remembers its league, so a league switch clears the search.
+  const [typed, setTyped] = useState<{ leagueId: string | null; text: string }>({ leagueId, text: '' });
+  const query = typed.leagueId === leagueId ? typed.text : '';
+  // Drop the old league's text for good, so switching back does not restore it.
+  if (typed.leagueId !== leagueId) setTyped({ leagueId, text: '' });
+  const setQuery = (text: string) => setTyped({ leagueId, text });
+  const searching = isSearching(query);
   const [pickedSeasonId, setPickedSeasonId] = useState<string | null>(null);
   const seasonList = seasons.data ?? [];
   // A pick from another league (before a switch) is not in this league's list: ignore it.
@@ -227,7 +239,8 @@ export default function StatsScreen() {
   const batting = useSeasonBatting(ready ? seasonId : null);
   const pitching = useSeasonPitching(ready ? seasonId : null);
 
-  const refresh = usePullRefresh(() => [teams.refetch, ...(ready && seasonId ? [standings.refetch, batting.refetch, pitching.refetch] : [])]);
+  const players = useSearchPlayers({ enabled: searching });
+  const refresh = usePullRefresh(() => [teams.refetch, ...(searching ? [players.refetch] : []), ...(ready && seasonId ? [standings.refetch, batting.refetch, pitching.refetch] : [])]);
   const teamMap = new Map((teams.data ?? []).map((t) => [t.id, t]));
 
   const seasonPicker =
@@ -320,12 +333,14 @@ export default function StatsScreen() {
       <Stack.Screen options={{ headerRight: isViewerOnly ? () => <ViewOnlyBadge /> : () => null }} />
       <ScrollView
         testID="stats-scroll"
+        keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={styles.page}
         refreshControl={<RefreshControl refreshing={refresh.refreshing} onRefresh={refresh.onRefresh} />}>
+        <SearchField value={query} onChangeText={setQuery} />
         {seasonPicker}
         <SecondaryButton label="Pitcher availability" onPress={() => router.push('/stats/pitchers' as Href)} />
-        {body}
+        {searching ? <SearchResults query={query} teams={teams.data ?? []} players={players} /> : body}
       </ScrollView>
     </ThemedView>
   );

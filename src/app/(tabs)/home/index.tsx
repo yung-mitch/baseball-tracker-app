@@ -1,75 +1,24 @@
 import { Stack, useRouter, type Href } from 'expo-router';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ViewOnlyBadge } from '@/components/role-ui';
-import { TeamBadge } from '@/components/TeamBadge';
+import { HomeRow, TeamHomeSection, type TeamHomeState } from '@/components/TeamHomeSection';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { EmptyState, ListError, LoadingState, MIN_TOUCH, PrimaryButton } from '@/components/ui';
+import { EmptyState, ListError, LoadingState, PrimaryButton } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { friendlyLoadError } from '@/lib/friendly-error';
-import { STATUS_LABELS, useGames, useGameTotals } from '@/lib/games-api';
-import { groupHomeGames, type HomeGame } from '@/lib/home';
+import { useGames, useGameTotals } from '@/lib/games-api';
+import { buildTeamHome, groupHomeGames, type HomeGame } from '@/lib/home';
 import { useLeagueDetails } from '@/lib/league-api';
+import { useLeague } from '@/lib/league-context';
 import { usePermissions } from '@/lib/permissions';
 import { useCurrentSeason } from '@/lib/season';
-import {
-  fromUtcIso,
-  isUsableTimeZone,
-  localDateTitle,
-  timeLabel,
-  unusableTimeZoneMessage,
-} from '@/lib/schedule';
-
-/** One side of a game: badge, name, and its runs, or W or L for a forfeit. */
-function Side({ team, name, value }: { team: HomeGame['game']['homeTeam']; name: string; value: string | null }) {
-  return (
-    <View style={styles.side}>
-      <TeamBadge team={team} />
-      <ThemedText type="small" style={styles.flexShrink} numberOfLines={1}>
-        {name}
-      </ThemedText>
-      {value !== null ? <ThemedText type="smallBold">{value}</ThemedText> : null}
-    </View>
-  );
-}
-
-function whenText(scheduledAt: string | null, timeZone: string | null): string | null {
-  if (!scheduledAt || !timeZone) return null;
-  const { date, time } = fromUtcIso(scheduledAt, timeZone);
-  return `${localDateTitle(date)} · ${timeLabel(time)}`;
-}
-
-function HomeRow({ item, timeZone, onPress }: { item: HomeGame; timeZone: string | null; onPress: () => void }) {
-  const theme = useTheme();
-  const { game, score, forfeit } = item;
-  const status = STATUS_LABELS[game.status] ?? game.status;
-  const detail = [status, whenText(game.scheduledAt, timeZone), game.venue].filter(Boolean).join(' · ');
-  const awayValue = forfeit ? forfeit.away : score ? String(score.away) : null;
-  const homeValue = forfeit ? forfeit.home : score ? String(score.home) : null;
-  let result = `${game.awayName} at ${game.homeName}`;
-  if (forfeit) result = `${game.awayName} ${forfeit.away}, ${game.homeName} ${forfeit.home}`;
-  else if (score) result = `${game.awayName} ${score.away}, ${game.homeName} ${score.home}`;
-  const live = game.status === 'in_progress';
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${result}, ${detail}`}
-      onPress={onPress}
-      style={({ pressed }) => [styles.row, { backgroundColor: theme.backgroundElement }, pressed && styles.pressed]}>
-      <Side team={game.awayTeam} name={game.awayName} value={awayValue} />
-      <Side team={game.homeTeam} name={game.homeName} value={homeValue} />
-      <ThemedText
-        type="small"
-        numberOfLines={2}
-        style={live ? { color: theme.success } : undefined}
-        themeColor={live ? undefined : 'textSecondary'}>
-        {detail}
-      </ThemedText>
-    </Pressable>
-  );
-}
+import { isUsableTimeZone, unusableTimeZoneMessage } from '@/lib/schedule';
+import { useSeasonBatting, useSeasonPitching, useStandings } from '@/lib/stats-api';
+import { loadTeamPick, saveTeamPick } from '@/lib/team-pick';
 
 function Section({
   title,
@@ -98,49 +47,96 @@ function Section({
 }
 
 /**
- * The first tab: what is on in the league now. "Live now" (in progress, then suspended), "Today",
- * "Coming up" (the next 7 days) and "Recent results" (the last 7 days), by the league's local days,
- * for the current season (every season when the league has no current one). When this device can't
- * use the league's zone it lists the same games without days or times, under a banner that says
- * why. League staff get a "Schedule a game" shortcut and a "Needs attention" section: past scheduled
- * games that never started, and postponed games dated today or earlier (D-71).
+ * The first tab. Anyone with a team in the active league sees "My team" first (D-72): the team's
+ * record, live or next game, upcoming games, results and leaders; with two or more teams a chip row
+ * picks one, and the pick is remembered on this device. League staff, and anyone with no team, also
+ * get what is on in the league: "Live now" (in progress, then suspended), "Today", "Coming up" (the
+ * next 7 days) and "Recent results" (the last 7 days), by the league's local days, for the current
+ * season (every season when the league has no current one). When this device can't use the league's
+ * zone it lists the same games without days or times, under a banner that says why. League staff get
+ * a "Schedule a game" shortcut and a "Needs attention" section: past scheduled games that never
+ * started, and postponed games dated today or earlier (D-71).
  */
 export default function HomeScreen() {
   const router = useRouter();
   const theme = useTheme();
   const league = useLeagueDetails();
+  const { activeLeague } = useLeague();
   const { canManageLeague, isViewerOnly } = usePermissions();
   const currentSeason = useCurrentSeason();
   const seasonId = currentSeason.data?.id ?? null;
+  const leagueId = activeLeague?.id ?? null;
+  const teams = activeLeague?.teams ?? [];
+  const hasTeam = teams.length > 0;
   // Wait for the current season, so the lists never show every season first.
   const games = useGames(seasonId, { enabled: currentSeason.isSuccess });
   const totals = useGameTotals(seasonId, { enabled: currentSeason.isSuccess });
+  // The team's numbers are only fetched for someone with a team.
+  const teamSeasonId = hasTeam ? seasonId : null;
+  // A league with no current season has no season numbers; its team shows with no record.
+  const noSeason = currentSeason.isSuccess && seasonId === null;
+  const standings = useStandings(teamSeasonId);
+  const batting = useSeasonBatting(teamSeasonId);
+  const pitching = useSeasonPitching(teamSeasonId);
+
+  // The team remembered on this device, used only while the user still has it in this league.
+  const [stored, setStored] = useState<{ leagueId: string; teamId: string | null } | null>(null);
+  useEffect(() => {
+    if (leagueId === null) return;
+    let live = true;
+    void loadTeamPick(leagueId).then((teamId) => {
+      // A tap on a chip before this resolves wins over the stored pick.
+      if (live) setStored((prev) => (prev && prev.leagueId === leagueId ? prev : { leagueId, teamId }));
+    });
+    return () => {
+      live = false;
+    };
+  }, [leagueId]);
+  const storedId = stored && stored.leagueId === leagueId ? stored.teamId : null;
+  const selected = teams.find((t) => t.id === storedId) ?? teams[0] ?? null;
+  const pickTeam = (teamId: string) => {
+    if (leagueId === null) return;
+    setStored({ leagueId, teamId });
+    void saveTeamPick(leagueId, teamId);
+  };
+
+  // League staff and people with no team also see the league's sections.
+  const showLeague = canManageLeague || !hasTeam;
 
   const open = (id: string) => router.push(`/game/${id}` as Href);
   const refetch = () => {
     void games.refetch();
     void totals.refetch();
+    if (hasTeam) {
+      void standings.refetch();
+      void batting.refetch();
+      void pitching.refetch();
+    }
   };
 
-  let body;
+  // What the games, totals, season and zone say, for both halves of the screen.
+  let sharedError: { message: string; onRetry: () => void } | null = null;
   if (currentSeason.isError) {
-    body = (
-      <ListError
-        message={friendlyLoadError(currentSeason.error, "Couldn't load the current season.")}
-        onRetry={() => void currentSeason.refetch()}
-      />
-    );
+    sharedError = {
+      message: friendlyLoadError(currentSeason.error, "Couldn't load the current season."),
+      onRetry: () => void currentSeason.refetch(),
+    };
   } else if (games.isError || totals.isError) {
-    body = (
-      <ListError message={friendlyLoadError(games.error ?? totals.error, "Couldn't load the games.")} onRetry={refetch} />
-    );
+    sharedError = { message: friendlyLoadError(games.error ?? totals.error, "Couldn't load the games."), onRetry: refetch };
   } else if (league.isError) {
-    body = <ListError message="Couldn't load the league's time zone." onRetry={() => void league.refetch()} />;
-  } else if (games.isPending || totals.isPending || league.isPending || !games.data || !totals.data || !league.data) {
+    sharedError = { message: "Couldn't load the league's time zone.", onRetry: () => void league.refetch() };
+  }
+  const sharedLoading =
+    games.isPending || totals.isPending || league.isPending || !games.data || !totals.data || !league.data;
+  const zone = league.data?.timezone ?? null;
+  const timeZone = zone !== null && isUsableTimeZone(zone) ? zone : null;
+
+  let body: ReactNode;
+  if (sharedError) {
+    body = <ListError message={sharedError.message} onRetry={sharedError.onRetry} />;
+  } else if (sharedLoading) {
     body = <LoadingState />;
   } else {
-    const zone = league.data.timezone;
-    const timeZone = isUsableTimeZone(zone) ? zone : null;
     const groups = groupHomeGames(games.data, totals.data, new Date(), timeZone);
     // Only league staff can act on a game stuck in the past, so only they see it (D-71).
     const attention = canManageLeague ? groups.attention : [];
@@ -155,7 +151,7 @@ export default function HomeScreen() {
             style={[styles.banner, { backgroundColor: theme.backgroundSelected }]}>
             <ThemedText type="smallBold">Times can&apos;t be shown</ThemedText>
             <ThemedText type="small" themeColor="textSecondary">
-              {unusableTimeZoneMessage(zone)}
+              {unusableTimeZoneMessage(zone ?? '')}
             </ThemedText>
           </View>
         ) : null}
@@ -174,6 +170,64 @@ export default function HomeScreen() {
     );
   }
 
+  let teamSection: ReactNode = null;
+  if (selected) {
+    let state: TeamHomeState;
+    if (sharedError) {
+      // The league sections below show the same error when they are on screen.
+      state = { kind: 'error', ...sharedError };
+    } else if (standings.isError || batting.isError || pitching.isError) {
+      state = {
+        kind: 'error',
+        message: friendlyLoadError(
+          standings.error ?? batting.error ?? pitching.error,
+          "Couldn't load your team's numbers."
+        ),
+        onRetry: refetch,
+      };
+    } else if (sharedLoading || (!noSeason && (!standings.data || !batting.data || !pitching.data))) {
+      state = { kind: 'loading' };
+    } else {
+      state = {
+        kind: 'ready',
+        home: buildTeamHome({
+          teamId: selected.id,
+          // No current season: no games of this team's season (the league sections list every season).
+          games: noSeason ? [] : games.data,
+          totals: noSeason ? [] : totals.data,
+          standings: standings.data ?? [],
+          batting: batting.data ?? [],
+          pitching: pitching.data ?? [],
+          now: new Date(),
+          timeZone,
+        }),
+      };
+    }
+    // How the team looks comes from any game it plays in.
+    const played = games.data?.find((g) => g.homeTeamId === selected.id || g.awayTeamId === selected.id);
+    const look = played ? (played.homeTeamId === selected.id ? played.homeTeam : played.awayTeam) : null;
+    const hideDuplicate = sharedError !== null && showLeague;
+    teamSection = hideDuplicate ? null : (
+      <TeamHomeSection
+        teams={teams}
+        selectedId={selected.id}
+        onSelect={pickTeam}
+        team={{ ...look, name: selected.name }}
+        state={state}
+        timeZone={timeZone}
+        onOpenGame={open}
+        onOpenTeam={() => router.push(`/stats/team/${selected.id}` as Href)}
+        onOpenPlayer={(id) => router.push(`/stats/player/${id}` as Href)}
+        onOpenPitchers={() => router.push(`/stats/pitchers?teamId=${selected.id}` as Href)}
+      />
+    );
+  }
+
+  const refreshing =
+    games.isRefetching ||
+    totals.isRefetching ||
+    (hasTeam && (standings.isRefetching || batting.isRefetching || pitching.isRefetching));
+
   return (
     <ThemedView style={styles.flex}>
       <Stack.Screen options={{ headerRight: isViewerOnly ? () => <ViewOnlyBadge /> : () => null }} />
@@ -182,13 +236,12 @@ export default function HomeScreen() {
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={styles.content}
         style={styles.flex}
-        refreshControl={
-          <RefreshControl refreshing={games.isRefetching || totals.isRefetching} onRefresh={refetch} />
-        }>
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refetch} />}>
         {canManageLeague ? (
           <PrimaryButton label="Schedule a game" onPress={() => router.push('/games/schedule-game' as Href)} />
         ) : null}
-        {body}
+        {teamSection}
+        {showLeague ? body : null}
       </ScrollView>
     </ThemedView>
   );
@@ -196,7 +249,6 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  flexShrink: { flexShrink: 1 },
   content: {
     width: '100%',
     maxWidth: MaxContentWidth,
@@ -206,7 +258,4 @@ const styles = StyleSheet.create({
   },
   section: { gap: Spacing.two },
   banner: { borderRadius: Spacing.two, padding: Spacing.three, gap: Spacing.one },
-  row: { minHeight: MIN_TOUCH, borderRadius: Spacing.two, padding: Spacing.three, gap: Spacing.two },
-  pressed: { opacity: 0.6 },
-  side: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, justifyContent: 'space-between' },
 });

@@ -873,6 +873,27 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 
 **Trade-off:** A suspended game from weeks ago still sits under "Live now". Phase 7 rebuilds Home around the user's team, so this stays a small change to the existing sections.
 
+### D-72 · Home leads with the user's team in the active league
+*2026-10-28 · Active.*
+**Decision:** Home shows "My team" first for anyone with a team role (manager, team admin or viewer) on a team in the active league: the team's record, rank, streak and runs, its live or next game, upcoming games, recent results, top-three leaders and a pitcher availability link (`buildTeamHome`, `TeamHomeSection`). A user with two or more teams gets a chip row; the pick is kept on the device per league (`team-pick.ts`) and ignored once the user no longer has that team. League staff also keep the league sections below, as does anyone with no team, so a league viewer sees the Phase 5 and 6 Home unchanged.
+
+**Why:**
+- The people who open the app most (managers, coaches, parents) want their own team's next game and record, not the whole league's day.
+- League staff run the whole league, so the league sections and "Needs attention" (D-71) stay for them.
+- The remembered pick is a per-device convenience, so it lives in AsyncStorage and never blocks the screen.
+
+**Trade-off:** There is no cross-league "all my teams" Home (R10): someone with teams in two leagues switches league to see each.
+
+### D-73 · Search runs in the app over the cached league player list
+*2026-10-28 · Active.*
+**Decision:** Player and team search is `searchLeague` (`src/lib/player-search.ts`) over the list `useSearchPlayers` caches (key `['players', leagueId, 'search', currentSeasonId]`, under the roster prefix so any roster write that invalidates `['players', leagueId]` refreshes it; Stats pull-to-refresh refetches it while searching). Names are lower-cased with accents stripped; every query word must prefix-match a word of the name (words split on spaces, hyphens and apostrophes); a query under 2 characters matches nothing. Results rank whole-name prefix, then words in order, then words in any order; then players before teams, active before inactive, then name; the first 25 show.
+
+**Why:**
+- The league's players are a small list, and one paged fetch (`useSearchPlayers`, separate from the stats name map and the roster directory, which fetch on their own) lets every keystroke search locally: no request per keystroke, and it works while the connection is poor.
+- Prefix matching on words is what people type ("jo smith", "smith j", "jose" for "José"), and needs no database search function (this phase adds no database objects).
+
+**Trade-off:** The app downloads every player of the league to search, and the league's players are now fetched three ways (name map, roster directory, search list). A very large league would want a server-side search instead.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

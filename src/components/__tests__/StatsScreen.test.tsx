@@ -5,7 +5,7 @@ import { useLeague } from '@/lib/league-context';
 import { useTeams } from '@/lib/roster-api';
 import { useCurrentSeason } from '@/lib/season';
 import { useSeasons } from '@/lib/seasons-api';
-import { useSeasonBatting, useSeasonPitching, useStandings } from '@/lib/stats-api';
+import { useSearchPlayers, useSeasonBatting, useSeasonPitching, useStandings } from '@/lib/stats-api';
 import { leagueContext, type PersonaName } from '@/test/personas';
 
 const mockPush = jest.fn();
@@ -26,6 +26,7 @@ jest.mock('@/lib/season', () => ({ ...jest.requireActual('@/lib/season'), useCur
 jest.mock('@/lib/seasons-api', () => ({ useSeasons: jest.fn() }));
 jest.mock('@/lib/stats-api', () => ({
   useStandings: jest.fn(),
+  useSearchPlayers: jest.fn(),
   useSeasonBatting: jest.fn(),
   useSeasonPitching: jest.fn(),
 }));
@@ -38,6 +39,10 @@ const failed = (error: Error) => ({ isPending: false, isError: true, isSuccess: 
 const TEAMS = [
   { id: 'bears', name: 'Bears', shortName: null, abbreviation: 'BEA', primaryColor: '#6B4423', secondaryColor: null },
   { id: 'tigers', name: 'Tigers', shortName: null, abbreviation: 'TIG', primaryColor: null, secondaryColor: null },
+];
+const PLAYERS = [
+  { id: 'sam', name: 'Sam Smith', teamId: 'bears', jersey: '7', position: 'SS', active: true },
+  { id: 'sue', name: 'Sue Smithers', teamId: null, jersey: null, position: null, active: false },
 ];
 const SEASONS = [
   { id: 's1', name: '2026', startsOn: null, endsOn: null, isCurrent: true, archivedAt: null },
@@ -63,6 +68,7 @@ beforeEach(() => {
   (useStandings as jest.Mock).mockReturnValue(ok([standing('bears', 1, 3, 1, 0), standing('tigers', 2, 2, 2, 1.5)]));
   (useSeasonBatting as jest.Mock).mockReturnValue(ok([hitter('p1', 'Ann Lee', 0.4), hitter('p2', 'Bo Fox', 0.3, false)]));
   (useSeasonPitching as jest.Mock).mockReturnValue(ok([arm('p3', 'Cy Young')]));
+  (useSearchPlayers as jest.Mock).mockReturnValue(ok(PLAYERS));
   as('viewer');
 });
 
@@ -160,4 +166,107 @@ it('pull-to-refresh refetches standings, batting, pitching and teams', async () 
   const ui = await render(<StatsScreen />);
   await ui.getByTestId('stats-scroll').props.refreshControl.props.onRefresh();
   for (const refetch of refetches) expect(refetch).toHaveBeenCalledTimes(1);
+});
+
+describe('search', () => {
+  const type = async (ui: Awaited<ReturnType<typeof render>>, text: string) =>
+    fireEvent.changeText(ui.getByLabelText('Search players and teams'), text);
+
+  it('shows matching players in place of Standings and Leaders, and a viewer can search', async () => {
+    const ui = await render(<StatsScreen />);
+    await type(ui, 'smi');
+    expect(ui.getByLabelText('Sam Smith, Bears, number 7, SS')).toBeTruthy();
+    expect(ui.queryByText('Standings')).toBeNull();
+    expect(ui.queryByText('Leaders')).toBeNull();
+  });
+
+  it('pull-to-refresh also refetches the player list while searching', async () => {
+    const refetch = jest.fn();
+    (useSearchPlayers as jest.Mock).mockReturnValue({ ...ok(PLAYERS), refetch });
+    const ui = await render(<StatsScreen />);
+    await ui.getByTestId('stats-scroll').props.refreshControl.props.onRefresh();
+    expect(refetch).not.toHaveBeenCalled();
+    await type(ui, 'smi');
+    await ui.getByTestId('stats-scroll').props.refreshControl.props.onRefresh();
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows nothing for a single letter', async () => {
+    const ui = await render(<StatsScreen />);
+    await type(ui, 's');
+    expect(ui.queryByLabelText(/Sam Smith/)).toBeNull();
+    expect(ui.getByText('Standings')).toBeTruthy();
+  });
+
+  it('opens a player, a team and an inactive player with no team', async () => {
+    const ui = await render(<StatsScreen />);
+    await type(ui, 'smi');
+    await fireEvent.press(ui.getByLabelText('Sam Smith, Bears, number 7, SS'));
+    expect(mockPush).toHaveBeenCalledWith('/stats/player/sam');
+    expect(ui.getByLabelText('Sue Smithers, No team this season, inactive')).toBeTruthy();
+    expect(ui.getByText('Inactive')).toBeTruthy();
+    await type(ui, 'tig');
+    await fireEvent.press(ui.getByLabelText('Team Tigers'));
+    expect(mockPush).toHaveBeenCalledWith('/stats/team/tigers');
+  });
+
+  it('brings Standings back when the field is cleared', async () => {
+    const ui = await render(<StatsScreen />);
+    await type(ui, 'smi');
+    await type(ui, '');
+    expect(ui.getByText('Standings')).toBeTruthy();
+    expect(ui.queryByLabelText(/Sam Smith/)).toBeNull();
+  });
+
+  it('says when nothing matches', async () => {
+    const ui = await render(<StatsScreen />);
+    await type(ui, 'zzz');
+    expect(ui.getByText('No players or teams match')).toBeTruthy();
+  });
+
+  it('says players are loading', async () => {
+    (useSearchPlayers as jest.Mock).mockReturnValue(pending);
+    const ui = await render(<StatsScreen />);
+    await type(ui, 'smi');
+    expect(ui.getByText('Loading players…')).toBeTruthy();
+  });
+
+  it('shows the fallback, never raw server text, and retries', async () => {
+    const refetch = jest.fn();
+    (useSearchPlayers as jest.Mock).mockReturnValue({ ...failed(new Error('relation players denied')), refetch });
+    const ui = await render(<StatsScreen />);
+    await type(ui, 'smi');
+    expect(ui.getByText("Couldn't load the players.")).toBeTruthy();
+    expect(ui.queryByText(/denied/)).toBeNull();
+    await fireEvent.press(ui.getByText('Try again'));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it('comes back empty when switching league A, B, A', async () => {
+    const ui = await render(<StatsScreen />);
+    await type(ui, 'smi');
+    const base = leagueContext('viewer');
+    const inLeague = (id: string) => ({ ...base, activeLeague: { ...base.activeLeague, id } });
+    (useLeague as jest.Mock).mockReturnValue(inLeague('M'));
+    await ui.rerender(<StatsScreen />);
+    (useLeague as jest.Mock).mockReturnValue(inLeague('L'));
+    await ui.rerender(<StatsScreen />);
+    expect(ui.getByLabelText('Search players and teams').props.value).toBe('');
+    expect(ui.getByText('Standings')).toBeTruthy();
+  });
+
+  it('keeps taps on results working with the keyboard open', async () => {
+    const ui = await render(<StatsScreen />);
+    expect(ui.getByTestId('stats-scroll').props.keyboardShouldPersistTaps).toBe('handled');
+  });
+
+  it('clears the query on a league switch', async () => {
+    const ui = await render(<StatsScreen />);
+    await type(ui, 'smi');
+    const other = leagueContext('viewer');
+    (useLeague as jest.Mock).mockReturnValue({ ...other, activeLeague: { ...other.activeLeague, id: 'M' } });
+    await ui.rerender(<StatsScreen />);
+    expect(ui.getByLabelText('Search players and teams').props.value).toBe('');
+    expect(ui.getByText('Standings')).toBeTruthy();
+  });
 });

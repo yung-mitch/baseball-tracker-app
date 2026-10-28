@@ -1,6 +1,7 @@
-import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 
 import { useLeague } from '@/lib/league-context';
+import { useCurrentSeason } from '@/lib/season';
 import { supabase } from '@/lib/supabase';
 
 export const standingsKey = (leagueId: string, seasonId: string) => ['standings', leagueId, seasonId] as const;
@@ -96,6 +97,88 @@ async function leaguePlayerNames(queryClient: QueryClient, leagueId: string): Pr
 
 function useActiveLeagueId(): string | null {
   return useLeague().activeLeague?.id ?? null;
+}
+
+/** Under the roster prefix (`['players', L]`), so every roster write that invalidates it refreshes search too. */
+export const searchPlayersKey = (leagueId: string, seasonId: string) =>
+  ['players', leagueId, 'search', seasonId] as const;
+
+/** A league player with the current season's roster entry (no entry: no team, not active). */
+export type LeaguePlayer = {
+  id: string;
+  name: string;
+  teamId: string | null;
+  jersey: string | null;
+  position: string | null;
+  active: boolean;
+};
+
+/**
+ * Every (not deleted) player of the league with the current season's roster entry, for search.
+ * A player with several entries shows the active one. Idle until the league and its current
+ * season are known; a league with no current season lists its players with no team.
+ */
+export function useSearchPlayers({ enabled = true }: { enabled?: boolean } = {}): UseQueryResult<LeaguePlayer[]> {
+  const leagueId = useActiveLeagueId();
+  const season = useCurrentSeason();
+  const seasonId = season.data?.id ?? null;
+  return useQuery({
+    queryKey: searchPlayersKey(leagueId ?? '', seasonId ?? ''),
+    enabled: enabled && leagueId !== null && season.isSuccess,
+    queryFn: async (): Promise<LeaguePlayer[]> => {
+      const entries = new Map<
+        string,
+        { teamId: string; jersey: string | null; position: string | null; active: boolean }
+      >();
+      if (seasonId !== null) {
+        for (let from = 0; ; from += PAGE) {
+          const { data, error } = await supabase
+            .from('roster_entries')
+            .select('player_id, team_id, jersey_number, primary_position, active')
+            .eq('season_id', seasonId)
+            .is('deleted_at', null)
+            .order('id', { ascending: true })
+            .range(from, from + PAGE - 1);
+          if (error) throw error;
+          for (const r of data) {
+            const have = entries.get(r.player_id);
+            if (have && (have.active || !r.active)) continue;
+            entries.set(r.player_id, {
+              teamId: r.team_id,
+              jersey: r.jersey_number,
+              position: r.primary_position,
+              active: r.active,
+            });
+          }
+          if (data.length < PAGE) break;
+        }
+      }
+      const players: LeaguePlayer[] = [];
+      for (let from = 0; ; from += PAGE) {
+        const { data, error } = await supabase
+          .from('players')
+          .select('id, first_name, last_name')
+          .eq('league_id', leagueId ?? '')
+          .is('deleted_at', null)
+          .order('id', { ascending: true })
+          .range(from, from + PAGE - 1);
+        if (error) throw error;
+        for (const p of data) {
+          const e = entries.get(p.id);
+          players.push({
+            id: p.id,
+            name: `${p.first_name} ${p.last_name}`.trim(),
+            teamId: e?.teamId ?? null,
+            jersey: e?.jersey ?? null,
+            position: e?.position ?? null,
+            active: e?.active ?? false,
+          });
+        }
+        if (data.length < PAGE) break;
+      }
+      return players;
+    },
+  });
 }
 
 /** The season's standings, rank order. Idle without a league or season. */
