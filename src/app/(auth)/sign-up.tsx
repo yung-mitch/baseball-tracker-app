@@ -9,6 +9,7 @@ import { ErrorText, FormScreen, PrimaryButton, SecondaryButton, TextField } from
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useSession } from '@/lib/auth';
 import { MAX_DISPLAY_NAME_LENGTH, validateSignUp } from '@/lib/auth-validation';
+import { goBackOr } from '@/lib/nav';
 
 const SIGN_IN = '/sign-in' as Href;
 
@@ -25,8 +26,7 @@ export default function SignUpScreen() {
 
   // Sign in is the screen that opened this one, so go back to it rather than stacking another.
   function backToSignIn() {
-    if (router.canGoBack()) router.back();
-    else router.replace(SIGN_IN);
+    goBackOr(router, SIGN_IN);
   }
 
   async function onSubmit() {

@@ -1,4 +1,5 @@
 import { Stack } from 'expo-router';
+import { backHeaderLeft } from '@/components/BackButton';
 
 /**
  * Screens for one game. The nested stack shows its own header; the first screen
@@ -7,11 +8,11 @@ import { Stack } from 'expo-router';
 export default function GameLayout() {
   return (
     <Stack screenOptions={{ headerShown: true }}>
-      <Stack.Screen name="index" options={{ title: 'Game', headerBackTitle: 'Games' }} />
-      <Stack.Screen name="pitch" options={{ title: 'Pitch', headerBackTitle: 'Game' }} />
-      <Stack.Screen name="box-score" options={{ title: 'Box score', headerBackTitle: 'Game' }} />
-      <Stack.Screen name="lineup" options={{ title: 'Lineup', headerBackTitle: 'Game' }} />
-      <Stack.Screen name="substitutions" options={{ title: 'Substitution', headerBackTitle: 'Game' }} />
+      <Stack.Screen name="index" options={{ headerLeft: backHeaderLeft, title: 'Game' }} />
+      <Stack.Screen name="pitch" options={{ headerLeft: backHeaderLeft, title: 'Pitch' }} />
+      <Stack.Screen name="box-score" options={{ headerLeft: backHeaderLeft, title: 'Box score' }} />
+      <Stack.Screen name="lineup" options={{ headerLeft: backHeaderLeft, title: 'Lineup' }} />
+      <Stack.Screen name="substitutions" options={{ headerLeft: backHeaderLeft, title: 'Substitution' }} />
       <Stack.Screen name="schedule" options={{ title: 'Edit game', presentation: 'modal' }} />
       {/* The runner sheet: a steal, a wild pitch, a balk and the rest, between pitches. */}
       <Stack.Screen name="runners" options={{ title: 'Runners', presentation: 'modal' }} />

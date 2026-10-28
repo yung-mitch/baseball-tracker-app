@@ -821,6 +821,18 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 - Two credits in a row for one fielder always print once, even when he handled the ball twice; `po` and `a` in the stats views still count both.
 - An error is never merged: an assist then an error elsewhere reads `6-E3`, and an error next to a putout at the same position shows both.
 
+### D-67 · Back returns to the previous screen; with no history, to the logical parent
+*2026-10-27 · Active.*
+**Decision:** Back goes to the screen the user came from, whatever it was. A screen that is not the first of a tab shows a Back control; modals and forms show Cancel or Close. With no history (a deep link, a web reload) Back goes to the screen's logical parent (`parentOf`, `src/lib/nav.ts`), never out of the app. The fixed `headerBackTitle` values on the game screens are gone. `replace` is kept only where a flow must not be returned to.
+
+**Why:**
+- The reported case (Stats, a team, a player, then Back) could not be reproduced: with history, Back returned to the team in the test and in the web build. What was broken was the no-history case: a deep link or reload to a stats screen had no Back control at all on web.
+- A fixed parent is wrong whenever a screen opens from more than one place (the game overview opens from Home, Games and Stats).
+
+**Trade-off:**
+- The control is a "Back" label, not the previous screen's title, because a `headerLeft` that returns nothing hides the platform's own control.
+- The router's `canGoBack()` also counts other tabs, so `BackButton` takes "is there history" from the header (the screen's own stack) instead.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

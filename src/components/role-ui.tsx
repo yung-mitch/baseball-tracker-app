@@ -11,6 +11,7 @@ import { useGameTeams } from '@/lib/game-api';
 import { useLeague } from '@/lib/league-context';
 import { usePermissions } from '@/lib/permissions';
 import { LOAD_GAME_ERROR } from '@/lib/scoring-errors';
+import { goBackOr } from '@/lib/nav';
 
 /**
  * Read-only affordances for role gating. They only hide or replace controls; the database
@@ -54,8 +55,7 @@ export function NoAccess({
 }) {
   const router = useRouter();
   const back = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace(fallbackHref);
+    goBackOr(router, fallbackHref);
   };
   return (
     <View style={styles.message}>

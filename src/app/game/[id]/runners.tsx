@@ -34,6 +34,7 @@ import {
   type RunnerEventKind,
 } from '@/lib/runner-events';
 import { LOAD_GAME_ERROR, scoringErrorText } from '@/lib/scoring-errors';
+import { goBackOr } from '@/lib/nav';
 
 function RunnersContent() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -45,8 +46,7 @@ function RunnersContent() {
 
   // Back to wherever the sheet was opened from: the pitch screen.
   const goBack = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace(`/game/${id}/pitch` as Href);
+    goBackOr(router, `/game/${id}/pitch` as Href);
   };
 
   // A failed refetch with data still in hand keeps the sheet (and what the scorer picked); only a

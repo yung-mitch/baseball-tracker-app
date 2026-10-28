@@ -40,6 +40,7 @@ import { formatHalfInning, ordinal, type GameState, type LineupSpot, type Player
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { shortPlayerName } from '@/lib/format';
 import { LOAD_GAME_ERROR, scoringErrorText } from '@/lib/scoring-errors';
+import { goBackOr } from '@/lib/nav';
 
 const RESULTS: readonly { result: Result; label: string; spoken: string }[] = [
   { result: 'single', label: '1B', spoken: 'Single' },
@@ -95,8 +96,7 @@ function InPlayContent() {
 
   // Back writes nothing: it only returns to the pitch screen.
   const goBack = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace(`/game/${id}/pitch` as Href);
+    goBackOr(router, `/game/${id}/pitch` as Href);
   };
 
   // A failed refetch with data still in hand keeps the form, and the scorer's draft in it
