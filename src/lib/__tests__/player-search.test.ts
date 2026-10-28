@@ -42,6 +42,21 @@ it('ranks by score, then players before teams, then active, then name', () => {
   expect(r.map((x) => x.score)).toEqual([3, 3, 3, 2, 1]);
 });
 
+it('a query of only separators matches nothing', () => {
+  for (const q of ['--', "''", '- ', "'’"]) expect(searchLeague(q, [p('1', 'Al Aaron')], [{ id: 't', name: 'Bears' }])).toEqual([]);
+});
+
+it('a curly apostrophe matches a straight one', () => {
+  const r = searchLeague('o’brien', [p('2', "Pat O'Brien"), p('3', "O'Brien Lee")], []);
+  expect(names(r)).toEqual(["O'Brien Lee", "Pat O'Brien"]);
+  expect(r[0].score).toBe(3);
+});
+
+it('finds a word assignment greedy matching misses', () => {
+  const r = searchLeague('a ab', [p('4', 'Ab A')], []);
+  expect(r.map((x) => x.score)).toEqual([1]);
+});
+
 it('limits to 25', () => {
   const many = Array.from({ length: 40 }, (_, i) => p(String(i), 'Jon ' + String(i).padStart(2, '0')));
   expect(searchLeague('jon', many, [])).toHaveLength(25);

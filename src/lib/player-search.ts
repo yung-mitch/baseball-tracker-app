@@ -4,12 +4,24 @@ export type SearchResult =
   | { kind: 'player'; player: LeaguePlayer; score: number }
   | { kind: 'team'; team: { id: string; name: string }; score: number };
 
-/** Lower case, accents stripped, spaces collapsed. */
+/** Lower case, accents stripped, curly apostrophes straightened, spaces collapsed. */
 export function normalizeName(s: string): string {
-  return s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  return s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[‘’]/g, "'").toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
 const nameWords = (s: string) => s.split(/[\s'’-]+/).filter(Boolean);
+
+/** Can each query word take a name word of its own that it prefixes? (Backtracking; names have few words.) */
+function assign(q: string[], words: string[], used: boolean[], k = 0): boolean {
+  if (k === q.length) return true;
+  for (let i = 0; i < words.length; i++) {
+    if (used[i] || !words[i].startsWith(q[k])) continue;
+    used[i] = true;
+    if (assign(q, words, used, k + 1)) return true;
+    used[i] = false;
+  }
+  return false;
+}
 
 /** 3: the name starts with the query; 2: every word prefix-matches, in order; 1: in any order; 0: no match. */
 function score(query: string, name: string): number {
@@ -18,12 +30,7 @@ function score(query: string, name: string): number {
   const words = nameWords(norm);
   const q = nameWords(query);
   // Unordered: each query word needs a name word of its own.
-  const free = [...words];
-  for (const w of q) {
-    const i = free.findIndex((n) => n.startsWith(w));
-    if (i < 0) return 0;
-    free.splice(i, 1);
-  }
+  if (!assign(q, words, new Array(words.length).fill(false))) return 0;
   let from = 0;
   for (const w of q) {
     const i = words.findIndex((n, idx) => idx >= from && n.startsWith(w));
@@ -45,7 +52,7 @@ export function searchLeague(
   limit = 25
 ): SearchResult[] {
   const q = normalizeName(query);
-  if (q.length < 2) return [];
+  if (q.length < 2 || nameWords(q).length === 0) return [];
   const results: SearchResult[] = [];
   for (const player of players) {
     const s = score(q, player.name);
