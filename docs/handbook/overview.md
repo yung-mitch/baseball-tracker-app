@@ -55,7 +55,9 @@ The work is delivered in phases. The scoring core came first, then Phases 1 and 
 - **Phase 3, league operations** (in progress on `feat/league-ops`): the League settings, Seasons and Rules screens, team details and coaching staff, and league-level players with per-season rosters (the player directory, player pages, "Add existing player" and the roster edit sheet), transfers between teams, and the league schedule (scheduling and editing games, postponing, cancelling, forfeiting, restoring and reopening them) are built. Still to come: lineups for a scheduled game and starting it from the schedule.
 - **Phase 4, scoring depth:** baserunning events between pitches (stolen bases, wild pitches and so on), sac-fly detection, pitch-count and rest-day enforcement, the end-of-game suggestion for regulation innings and the mercy rule (the scorer still ends the game), and forfeiting a game that has started.
 - **Phase 5, stats and viewers:** season and career stats, standings, leaderboards, a pitcher eligibility board, a live game view, and a Home tab. The Stats tab is a placeholder today.
-- **Phase 6, quality:** automated CI, a README rewrite, and web layout fixes.
+- **Phase 6, polish and CI:** back buttons that always return to the previous screen, the in-play field moved lower, web layout fixes, automated CI and a README rewrite.
+- **Phase 7, personal Home and search:** Home built around your team, and player search on Stats.
+- **Phase 8, organizations:** an organization above leagues (one organization, several leagues), a role ladder, invites that cascade down it, and a league switcher. The design is in `docs/superpowers/specs/2026-10-27-mllb-phases-6-8-design.md`.
 
 ## Glossary
 

@@ -159,7 +159,7 @@ Verification on `master`: Jest 829, pgTAP 1053, `tsc` and lint clean.
 - **Models:** opus ran the DB tasks, the DB reviews of Tasks 1 and 3 and the final review; sonnet ran the app tasks and the other reviews. [the final review was the backstop]
 ## 4. Running right now: the exact next action
 
-**Phase 5 (stats and viewers) is merged into `master` (2026-10-27).** The next step is to write the **Phase 6 plan** (quality and ops) from the spec, Phase 6, and the carry-overs in §5. CI can now target the GitHub remote (`origin`): write the GitHub Actions workflow and check it runs.
+**Phase 5 (stats and viewers) is merged into `master` (2026-10-27).** The next step is to write the **Phase 6 plan** (polish and CI) from `docs/superpowers/specs/2026-10-27-mllb-phases-6-8-design.md` (Phase 6 section, rulings R1 to R10) and the carry-overs in §5. CI targets the GitHub remote (`origin`). Phases 7 and 8 follow in that spec; the next decision number is D-67.
 
 Verification: `npx tsc --noEmit`, `npm run lint`, `npx jest --maxWorkers=2`, `npx supabase db reset && npx supabase test db`.
 
@@ -178,8 +178,10 @@ Verification: `npx tsc --noEmit`, `npm run lint`, `npx jest --maxWorkers=2`, `np
 - **Phase 4 minors still open** (test gaps): `LIN` tests lack super admin and league admin; no team admin `start_game` test; no pgTAP undo of a run-scoring runner event or third out on the bases with no at-bat; `substitute` RLS lacks viewer, other-league and super-admin cases; no super-admin forfeit test for suspended or final games; no `40001` text test on Pitch or Substitutions; `isStaleStateError` matches by message equality; re-entry defaults to the replaced player's position; no test that "Runners…" stays enabled while a change is required; `28_pitch_rules_test.sql` cites old constant files.
 - **Deferred features:** pitcher W/L/SV (D-62); deep event editing (D-55); a pitch-less walk button (D-54).
 
-### Phase 6
-GitHub Actions CI (needs a remote), a README rewrite, and web layout fixes.
+### Phases 6 to 8 (spec: `docs/superpowers/specs/2026-10-27-mllb-phases-6-8-design.md`)
+- **Phase 6, polish and CI:** back navigation that always returns to the previous screen; the in-play field moved lower so a home run to center can be marked; a web layout pass; unused dependencies; test-gap cleanup; GitHub Actions CI; README rewrite.
+- **Phase 7, personal Home and search:** Home built around the user's team (record, next game, upcoming, results, team leaders); player search on Stats. App only.
+- **Phase 8, organizations:** an Organization layer above leagues (owner and admin roles), a role ladder with invites that cascade down it, and a league switcher grouped by organization.
 
 ### Not yet tried on a device or browser
 - the PKCE reset email → app round trip, including cold start, Android re-delivery, Expo Go and the web build;
