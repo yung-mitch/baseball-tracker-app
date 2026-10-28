@@ -515,6 +515,7 @@ Migrations run in file-name order. Each file is applied once; later files change
 | `20261027000400_live_feed.sql` | The live feed: view `v_play_by_play` (one row per live play, substitution, inning end and game start or end, with the fielding text and the running score; D-66), and `public.game_events` added to the `supabase_realtime` publication (guarded, so a re-run does not fail). |
 | `20261028000100_hit_location_comments.sql` | Comment-only (D-68): the `hit_locations.landing_x` and `landing_y` column comments now describe the 260 by 222 field drawing, home plate at about (0.5, 0.946), with the band above the fence for a ball hit over it. No data or behaviour change. |
 | `20261028000200_season_stats_order.sql` | `v_pitching_stats` recreated with the same columns (D-61): the lateral that finds the pitcher whose appearance was open at a plate appearance's result event now orders by that appearance's entry event, latest first, then by id, before its `limit 1` (it had no `order by`). Same rows when, as the RPCs ensure, one appearance is open; only rows written outside them could differ. |
+| `20261028000300_game_state_before_start.sql` | `get_game_state` recreated (same signature): for a game with no half-inning yet (scheduled, postponed, cancelled) it used to fail with "record v_batter is not assigned yet", so the game screen of such a game could not load. The batter, on-deck and in-the-hole records are now empty when there is no half-inning, and `batter`, `on_deck` and `in_hole` are `null`. Found in the web manual check. |
 
 ## How to change the schema
 
@@ -527,7 +528,7 @@ Migrations run in file-name order. Each file is applied once; later files change
 
 ## Sources
 
-- `supabase/migrations/` (all 34 files listed above): the authority for everything on this page
+- `supabase/migrations/` (all 35 files listed above): the authority for everything on this page
 - `supabase/seed.sql`: demo data and logins
 - `supabase/tests/`: pgTAP tests for each migration
 - `src/lib/database.types.ts`: generated types
