@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react-native';
+import { render, within } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 
 import { Scoreboard } from '@/components/Scoreboard';
@@ -120,5 +120,23 @@ describe('Scoreboard', () => {
       expect.objectContaining({ selected: false })
     );
     expect(getByTestId('total-away')).toHaveTextContent('0');
+  });
+});
+
+describe('Scoreboard pinned columns', () => {
+  it('keeps the team names and the R totals outside the scrolling innings', async () => {
+    const { getByTestId, getByText } = await render(<Scoreboard {...BASE} state={TOP_OF_THIRD} />);
+
+    const innings = getByTestId('scoreboard-innings');
+    expect(innings.props.horizontal).toBe(true);
+    const inside = within(innings);
+    expect(inside.getByTestId('cell-away-1')).toBeTruthy();
+    expect(inside.queryByTestId('total-away')).toBeNull();
+    expect(inside.queryByTestId('total-home')).toBeNull();
+    expect(inside.queryByText('Tigers')).toBeNull();
+
+    expect(within(getByTestId('scoreboard-names')).getByText('Tigers')).toBeTruthy();
+    expect(within(getByTestId('scoreboard-totals')).getByTestId('total-home')).toBeTruthy();
+    expect(getByText('Bears')).toBeTruthy();
   });
 });

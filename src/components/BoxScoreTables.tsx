@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
@@ -65,14 +65,27 @@ function TableRow({
 
 /** Scrolls sideways inside the table only when the columns do not fit; the page never does. */
 function TableFrame({ children, testID }: { children: ReactNode; testID: string }) {
+  const [viewWidth, setViewWidth] = useState(0);
+  const [contentWidth, setContentWidth] = useState(0);
+  // Only when the columns do not fit does the table scroll, and only then is the cue shown.
+  const overflows = viewWidth > 0 && contentWidth > viewWidth + 1;
   return (
-    <ScrollView
-      horizontal
-      testID={testID}
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.frame}>
-      <View style={styles.table}>{children}</View>
-    </ScrollView>
+    <View style={styles.tableWithNote}>
+      <ScrollView
+        horizontal
+        testID={testID}
+        showsHorizontalScrollIndicator={false}
+        onLayout={(e) => setViewWidth(e.nativeEvent.layout.width)}
+        onContentSizeChange={(w) => setContentWidth(w)}
+        contentContainerStyle={styles.frame}>
+        <View style={styles.table}>{children}</View>
+      </ScrollView>
+      {overflows ? (
+        <ThemedText type="small" themeColor="textSecondary" style={styles.scrollCue}>
+          Scroll for more →
+        </ThemedText>
+      ) : null}
+    </View>
   );
 }
 
@@ -225,6 +238,7 @@ const styles = StyleSheet.create({
   frame: { minWidth: '100%' },
   table: { flex: 1, minWidth: '100%' },
   tableWithNote: { gap: Spacing.one },
+  scrollCue: { textAlign: 'right' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
