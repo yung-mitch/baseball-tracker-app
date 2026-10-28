@@ -29,14 +29,14 @@ Phase 6 also keeps the original scope: GitHub Actions CI, a README rewrite, remo
 Made on the user's behalf; each has its cost if wrong.
 
 - **R1. Order is 6, 7, 8.** Phase 7 touches no database. Phase 8 changes the access model, so it goes last, on a clean base with CI behind it. [Cost: you wait longest for organizations.]
-- **R2. Organizations are a new layer above leagues, named "Organization".** A league belongs to exactly one organization. [Cost: a second noun for users; hidden for single-league users by R9.]
-- **R3. Two organization roles, `owner` and `admin`.** Owner acts as commissioner in every league of the organization. Admin acts as league admin in every league. Neither needs a league membership. [Cost: an organization admin cannot assign commissioners or touch billing.]
+- **R2. Organizations are a new layer above leagues, named "Organization".** A league belongs to exactly one organization. [Cost: a second noun for users; hidden for single-league users by R9.] *Revised by G2: organizations are always visible.*
+- **R3. Two organization roles, `owner` and `admin`.** Owner acts as commissioner in every league of the organization. Admin acts as league admin in every league. Neither needs a league membership. [Cost: an organization admin cannot assign commissioners or touch billing.] *Revised by G1: a third role, viewer.*
 - **R4. Keep fixed roles; do not build custom per-user permissions.** The "levels as permissions" idea is met by a single role ladder with a rule for who may invite whom (R6). Custom roles stay possible later because every check goes through one set of helpers. [Cost: no one-off permission grants.]
 - **R5. The ladder is org owner > org admin > commissioner > league admin > team manager > team admin > viewer.**
-- **R6. Invite rule: you may invite your own staff tier or any tier below it, within your scope.** The exceptions are in Phase 8's table. Team viewers and team admins may now invite team viewers, with limits. League-wide viewers may not invite. [Cost: viewer invites widen who can read a team's data; the limits and staff revoke are the mitigation.]
+- **R6. Invite rule: you may invite your own staff tier or any tier below it, within your scope.** The exceptions are in Phase 8's table. Team viewers and team admins may now invite team viewers, with limits. League-wide viewers may not invite. [Cost: viewer invites widen who can read a team's data; the limits and staff revoke are the mitigation.] *Revised by G6 and G9.*
 - **R7. Back means "the screen before this one".** Never a fixed parent. [Cost: none known.]
 - **R8. The player search is done in the app**, over the league's cached player list. [Cost: very large leagues would want a server search; not a youth-league size.]
-- **R9. Existing and new single-league users never see "Organization".** Creating a league makes a hidden organization (named after the league) with the creator as owner. The Organization screens appear when someone owns or administers an organization with more than one league, or chooses "Add another league". [Cost: one extra row per league.]
+- **R9. Existing and new single-league users never see "Organization".** Creating a league makes a hidden organization (named after the league) with the creator as owner. The Organization screens appear when someone owns or administers an organization with more than one league, or chooses "Add another league". [Cost: one extra row per league.] *Dropped by G2.*
 - **R10. Home is personalized per active league, by the user's team roles in it.** No cross-league "all my teams" screen yet. [Cost: a parent with children in two leagues switches league to see each.]
 
 ## Global constraints
@@ -142,66 +142,157 @@ Web-only items from `docs/handbook/testing.md` are run in the browser pane by me
 
 ## Phase 8 — Organizations, a role ladder and invites that cascade
 
-### 8.1 Model (D-72)
+The user settled these decisions in a review on 2026-10-28. They replace rulings R2, R3, R6 and R9 where they differ.
+
+| # | Decision |
+|---|---|
+| G1 | Organization roles are **owner** (acts as commissioner in every league of the organization), **admin** (acts as league admin) and **viewer** (acts as league viewer). |
+| G2 | **An organization is required and always visible.** Every league belongs to one. There are no hidden organizations; R9 is dropped. |
+| G3 | **Leagues never move between organizations** in this phase. |
+| G4 | Creating a league: onboarding creates an organization and its first league together. After that, only the organization's owners and admins add leagues. Any signed-in user may create a new organization. |
+| G5 | **Permissions are per scope.** One person can be owner in one organization, a viewer in another and a league commissioner in a third. Every check uses the role for the exact organization, league or team involved; nothing uses a "highest role anywhere". |
+| G6 | Viewer invites: a team viewer may issue **single-use** team viewer invites. A team admin may issue team viewer invites of up to 10 uses lasting up to 14 days. Each person may have at most 20 open invites. A per-team setting, **on by default**, lets the manager or league staff turn viewer-issued invites off. League and organization viewers cannot invite anyone. |
+| G7 | **Billing belongs to the organization.** An organization account replaces each league's account; owners (and super admins) see and edit it. |
+| G8 | A league no longer needs its own commissioner. The guard moves up a level: **an organization always has at least one owner.** |
+| G9 | Organization invites and role changes follow the ladder. Owners may grant owner, admin or viewer. Admins may grant admin or viewer, and never touch owners. Viewers grant nothing. |
+| G10 | **The app remembers an active organization and an active league inside it.** Organizations are switched only in Settings. Leagues are switched from a header control on the Home, Games and Stats tabs, which lists only that organization's leagues. Each organization remembers its last league. An organization with no reachable league shows "Add your first league" to owners and admins. |
+| G11 | **A richer seed** (8.6). |
+
+### 8.1 Model (D-74)
 **New tables**
 - `organizations`: `id`, `name` (1 to 100 characters, trimmed), `slug` (unique), `created_by`, `created_at`, `updated_at`, `deleted_at`.
-- `organization_memberships`: `organization_id`, `user_id`, `role` in (`owner`, `admin`), unique `(organization_id, user_id)`.
-- `leagues.organization_id` (required, references `organizations`).
+- `organization_memberships`: `organization_id`, `user_id`, `role` (one of `owner`, `admin`, `viewer`), unique on `(organization_id, user_id)`.
+- `organization_accounts`: 1:1 with the organization, with the fields `league_accounts` has today (plan, billing contact name and email, status). Readable and writable by organization owners and super admins only.
 
-**Migration of existing data.** Each existing league gets an organization with the league's name; its commissioners become that organization's owners. Written to work on a database that already has data, even though local data can be reset.
+**Changed tables**
+- `leagues.organization_id`: required, references `organizations`, and cannot change after insert (G3).
+- `league_accounts` is retired. Its data moves to the owning organization's account, and the table is dropped once nothing reads it.
+- `teams.viewer_invites_enabled`: boolean, default true (G6).
 
-**Effective league role.** `private.league_role(league)` returns the higher of the caller's direct league role and the role mapped from the organization (owner as `commissioner`, admin as `league_admin`). Every policy and RPC already asks that helper, so the change flows through; the work is in proving it with tests. Super admin is unchanged. Last-commissioner guards still count direct commissioners only.
+**Migrating existing data**
+- Each existing league gets an organization with the league's name.
+- That league's commissioners become the organization's owners.
+- Its `league_accounts` row becomes the organization's account.
+- The migration must work on a database that already holds data.
 
-**Billing.** Stays on the league's account, writable by commissioners (so by organization owners) and super admins.
+**Effective league role.** `private.league_role(league)` returns the higher of two roles:
+- the caller's direct league role;
+- the role mapped from the caller's role in that league's organization: owner maps to `commissioner`, admin to `league_admin`, viewer to `viewer`.
+
+Every policy and RPC already asks this helper, so the change flows through. The work is proving it with tests. Super admin is unchanged.
+
+**Guards**
+- The last-commissioner guards are removed (G8).
+- An organization's last owner cannot be demoted, removed or leave.
 
 ### 8.2 RPCs
-- `create_organization(p_name)`: caller becomes owner.
-- `create_league(p_name, p_timezone, p_organization default null)`: with no organization it creates a hidden one named after the league (R9). With one, the caller must be its owner or admin. The creator is also a direct commissioner of the new league, as today.
-- `set_organization_role`, `remove_organization_member`: owners only; the last owner cannot be demoted or removed.
-- `my_memberships` gains, per league: `organization_id`, `organization_name`, the effective role and its source (`direct` or `organization`), and the user's organization role list.
-- `league_members` also lists organization staff who act in the league, marked as inherited and not editable there.
-- Organization rename and league move between organizations: owners only (moving a league is a staff-checked RPC `move_league`; out of scope unless the plan finds it cheap).
+- **`create_organization(p_name)`**: the caller becomes owner. This also creates the organization's account.
+- **`create_organization_with_league(p_org_name, p_league_name, p_timezone)`**, used by onboarding. One transaction: the caller becomes organization owner and the league's commissioner, and the league gets its default ruleset and current season, as `create_league` does today.
+- **`create_league(p_organization, p_name, p_timezone)`**: organization owners and admins only. The creator is also the new league's direct commissioner. The old `create_league(p_name, p_timezone)` signature is dropped.
+- **`set_organization_role` and `remove_organization_member`**: follow G9 and the last-owner guard.
+- **`my_memberships`** returns:
+  - organizations: `{id, name, role}` for each organization the user has any role in, including through a league or team;
+  - per league: `organization_id`, the effective role, and its source (`direct` or `organization`);
+  - teams as today.
+- **`league_members`** also lists organization members who act in the league, marked as inherited and not editable there.
+- **`organization_members(p_org)`**: the member list for the Organization screen.
 
-### 8.3 The ladder and who may invite whom (D-73, D-74)
+### 8.3 Invites (D-75)
+An invite's scope becomes one of three: organization, league or team. Schema changes:
+- `invites.organization_id` is added and `league_id` becomes nullable.
+- A CHECK allows exactly one valid combination of scope and role.
+
+`private.can_issue_invite` implements this table:
 
 | Role | Scope | May issue |
 |---|---|---|
-| Organization owner | Organization | org owner, org admin; any league or team role in its leagues |
-| Organization admin | Organization | org admin; `league_admin`, league `viewer`, `manager`, `team_admin`, team `viewer` (not `commissioner`, not owner) |
-| Commissioner | League | `commissioner`, `league_admin`, `viewer`, `manager`, `team_admin`, team `viewer` (as today) |
-| League admin | League | `league_admin`, `viewer`, `manager`, `team_admin`, team `viewer` (as today) |
-| Team manager | Own team | `team_admin`, team `viewer` (as today) |
-| Team admin | Own team | team `viewer` (**new**) |
-| Team viewer | Own team | team `viewer` (**new**) |
+| Org owner | Organization | org owner, org admin, org viewer; any league or team role in its leagues |
+| Org admin | Organization | org admin, org viewer; `league_admin`, league `viewer`, `manager`, `team_admin`, team `viewer` |
+| Org viewer | Organization | nothing |
+| Commissioner | League | `commissioner`, `league_admin`, `viewer`, `manager`, `team_admin`, team `viewer` |
+| League admin | League | `league_admin`, `viewer`, `manager`, `team_admin`, team `viewer` |
+| Team manager | Own team | `team_admin`, team `viewer` |
+| Team admin | Own team | team `viewer` (up to 10 uses, up to 14 days), only while `viewer_invites_enabled` |
+| Team viewer | Own team | team `viewer` (single use, up to 14 days), only while `viewer_invites_enabled` |
 | League viewer | League | nothing |
 
-**Limits on invites issued by a team admin or team viewer:** at most 10 uses, an expiry of at most 14 days, and at most 20 open invites each. League staff and the team manager see who issued each invite and can revoke any invite for their team. Organization invites (owner or admin) are issued only by organization owners.
+**Caps and visibility**
+- Anyone may hold at most 20 open (unexpired, unrevoked, unused) invites.
+- The team's manager, league staff and organization owners and admins can see and revoke any invite for their scope, and see who issued it.
 
-**Schema for invites.** An invite's scope becomes one of organization, league or team: `invites.organization_id` is added, `league_id` becomes nullable, and a CHECK allows exactly one valid scope and role combination. `create_invite` and `redeem_invite` learn the organization scope; `private.can_issue_invite` implements the table above. Redeeming an invite for a role you already hold or exceed changes nothing (and says so).
+**Redeeming**
+- Redeeming an invite for a role you already hold or exceed in that scope changes nothing, and says so.
+- Turning `viewer_invites_enabled` off makes open viewer-issued invites for that team unredeemable.
 
-### 8.4 App
-- **League switcher (request 5, D-75).** The league name in the Home header opens a switcher listing every league the user can reach, grouped by organization, with their role in each. The Settings switcher stays. Switching resets the tabs, as today.
-- **Organization screens** (shown to owners and admins of organizations with more than one league, or after "Add another league"): the organization's leagues with a one-tap switch, "Add another league", organization members and roles (owners only), organization invites. In Settings under the league entry.
-- **Invites screen** lists exactly the roles `canInviteTo` allows by the ladder, with the viewer limits explained.
-- **Permissions in the app.** `computePermissions` takes the effective league role, so every gated screen follows. `usePermissions` exposes the organization role for the new screens.
-- Onboarding keeps "Create a league" and "Join with invite code"; the first league silently gets its organization (R9).
+### 8.4 App (D-76)
+- **Active context (G10).** `LeagueProvider` becomes an active organization plus an active league. Both are stored per user. The last league is remembered per organization.
+  - Switching organization (Settings, then Organization) picks that organization's last league, or its first reachable league.
+  - Switching either resets the tabs, as today.
+- **League switcher.** The league name, with ▾, in the header of Home, Games and Stats. It opens a sheet listing the active organization's leagues the user can reach, with their role in each. With only one league it is plain text.
+- **Settings, then Organization:**
+  - the organization picker (only when the user is in more than one);
+  - the leagues list, with "Add a league" for owners and admins;
+  - members and roles;
+  - organization invites;
+  - billing (owners; this replaces the league Account screen);
+  - "Create an organization".
+- **Onboarding.** "Create your organization" takes an organization name, a first league name and a time zone. "Join with invite code" is unchanged.
+- **Team settings.** A "Viewers can invite viewers" switch for the manager and league staff.
+- **Invites screen.** It offers exactly the roles `canInviteTo` allows by the ladder, with the caps explained.
+- **Permissions.** `computePermissions` takes the active organization's role and the effective league role. `usePermissions` exposes `organizationRole`.
 
 ### 8.5 Tests
-- The permission matrix (`06_permission_matrix_test.sql`) gets organization rows for every capability: org owner, org admin, a user with both an organization role and a direct role, a member of another organization, a user in a sibling league of the same organization.
-- Every row of the invite table above, both ways (allowed and refused), plus the viewer limits.
-- Migration test: existing leagues get organizations; commissioners become owners.
-- Last-owner guard, last-commissioner guard, soft-deleted organization handling (documented gap, as for leagues).
-- App: switcher grouping, organization screens by role, invites screen options per role, `computePermissions` with organization roles.
+- **Permission matrix (`06_permission_matrix_test.sql`).** Add an organization owner, admin and viewer for every capability.
+- **The mixed user (G5).** Owner of organization X, viewer in a Shelbyville league, commissioner of Springfield Minors. Assert each capability in each of the three organizations. The same persona appears in the app's permission tests.
+- **Invites.** Every row of the invite table, allowed and refused; the caps; the per-team switch; redemption no-ops.
+- **Migration and guards.**
+  - Existing leagues get organizations, commissioners become owners, and accounts move.
+  - The last-owner guard holds.
+  - A league can never change organization.
+- **App.**
+  - Organization switch versus league switch, including the remembered league per organization.
+  - The switcher appears only on Home, Games and Stats.
+  - The empty-organization state.
+  - Onboarding creates both an organization and a league.
+  - The organization screens by role.
+
+### 8.6 Seed (G11)
+All existing logins keep working with password `devtest123`. The seed is a fixed script, so every reset gives the same data, scored through the real RPCs.
+
+- **Springfield Little League** (organization)
+  - **People:** `commish@` (owner), `orgadmin@` (admin), `orgviewer@` (viewer). `super@` stays super admin.
+  - **Majors** (today's league, all 5 teams):
+    - at least 12 final games over the past 3 weeks, so each team plays 4 or 5;
+    - varied scores, including one extra-innings game and one mercy game;
+    - hits of every kind, walks, strikeouts, steals, wild pitches, errors with fielding credits, sac flies and pitching changes;
+    - pitch counts that leave a mix of resting and available pitchers.
+  - **Also in Majors:**
+    - the existing forfeit;
+    - the existing live game (1st inning);
+    - a nearly finished game: bottom of the 6th, the home team trailing by 1, 2 outs, the tying run on second.
+  - **Minors:** 2 teams, `minors.commish@` as direct commissioner, 2 or 3 finals and a few scheduled games.
+- **Shelbyville Little League** (organization): owner `dev-test1@`; 1 league with 2 teams, 2 or 3 finals.
+- **Mixed user:** `mixed@`, owner of a tiny organization "Ogdenville LL" (1 league, 1 team), viewer in Shelbyville's league, commissioner of Springfield Minors.
 
 ### Phase 8 tasks (order)
-1. Schema, migration of existing data, and `private.league_role` (DB, with the matrix). 2. Organization RPCs and `my_memberships` (DB). 3. Invites: scope, ladder and viewer limits (DB). 4. App: permissions, memberships types and the league switcher. 5. App: organization screens. 6. App: invites screen. 7. Handbook and a final whole-branch review with rolled-back probes for every persona.
+1. Schema: organizations, memberships and accounts; the migration of existing data; `private.league_role`; guards (DB, with the matrix).
+2. Organization RPCs, `my_memberships` and `league_members` (DB).
+3. Invites: scopes, the ladder, caps and the team switch (DB).
+4. Seed (8.6), and the docs that list seed logins.
+5. App: memberships types, permissions, and the active organization plus league context.
+6. App: the league switcher on Home, Games and Stats; organization switching in Settings; the empty-organization state.
+7. App: the Organization screen (leagues, members, invites, billing), onboarding, the team viewer-invite switch and the invites screen by ladder.
+8. Handbook, then a final whole-branch review with rolled-back probes for every persona, including the mixed user.
 
 ## Out of scope
-- Custom per-user permissions or custom roles (R4).
-- An "all my teams across leagues" Home (R10).
+- Deleting organizations or leagues.
+- Moving a league between organizations (G3).
+- Real payments; billing stays stored details at the organization level.
+- Custom per-user permissions beyond the role ladder (R4).
+- A "my teams across organizations" view (R10).
 - A server-side player search (R8).
-- Deleting organizations or leagues; billing or payments; pitcher win, loss and save.
-- Hosted deployment (Supabase project, web hosting, store builds). Phase 6 stops at CI. It needs its own decision: app identifiers, a hosted project, and where the web build is served.
+- Pitcher win, loss and save.
+- Hosted deployment (a Supabase project, web hosting, store builds). This needs its own decision: app identifiers, a hosted project, and where the web build is served.
 
 ## Risks to watch
 - **Phase 8 widens access.** Every helper that returns a role is a place a leak could hide. The final review for Phase 8 must probe each persona against each table, not only read code.
