@@ -44,6 +44,7 @@ The handbook is updated **in the same change as the code it describes**, not aft
 | makes a choice someone could reasonably question later | [Decision log](decisions.md): add an entry |
 | adds a route, a provider, a `src/lib` module, or changes a main flow | [Architecture](architecture.md) |
 | changes how to run, seed, or test anything, or adds a manual check | [Testing](testing.md) |
+| changes CI (`.github/workflows/ci.yml`) or the commands the root `README.md` names | [Testing](testing.md) ("CI"), and the root `README.md` |
 | introduces a new domain term | [Overview and glossary](overview.md) |
 
 A test, `src/lib/__tests__/handbook.test.ts`, enforces the mechanical part. It fails when:
