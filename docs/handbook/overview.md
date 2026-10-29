@@ -1,6 +1,6 @@
 # Overview and glossary
 
-Last verified: 2026-10-26 against c3256c8
+Last verified: 2026-10-28 against 1065a0c
 
 This page explains what MLLB is, who it is for, what is built today, and what the words used in the app and the code mean. It is the place to start if you are new to the project.
 
@@ -19,8 +19,8 @@ There are six personas. The [Permissions](permissions.md) page has the full rule
 | Persona | In one line |
 |---|---|
 | Super admin | Runs the platform; can do everything in every league. Set only directly in the database. |
-| Commissioner | Owns a league: everything in it, plus the league account (billing contact) and appointing other commissioners. |
-| League admin | Helps run a league: the same as a commissioner except the league account and commissioner appointments. |
+| Commissioner | Owns a league: everything in it, plus appointing other commissioners. Billing belongs to the organization (its owners), not the league (D-77). |
+| League admin | Helps run a league: the same as a commissioner except commissioner appointments. |
 | Team manager | Runs one team: its details, roster, lineups and scoring, and inviting people to the team. |
 | Team admin (scorer) | Keeps score for one team: lineups, substitutions and scoring for that team's games; cannot edit the team or roster. |
 | Viewer | Reads everything in the league and changes nothing. The game overview shows a "View only" badge; other screens hide the controls they cannot use or show a "no access" notice. |
@@ -48,7 +48,7 @@ The work is delivered in phases. The scoring core came first, then Phases 1 and 
 - Sign-up, sign-in, and password reset by email.
 - Onboarding for a new user: create a league, or join one with an invite code.
 - An "active league" you work in, remembered per user, with a switcher in Settings.
-- Settings: your display name, Members, Invites, and the league Account screen.
+- Settings: your display name, Members, Invites, and the league Account screen (since Phase 8 a stub that says billing moved to the organization).
 - Every screen is gated by role: controls you cannot use are hidden, screens you may not use show a "no access" notice, and the game overview shows a "View only" badge when you can look but not score.
 
 **Not built yet** (from the platform spec and the build handoff)
@@ -107,6 +107,8 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Earned run (ER).** A run the pitcher is held responsible for, as opposed to one that scored because of a fielding error. The pitching view uses a simplified rule: a run is unearned only if the play on which it scored was an error, a passed ball or an advance on error, if the runner's own advance was on a passed ball or an error, or if the play carried an error credit. A run on a wild pitch is earned. The view's own comments list where this differs from the official rule.
 
+**Effective league role.** The role someone acts in within one league: the higher of their direct league role and the role their organization role maps to there (organization owner → commissioner, admin → league admin, viewer → viewer). Database helper `private.league_role` (D-74).
+
 **Event spine (`game_events`).** The append-only log of everything that happens in a game, in order (`seq`): game start, plate-appearance start, pitch, ball in play, baserunning event, substitution, plate-appearance end, inning end, game end. Rows are never deleted, and the only thing ever changed on one is `undone_at`; every other scoring table hangs off an event. Undo marks events rather than deleting them.
 
 **Fielding credit (`fielding_credits`).** Which fielder made a putout, an assist or an error on a play. Since `20261027000100` the database writes them when the scorer sends the fielders in order with a ball in play or a baserunning event (D-57); the app's screens for entering them come later in Phase 5.
@@ -133,21 +135,23 @@ Terms are in alphabetical order. Where a term is also a database table, column o
 
 **Invite code.** A short code that lets someone join a league, or a team in it, with a given role. Staff (and, for their own team, team managers) create invites in Settings > Invites with an expiry and a maximum number of uses, and can revoke them. Redeemed with `redeem_invite`.
 
-**League.** The top-level unit: a group of teams playing each other. A league owns its teams, players, seasons, rulesets, games and members.
+**League.** A group of teams playing each other. A league owns its teams, players, seasons, rulesets, games and members, and belongs to exactly one **organization**, for good (Phase 8).
 
-**League account (`league_accounts`).** A league's billing contact details. Only the commissioner (and super admin) can see it. There is no payment processing.
+**League account (`league_accounts`).** Retired in Phase 8 (D-77): billing details now live on the organization's account (`organization_accounts`), and the table was dropped. There is no payment processing.
 
-**League admin.** A league staff role: runs the league day to day, but cannot touch the league account or commissioners.
+**League admin.** A league staff role: runs the league day to day, but cannot touch commissioners.
 
 **League staff.** Commissioners and league admins (and the super admin). In the code, `canManageLeague` and the database helper `private.is_league_staff`.
 
 **Lineup slot (`lineup_slots`).** One row of a team's starting batting order in one game: batting order number, player and fielding position. Each team's own manager or team admin sets its lineup, and league staff can set either. Every player must be active on the team's roster in the game's season and not in the other lineup. Lineups are locked once the game starts (a postponed game's can only be cleared); after that, changes are substitutions.
 
-**Membership.** A person's role in a league (`league_memberships`: commissioner, league admin or viewer) or on a team (`team_memberships`: manager, team admin or viewer). The app loads all of a user's memberships with the `my_memberships` function.
+**Membership.** A person's role in an organization (`organization_memberships`: owner, admin or viewer), in a league (`league_memberships`: commissioner, league admin or viewer) or on a team (`team_memberships`: manager, team admin or viewer). The app loads all of a user's memberships with the `my_memberships` function.
 
 **Mercy rule.** A rule that ends a game early when one team leads by a set number of runs after a set inning. A ruleset can store it (`mercy_rule_enabled`, `mercy_run_differential`, `mercy_after_inning`; set in Settings > Rules, where the run difference is 1 to 99 and the inning must be within regulation). Since Phase 4 the database works out when it applies and suggests the end (`end_reason` `mercy` in the game state): with the home team ahead by the run difference once the top half of the set inning (or a later one) is over, or the away team ahead once the bottom half is over. Nothing ends a game automatically; the scorer ends it, or plays on (D-52).
 
 **On deck, in the hole.** The batter after the current one, and the one after that. Shown on the game overview.
+
+**Organization (`organizations`).** The level above leagues: a club or association that runs one or more leagues (Phase 8, D-74). Its owners act as commissioner, its admins as league admin and its viewers as viewer in every one of its leagues. Billing moved from each league to the organization's account (`organization_accounts`, D-77), which only owners (and the super admin) see. Every organization keeps at least one owner (D-78). Any signed-in user can create one; its owners and admins add leagues to it. Being an owner in one organization gives nothing in another.
 
 **Outs.** Zero to three per half-inning. The third out ends the half-inning; no run can score on a third out made by a force or by the batter.
 

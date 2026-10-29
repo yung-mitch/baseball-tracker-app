@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-27 against 33148de
+Last verified: 2026-10-28 against 1065a0c
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -893,6 +893,52 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 - Prefix matching on words is what people type ("jo smith", "smith j", "jose" for "José"), and needs no database search function (this phase adds no database objects).
 
 **Trade-off:** The app downloads every player of the league to search, and the league's players are now fetched three ways (name map, roster directory, search list). A very large league would want a server-side search instead.
+
+## Tenancy and permissions, continued (Phase 8)
+
+### D-74 · Organizations above leagues; the effective league role is the higher of the direct and the organization role
+*2026-10-28 · Active.*
+**Decision:** Since `20261028000400_organizations.sql`, every league belongs to exactly one organization (`leagues.organization_id`, required) and never moves to another: `leagues_organization_immutable` refuses the change for every writer, the service role included (`42501`). An organization role is `owner`, `admin` or `viewer` (`organization_memberships`) and acts in every league of the organization: owner as `commissioner`, admin as `league_admin`, viewer as `viewer`. `private.league_role(league)` returns the higher of the caller's direct league role and that mapped role (commissioner > league admin > viewer), through `private.effective_league_role(user, league)`.
+- The helpers that read `league_memberships` directly, rather than through `league_role`, were changed too: `is_league_member` (an organization viewer is a member of every league of the organization), `shares_league` (profile names, now also between members of one organization) and `can_issue_invite` (an organization owner may issue what a commissioner may, an admin what a league admin may).
+- Every check is per scope (G5): the role is resolved for the exact league or organization. A league role never climbs to the organization, and an organization role never reaches another organization.
+- An organization's row (its name) is readable by its members and by members of any of its leagues; its memberships by its members only; its account (`organization_accounts`) by owners and super admins only. A super admin counts as owner and member of any organization that exists, as they count as commissioner of any league.
+- The migration gave each existing league an organization named after it, made its commissioners owners and copied its `league_accounts` row to the organization's account. `20261028000500` then dropped `league_accounts` (D-77).
+- **Transitional default.** A league inserted with no `organization_id` by a session with no signed-in user (SQL, the seed, the pgTAP fixtures) gets an organization of its own from `leagues_transitional_organization`: named after the league, with a default account and no members. A signed-in path must name the organization. `20261028000400` kept `create_league(p_name, p_timezone)`, creating the league's organization itself; `20261028000500` replaced it with `create_organization_with_league` (onboarding) and `create_league(p_organization, …)` for organization owners and admins (G4).
+
+**Why:**
+- One person runs several leagues (G1, G2). Folding the organization role into `league_role` makes every existing policy and RPC follow without rewriting them; the work is proving it with tests (the permission matrix gained the three organization personas, and `36_organizations_test.sql` covers the mixed user of G5).
+- The default trigger was chosen over adding an organization to the ~35 test files and the seed that insert leagues directly. Those fixtures are about other rules: giving each its own organization keeps their assertions unchanged and the diff reviewable, the seed is rebuilt in Task 4 anyway, and the trigger is inert for any signed-in caller, so it cannot be used to skip choosing an organization in an RPC or from the app.
+
+**Trade-off:**
+- A league created by a direct insert (fixtures, seed) has an organization with no owner until someone is made one. Only SQL can make such leagues.
+- The trigger is a second way a league gets its organization. If the fixtures and the seed later name organizations explicitly, the trigger can be dropped.
+- `league_role` costs one more lookup (the league's organization) on every policy check.
+- Soft-deleted organizations, like soft-deleted leagues, still granted their roles in `20261028000400`. `20261028000500` closed that for organizations: a soft-deleted organization grants nothing, a super admin included, and the organization RPCs treat it as not found. Direct league and team roles in its leagues still count (their own scope, G5). Soft-deleted leagues and teams remain a known gap.
+
+### D-77 · Billing belongs to the organization; the league account is dropped, and the app's Account screen is a stub until Task 7
+*2026-10-28 · Active.*
+**Decision:** `organization_accounts` is the only billing row (G7). `20261028000500` dropped `league_accounts`, its policies and `league_accounts_billing_guard`; its rows had been copied to the organizations' accounts by `20261028000400`, so `private.migrate_leagues_to_organizations` no longer copies anything. The organization's owners (and super admins) read the account and edit its billing contact name, billing email and notes; plan and status stay super admin only (`organization_accounts_billing_guard`). Clients now hold UPDATE on those five columns only, so an owner cannot repoint `organization_id` or rewrite the timestamps. In the app, the league Account screen (`src/app/(tabs)/settings/account.tsx`) becomes a stub, "Billing moved to Organization", that makes no query, and the league account hooks are removed from `src/lib/league-api.ts`; the Organization billing screen replaces it in Task 7.
+
+**Why:**
+- One organization runs several leagues and pays once; a per-league account would have to be kept in step by hand.
+- Dropping the table in the same migration as the organization RPCs (rather than after Task 7) means there is never a second, stale billing row that a commissioner could still edit. The cost is a stub screen for a few tasks, which the plan accepted.
+- Column grants make the database, not the screen, decide which account fields are editable (the Task 1 review's finding).
+
+**Trade-off:**
+- Between this change and Task 7 nobody can edit billing from the app; only SQL or the service role can. Billing is stored details only (no payment processor), so nothing is lost.
+- A direct league commissioner who is not an organization owner loses access to billing they had before. That is the G7 rule: billing is an owner's business.
+- The Settings list still shows the Account entry to commissioners (`canManageAccount`) until the permissions move to the organization in Task 5.
+
+### D-78 · The organization keeps an owner; a league no longer needs a commissioner
+*2026-10-28 · Active.*
+**Decision:** The last-commissioner guard is gone (G8): `set_league_role` and `remove_league_member` let the last direct commissioner of a league step down or leave (`20261028000400`). The rest of each function is unchanged: league staff required (or yourself, to leave), and only a commissioner, by effective role, or a super admin may grant, change or remove a commissioner. The guard moves up a level: an organization's last owner cannot be demoted, removed or leave. That guard belongs to the organization RPCs `set_organization_role` and `remove_organization_member` (`20261028000500`), which raise `55000` "last owner: an organization must keep at least one owner" (pinned in `37_org_rpcs_test.sql`) when an organization with exactly one owner would lose them by demotion, removal or leaving. It binds a super admin too. The organization row is locked first (`for no key update`), so two owners cannot demote each other at once. The ladder is checked before the guard, so an admin trying to remove the last owner gets `42501`, not `55000`.
+
+**Why:** With organizations, the owners act as commissioner in every league of the organization, so a league without its own commissioner is still run. Keeping both guards would make a league's commissioner unable to step aside even when the organization's owners run the league.
+
+**Trade-off:**
+- An organization that already has no owner (the seed's and other SQL-inserted leagues' organizations, D-74, and migrated leagues that had no commissioner) is not protected by the guard: it applies only to an organization that has an owner. A super admin can give it one with `set_organization_role`.
+- A league created by a direct insert (D-74) can be left with nobody acting as its commissioner but a super admin.
+- The app maps a `55000` whose message starts "last owner" to "An organization must keep at least one owner." (`adminErrorMessage`), and any other `55000` on those screens to the screen's fallback; the old "A league needs at least one commissioner" text is gone.
 
 ## Sources
 

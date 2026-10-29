@@ -41,7 +41,7 @@
 -- ============================================================
 
 begin;
-select plan(175);
+select plan(177);
 
 -- ------------------------------------------------------------
 -- Users
@@ -113,7 +113,7 @@ grant select, insert on inv to authenticated;
 -- ------------------------------------------------------------
 create temp view rpcs as
 select unnest(array[
-  'public.create_league(text,text)',
+  'public.create_league(uuid,text,text)',
   'public.create_invite(uuid,text,uuid,integer,interval)',
   'public.redeem_invite(text)',
   'public.revoke_invite(uuid)',
@@ -145,7 +145,7 @@ set local role authenticated;
 -- ------------------------------------------------------------
 set local request.jwt.claims = '{"role":"authenticated"}';
 
-select throws_ok($$select public.create_league('Anon League')$$, '42501', null,
+select throws_ok($$select public.create_league(gen_random_uuid(), 'Anon League')$$, '42501', null,
   'create_league requires a signed-in caller');
 select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer')$$, '42501', null,
   'create_invite requires a signed-in caller');
@@ -165,18 +165,21 @@ select throws_ok($$select public.my_memberships()$$, '42501', null,
   'my_memberships requires a signed-in caller');
 
 -- ============================================================
--- 1. create_league
+-- 1. create_league (into the founder's own organization; since
+--    20261028000500 only organization owners and admins add leagues, and the
+--    persona sweep for that is in 37_org_rpcs_test.sql)
 -- ============================================================
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000008","role":"authenticated"}';
+select set_config('t.founder_org', public.create_organization('Founders Org')::text, true);
 
-select throws_ok($$select public.create_league('   ')$$, '22023', null, 'create_league: a blank name is rejected');
-select throws_ok($$select public.create_league(null)$$, '22023', null, 'create_league: a null name is rejected');
-select throws_ok($$select public.create_league('Mars League', 'Mars/Olympus_Mons')$$, '22023', null,
+select throws_ok($$select public.create_league(current_setting('t.founder_org')::uuid, '   ')$$, '22023', null, 'create_league: a blank name is rejected');
+select throws_ok($$select public.create_league(current_setting('t.founder_org')::uuid, null)$$, '22023', null, 'create_league: a null name is rejected');
+select throws_ok($$select public.create_league(current_setting('t.founder_org')::uuid, 'Mars League', 'Mars/Olympus_Mons')$$, '22023', null,
   'create_league: an unknown timezone is rejected');
 
 select lives_ok(
-  $$insert into inv (label, id) select 'founded', public.create_league('  Founders League  ', 'America/Chicago')$$,
-  'create_league: any signed-in user can create a league');
+  $$insert into inv (label, id) select 'founded', public.create_league(current_setting('t.founder_org')::uuid, '  Founders League  ', 'America/Chicago')$$,
+  'create_league: an organization owner can create a league');
 
 select is(
   (select array[l.name, l.timezone, l.created_by::text] from public.leagues l
@@ -184,10 +187,10 @@ select is(
   array['Founders League', 'America/Chicago', '12000000-0000-0000-0000-000000000008'],
   'create_league: the league has the trimmed name, the timezone and created_by = caller');
 select is(
-  (select array[a.plan, a.status] from public.league_accounts a
-    where a.league_id = (select id from inv where label = 'founded')),
-  array['free', 'active'],
-  'create_league: a league_accounts row with the defaults');
+  (select l.organization_id::text from public.leagues l
+    where l.id = (select id from inv where label = 'founded')),
+  current_setting('t.founder_org'),
+  'create_league: the league belongs to the organization it was made in (billing lives there, G7)');
 select is(
   (select r.name from public.leagues l join public.rulesets r on r.id = l.ruleset_id and r.league_id = l.id
     where l.id = (select id from inv where label = 'founded')),
@@ -209,7 +212,7 @@ select is(
   'create_league: the caller is the league''s only member, as commissioner');
 
 select lives_ok(
-  $$insert into inv (label, id) select 'founded_default_tz', public.create_league('Default TZ League')$$,
+  $$insert into inv (label, id) select 'founded_default_tz', public.create_league(current_setting('t.founder_org')::uuid, 'Default TZ League')$$,
   'create_league: the timezone may be omitted');
 select is(
   (select timezone from public.leagues where id = (select id from inv where label = 'founded_default_tz')),
@@ -673,13 +676,19 @@ select lives_ok($$select public.set_league_role('12a00000-0000-0000-0000-0000000
   'set_league_role: a commissioner may grant commissioner');
 select lives_ok($$select public.set_league_role('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000013', 'league_admin')$$,
   'set_league_role: a commissioner may demote another commissioner');
-select throws_ok($$select public.set_league_role('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000002', 'league_admin')$$,
-  '55000', null, 'set_league_role: the last commissioner cannot be demoted');
+-- G8 (20261028000400): a league no longer needs its own commissioner; the
+-- organization keeps an owner instead (Task 2). The last one may step down.
+select lives_ok($$select public.set_league_role('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000002', 'league_admin')$$,
+  'set_league_role: the last commissioner may be demoted (G8)');
+select is(
+  (select count(*)::int from public.league_memberships
+    where league_id = '12a00000-0000-0000-0000-000000000001' and role = 'commissioner'),
+  0, 'set_league_role: L1 is left with no direct commissioner');
 
 -- super admin
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000001","role":"authenticated"}';
-select throws_ok($$select public.set_league_role('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000002', 'viewer')$$,
-  '55000', null, 'set_league_role: not even a super admin can demote the last commissioner');
+select lives_ok($$select public.set_league_role('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000002', 'commissioner')$$,
+  'set_league_role: a super admin may appoint a commissioner in a league that has none');
 select lives_ok($$select public.set_league_role('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000013', 'commissioner')$$,
   'set_league_role: a super admin may grant commissioner');
 
@@ -697,8 +706,13 @@ select lives_ok($$select public.remove_league_member('12a00000-0000-0000-0000-00
   'remove_league_member: a commissioner may leave while another commissioner remains');
 
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000002","role":"authenticated"}';
-select throws_ok($$select public.remove_league_member('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000002')$$,
-  '55000', null, 'remove_league_member: the last commissioner cannot leave');
+select lives_ok($$select public.remove_league_member('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000002')$$,
+  'remove_league_member: the last commissioner may leave (G8)');
+
+-- Put comm back, so the sections below see L1 as before.
+set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000001","role":"authenticated"}';
+select lives_ok($$select public.set_league_role('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000002', 'commissioner')$$,
+  'set_league_role: a super admin re-appoints the commissioner who left');
 
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000004","role":"authenticated"}';
 select lives_ok($$select public.remove_league_member('12a00000-0000-0000-0000-000000000001', '12000000-0000-0000-0000-000000000004')$$,
@@ -794,8 +808,14 @@ select is(
   'T1 team memberships after the role changes and removals');
 
 -- ============================================================
--- 7. my_memberships
+-- 7. my_memberships (the organization fields since 20261028000500; their
+--    persona coverage is in 37_org_rpcs_test.sql). League One's organization
+--    was made for it by leagues_transitional_organization and has no members.
 -- ============================================================
+reset role;
+select set_config('t.l1_org',
+  (select organization_id::text from public.leagues where id = '12a00000-0000-0000-0000-000000000001'), true);
+set local role authenticated;
 
 -- m1: team role only; the soft-deleted T4 membership is ignored
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000005","role":"authenticated"}';
@@ -803,20 +823,28 @@ select is(
   public.my_memberships(),
   jsonb_build_object(
     'is_super_admin', false,
+    'organizations', jsonb_build_array(jsonb_build_object(
+      'id', current_setting('t.l1_org')::uuid, 'name', 'League One', 'role', null)),
     'leagues', jsonb_build_array(jsonb_build_object(
-      'id', '12a00000-0000-0000-0000-000000000001'::uuid, 'name', 'League One', 'role', null,
+      'id', '12a00000-0000-0000-0000-000000000001'::uuid, 'name', 'League One',
+      'organization_id', current_setting('t.l1_org')::uuid,
+      'role', null, 'effective_role', null, 'role_source', null,
       'teams', jsonb_build_array(jsonb_build_object(
         'id', '12d00000-0000-0000-0000-000000000001'::uuid, 'name', 'Tigers', 'role', 'manager'))))),
-  'my_memberships: a manager sees their league (no league role) and their team');
+  'my_memberships: a manager sees their league (no league role), its organization (no role) and their team');
 
--- comm: league role only; the soft-deleted L3 is ignored
+-- comm: league role only; the soft-deleted L3 (and so its organization) is ignored
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000002","role":"authenticated"}';
 select is(
   public.my_memberships(),
   jsonb_build_object(
     'is_super_admin', false,
+    'organizations', jsonb_build_array(jsonb_build_object(
+      'id', current_setting('t.l1_org')::uuid, 'name', 'League One', 'role', null)),
     'leagues', jsonb_build_array(jsonb_build_object(
-      'id', '12a00000-0000-0000-0000-000000000001'::uuid, 'name', 'League One', 'role', 'commissioner',
+      'id', '12a00000-0000-0000-0000-000000000001'::uuid, 'name', 'League One',
+      'organization_id', current_setting('t.l1_org')::uuid,
+      'role', 'commissioner', 'effective_role', 'commissioner', 'role_source', 'direct',
       'teams', '[]'::jsonb))),
   'my_memberships: a commissioner sees their live league with no teams');
 
@@ -834,8 +862,12 @@ select is(
   public.my_memberships(),
   jsonb_build_object(
     'is_super_admin', false,
+    'organizations', jsonb_build_array(jsonb_build_object(
+      'id', current_setting('t.l1_org')::uuid, 'name', 'League One', 'role', null)),
     'leagues', jsonb_build_array(jsonb_build_object(
-      'id', '12a00000-0000-0000-0000-000000000001'::uuid, 'name', 'League One', 'role', 'viewer',
+      'id', '12a00000-0000-0000-0000-000000000001'::uuid, 'name', 'League One',
+      'organization_id', current_setting('t.l1_org')::uuid,
+      'role', 'viewer', 'effective_role', 'viewer', 'role_source', 'direct',
       'teams', jsonb_build_array(
         jsonb_build_object('id', '12d00000-0000-0000-0000-000000000002'::uuid, 'name', 'Bears',  'role', 'team_admin'),
         jsonb_build_object('id', '12d00000-0000-0000-0000-000000000001'::uuid, 'name', 'Tigers', 'role', 'viewer'))))),
@@ -843,7 +875,7 @@ select is(
 
 -- nobody
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000016","role":"authenticated"}';
-select is(public.my_memberships(), '{"is_super_admin": false, "leagues": []}'::jsonb,
+select is(public.my_memberships(), '{"is_super_admin": false, "organizations": [], "leagues": []}'::jsonb,
   'my_memberships: a user with no memberships gets an empty list');
 
 -- super admin: every live league

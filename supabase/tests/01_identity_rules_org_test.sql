@@ -21,8 +21,8 @@ select ok(
 
 -- RLS is on for every tenancy table too (deny-all unless a policy admits the caller)
 select ok(
-  (select relrowsecurity from pg_class where oid = 'public.league_accounts'::regclass),
-  'RLS is enabled on league_accounts'
+  (select relrowsecurity from pg_class where oid = 'public.organization_accounts'::regclass),
+  'RLS is enabled on organization_accounts (league_accounts was retired, G7)'
 );
 select ok(
   (select relrowsecurity from pg_class where oid = 'public.team_staff'::regclass),

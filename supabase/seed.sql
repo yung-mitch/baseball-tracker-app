@@ -36,8 +36,8 @@
 --
 -- public.profiles rows are created automatically by the on_auth_user_created
 -- trigger. This script runs as postgres, so it bypasses RLS and writes the
--- membership tables directly instead of calling create_league (which needs
--- auth.uid()).
+-- membership tables directly instead of calling create_organization_with_league
+-- (which needs auth.uid()).
 
 -- Creates one confirmed email/password user and returns its id.
 create function pg_temp.seed_user(p_email text, p_display_name text)
@@ -124,11 +124,11 @@ begin
   perform pg_temp.seed_user('dev-test2@example.test', 'dev-test2');
   perform pg_temp.seed_user('dev-test3@example.test', 'dev-test3');
 
-  -- ---- League, account, ruleset, current season -----------------------------
+  -- ---- League, ruleset, current season ---------------------------------------
+  -- No organization_id: leagues_transitional_organization gives the league an
+  -- organization of its own, with its account (billing lives there, G7).
   insert into public.leagues (id, name, slug, created_by)
   values (v_league, 'MLLB Demo League', 'mllb-demo', v_commish);
-
-  insert into public.league_accounts (league_id) values (v_league);
 
   insert into public.rulesets (
     id, league_id, name, regulation_innings,

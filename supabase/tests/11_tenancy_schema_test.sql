@@ -47,7 +47,7 @@ update public.profiles set is_super_admin = true
 -- ------------------------------------------------------------
 -- Structure: new tables and columns exist
 -- ------------------------------------------------------------
-select has_table('public', 'league_accounts',    'league_accounts table exists');
+select has_table('public', 'organization_accounts', 'organization_accounts table exists (it replaced league_accounts, G7)');
 select has_table('public', 'team_staff',         'team_staff table exists');
 select has_table('public', 'league_memberships', 'league_memberships table exists');
 select has_table('public', 'team_memberships',   'team_memberships table exists');
@@ -72,7 +72,7 @@ select has_column('public', 'games',    'created_by',     'games.created_by exis
 
 select is(
   (select count(*)::int from pg_class
-    where oid in ('public.league_accounts'::regclass, 'public.team_staff'::regclass,
+    where oid in ('public.organization_accounts'::regclass, 'public.team_staff'::regclass,
                   'public.league_memberships'::regclass, 'public.team_memberships'::regclass,
                   'public.invites'::regclass)
       and relrowsecurity),
