@@ -9,8 +9,11 @@
 -- record_pitch and end_game, so its log is real. The Tigers' starter (jersey
 -- 1, P) threw 70 pitches, so with the seed ladder (66+ pitches: 4 rest days)
 -- he may pitch again on yesterday + 5, and the Tigers' game tomorrow shows his
--- rest. Three more games follow at the end, scored as their scorers: a final
--- (Hawks 1, Sharks 0), a forfeited one and one left in progress today.
+-- rest. More games follow at the end, scored as their scorers: another final
+-- (Hawks 1, Sharks 0), a forfeited one, eight older finals across all five
+-- teams (jersey 11 pitching, so jersey 1's rest demo is unchanged), one left
+-- in progress in the bottom of the 1st today, and a second live game in the
+-- bottom of the 6th.
 --
 -- Every login uses the password:  devtest123   (local test-only accounts)
 --
@@ -306,12 +309,12 @@ begin
   perform public.end_game(v_game);
 end $$;
 
--- ---- Three more games, scored through the RPCs as each game's scorer ---------
+-- ---- More games, scored through the RPCs as each game's scorer ---------------
 -- The acting user is set through request.jwt.claims (what auth.uid() reads),
 -- so game_events.created_by and games_update_guard see the real persona; the
--- script still runs as postgres, so RLS does not apply. Every pitcher throws
--- fewer than 21 pitches in each game, so none of them owes rest under the
--- seed ladder and the scheduled games can start as before.
+-- script still runs as postgres, so RLS does not apply. Extra finals use
+-- jersey 11 as pitcher so they do not change jersey 1's rest. Those outings
+-- stay under 36 pitches (at most one rest day, already elapsed).
 --
 --   2 days ago, final: Hawks 1, Sharks 0 (scored by scorer.hawks). Six
 --     innings of one-pitch fly outs, except: top 1st, the Sharks' leadoff
@@ -324,6 +327,8 @@ end $$;
 --   today, in progress: Eagles 1 at Sharks 0 (scored by scorer.sharks).
 --     Top 1st: a double, an RBI single, three fly outs. Bottom 1st: a walk,
 --     then the next batter has a 1-1 count. Left in the bottom of the 1st.
+--   Eight older finals (jersey 11 pitching) and a second live game today in
+--     the bottom of the 6th (Hawks trail the Bears 2–3, runner on second).
 
 -- Acts as a seed login (null clears it).
 create function pg_temp.seed_as(p_email text)
@@ -335,10 +340,13 @@ begin
 end;
 $$;
 
--- A scheduled game at 18:00 league-local, p_days from today, with jerseys 1
--- to 9 of each team in the lineup at their primary positions (jersey 1
--- pitches).
-create function pg_temp.seed_game(p_home text, p_away text, p_days int, p_venue text)
+-- A scheduled game at 18:00 league-local, p_days from today.
+-- p_pitcher_jersey '1' (default): jerseys 1 to 9, jersey 1 pitches.
+-- p_pitcher_jersey '11': jersey 11 pitches and bats 9th; jerseys 2 to 9 bat
+-- 1st to 8th. Used for extra games so jersey 1's rest (the Tigers starter)
+-- and the same-day rule for today's other live game stay as they were.
+create function pg_temp.seed_game(
+  p_home text, p_away text, p_days int, p_venue text, p_pitcher_jersey text default '1')
 returns uuid language plpgsql as $$
 declare
   v_league uuid;
@@ -358,11 +366,22 @@ begin
           ((now() at time zone v_tz)::date + p_days + time '18:00') at time zone v_tz,
           p_venue, 'scheduled');
 
-  insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
-  select v_game, r.team_id, r.jersey_number::int, r.player_id, r.primary_position
-    from public.roster_entries r
-   where r.season_id = v_season and r.team_id in (v_home, v_away)
-     and r.jersey_number in ('1', '2', '3', '4', '5', '6', '7', '8', '9');
+  if p_pitcher_jersey = '11' then
+    insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+    select v_game, r.team_id,
+           case when r.jersey_number = '11' then 9 else r.jersey_number::int - 1 end,
+           r.player_id,
+           case when r.jersey_number = '11' then 'P' else r.primary_position end
+      from public.roster_entries r
+     where r.season_id = v_season and r.team_id in (v_home, v_away)
+       and r.jersey_number in ('2', '3', '4', '5', '6', '7', '8', '9', '11');
+  else
+    insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+    select v_game, r.team_id, r.jersey_number::int, r.player_id, r.primary_position
+      from public.roster_entries r
+     where r.season_id = v_season and r.team_id in (v_home, v_away)
+       and r.jersey_number in ('1', '2', '3', '4', '5', '6', '7', '8', '9');
+  end if;
   return v_game;
 end;
 $$;
@@ -399,6 +418,49 @@ create function pg_temp.seed_single(p_game uuid) returns void language plpgsql a
 begin
   perform public.record_ball_in_play(p_game, 'single', 'line', null, null, null, null,
     jsonb_build_array(pg_temp.seed_adv(pg_temp.seed_batter(p_game), 0, 1, 'hit')));
+end;
+$$;
+
+create function pg_temp.seed_double(p_game uuid) returns void language plpgsql as $$
+begin
+  perform public.record_ball_in_play(p_game, 'double', 'line', null, null, null, null,
+    jsonb_build_array(pg_temp.seed_adv(pg_temp.seed_batter(p_game), 0, 2, 'hit')));
+end;
+$$;
+
+-- Solo home run (one pitch, 1 RBI).
+create function pg_temp.seed_hr(p_game uuid) returns void language plpgsql as $$
+begin
+  perform public.record_ball_in_play(p_game, 'home_run', 'fly', null, null, 0.5, 0.92,
+    jsonb_build_array(pg_temp.seed_adv(pg_temp.seed_batter(p_game), 0, 4, 'hit')), 1);
+end;
+$$;
+
+create function pg_temp.seed_walk(p_game uuid) returns void language plpgsql as $$
+begin
+  for i in 1..4 loop
+    perform public.record_pitch(p_game, 'ball');
+  end loop;
+end;
+$$;
+
+-- Three fly outs in each of innings 2–5 and the top of the 6th (27 outs),
+-- then end the game. Home is already ahead, so the bottom of the 6th is not
+-- played.
+create function pg_temp.seed_end_home_ahead(p_game uuid) returns void language plpgsql as $$
+begin
+  perform pg_temp.seed_flyouts(p_game, 27);
+  perform public.end_game(p_game);
+end;
+$$;
+
+-- Same quiet innings, then the home team bats in the bottom of the 6th
+-- (three fly outs) because they trail or the game is tied.
+create function pg_temp.seed_end_away_ahead(p_game uuid) returns void language plpgsql as $$
+begin
+  perform pg_temp.seed_flyouts(p_game, 27);
+  perform pg_temp.seed_flyouts(p_game, 3);
+  perform public.end_game(p_game);
 end;
 $$;
 
@@ -477,6 +539,188 @@ begin
   for i in 1..5 loop
     perform public.record_pitch(v_game, 'ball');
   end loop;
+  perform public.record_pitch(v_game, 'called_strike');
+  perform pg_temp.seed_as(null);
+end $$;
+
+-- ---- Eight older finals (jersey 11) so every team has several games ----------
+-- Kept as one-pitch hits and fly outs so each outing stays under 36 pitches.
+
+-- 5 days ago, final: Bears 2, Hawks 1.
+do $$
+declare
+  v_game uuid := pg_temp.seed_game('Bears', 'Hawks', -5, 'Riverside Park', '11');
+begin
+  perform pg_temp.seed_as('scorer.bears@example.test');
+  perform public.start_game(v_game);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_flyouts(v_game, 3);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_flyouts(v_game, 3);
+  perform pg_temp.seed_end_home_ahead(v_game);
+  perform pg_temp.seed_as(null);
+end $$;
+
+-- 6 days ago, final: Sharks 3, Tigers 1.
+do $$
+declare
+  v_game uuid := pg_temp.seed_game('Sharks', 'Tigers', -6, 'Riverside Park', '11');
+begin
+  perform pg_temp.seed_as('scorer.sharks@example.test');
+  perform public.start_game(v_game);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_flyouts(v_game, 3);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_flyouts(v_game, 3);
+  perform pg_temp.seed_end_home_ahead(v_game);
+  perform pg_temp.seed_as(null);
+end $$;
+
+-- 7 days ago, final: Eagles 2, Tigers 0.
+do $$
+declare
+  v_game uuid := pg_temp.seed_game('Eagles', 'Tigers', -7, 'Oak Street Diamond', '11');
+begin
+  perform pg_temp.seed_as('scorer.eagles@example.test');
+  perform public.start_game(v_game);
+  perform pg_temp.seed_flyouts(v_game, 3);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_flyouts(v_game, 3);
+  perform pg_temp.seed_end_home_ahead(v_game);
+  perform pg_temp.seed_as(null);
+end $$;
+
+-- 8 days ago, final: Hawks 3, Eagles 2 (a double and a triple in the 1st).
+do $$
+declare
+  v_game uuid := pg_temp.seed_game('Hawks', 'Eagles', -8, 'Memorial Field', '11');
+begin
+  perform pg_temp.seed_as('scorer.hawks@example.test');
+  perform public.start_game(v_game);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_flyouts(v_game, 3);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_double(v_game);
+  perform public.record_ball_in_play(v_game, 'triple', 'line', null, null, null, null,
+    jsonb_build_array(pg_temp.seed_adv(pg_temp.seed_runner(v_game, 2), 2, 4, 'hit'),
+                      pg_temp.seed_adv(pg_temp.seed_batter(v_game), 0, 3, 'hit')), 1);
+  perform pg_temp.seed_flyouts(v_game, 3);
+  perform pg_temp.seed_end_home_ahead(v_game);
+  perform pg_temp.seed_as(null);
+end $$;
+
+-- 9 days ago, final: Sharks 5, Bears 1 (away win; bottom of the 6th is played).
+do $$
+declare
+  v_game uuid := pg_temp.seed_game('Bears', 'Sharks', -9, 'Oak Street Diamond', '11');
+begin
+  perform pg_temp.seed_as('scorer.bears@example.test');
+  perform public.start_game(v_game);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_flyouts(v_game, 3);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_flyouts(v_game, 3);
+  perform pg_temp.seed_end_away_ahead(v_game);
+  perform pg_temp.seed_as(null);
+end $$;
+
+-- 10 days ago, final: Tigers 3, Hawks 2.
+do $$
+declare
+  v_game uuid := pg_temp.seed_game('Tigers', 'Hawks', -10, 'Memorial Field', '11');
+begin
+  perform pg_temp.seed_as('scorer.tigers@example.test');
+  perform public.start_game(v_game);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_flyouts(v_game, 3);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_flyouts(v_game, 3);
+  perform pg_temp.seed_end_home_ahead(v_game);
+  perform pg_temp.seed_as(null);
+end $$;
+
+-- 11 days ago, final: Eagles 1, Bears 0 (walk, steal, RBI single).
+do $$
+declare
+  v_game uuid := pg_temp.seed_game('Eagles', 'Bears', -11, 'Oak Street Diamond', '11');
+begin
+  perform pg_temp.seed_as('scorer.eagles@example.test');
+  perform public.start_game(v_game);
+  perform pg_temp.seed_flyouts(v_game, 3);
+  perform pg_temp.seed_walk(v_game);
+  perform public.record_runner_event(v_game, 'stolen_base',
+    jsonb_build_array(pg_temp.seed_adv(pg_temp.seed_runner(v_game, 1), 1, 2, 'steal')));
+  perform public.record_ball_in_play(v_game, 'single', 'line', null, null, null, null,
+    jsonb_build_array(pg_temp.seed_adv(pg_temp.seed_runner(v_game, 2), 2, 4, 'hit'),
+                      pg_temp.seed_adv(pg_temp.seed_batter(v_game), 0, 1, 'hit')), 1);
+  perform pg_temp.seed_flyouts(v_game, 3);
+  perform pg_temp.seed_end_home_ahead(v_game);
+  perform pg_temp.seed_as(null);
+end $$;
+
+-- 12 days ago, final: Hawks 2, Sharks 1 (away win).
+do $$
+declare
+  v_game uuid := pg_temp.seed_game('Sharks', 'Hawks', -12, 'Riverside Park', '11');
+begin
+  perform pg_temp.seed_as('scorer.sharks@example.test');
+  perform public.start_game(v_game);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_flyouts(v_game, 3);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_flyouts(v_game, 3);
+  perform pg_temp.seed_end_away_ahead(v_game);
+  perform pg_temp.seed_as(null);
+end $$;
+
+-- Today, in progress: Bears 3 at Hawks 2, bottom of the 6th (regulation).
+-- Jersey 11 pitches so today's Sharks–Eagles starters and the Tigers/Bears
+-- rest from yesterday are untouched. Left with one out, a runner on second
+-- and a 1-1 count: a walk-off situation for the Home / live screens.
+do $$
+declare
+  v_game uuid := pg_temp.seed_game('Hawks', 'Bears', 0, 'Memorial Field', '11');
+begin
+  update public.games set scheduled_at = now() - interval '2 hours' where id = v_game;
+
+  perform pg_temp.seed_as('scorer.hawks@example.test');
+  perform public.start_game(v_game);
+
+  -- Top 1st: Bears 1. Bottom 1st: Hawks 1.
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_flyouts(v_game, 3);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_flyouts(v_game, 3);
+
+  -- 2nd: Bears quiet, Hawks 2.
+  perform pg_temp.seed_flyouts(v_game, 3);
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_flyouts(v_game, 3);
+
+  -- 3rd: Bears 2. Bottom 3rd through bottom 5th quiet (five halves).
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_flyouts(v_game, 3);
+  perform pg_temp.seed_flyouts(v_game, 15);
+
+  -- Top 6th: Bears 3. Bottom 6th: double, fly out, then 1-1 on the next batter.
+  perform pg_temp.seed_hr(v_game);
+  perform pg_temp.seed_flyouts(v_game, 3);
+  perform pg_temp.seed_double(v_game);
+  perform pg_temp.seed_flyouts(v_game, 1);
+  perform public.record_pitch(v_game, 'ball');
   perform public.record_pitch(v_game, 'called_strike');
   perform pg_temp.seed_as(null);
 end $$;

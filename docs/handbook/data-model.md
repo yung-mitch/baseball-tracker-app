@@ -1,6 +1,6 @@
 # Data model
 
-Last verified: 2026-10-28 against 1065a0c
+Last verified: 2026-10-30 against 7f9f4d3
 
 This page explains the MLLB database as it is **now**, after every migration in `supabase/migrations/` has run. Later migrations often redefine objects from earlier ones (for example, Phase 1 removed the `owner_id` column everywhere and recreated the stats views). This page describes the end result, not the history. For the history, see [Migration history](#migration-history).
 
@@ -435,12 +435,14 @@ Every table has row-level security (RLS) turned on, and every policy applies to 
 - Five teams: Tigers (TIG), Hawks (HAW), Bears (BEA), Sharks (SHA), Eagles (EAG), each with colors, a head coach in `team_staff` (Tigers and Hawks also have an assistant coach), and 12 players rostered in the current season with jerseys 1 to 12 and positions P, C, 1B, 2B, 3B, SS, LF, CF, RF, DH, P, EH.
 - Six **scheduled** games over the next two weeks at three venues, and one **postponed** game (Hawks at home to the Eagles, three days ago). The home team scores each by default. The Tigers' game tomorrow falls inside their starter's rest.
 - One **final** game, yesterday (league-local, 18:00): the Tigers beat the Bears 1-0 at home. It is scored through `start_game`, `record_pitch` and `end_game` with nine-man lineups (jerseys 1 to 9). The Tigers' starter (jersey 1) throws 70 pitches over six innings, so with the seed ladder he may pitch again on yesterday + 5; the Bears' starter throws 61.
-- Three more games (since Task 4 of Phase 5), each scored through the scoring RPCs as its scorer (the seed sets `request.jwt.claims`, so `game_events.created_by` and `games_update_guard` see that login). Lineups are jerseys 1 to 9, and every pitcher throws fewer than 21 pitches in each, so none owes rest:
-  - **final**, two days ago: the Hawks beat the Sharks 1-0 at home (`scorer.hawks`). Top of the 1st: a `6-3` ground out (fielding credits) and a single; bottom: a walk, a stolen base and an RBI single. The rest are one-pitch fly outs; it ends after the top of the 6th.
+- More games, each scored through the scoring RPCs as its scorer (the seed sets `request.jwt.claims`, so `game_events.created_by` and `games_update_guard` see that login):
+  - **final**, two days ago: the Hawks beat the Sharks 1-0 at home (`scorer.hawks`), jerseys 1 to 9. Top of the 1st: a `6-3` ground out (fielding credits) and a single; bottom: a walk, a stolen base and an RBI single. The rest are one-pitch fly outs; it ends after the top of the 6th. Both starters throw fewer than 21 pitches.
   - **forfeited**, four days ago: Eagles (home) and Sharks, started by `scorer.eagles` (a single and three outs in the top of the 1st, a single in the bottom), then forfeited to the Eagles by `commish`.
   - **in progress**, today (started an hour ago): the Eagles lead the Sharks 1-0 (`scorer.sharks`) in the bottom of the 1st, a runner on first after a walk and a 1-1 count on the next batter.
+  - Eight older **finals** (12 to 5 days ago) so every team has several counted games and batting leaders have home runs, extra-base hits, stolen bases and RBI. These use jersey 11 as pitcher (batting 9th, jerseys 2 to 9 ahead of him) so they do not change jersey 1's rest or the same-day rule for today's other live game.
+  - A second **in progress** game today (started two hours ago): the Bears lead the Hawks 3-2 (`scorer.hawks`) in the **bottom of the 6th** (regulation), one out, a runner on second and a 1-1 count. Jersey 11 pitches.
 
-  Standings then show all five teams with games: Hawks, Tigers and Eagles 1-0, Bears 0-1, Sharks 0-2.
+  Counted standings (final and forfeited): Eagles 3-1, Hawks 3-2, Tigers 2-2, Sharks 2-3, Bears 1-3.
 
 **Seed logins.** Every account uses the password `devtest123` and an `@example.test` address. These are local test accounts only.
 
