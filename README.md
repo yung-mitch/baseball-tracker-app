@@ -26,7 +26,7 @@ npm start                # then press i (iOS), a (Android) or w (web)
 
 ## Seed logins
 
-The seed creates a demo league with five teams and games in several states. Every account uses the password `devtest123` and an `@example.test` address.
+The seed creates a demo league with five teams, 11 counted games (finals and a forfeit) so standings and stats have a season of source data, plus two live games (bottom of the 1st, and bottom of the 6th). Every account uses the password `devtest123` and an `@example.test` address.
 
 | Account | Persona |
 |---|---|
