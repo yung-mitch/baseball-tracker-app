@@ -62,10 +62,13 @@ The user asked Claude to **own the design and build end to end, using best judgm
   - App checks: `npx tsc --noEmit`, `npm run lint`, `npm test`.
   - Full details are in `docs/handbook/testing.md`.
 - **CI.** `.github/workflows/ci.yml` runs the `app`, `db`, `types` and `web` jobs on pushes to `main` and `feat/**` and on pull requests to `main` (D-69; see "CI" in `testing.md`). **For the user, in GitHub (Settings, Branches, rule for `main`):** require status checks to pass before merging, and select `app`, `db`, `types` and `web`.
-- **Seed logins** use password `devtest123`, all `@example.test`:
-  - `super@`, `commish@`, `leagueadmin@`, `viewer@`;
-  - `manager.<team>@` and `scorer.<team>@` for tigers, hawks, bears, sharks and eagles;
-  - `dev-test1@` (commissioner);
+- **Seed logins** use password `devtest123`, all `@example.test` (the seed is a fixed script, D-79; the full table is in `docs/handbook/data-model.md`, "Seed data"):
+  - `super@` (super admin);
+  - Springfield Little League: `commish@` (owner; also Majors commissioner), `orgadmin@` (admin), `orgviewer@` (viewer);
+  - Springfield Majors: `leagueadmin@`, `viewer@`; `manager.<team>@` and `scorer.<team>@` for tigers, hawks, bears, sharks and eagles;
+  - Springfield Minors: `minors.commish@` (commissioner);
+  - `mixed@`: owner of Ogdenville LL, viewer in Shelbyville Majors, commissioner of Springfield Minors (G5);
+  - `dev-test1@`: owner of Shelbyville Little League, also a Springfield Majors commissioner;
   - `dev-test2@` and `dev-test3@` (no league).
 - **Not committed:** `.env.development` and the `.env.example` edit hold only the local demo anon key. The user may commit them. Never read `.env*` in subagents.
 - **Usage limits.** Agents can stop on the session limit. When one does, check `git log`: work is often already committed. Then resume that same agent with `SendMessage`.

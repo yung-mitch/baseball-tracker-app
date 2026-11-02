@@ -969,6 +969,29 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 - A league created by a direct insert (D-74) can be left with nobody acting as its commissioner but a super admin.
 - The app maps a `55000` whose message starts "last owner" to "An organization must keep at least one owner." (`adminErrorMessage`), and any other `55000` on those screens to the screen's fallback; the old "A league needs at least one commissioner" text is gone.
 
+### D-79 · The seed is a fixed script of games played through the real scoring RPCs
+*2026-11-02 · Active.*
+**Decision:** `supabase/seed.sql` builds the spec's seed (8.6, G11) as a fixed script with no `random()`.
+- **Structure.** Organizations, leagues, rulesets, seasons, teams, players and every membership are written directly as postgres, through small `pg_temp` helpers (`seed_org`, `seed_league`, `seed_team`). Each organization gets its account and its owner first, so no seeded league is left with an ownerless organization (D-74).
+- **Games.** Every game is played through the scoring RPCs as its scorer (`request.jwt.claims`). Most are written as a script of tokens, one half inning per line, played by `pg_temp.seed_play`: `1B7`, `G63`, `SF9`, `DP643`, `PC11` and so on. Runners move by fixed rules.
+- **Pitch counts.** Each at-bat starts with a few pitches from a fixed list of count patterns, walked in order from a per-game start.
+- **Checks in the script.** `|` checks that the half inning is over. `END` is refused unless `get_game_state` suggests an end, so every final is a real result.
+- **Kept.** The two hand-written finals (Hawks-Sharks two days ago, Tigers-Bears yesterday), the forfeit and the live game in the 1st are kept as they were. The second live game becomes the nearly finished one. The eight short "jersey 11" finals are replaced by a ten-game round robin.
+- **Names.** The Majors league is renamed "Springfield Majors" (slug `springfield-majors`). `dev-test1@` keeps a direct Majors commissioner role as well as owning Shelbyville, so an old login still lands where it did.
+- **Checked by** `39_seed_shape_test.sql`, which reads the seeded data.
+
+**Why:**
+- A demo and a manual-check list need the same data after every reset. A fixed script also makes `39_seed_shape_test.sql` able to assert exact shapes, such as the nearly finished game.
+- Playing every game through the RPCs means the seed obeys the same rules as the app: the pitch limit, the rest ladder, fielding-credit checks, sac fly detection and the end-of-game suggestion. A script that broke one stops the reset instead of seeding impossible data, and the pitcher board's resting dates come out of real pitch counts.
+- A token script is far shorter and easier to review than hand-built JSON advance arrays, and each game reads like a scorebook. The `|` and `END` checks catch a miscounted out at reset time, not in the app.
+- Direct inserts for the structure keep exact control of names, slugs, rulesets and roles. The organization RPCs need `auth.uid()` and would give each league "Default rules".
+
+**Trade-off:**
+- A reset now takes about two minutes, because every pitch goes through an RPC that returns `get_game_state`.
+- Changing a game means re-checking its outs and bases by hand. The `|` and `END` checks and the RPCs' own refusals catch mistakes, but only when the reset runs.
+- The fixed runner rules (for example, a runner on 1st always stops at 2nd on a single) make the plays a little less varied than real games.
+- The token player lives only in the seed. It is not a public or tested API, and the app never uses it.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

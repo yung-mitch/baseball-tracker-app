@@ -26,19 +26,32 @@ npm start                # then press i (iOS), a (Android) or w (web)
 
 ## Seed logins
 
-The seed creates a demo league with five teams, 11 counted games (finals and a forfeit) so standings and stats have a season of source data, plus two live games (bottom of the 1st, and bottom of the 6th). Every account uses the password `devtest123` and an `@example.test` address.
+The seed is a fixed script, so every reset gives the same data, all scored through the real scoring RPCs. It creates three organizations:
+
+- **Springfield Little League**, with two leagues:
+  - **Springfield Majors**: five teams and 12 finals over the past three weeks (one in extra innings, one ended by the mercy rule), a forfeit, a live game in the 1st and a nearly finished one (bottom of the 6th, home down 1, two out, the tying run on second).
+  - **Springfield Minors**: two teams, two finals and three scheduled games.
+- **Shelbyville Little League**: one league, two teams, two finals.
+- **Ogdenville LL**: one league with one team.
+
+Every account uses the password `devtest123` and an `@example.test` address.
 
 | Account | Persona |
 |---|---|
 | `super@` | Super admin |
-| `commish@` | Commissioner |
-| `leagueadmin@` | League admin |
-| `viewer@` | Viewer |
-| `manager.<team>@` (for example `manager.tigers@`) | Team manager |
-| `scorer.<team>@` (for example `scorer.hawks@`) | Team admin (scorer) |
+| `commish@` | Owner of Springfield Little League (and Majors commissioner) |
+| `orgadmin@` | Admin of Springfield Little League (league admin in both leagues) |
+| `orgviewer@` | Viewer of Springfield Little League (viewer in both leagues) |
+| `leagueadmin@` | League admin of Springfield Majors |
+| `viewer@` | Viewer of Springfield Majors |
+| `manager.<team>@` (for example `manager.tigers@`) | Team manager (Majors) |
+| `scorer.<team>@` (for example `scorer.hawks@`) | Team admin (scorer, Majors) |
+| `minors.commish@` | Commissioner of Springfield Minors |
+| `mixed@` | Owner of Ogdenville LL, viewer in Shelbyville Majors, commissioner of Springfield Minors |
+| `dev-test1@` | Owner of Shelbyville Little League (also a Springfield Majors commissioner) |
 | `dev-test2@`, `dev-test3@` | No league; they see onboarding |
 
-Teams: tigers, hawks, bears, sharks, eagles.
+Majors teams: tigers, hawks, bears, sharks, eagles.
 
 ## Tests
 

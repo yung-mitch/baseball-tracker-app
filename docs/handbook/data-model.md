@@ -428,35 +428,84 @@ Every table has row-level security (RLS) turned on, and every policy applies to 
 
 ## Seed data
 
-`supabase/seed.sql` runs on every `npx supabase db reset` (local development only). It creates:
+`supabase/seed.sql` runs on every `npx supabase db reset` (local development only). It is a **fixed script** (D-79). It uses no `random()`, so every reset builds the same people, leagues, games, pitches and plays; only the generated ids and the dates (relative to today) differ.
 
-- **"MLLB Demo League"** (slug `mllb-demo`). The seed inserts it without an organization, so `leagues_transitional_organization` gives it one of the same name and slug, with a default account (free, active; the league's only billing row since `league_accounts` was dropped) and **no members** (D-74): `commish@` is the league's commissioner but not an organization owner. Phase 8 Task 4 rebuilds the seed with real organizations.
-- One ruleset, "MLLB rules": 6 innings; mercy rule on, 10 runs after the 4th inning; at most 85 pitches per outing; rest ladder 66+ pitches = 4 days, 51+ = 3, 36+ = 2, 21+ = 1. It is the league's current ruleset.
-- One current season, named `<current year> Season`.
-- One **archived** past season, "2025 Season" (April 1 to July 31, 2025), in which the first four players of each team (jerseys 1 to 4) were rostered on the same team: 20 roster entries.
-- Five teams: Tigers (TIG), Hawks (HAW), Bears (BEA), Sharks (SHA), Eagles (EAG), each with colors, a head coach in `team_staff` (Tigers and Hawks also have an assistant coach), and 12 players rostered in the current season with jerseys 1 to 12 and positions P, C, 1B, 2B, 3B, SS, LF, CF, RF, DH, P, EH.
-- Six **scheduled** games over the next two weeks at three venues, and one **postponed** game (Hawks at home to the Eagles, three days ago). The home team scores each by default. The Tigers' game tomorrow falls inside their starter's rest.
-- One **final** game, yesterday (league-local, 18:00): the Tigers beat the Bears 1-0 at home. It is scored through `start_game`, `record_pitch` and `end_game` with nine-man lineups (jerseys 1 to 9). The Tigers' starter (jersey 1) throws 70 pitches over six innings, so with the seed ladder he may pitch again on yesterday + 5; the Bears' starter throws 61.
-- More games, each scored through the scoring RPCs as its scorer (the seed sets `request.jwt.claims`, so `game_events.created_by` and `games_update_guard` see that login):
-  - **final**, two days ago: the Hawks beat the Sharks 1-0 at home (`scorer.hawks`), jerseys 1 to 9. Top of the 1st: a `6-3` ground out (fielding credits) and a single; bottom: a walk, a stolen base and an RBI single. The rest are one-pitch fly outs; it ends after the top of the 6th. Both starters throw fewer than 21 pitches.
-  - **forfeited**, four days ago: Eagles (home) and Sharks, started by `scorer.eagles` (a single and three outs in the top of the 1st, a single in the bottom), then forfeited to the Eagles by `commish`.
-  - **in progress**, today (started an hour ago): the Eagles lead the Sharks 1-0 (`scorer.sharks`) in the bottom of the 1st, a runner on first after a walk and a 1-1 count on the next batter.
-  - Eight older **finals** (12 to 5 days ago) so every team has several counted games and batting leaders have home runs, extra-base hits, stolen bases and RBI. These use jersey 11 as pitcher (batting 9th, jerseys 2 to 9 ahead of him) so they do not change jersey 1's rest or the same-day rule for today's other live game.
-  - A second **in progress** game today (started two hours ago): the Bears lead the Hawks 3-2 (`scorer.hawks`) in the **bottom of the 6th** (regulation), one out, a runner on second and a 1-1 count. Jersey 11 pitches.
+It writes organizations, leagues and memberships directly as postgres. Every game is played through the real scoring RPCs (`start_game`, `record_pitch`, `record_ball_in_play`, `record_free_base`, `record_runner_event`, `substitute`, `end_game`) as that game's scorer: the seed sets `request.jwt.claims`, so `game_events.created_by` and `games_update_guard` see that login. The rest ladder, the pitch limit and every play check apply, so a script that broke a rule would stop the reset. `supabase/tests/39_seed_shape_test.sql` checks the result. A reset takes about two minutes.
 
-  Counted standings (final and forfeited): Eagles 3-1, Hawks 3-2, Tigers 2-2, Sharks 2-3, Bears 1-3.
+**How the games are written.** Most games are a script of tokens, one half inning per line, played by `pg_temp.seed_play`:
+- At-bats: `K`, `KL`, `BB`, `HBP` and `IBB`; hits `1B7`, `2B8`, `3B9` and `HR7`; outs `G63`, `F8`, `L6` and `P4`; and `SF9`, `SH13`, `E6` (`E6T` throwing), `DP643` and `FC64`. The digits are scorebook positions; they become the fielding credits and the hit location.
+- Between at-bats: `SB2`, `SB3`, `CS`, `CS3`, `WP`, `PB`, `PC<jersey>` (pitching change), `PH<jersey>` (pinch hitter) and `~bcsf` (exact pitches).
+- Checks: `|` checks that the half inning is over. `END` calls `end_game` only when `get_game_state` suggests an end (regulation or mercy).
+- Runners move by fixed rules: for example, a single scores runners from 2nd and 3rd, and a double moves a runner on 1st to 3rd.
+- Each at-bat starts with a few pitches from a fixed list of count patterns, so pitch counts vary but never change between resets.
+
+The full token list and the runner rules are in the comment above `pg_temp.seed_play`.
+
+**Organizations and leagues.** Each organization has its account (free, active). Each league's owner is also its direct commissioner, as `create_league` makes it.
+- **Springfield Little League** (slug `springfield-ll`): `commish@` owner, `orgadmin@` admin, `orgviewer@` viewer.
+  - **Springfield Majors** (slug `springfield-majors`; "MLLB Demo League" before Phase 8). Ruleset "MLLB rules": 6 innings; mercy rule on, 10 runs after the 4th inning; at most 85 pitches per outing; rest ladder 66+ pitches = 4 days, 51+ = 3, 36+ = 2, 21+ = 1.
+  - It has a current season, `<current year> Season`, and an **archived** "2025 Season" (April 1 to July 31, 2025). In 2025 the first four players of each team (jerseys 1 to 4) were rostered on the same team: 20 roster entries.
+  - **Springfield Minors** (slug `springfield-minors`). Ruleset "Minors rules": the same, but at most 75 pitches.
+- **Shelbyville Little League** (slug `shelbyville-ll`): `dev-test1@` owner. One league, **Shelbyville Majors** (ruleset "Shelbyville rules", the same as MLLB rules).
+- **Ogdenville LL** (slug `ogdenville-ll`): `mixed@` owner. One league, **Ogdenville Rookies** (ruleset "Rookie rules", a 50-pitch limit), with one team and no games.
+
+**Teams.** Every team has 12 players rostered in the current season, jerseys 1 to 12 at P, C, 1B, 2B, 3B, SS, LF, CF, RF, DH, P, EH. Player names are unique across the seed.
+- Majors: Tigers (TIG), Hawks (HAW), Bears (BEA), Sharks (SHA) and Eagles (EAG). Each has colors, a head coach in `team_staff`, and a manager and a scorer login. The Tigers and Hawks also have an assistant coach.
+- Minors: Isotopes (ISO) and Comets (COM).
+- Shelbyville: Lemons (LEM) and Stingers (STI).
+- Ogdenville: Otters (OTT).
+
+**Springfield Majors games.** The home team scores each by default.
+- **12 finals** over the past three weeks; each team plays 4 or 5. Ten are a round robin, 19 to 6 days ago:
+  - Tigers 5, Hawks 3;
+  - Sharks 4 at Bears 2;
+  - Eagles 6, Tigers 5 (a walk-off);
+  - Hawks 9, Bears 2;
+  - **Sharks 11, Eagles 1, ended by the mercy rule** in the bottom of the 4th;
+  - Bears 3 at Tigers 2;
+  - **Hawks 4, Sharks 3 in 7 innings** (a pinch hitter, then a walk-off single);
+  - Eagles 6 at Bears 4;
+  - Tigers 7 at Sharks 3;
+  - Eagles 3, Hawks 2.
+- **What the finals contain:**
+  - hits of every kind, walks (intentional too), hit batters and both kinds of strikeout;
+  - every kind of out with putouts and assists, sac flies and bunts, double plays and fielder's choices;
+  - errors with fielding credits, stolen bases, caught stealing, wild pitches and passed balls;
+  - two pitching changes a game, and hit locations for the spray charts;
+  - starters and relievers who rotate (jerseys 1, 10, 11 and 12), each rested before he pitches again.
+- **Two older, hand-written finals:**
+  - Two days ago: Hawks 1, Sharks 0 (`scorer.hawks`), jerseys 1 to 9. Top of the 1st: a `6-3` ground out and a single. Bottom: a walk, a stolen base and an RBI single. The rest are one-pitch fly outs, and both starters throw fewer than 21 pitches.
+  - Yesterday: Tigers 1, Bears 0 (`scorer.tigers`), all strikeouts and walks. The Tigers' starter (jersey 1) throws 70 pitches, so he may pitch again on yesterday + 5. The Bears' starter throws 61.
+- **Forfeited**, four days ago: Eagles (home) and Sharks. `scorer.eagles` started it (a single and three outs in the top of the 1st, a single in the bottom), then `commish` forfeited it to the Eagles.
+- **Postponed**, three days ago: Hawks at home to the Eagles.
+- **In progress**, today, started an hour ago: the Eagles lead the Sharks 1-0 (`scorer.sharks`) in the bottom of the 1st, a runner on first after a walk and a 1-1 count.
+- **Nearly finished**, today, started two hours ago: the Bears lead the Hawks 3-2 (`scorer.hawks`) in the **bottom of the 6th**, two out, the tying run on second and a 1-1 count. Both teams have changed pitchers.
+- Six **scheduled** games over the next two weeks (18:00 league-local) at three venues. The Tigers' game tomorrow falls inside their starter's rest.
+- **Counted standings** (final and forfeited): Eagles 4-1, Tigers 3-2, Hawks 3-2, Sharks 2-4, Bears 1-4.
+- **The pitcher board today** shows both kinds:
+  - resting from earlier games: the Tigers' and the Bears' jersey 1, from yesterday;
+  - resting from today's live games: their pitchers;
+  - available: the rest, most of whom have pitched.
+
+**Springfield Minors games** (scored by `minors.commish`): finals 8 days ago (Isotopes 6, Comets 4) and 5 days ago (Comets 6, Isotopes 4, a walk-off), and three scheduled games.
+
+**Shelbyville Majors games** (scored by `dev-test1`): finals 11 days ago (Lemons 3, Stingers 1) and 4 days ago (Lemons 7 at Stingers 5), and two scheduled games.
 
 **Seed logins.** Every account uses the password `devtest123` and an `@example.test` address. These are local test accounts only.
 
 | Login | Role |
 |---|---|
 | `super@example.test` | Super admin |
-| `commish@example.test` | Commissioner |
-| `dev-test1@example.test` | Commissioner (kept for continuity) |
-| `leagueadmin@example.test` | League admin |
-| `viewer@example.test` | League viewer |
-| `manager.<team>@example.test` (tigers, hawks, bears, sharks, eagles) | Manager of that team |
-| `scorer.<team>@example.test` (same teams) | Team admin (scorer) of that team |
+| `commish@example.test` | Owner of Springfield Little League; direct commissioner of Springfield Majors |
+| `orgadmin@example.test` | Admin of Springfield Little League (league admin in both its leagues) |
+| `orgviewer@example.test` | Viewer of Springfield Little League (viewer in both its leagues) |
+| `leagueadmin@example.test` | League admin of Springfield Majors |
+| `viewer@example.test` | League viewer of Springfield Majors |
+| `manager.<team>@example.test` (tigers, hawks, bears, sharks, eagles) | Manager of that Majors team |
+| `scorer.<team>@example.test` (same teams) | Team admin (scorer) of that Majors team |
+| `minors.commish@example.test` | Direct commissioner of Springfield Minors |
+| `mixed@example.test` | The mixed user (G5): owner of Ogdenville LL (and commissioner of its league), viewer in Shelbyville Majors, direct commissioner of Springfield Minors. No role in Springfield Majors or the Springfield organization. |
+| `dev-test1@example.test` | Owner of Shelbyville Little League (and commissioner of its league); also a direct commissioner of Springfield Majors (kept for continuity) |
 | `dev-test2@example.test`, `dev-test3@example.test` | No memberships (for onboarding tests) |
 
 ## Known gaps and approximations
@@ -468,7 +517,6 @@ These are true of the database today. Most were conscious deferrals. Phase 3 Tas
 - `plate_appearances.result_event_id` is not pinned to the plate appearance's game (the other event references use composite `(id, game_id)` keys; this one cannot, because its `on delete set null` would null `game_id`).
 - No table checks that a player is on the team's roster; the RPCs do. The starting lineup is checked by `save_lineup`, `start_game` and `games_start_guard`, `substitute` checks its incoming player (`private.roster_player_problem`), and the other scoring RPCs take players from the lineup. A direct write by a scorer (see below) is checked only to be in the game's league.
 - The `private.*` helpers ignore soft deletion of leagues and teams: members of a soft-deleted league can still read and write it directly (only `my_memberships` hides a deleted league). This must be handled before a "delete league" feature ships. A soft-deleted organization, by contrast, grants nothing since `20261028000500`, but direct league and team roles in its leagues still count (they are their own scope), and `my_memberships` hides those leagues.
-- Until the seed rebuild (Phase 8 Task 4) the seed's organization has no owner, so only a super admin can manage its members.
 - Supabase's own default privileges for objects created by the `supabase_admin` role still grant everything to `anon` and `authenticated`. This is harmless while every object is created by `postgres`, as all migrations are.
 
 **Writes that rely on convention**
