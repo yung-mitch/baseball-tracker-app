@@ -159,7 +159,7 @@ select is(
   (select array_agg(a.attname::text order by a.attnum)
      from pg_attribute a
     where a.attrelid = to_regclass('public.v_invites') and a.attnum > 0 and not a.attisdropped),
-  array['id','league_id','code','role','team_id','team_name','created_by','created_by_name',
+  array['id','organization_id','league_id','code','role','team_id','team_name','created_by','created_by_name',
         'expires_at','max_uses','use_count','revoked_at','created_at'],
   'INV: v_invites columns');
 

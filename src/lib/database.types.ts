@@ -293,14 +293,14 @@ isOneToOne: true
                   ]
                 },"invites": {
                   Row: {
-                    "code": string,"created_at": string,"created_by": string | null,"expires_at": string,"id": string,"league_id": string,"max_uses": number,"revoked_at": string | null,"role": string,"team_id": string | null,"use_count": number
+                    "code": string,"created_at": string,"created_by": string | null,"expires_at": string,"id": string,"league_id": string | null,"max_uses": number,"organization_id": string | null,"revoked_at": string | null,"role": string,"team_id": string | null,"use_count": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"created_at"?: string,"created_by"?: string | null,"expires_at"?: string,"id"?: string,"league_id": string,"max_uses"?: number,"revoked_at"?: string | null,"role": string,"team_id"?: string | null,"use_count"?: number
+                    "code": string,"created_at"?: string,"created_by"?: string | null,"expires_at"?: string,"id"?: string,"league_id"?: string | null,"max_uses"?: number,"organization_id"?: string | null,"revoked_at"?: string | null,"role": string,"team_id"?: string | null,"use_count"?: number
                   }
                   Update: {
-                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"expires_at"?: string,"id"?: string,"league_id"?: string,"max_uses"?: number,"revoked_at"?: string | null,"role"?: string,"team_id"?: string | null,"use_count"?: number
+                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"expires_at"?: string,"id"?: string,"league_id"?: string | null,"max_uses"?: number,"organization_id"?: string | null,"revoked_at"?: string | null,"role"?: string,"team_id"?: string | null,"use_count"?: number
                   }
                   Relationships: [
                     {
@@ -314,6 +314,12 @@ isOneToOne: false
       columns: ["league_id"]
 isOneToOne: false
       referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "invites_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "invites_team_in_league"
@@ -1310,7 +1316,7 @@ isOneToOne: false
                   ]
                 },"v_invites": {
                   Row: {
-                    "code": string,"created_at": string,"created_by": string | null,"created_by_name": string | null,"expires_at": string,"id": string,"league_id": string,"max_uses": number,"revoked_at": string | null,"role": string,"team_id": string | null,"team_name": string | null,"use_count": number
+                    "code": string,"created_at": string,"created_by": string | null,"created_by_name": string | null,"expires_at": string,"id": string,"league_id": string | null,"max_uses": number,"organization_id": string | null,"revoked_at": string | null,"role": string,"team_id": string | null,"team_name": string | null,"use_count": number
                   }
                   ComputedFields: never
                   Relationships: [
@@ -1325,6 +1331,12 @@ isOneToOne: false
       columns: ["league_id"]
 isOneToOne: false
       referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "invites_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "invites_team_in_league"
@@ -1858,7 +1870,7 @@ isOneToOne: false
 { Args: { "p_archived": boolean,"p_season": string }; Returns: undefined
                            },
 "create_invite":
-{ Args: { "p_expires_in"?: string,"p_league": string,"p_max_uses"?: number,"p_role": string,"p_team"?: string }; Returns: {
+{ Args: { "p_expires_in"?: string,"p_league"?: string,"p_max_uses"?: number,"p_role"?: string,"p_scope_org"?: string,"p_team"?: string }; Returns: {
               "code": string,"id": string
             }[]
                            },

@@ -169,14 +169,14 @@ $$;
 -- assertion instead of aborting the file.
 -- ------------------------------------------------------------
 select ok(
-  not has_function_privilege('authenticated', 'private.can_issue_invite(uuid,uuid,uuid,text)', 'execute'),
+  not has_function_privilege('authenticated', 'private.can_issue_invite(uuid,uuid,uuid,uuid,text)', 'execute'),
   'C1: private.can_issue_invite stays unexecutable by authenticated (no probing other users)');
 select ok(
-  coalesce(has_function_privilege('authenticated', to_regprocedure('private.caller_can_issue_invite(uuid,uuid,text)'), 'execute')
-           and not has_function_privilege('anon', to_regprocedure('private.caller_can_issue_invite(uuid,uuid,text)'), 'execute')
-           and (select p.prosecdef from pg_proc p where p.oid = to_regprocedure('private.caller_can_issue_invite(uuid,uuid,text)')),
+  coalesce(has_function_privilege('authenticated', to_regprocedure('private.caller_can_manage_invite(uuid,uuid,uuid,text)'), 'execute')
+           and not has_function_privilege('anon', to_regprocedure('private.caller_can_manage_invite(uuid,uuid,uuid,text)'), 'execute')
+           and (select p.prosecdef from pg_proc p where p.oid = to_regprocedure('private.caller_can_manage_invite(uuid,uuid,uuid,text)')),
            false),
-  'C1: private.caller_can_issue_invite (caller-scoped, no user argument) is security definer and executable by authenticated only');
+  'C1: private.caller_can_manage_invite (caller-scoped, no user argument; D-75) is security definer and executable by authenticated only');
 select is(
   (select count(*)::int
      from unnest(array['public.games_update_guard()',

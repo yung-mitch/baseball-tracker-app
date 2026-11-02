@@ -271,7 +271,7 @@ select is(private.league_role('36a00000-0000-0000-0000-000000000002'), 'commissi
 select ok(private.is_team_manager('36d00000-0000-0000-0000-000000000001')
           and private.can_score_game('36f00000-0000-0000-0000-000000000001'),
   'owner: manages X1''s teams and may score its games');
-select lives_ok($$select public.create_invite('36a00000-0000-0000-0000-000000000001', 'commissioner')$$,
+select lives_ok($$select public.create_invite(p_league => '36a00000-0000-0000-0000-000000000001', p_role => 'commissioner')$$,
   'owner: may issue a commissioner invite in X1 (can_issue_invite follows the effective role)');
 select is((select count(*)::int from public.games where id = '36f00000-0000-0000-0000-000000000001'), 1,
   'owner: reads X1''s games');
@@ -289,9 +289,9 @@ select ok(private.is_org_member('36b00000-0000-0000-0000-000000000001')
   'oadmin: an organization member but not an owner');
 select is(private.league_role('36a00000-0000-0000-0000-000000000002'), 'commissioner',
   'oadmin: a higher direct role wins (commissioner of X2)');
-select throws_ok($$select public.create_invite('36a00000-0000-0000-0000-000000000001', 'commissioner')$$,
+select throws_ok($$select public.create_invite(p_league => '36a00000-0000-0000-0000-000000000001', p_role => 'commissioner')$$,
   '42501', null, 'oadmin: may not issue a commissioner invite in X1');
-select lives_ok($$select public.create_invite('36a00000-0000-0000-0000-000000000001', 'league_admin')$$,
+select lives_ok($$select public.create_invite(p_league => '36a00000-0000-0000-0000-000000000001', p_role => 'league_admin')$$,
   'oadmin: may issue a league_admin invite in X1');
 select ok(private.is_team_manager('36d00000-0000-0000-0000-000000000001')
           and private.can_score_game('36f00000-0000-0000-0000-000000000001'),
@@ -310,7 +310,7 @@ select is(private.league_role('36a00000-0000-0000-0000-000000000002'), 'league_a
 select ok(not private.is_team_manager('36d00000-0000-0000-0000-000000000001')
           and not private.can_score_game('36f00000-0000-0000-0000-000000000001'),
   'oviewer: manages no team and may not score');
-select throws_ok($$select public.create_invite('36a00000-0000-0000-0000-000000000001', 'viewer')$$,
+select throws_ok($$select public.create_invite(p_league => '36a00000-0000-0000-0000-000000000001', p_role => 'viewer')$$,
   '42501', null, 'oviewer: may not issue invites');
 select is((select count(*)::int from public.games where id = '36f00000-0000-0000-0000-000000000001'), 1,
   'oviewer: reads X1''s games');
@@ -462,7 +462,7 @@ select is(pg_temp.n_rows($$update public.organization_accounts set notes = 'mixe
 select is((select count(*)::int from public.organization_memberships
             where organization_id = '36b00000-0000-0000-0000-000000000005'), 1,
   'mixed/Ogdenville: reads the memberships');
-select lives_ok($$select public.create_invite('36a00000-0000-0000-0000-000000000007', 'commissioner')$$,
+select lives_ok($$select public.create_invite(p_league => '36a00000-0000-0000-0000-000000000007', p_role => 'commissioner')$$,
   'mixed/Ogdenville: issues a commissioner invite');
 
 -- Shelbyville: league viewer, reads only
@@ -484,7 +484,7 @@ select is((select count(*)::int from public.organization_accounts
 select is((select count(*)::int from public.organization_memberships
             where organization_id = '36b00000-0000-0000-0000-000000000004'), 0,
   'mixed/Shelbyville: cannot read the organization''s memberships');
-select throws_ok($$select public.create_invite('36a00000-0000-0000-0000-000000000006', 'viewer')$$,
+select throws_ok($$select public.create_invite(p_league => '36a00000-0000-0000-0000-000000000006', p_role => 'viewer')$$,
   '42501', null, 'mixed/Shelbyville: cannot invite');
 
 -- Springfield Minors: direct commissioner, manages it
@@ -494,7 +494,7 @@ select lives_ok($$insert into public.teams (league_id, name) values ('36a00000-0
   'mixed/Springfield Minors: adds a team');
 select is(pg_temp.n_rows($$update public.leagues set name = 'Springfield Minors League' where id = '36a00000-0000-0000-0000-000000000005'$$), 1,
   'mixed/Springfield Minors: edits the league');
-select lives_ok($$select public.create_invite('36a00000-0000-0000-0000-000000000005', 'commissioner')$$,
+select lives_ok($$select public.create_invite(p_league => '36a00000-0000-0000-0000-000000000005', p_role => 'commissioner')$$,
   'mixed/Springfield Minors: issues a commissioner invite');
 
 -- Springfield Majors and the Springfield organization: nothing
@@ -511,7 +511,7 @@ select throws_ok($$insert into public.teams (league_id, name) values ('36a00000-
   '42501', null, 'mixed/Springfield Majors: cannot add a team');
 select is(pg_temp.n_rows($$update public.leagues set name = 'Hijacked' where id = '36a00000-0000-0000-0000-000000000004'$$), 0,
   'mixed/Springfield Majors: cannot edit the league');
-select throws_ok($$select public.create_invite('36a00000-0000-0000-0000-000000000004', 'viewer')$$,
+select throws_ok($$select public.create_invite(p_league => '36a00000-0000-0000-0000-000000000004', p_role => 'viewer')$$,
   '42501', null, 'mixed/Springfield Majors: cannot invite');
 select is((select count(*)::int from public.organization_accounts
             where organization_id = '36b00000-0000-0000-0000-000000000003'), 0,

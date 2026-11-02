@@ -114,7 +114,7 @@ grant select, insert on inv to authenticated;
 create temp view rpcs as
 select unnest(array[
   'public.create_league(uuid,text,text)',
-  'public.create_invite(uuid,text,uuid,integer,interval)',
+  'public.create_invite(uuid,uuid,uuid,text,integer,interval)',
   'public.redeem_invite(text)',
   'public.revoke_invite(uuid)',
   'public.set_league_role(uuid,uuid,text)',
@@ -134,8 +134,8 @@ select is((select count(*)::int from rpcs where has_function_privilege('anon', f
 select is((select count(*)::int from rpcs where has_function_privilege('authenticated', f, 'execute')), 9,
   'authenticated can execute every RPC');
 select ok(
-  not has_function_privilege('authenticated', 'private.can_issue_invite(uuid,uuid,uuid,text)', 'execute')
-  and not has_function_privilege('anon', 'private.can_issue_invite(uuid,uuid,uuid,text)', 'execute'),
+  not has_function_privilege('authenticated', 'private.can_issue_invite(uuid,uuid,uuid,uuid,text)', 'execute')
+  and not has_function_privilege('anon', 'private.can_issue_invite(uuid,uuid,uuid,uuid,text)', 'execute'),
   'private.can_issue_invite is callable only from the definer RPCs (no probing other users'' roles)');
 
 set local role authenticated;
@@ -147,7 +147,7 @@ set local request.jwt.claims = '{"role":"authenticated"}';
 
 select throws_ok($$select public.create_league(gen_random_uuid(), 'Anon League')$$, '42501', null,
   'create_league requires a signed-in caller');
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer')$$, '42501', null,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'viewer')$$, '42501', null,
   'create_invite requires a signed-in caller');
 select throws_ok($$select public.redeem_invite('NODEMOTE')$$, '42501', null,
   'redeem_invite requires a signed-in caller');
@@ -228,7 +228,7 @@ set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000002","r
 
 select lives_ok(
   $$insert into inv select 'comm_commish', i.id, i.code
-      from public.create_invite('12a00000-0000-0000-0000-000000000001', 'commissioner') i$$,
+      from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'commissioner') i$$,
   'create_invite: a commissioner may invite a commissioner');
 select ok(
   (select code ~ '^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$' from inv where label = 'comm_commish'),
@@ -247,7 +247,7 @@ select is(
 
 select lives_ok(
   $$insert into inv select 'comm_multi', i.id, i.code
-      from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer', null, 3, interval '1 day') i$$,
+      from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'viewer', p_team => null, p_max_uses => 3, p_expires_in => interval '1 day') i$$,
   'create_invite: max_uses and expiry may be given');
 select is(
   (select array[max_uses::text, (expires_at = now() + interval '1 day')::text]
@@ -255,73 +255,73 @@ select is(
   array['3', 'true'],
   'create_invite: the given max_uses and expiry are stored');
 
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'manager')$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'manager')$$,
   '22023', null, 'create_invite: a team role needs a team');
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'team_admin')$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'team_admin')$$,
   '22023', null, 'create_invite: team_admin needs a team');
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'league_admin',
-                                                      '12d00000-0000-0000-0000-000000000001')$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'league_admin',
+                                                      p_team => '12d00000-0000-0000-0000-000000000001')$$,
   '22023', null, 'create_invite: a league role cannot carry a team');
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'commissioner',
-                                                      '12d00000-0000-0000-0000-000000000001')$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'commissioner',
+                                                      p_team => '12d00000-0000-0000-0000-000000000001')$$,
   '22023', null, 'create_invite: commissioner cannot carry a team');
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer',
-                                                      '12d00000-0000-0000-0000-000000000003')$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'viewer',
+                                                      p_team => '12d00000-0000-0000-0000-000000000003')$$,
   '22023', null, 'create_invite: the team must be in the league');
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer',
-                                                      '12d00000-0000-0000-0000-000000000004')$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'viewer',
+                                                      p_team => '12d00000-0000-0000-0000-000000000004')$$,
   '22023', null, 'create_invite: the team must not be soft-deleted');
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer', gen_random_uuid())$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'viewer', p_team => gen_random_uuid())$$,
   '22023', null, 'create_invite: an unknown team is rejected');
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'owner')$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'owner')$$,
   '22023', null, 'create_invite: an unknown role is rejected');
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', null)$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => null)$$,
   '22023', null, 'create_invite: a null role is rejected');
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer', null, 0)$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'viewer', p_team => null, p_max_uses => 0)$$,
   '22023', null, 'create_invite: max_uses must be at least 1');
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer', null, 501)$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'viewer', p_team => null, p_max_uses => 501)$$,
   '22023', null, 'create_invite: max_uses is capped at 500');
 select lives_ok(
   $$insert into inv select 'comm_cap_uses', i.id, i.code
-      from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer', null, 500) i$$,
+      from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'viewer', p_team => null, p_max_uses => 500) i$$,
   'create_invite: max_uses of exactly 500 is allowed');
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer', null, 1, interval '91 days')$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'viewer', p_team => null, p_max_uses => 1, p_expires_in => interval '91 days')$$,
   '22023', null, 'create_invite: the expiry is capped at 90 days');
 select lives_ok(
   $$insert into inv select 'comm_cap_expiry', i.id, i.code
-      from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer', null, 1, interval '90 days') i$$,
+      from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'viewer', p_team => null, p_max_uses => 1, p_expires_in => interval '90 days') i$$,
   'create_invite: an expiry of exactly 90 days is allowed');
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer', null, 1, interval '0')$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'viewer', p_team => null, p_max_uses => 1, p_expires_in => interval '0')$$,
   '22023', null, 'create_invite: a zero expiry is rejected');
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer', null, 1, interval '-1 day')$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'viewer', p_team => null, p_max_uses => 1, p_expires_in => interval '-1 day')$$,
   '22023', null, 'create_invite: a negative expiry is rejected');
-select throws_ok($$select * from public.create_invite(gen_random_uuid(), 'viewer')$$,
+select throws_ok($$select * from public.create_invite(p_league => gen_random_uuid(), p_role => 'viewer')$$,
   'P0002', null, 'create_invite: an unknown league is P0002');
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000003', 'viewer')$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000003', p_role => 'viewer')$$,
   'P0002', null, 'create_invite: a soft-deleted league is P0002 (even for its commissioner)');
 
 -- ladmin: L1 league_admin
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000003","role":"authenticated"}';
 
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'commissioner')$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'commissioner')$$,
   '42501', null, 'create_invite: a league_admin may not invite a commissioner');
 select lives_ok(
   $$insert into inv select 'ladmin_ladmin', i.id, i.code
-      from public.create_invite('12a00000-0000-0000-0000-000000000001', 'league_admin') i$$,
+      from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'league_admin') i$$,
   'create_invite: league staff may invite a league_admin');
 select lives_ok(
   $$insert into inv select 'ladmin_lview', i.id, i.code
-      from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer') i$$,
+      from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'viewer') i$$,
   'create_invite: league staff may invite a league viewer');
 select lives_ok(
   $$insert into inv select 'ladmin_t1mgr', i.id, i.code
-      from public.create_invite('12a00000-0000-0000-0000-000000000001', 'manager',
-                                '12d00000-0000-0000-0000-000000000001') i$$,
+      from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'manager',
+                                p_team => '12d00000-0000-0000-0000-000000000001') i$$,
   'create_invite: league staff may invite a team manager');
 select lives_ok(
   $$insert into inv select 'ladmin_t2view', i.id, i.code
-      from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer',
-                                '12d00000-0000-0000-0000-000000000002') i$$,
+      from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'viewer',
+                                p_team => '12d00000-0000-0000-0000-000000000002') i$$,
   'create_invite: league staff may invite a team viewer to any team in the league');
 
 -- super admin
@@ -329,51 +329,51 @@ set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000001","r
 
 select lives_ok(
   $$insert into inv select 'super_commish', i.id, i.code
-      from public.create_invite('12a00000-0000-0000-0000-000000000001', 'commissioner') i$$,
+      from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'commissioner') i$$,
   'create_invite: a super admin may invite a commissioner');
 
 -- lview: L1 viewer
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000004","role":"authenticated"}';
 
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer')$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'viewer')$$,
   '42501', null, 'create_invite: a league viewer may not invite a league viewer');
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer',
-                                                      '12d00000-0000-0000-0000-000000000001')$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'viewer',
+                                                      p_team => '12d00000-0000-0000-0000-000000000001')$$,
   '42501', null, 'create_invite: a league viewer may not invite a team viewer');
 
 -- m1: T1 manager
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000005","role":"authenticated"}';
 
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'manager',
-                                                      '12d00000-0000-0000-0000-000000000001')$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'manager',
+                                                      p_team => '12d00000-0000-0000-0000-000000000001')$$,
   '42501', null, 'create_invite: a manager may not invite a manager');
 select lives_ok(
   $$insert into inv select 'm1_tadmin', i.id, i.code
-      from public.create_invite('12a00000-0000-0000-0000-000000000001', 'team_admin',
-                                '12d00000-0000-0000-0000-000000000001') i$$,
+      from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'team_admin',
+                                p_team => '12d00000-0000-0000-0000-000000000001') i$$,
   'create_invite: a manager may invite a team_admin to their team');
 select lives_ok(
   $$insert into inv select 'm1_tview', i.id, i.code
-      from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer',
-                                '12d00000-0000-0000-0000-000000000001') i$$,
+      from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'viewer',
+                                p_team => '12d00000-0000-0000-0000-000000000001') i$$,
   'create_invite: a manager may invite a team viewer to their team');
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'team_admin',
-                                                      '12d00000-0000-0000-0000-000000000002')$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'team_admin',
+                                                      p_team => '12d00000-0000-0000-0000-000000000002')$$,
   '42501', null, 'create_invite: a manager may not invite to another team');
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer')$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'viewer')$$,
   '42501', null, 'create_invite: a manager may not invite a league viewer');
 
 -- ta1: T1 team_admin
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000006","role":"authenticated"}';
 
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer',
-                                                      '12d00000-0000-0000-0000-000000000001')$$,
-  '42501', null, 'create_invite: a team_admin may not invite');
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'team_admin',
+                                                      p_team => '12d00000-0000-0000-0000-000000000001')$$,
+  '42501', null, 'create_invite: a team_admin may not invite a team_admin (team viewer invites only, D-75: test 38)');
 
 -- commB: L2 commissioner
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000010","role":"authenticated"}';
 
-select throws_ok($$select * from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer')$$,
+select throws_ok($$select * from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'viewer')$$,
   '42501', null, 'create_invite: another league''s commissioner may not invite to L1');
 
 select is(
@@ -390,8 +390,10 @@ set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000009","r
 
 select is(
   public.redeem_invite('  ' || lower((select code from inv where label = 'ladmin_lview')) || ' '),
-  jsonb_build_object('league_id', '12a00000-0000-0000-0000-000000000001'::uuid, 'team_id', null, 'role', 'viewer'),
-  'redeem_invite: case-insensitive, trims whitespace, returns {league_id, team_id, role}');
+  jsonb_build_object('organization_id', private.org_of_league('12a00000-0000-0000-0000-000000000001'),
+                     'league_id', '12a00000-0000-0000-0000-000000000001'::uuid, 'team_id', null, 'role', 'viewer',
+                     'changed', true),
+  'redeem_invite: case-insensitive, trims whitespace, returns {organization_id, league_id, team_id, role, changed}');
 select is(
   (select role from public.league_memberships
     where league_id = '12a00000-0000-0000-0000-000000000001' and user_id = '12000000-0000-0000-0000-000000000009'),
@@ -403,7 +405,9 @@ select throws_ok(
   'redeem_invite: a single-use invite cannot be redeemed twice');
 select is(
   public.redeem_invite((select code from inv where label = 'ladmin_ladmin')),
-  jsonb_build_object('league_id', '12a00000-0000-0000-0000-000000000001'::uuid, 'team_id', null, 'role', 'league_admin'),
+  jsonb_build_object('organization_id', private.org_of_league('12a00000-0000-0000-0000-000000000001'),
+                     'league_id', '12a00000-0000-0000-0000-000000000001'::uuid, 'team_id', null, 'role', 'league_admin',
+                     'changed', true),
   'redeem_invite: a higher league role upgrades the membership');
 select is(
   (select role from public.league_memberships
@@ -412,8 +416,10 @@ select is(
   'redeem_invite: the membership is now league_admin');
 select is(
   public.redeem_invite('NODEMOTE'),
-  jsonb_build_object('league_id', '12a00000-0000-0000-0000-000000000001'::uuid, 'team_id', null, 'role', 'league_admin'),
-  'redeem_invite: a lower league role never demotes; the existing role is returned');
+  jsonb_build_object('organization_id', private.org_of_league('12a00000-0000-0000-0000-000000000001'),
+                     'league_id', '12a00000-0000-0000-0000-000000000001'::uuid, 'team_id', null, 'role', 'league_admin',
+                     'changed', false),
+  'redeem_invite: a lower league role never demotes; the existing role is returned and changed is false');
 select is(
   (select role from public.league_memberships
     where league_id = '12a00000-0000-0000-0000-000000000001' and user_id = '12000000-0000-0000-0000-000000000009'),
@@ -445,8 +451,10 @@ set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000012","r
 
 select is(
   public.redeem_invite((select code from inv where label = 'm1_tview')),
-  jsonb_build_object('league_id', '12a00000-0000-0000-0000-000000000001'::uuid,
-                     'team_id',   '12d00000-0000-0000-0000-000000000001'::uuid, 'role', 'viewer'),
+  jsonb_build_object('organization_id', private.org_of_league('12a00000-0000-0000-0000-000000000001'),
+                     'league_id', '12a00000-0000-0000-0000-000000000001'::uuid,
+                     'team_id',   '12d00000-0000-0000-0000-000000000001'::uuid, 'role', 'viewer',
+                     'changed', true),
   'redeem_invite: a team invite returns the league, team and role');
 select is(
   (select role from public.team_memberships
@@ -497,26 +505,26 @@ select is(
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000018","role":"authenticated"}';
 select lives_ok(
   $$insert into inv select 'exadmin_ladmin', i.id, i.code
-      from public.create_invite('12a00000-0000-0000-0000-000000000001', 'league_admin', null, 5) i$$,
+      from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'league_admin', p_team => null, p_max_uses => 5) i$$,
   'stale creator: a league_admin mints a league_admin invite');
 select lives_ok(
   $$insert into inv select 'exadmin_lview', i.id, i.code
-      from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer', null, 5) i$$,
+      from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'viewer', p_team => null, p_max_uses => 5) i$$,
   'stale creator: a league_admin mints a viewer invite');
 
 -- excomm (second L1 commissioner) mints a commissioner invite
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000019","role":"authenticated"}';
 select lives_ok(
   $$insert into inv select 'excomm_commish', i.id, i.code
-      from public.create_invite('12a00000-0000-0000-0000-000000000001', 'commissioner', null, 5) i$$,
+      from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'commissioner', p_team => null, p_max_uses => 5) i$$,
   'stale creator: a commissioner mints a commissioner invite');
 
 -- exmgr (T2 manager) mints a team viewer invite
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000021","role":"authenticated"}';
 select lives_ok(
   $$insert into inv select 'exmgr_tview', i.id, i.code
-      from public.create_invite('12a00000-0000-0000-0000-000000000001', 'viewer',
-                                '12d00000-0000-0000-0000-000000000002', 5) i$$,
+      from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000001', p_role => 'viewer',
+                                p_team => '12d00000-0000-0000-0000-000000000002', p_max_uses => 5) i$$,
   'stale creator: a manager mints a team viewer invite');
 
 -- comm removes exadmin and demotes excomm; ladmin demotes exmgr
@@ -563,12 +571,14 @@ select is(
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000010","role":"authenticated"}';
 select lives_ok(
   $$insert into inv select 'commB_commish', i.id, i.code
-      from public.create_invite('12a00000-0000-0000-0000-000000000002', 'commissioner') i$$,
+      from public.create_invite(p_league => '12a00000-0000-0000-0000-000000000002', p_role => 'commissioner') i$$,
   'create_invite: L2''s commissioner mints a commissioner invite');
 set local request.jwt.claims = '{"sub":"12000000-0000-0000-0000-000000000020","role":"authenticated"}';
 select is(
   public.redeem_invite((select code from inv where label = 'commB_commish')),
-  jsonb_build_object('league_id', '12a00000-0000-0000-0000-000000000002'::uuid, 'team_id', null, 'role', 'commissioner'),
+  jsonb_build_object('organization_id', private.org_of_league('12a00000-0000-0000-0000-000000000002'),
+                     'league_id', '12a00000-0000-0000-0000-000000000002'::uuid, 'team_id', null, 'role', 'commissioner',
+                     'changed', true),
   'redeem_invite: a commissioner invite from a current commissioner grants commissioner');
 
 -- ============================================================
