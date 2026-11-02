@@ -4,7 +4,6 @@ import type { PropsWithChildren } from 'react';
 
 import { useSession } from '@/lib/auth';
 import {
-  createLeague,
   invitesKey,
   leagueKey,
   membersKey,
@@ -248,28 +247,6 @@ describe('invites', () => {
 
     expect(rpc).toHaveBeenCalledWith('revoke_invite', { p_invite: 'i1' });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['invites', 'L1'] });
-  });
-});
-
-describe('createLeague', () => {
-  it('creates the organization and its league together (onboarding RPC) and returns the league id', async () => {
-    rpc.mockResolvedValue({ data: { organization_id: 'O1', league_id: 'L9' }, error: null });
-
-    await expect(createLeague('  Sunday League ', 'America/Chicago')).resolves.toBe('L9');
-
-    expect(rpc).toHaveBeenCalledWith('create_organization_with_league', {
-      p_org_name: 'Sunday League',
-      p_league_name: 'Sunday League',
-      p_timezone: 'America/Chicago',
-    });
-  });
-
-  it('throws the server error, and on an unexpected payload', async () => {
-    rpc.mockResolvedValueOnce({ data: null, error: { code: '22023', message: 'unknown timezone: X' } });
-    await expect(createLeague('A', 'X')).rejects.toMatchObject({ code: '22023' });
-
-    rpc.mockResolvedValueOnce({ data: 'L9', error: null });
-    await expect(createLeague('A', 'America/Chicago')).rejects.toThrow('Unexpected response from the server.');
   });
 });
 

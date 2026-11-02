@@ -1,4 +1,5 @@
 import { useRouter, type Href } from 'expo-router';
+import type { PropsWithChildren } from 'react';
 
 import { OrganizationPicker } from '@/components/OrganizationPicker';
 import { EmptyState, FormScreen, SecondaryButton } from '@/components/ui';
@@ -36,4 +37,15 @@ export function EmptyOrganization() {
       <SecondaryButton label="Settings" onPress={() => router.push('/settings' as Href)} />
     </FormScreen>
   );
+}
+
+/**
+ * Renders its children only while a league is active; in an organization with no reachable league
+ * it renders the empty-organization state instead. The league tabs (Home, Games, Rosters, Stats)
+ * wrap their screens in it, so their league-scoped queries never run without a league and a
+ * screen never sits on a spinner that cannot finish.
+ */
+export function WithActiveLeague({ children }: PropsWithChildren) {
+  const { activeLeague } = useLeague();
+  return activeLeague ? <>{children}</> : <EmptyOrganization />;
 }

@@ -8,6 +8,7 @@ import {
   teamStaffKey,
   useRemoveStaffMember,
   useSaveStaffMember,
+  useSetViewerInvites,
   useTeamStaff,
   useUpdateTeam,
 } from '@/lib/team-api';
@@ -125,6 +126,35 @@ describe('useUpdateTeam', () => {
     const { result } = await renderHook(() => useUpdateTeam(), { wrapper: Wrapper });
     const out = await run(() => result.current.mutateAsync({ teamId: 't1', ...TEAM }));
     expect(out.error).toEqual({ code: '23514', message: 'check' });
+  });
+});
+
+describe('useSetViewerInvites', () => {
+  it('writes the switch on the team and refreshes the teams list', async () => {
+    const c = chain({ data: [{ id: 't1' }], error: null });
+    from.mockReturnValueOnce(c);
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+
+    const { result } = await renderHook(() => useSetViewerInvites(), { wrapper: Wrapper });
+    const out = await run(() => result.current.mutateAsync({ teamId: 't1', enabled: false }));
+
+    expect(out.error).toBeUndefined();
+    expect(from).toHaveBeenCalledWith('teams');
+    expect(c.update).toHaveBeenCalledWith({ viewer_invites_enabled: false });
+    expect(c.eq).toHaveBeenCalledWith('id', 't1');
+    expect(c.eq).toHaveBeenCalledWith('league_id', 'L1');
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['teams', 'L1'] }));
+  });
+
+  it('turns an update that matched no row into 42501, and passes a database refusal on', async () => {
+    from.mockReturnValueOnce(chain({ data: [], error: null }));
+    const { result } = await renderHook(() => useSetViewerInvites(), { wrapper: Wrapper });
+    const denied = await run(() => result.current.mutateAsync({ teamId: 't1', enabled: true }));
+    expect((denied.error as { code?: string }).code).toBe('42501');
+
+    from.mockReturnValueOnce(chain({ data: null, error: { code: '23514', message: 'check' } }));
+    const refused = await run(() => result.current.mutateAsync({ teamId: 't1', enabled: true }));
+    expect(refused.error).toEqual({ code: '23514', message: 'check' });
   });
 });
 

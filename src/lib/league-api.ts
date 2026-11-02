@@ -13,25 +13,6 @@ import type { LeagueMember, LeagueRole, TeamRole } from '@/lib/memberships';
 import { NO_LEAGUE_MESSAGE } from '@/lib/season';
 import { supabase } from '@/lib/supabase';
 
-/**
- * Creates a league and returns its id. Since Phase 8 a league needs an organization, so this
- * calls onboarding's `create_organization_with_league` with the league's name for both: the
- * caller owns the new organization and commissions its league. Until the Organization screens
- * (Phase 8 Task 7), every league made here gets an organization of its own.
- */
-export async function createLeague(name: string, timezone: string): Promise<string> {
-  const trimmed = name.trim();
-  const { data, error } = await supabase.rpc('create_organization_with_league', {
-    p_org_name: trimmed,
-    p_league_name: trimmed,
-    p_timezone: timezone,
-  });
-  if (error) throw error;
-  const leagueId = (data as { league_id?: unknown } | null)?.league_id;
-  if (typeof leagueId !== 'string') throw new Error('Unexpected response from the server.');
-  return leagueId;
-}
-
 /** Redeems an invite code. The server matches codes case-insensitively and trims them. */
 export async function redeemInvite(code: string): Promise<RedeemResult> {
   const { data, error } = await supabase.rpc('redeem_invite', { p_code: code });
@@ -40,8 +21,8 @@ export async function redeemInvite(code: string): Promise<RedeemResult> {
 }
 
 // ---------------------------------------------------------------------------
-// Settings: profile, members, invites, league details. (Billing moved to the organization in
-// Phase 8; its hooks arrive with the Organization screen.)
+// Settings: profile, members, invites, league details. (Billing and the organization's members
+// and invites live in organization-api.ts.)
 // League data is keyed `[kind, leagueId]`, so switching league drops it (league-context).
 // ---------------------------------------------------------------------------
 
@@ -171,7 +152,7 @@ export function useChangeMember() {
 }
 
 const INVITE_COLUMNS =
-  'id, league_id, code, role, team_id, team_name, created_by, created_by_name, expires_at, max_uses, use_count, revoked_at, created_at';
+  'id, league_id, organization_id, code, role, team_id, team_name, created_by, created_by_name, expires_at, max_uses, use_count, revoked_at, created_at';
 
 /** Invites in the active league the caller may see (their own, and ones they could issue). */
 export function useInvites() {

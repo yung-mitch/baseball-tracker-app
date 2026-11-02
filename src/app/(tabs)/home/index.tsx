@@ -1,3 +1,4 @@
+import { WithActiveLeague } from '@/components/EmptyOrganization';
 import { Stack, useRouter, type Href } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
@@ -57,7 +58,7 @@ function Section({
  * a "Schedule a game" shortcut and a "Needs attention" section: past scheduled games that never
  * started, and postponed games dated today or earlier (D-71).
  */
-export default function HomeScreen() {
+function HomeContent() {
   const router = useRouter();
   const theme = useTheme();
   const league = useLeagueDetails();
@@ -259,3 +260,12 @@ const styles = StyleSheet.create({
   section: { gap: Spacing.two },
   banner: { borderRadius: Spacing.two, padding: Spacing.three, gap: Spacing.one },
 });
+
+/** The home tab: its screen, or the empty-organization state when no league is active. */
+export default function HomeScreen() {
+  return (
+    <WithActiveLeague>
+      <HomeContent />
+    </WithActiveLeague>
+  );
+}

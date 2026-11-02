@@ -115,7 +115,11 @@ export default function MembersScreen() {
     );
   };
 
-  const empty = groups.staff.length === 0 && groups.teams.length === 0 && groups.viewers.length === 0;
+  const empty =
+    groups.inherited.length === 0 &&
+    groups.staff.length === 0 &&
+    groups.teams.length === 0 &&
+    groups.viewers.length === 0;
 
   return (
     <ScrollView
@@ -127,6 +131,29 @@ export default function MembersScreen() {
         <ErrorText>{adminErrorMessage(change.error, 'Could not update the member.')}</ErrorText>
       ) : null}
       {empty ? <ThemedText themeColor="textSecondary">No members to show.</ThemedText> : null}
+
+      {groups.inherited.length > 0 ? (
+        <>
+          <SectionTitle>From the organization</SectionTitle>
+          <ThemedText type="small" themeColor="textSecondary">
+            These people act in this league through their organization role. Change them on the
+            Organization screen.
+          </ThemedText>
+          {groups.inherited.map((member) => (
+            <Card key={`inherited-${member.user_id}`}>
+              <ThemedText style={styles.name}>{memberName(member)}</ThemedText>
+              {member.email ? (
+                <ThemedText type="small" themeColor="textSecondary">
+                  {member.email}
+                </ThemedText>
+              ) : null}
+              <PillRow>
+                <Pill label={`${roleLabel(member.inherited_role ?? 'viewer')}, via organization`} />
+              </PillRow>
+            </Card>
+          ))}
+        </>
+      ) : null}
 
       {groups.staff.length > 0 ? (
         <>

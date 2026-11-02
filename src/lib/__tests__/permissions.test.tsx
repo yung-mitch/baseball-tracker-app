@@ -109,9 +109,10 @@ const MATRIX: Record<PersonaName, boolean[]> = {
   commissioner: [T, T,  T, T,  T, T,  T,  T,  T,  T,  T,  T,  F,  T, T,  T,  T,  T,  T,  T,  F],
   leagueAdmin:  [T, F,  T, T,  T, T,  T,  T,  T,  T,  T,  T,  F,  F, T,  T,  T,  T,  T,  T,  F],
   teamManager:  [F, F,  T, F,  T, F,  T,  F,  F,  T,  F,  F,  F,  F, F,  F,  F,  T,  T,  F,  F],
-  teamAdmin:    [F, F,  F, F,  F, F,  T,  F,  F,  T,  F,  F,  F,  F, F,  F,  F,  F,  F,  F,  F],
+  // A team admin and a team viewer may invite viewers to their own team (the viewer tiers, G6).
+  teamAdmin:    [F, F,  F, F,  F, F,  T,  F,  F,  T,  F,  F,  F,  F, F,  F,  F,  F,  T,  F,  F],
   leagueViewer: [F, F,  F, F,  F, F,  F,  F,  F,  F,  F,  F,  F,  F, F,  F,  F,  F,  F,  F,  T],
-  teamViewer:   [F, F,  F, F,  F, F,  F,  F,  F,  F,  F,  F,  F,  F, F,  F,  F,  F,  F,  F,  T],
+  teamViewer:   [F, F,  F, F,  F, F,  F,  F,  F,  F,  F,  F,  F,  F, F,  F,  F,  F,  T,  F,  T],
   // An organization role acts through the effective league role: owner as commissioner, admin as
   // league admin, viewer as viewer (the same rows as those league roles).
   orgOwner:     [T, T,  T, T,  T, T,  T,  T,  T,  T,  T,  T,  F,  T, T,  T,  T,  T,  T,  T,  F],
@@ -377,5 +378,63 @@ describe('usePermissions', () => {
     expect(result.current.organizationRole).toBe('admin');
     expect(result.current.canAddLeague).toBe(true);
     expect(result.current.canManageBilling).toBe(false);
+  });
+});
+
+/** The invite ladder (D-75): organization scope, and the viewer tiers on one team only. */
+describe('computePermissions: canInviteTo on the ladder', () => {
+  it.each([
+    ['orgOwner', ['owner', 'admin', 'viewer']],
+    ['orgAdmin', ['admin', 'viewer']],
+    ['orgViewer', []],
+    ['commissioner', []],
+    ['leagueAdmin', []],
+    ['teamManager', []],
+  ] as const)('%s may issue the organization roles %j', (persona, roles) => {
+    const { league, isSuperAdmin } = PERSONAS[persona];
+    const org = (PERSONAS[persona] as Persona).org ?? inOrg(null);
+    const p = computePermissions(league, org, isSuperAdmin);
+    for (const role of ['owner', 'admin', 'viewer'] as const) {
+      expect(p.canInviteTo({ kind: 'organization', role })).toBe(roles.includes(role as never));
+    }
+  });
+
+  it('an organization right invites with no league in the organization yet', () => {
+    const p = computePermissions(null, inOrg('admin'), false);
+    expect(p.canInviteTo({ kind: 'organization', role: 'admin' })).toBe(true);
+    expect(p.canInviteTo({ kind: 'organization', role: 'owner' })).toBe(false);
+    expect(p.canInviteTo({ kind: 'league', role: 'viewer' })).toBe(false);
+  });
+
+  it('a team admin and a team viewer invite only team viewers, only to their own team', () => {
+    for (const name of ['teamAdmin', 'teamViewer'] as const) {
+      const p = computePermissions(PERSONAS[name].league, null, false);
+      expect(p.canInviteTo({ kind: 'team', teamId: OWN, role: 'viewer' })).toBe(true);
+      expect(p.canInviteTo({ kind: 'team', teamId: OWN, role: 'team_admin' })).toBe(false);
+      expect(p.canInviteTo({ kind: 'team', teamId: OWN, role: 'manager' })).toBe(false);
+      expect(p.canInviteTo({ kind: 'team', teamId: OTHER, role: 'viewer' })).toBe(false);
+      expect(p.canInviteTo({ kind: 'league', role: 'viewer' })).toBe(false);
+    }
+  });
+
+  it('a league or organization viewer invites no one', () => {
+    for (const name of ['leagueViewer', 'orgViewer'] as const) {
+      const org = (PERSONAS[name] as Persona).org ?? null;
+      const p = computePermissions(PERSONAS[name].league, org, false);
+      expect(p.canInviteTo({ kind: 'team', teamId: OWN, role: 'viewer' })).toBe(false);
+      expect(p.canInviteTo({ kind: 'league', role: 'viewer' })).toBe(false);
+    }
+  });
+
+  it('the mixed user invites to organizations and leagues by scope', () => {
+    const og = computePermissions(MIXED_USER.leagues[0], MIXED_USER.organizations[0], false);
+    expect(og.canInviteTo({ kind: 'organization', role: 'owner' })).toBe(true);
+    expect(og.canInviteTo({ kind: 'league', role: 'commissioner' })).toBe(true);
+    const sh = computePermissions(MIXED_USER.leagues[1], MIXED_USER.organizations[1], false);
+    expect(sh.canInviteTo({ kind: 'organization', role: 'viewer' })).toBe(false);
+    expect(sh.canInviteTo({ kind: 'league', role: 'viewer' })).toBe(false);
+    const sp = computePermissions(MIXED_USER.leagues[2], MIXED_USER.organizations[2], false);
+    expect(sp.canInviteTo({ kind: 'organization', role: 'viewer' })).toBe(false);
+    expect(sp.canInviteTo({ kind: 'league', role: 'commissioner' })).toBe(true);
   });
 });

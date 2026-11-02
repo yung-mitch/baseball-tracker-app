@@ -59,9 +59,10 @@ type LeagueContextValue = {
    * organization's remembered league if the user can still reach it, else its first reachable
    * league, else none. Queries of the previous organization and league are removed from the
    * cache. An id that is not (yet) in `organizations` is remembered anyway and takes effect
-   * once it is; until then the current organization stays active.
+   * once it is; until then the current organization stays active. With `leagueId` (e.g. a league
+   * just joined), that league becomes the organization's remembered league first.
    */
-  setActiveOrganization(organizationId: string): Promise<void>;
+  setActiveOrganization(organizationId: string, leagueId?: string): Promise<void>;
   /**
    * Refetches the memberships, e.g. after creating or joining a league. Rejects when the
    * refetch fails, so a caller never goes on with the old list.
@@ -244,10 +245,22 @@ export function LeagueProvider({ children }: PropsWithChildren) {
   }, [activeOrganizationId, queryClient]);
 
   const setActiveOrganization = useCallback(
-    async (organizationId: string) => {
+    async (organizationId: string, leagueId?: string) => {
       if (!userId || organizationId === activeOrganizationId) return;
+      if (leagueId) {
+        setPicks((current) => ({
+          userId,
+          byOrg: {
+            ...(current?.userId === userId ? current.byOrg : {}),
+            [organizationId]: { leagueId, fallbackId: null },
+          },
+        }));
+      }
       setOrgSelection({ userId, organizationId, fallbackId: activeOrganizationId });
-      await writeItem(activeOrganizationStorageKey(userId), organizationId);
+      await Promise.all([
+        writeItem(activeOrganizationStorageKey(userId), organizationId),
+        ...(leagueId ? [writeItem(lastLeagueStorageKey(userId, organizationId), leagueId)] : []),
+      ]);
     },
     [userId, activeOrganizationId]
   );

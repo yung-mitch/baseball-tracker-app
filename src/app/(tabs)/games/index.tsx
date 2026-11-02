@@ -1,3 +1,4 @@
+import { WithActiveLeague } from '@/components/EmptyOrganization';
 import { Stack, useRouter, type Href } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, SectionList, StyleSheet, View } from 'react-native';
@@ -208,7 +209,7 @@ function GamesList({
  * which offers scheduling a game or starting an ad-hoc one (the new-game flow, scored straight
  * away).
  */
-export default function GamesScreen() {
+function GamesContent() {
   const router = useRouter();
   const league = useLeagueDetails();
   // Only league staff may create games or look at other seasons; everyone else just sees the list.
@@ -346,3 +347,12 @@ const styles = StyleSheet.create({
   detail: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   chip: { borderRadius: Spacing.one, paddingHorizontal: Spacing.two, paddingVertical: 2 },
 });
+
+/** The games tab: its screen, or the empty-organization state when no league is active. */
+export default function GamesScreen() {
+  return (
+    <WithActiveLeague>
+      <GamesContent />
+    </WithActiveLeague>
+  );
+}

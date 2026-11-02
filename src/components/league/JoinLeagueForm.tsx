@@ -8,24 +8,27 @@ import {
   LEAGUE_RELOAD_FAILED_MESSAGE,
   normalizeInviteCode,
   redeemErrorMessage,
+  type RedeemResult,
 } from '@/lib/league-onboarding';
 
 /**
- * Redeems an invite code, makes that league the active one, then calls `onDone`. Shared by the
- * onboarding route and the signed-in route reachable from Settings.
+ * Redeems an invite code, makes what it granted active, then calls `onDone`. Shared by the
+ * onboarding route and the signed-in route reachable from Settings. A league or team invite opens
+ * that league (switching organization first when it is another one); an organization invite opens
+ * the organization (its remembered or first league).
  */
 export function JoinLeagueForm({ onDone }: { onDone: () => void }) {
-  const { refresh, setActiveLeague } = useLeague();
+  const { refresh, setActiveLeague, setActiveOrganization, activeOrganization } = useLeague();
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  // The league already joined when reloading the memberships afterwards failed.
-  const [joinedId, setJoinedId] = useState<string | null>(null);
+  // What was already joined when reloading the memberships afterwards failed.
+  const [joined, setJoined] = useState<RedeemResult | null>(null);
 
   async function onSubmit() {
     if (submitting) return;
-    if (joinedId) {
-      await activate(joinedId);
+    if (joined) {
+      await activate(joined);
       return;
     }
     const normalized = normalizeInviteCode(code);
@@ -35,21 +38,21 @@ export function JoinLeagueForm({ onDone }: { onDone: () => void }) {
     }
     setError(null);
     setSubmitting(true);
-    let leagueId: string;
+    let result: RedeemResult;
     try {
-      ({ leagueId } = await redeemInvite(normalized));
+      result = await redeemInvite(normalized);
     } catch (e) {
       setError(redeemErrorMessage(e as { code?: unknown; message?: unknown }));
       setSubmitting(false);
       return;
     }
-    setJoinedId(leagueId);
-    await activate(leagueId);
+    setJoined(result);
+    await activate(result);
   }
 
-  // Opens the joined league once the memberships list it. A failed reload stops here (never
+  // Opens what was joined once the memberships list it. A failed reload stops here (never
   // switching to another league) and a retry only reloads: the code may be single-use.
-  async function activate(leagueId: string) {
+  async function activate(result: RedeemResult) {
     setError(null);
     setSubmitting(true);
     try {
@@ -59,8 +62,15 @@ export function JoinLeagueForm({ onDone }: { onDone: () => void }) {
       setSubmitting(false);
       return;
     }
-    await setActiveLeague(leagueId);
-    setJoinedId(null);
+    const { organizationId, leagueId } = result;
+    if (organizationId && organizationId !== activeOrganization?.id) {
+      // Another organization: it opens on the joined league, or (an organization invite) on its
+      // remembered or first league.
+      await setActiveOrganization(organizationId, leagueId ?? undefined);
+    } else if (leagueId) {
+      await setActiveLeague(leagueId);
+    }
+    setJoined(null);
     setSubmitting(false);
     onDone();
   }
@@ -68,7 +78,7 @@ export function JoinLeagueForm({ onDone }: { onDone: () => void }) {
   return (
     <FormScreen>
       <ThemedText themeColor="textSecondary">
-        Ask a league or team admin for an invite code, then enter it below.
+        Ask an organization, league or team admin for an invite code, then enter it below.
       </ThemedText>
       <TextField
         label="Invite code"
@@ -81,7 +91,7 @@ export function JoinLeagueForm({ onDone }: { onDone: () => void }) {
       />
       {error ? <ErrorText>{error}</ErrorText> : null}
       <PrimaryButton
-        label={joinedId ? 'Try again' : 'Join league'}
+        label={joined ? 'Try again' : 'Join league'}
         onPress={onSubmit}
         loading={submitting}
       />

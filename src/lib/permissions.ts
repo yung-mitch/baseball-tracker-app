@@ -38,8 +38,9 @@ export type GameRef = {
   leagueId?: string;
 };
 
-/** What an invite would grant: a league role, or a team role on one team. */
+/** What an invite would grant: an organization role, a league role, or a team role on one team. */
 export type InviteScope =
+  | { kind: 'organization'; role: OrgRole }
   | { kind: 'league'; role: LeagueRole }
   | { kind: 'team'; teamId: string; role: TeamRole };
 
@@ -77,6 +78,11 @@ export type Permissions = {
    * league staff. Being the scorer team gives no right to the other team's lineup.
    */
   canEditLineup(game: GameRef, teamId: string): boolean;
+  /**
+   * The invite ladder (D-75, `private.invite_issuer_tier`). Team viewer invites are also open to
+   * the team's admins and viewers; whether the team's `viewer_invites_enabled` switch is on is the
+   * team's data, not the membership's, so `inviteScopeChoices` checks it.
+   */
   canInviteTo(scope: InviteScope): boolean;
   /** In the league but can only read: no staff role in the league or on any team. */
   isViewerOnly: boolean;
@@ -141,7 +147,10 @@ export function computePermissions(
   isSuperAdmin: boolean
 ): Permissions {
   const orgPerms = organizationPermissions(org, isSuperAdmin);
-  if (!league) return { ...NONE, ...orgPerms };
+  // Organization invites follow the organization ladder (G9): owners any role, admins admin and viewer.
+  const canInviteOrg = (scope: InviteScope) =>
+    scope.kind === 'organization' && orgPerms.canGrantOrgRole(scope.role);
+  if (!league) return { ...NONE, ...orgPerms, canInviteTo: canInviteOrg };
 
   const teamRole = (teamId: string): TeamRole | null =>
     league.teams.find((t) => t.id === teamId)?.role ?? null;
@@ -177,12 +186,15 @@ export function computePermissions(
       isTeamStaff(teamId),
     // private.can_issue_invite
     canInviteTo: (scope) => {
+      if (scope.kind === 'organization') return canInviteOrg(scope);
       if (isSuperAdmin) return true;
       if (scope.kind === 'league') {
         return scope.role === 'commissioner' ? league.effectiveRole === 'commissioner' : isLeagueStaff;
       }
       if (scope.role === 'manager') return isLeagueStaff;
-      return isTeamManager(scope.teamId);
+      if (isTeamManager(scope.teamId)) return true;
+      // Team admins and team viewers may issue team viewer invites, within the caps.
+      return scope.role === 'viewer' && teamRole(scope.teamId) !== null;
     },
     isViewerOnly: !isLeagueStaff && !league.teams.some((t) => t.role !== 'viewer'),
   };

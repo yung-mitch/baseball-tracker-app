@@ -78,10 +78,13 @@ export type Team = {
   /** `#RRGGBB`, or null (badges then use the theme accent). */
   primaryColor: string | null;
   secondaryColor: string | null;
+  /** Whether team admins and viewers may invite viewers (`teams.viewer_invites_enabled`, G6). */
+  viewerInvitesEnabled: boolean;
 };
 
 /** The `teams` columns behind `Team`. */
-export const TEAM_COLUMNS = 'id, name, short_name, abbreviation, primary_color, secondary_color';
+export const TEAM_COLUMNS =
+  'id, name, short_name, abbreviation, primary_color, secondary_color, viewer_invites_enabled';
 
 export type RosterPlayer = {
   entryId: string;
@@ -118,6 +121,7 @@ export function useTeams() {
         abbreviation: t.abbreviation,
         primaryColor: t.primary_color,
         secondaryColor: t.secondary_color,
+        viewerInvitesEnabled: t.viewer_invites_enabled,
       }));
     },
   });

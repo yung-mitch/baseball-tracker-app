@@ -25,6 +25,10 @@ export function parentOf(pathname: string): Href {
   if (first === 'new-game') return '/games';
   if (first === 'stats' && segments.length > 1) return '/stats';
   if (first === 'rosters' && segments.length > 1) return '/rosters';
+  // Organization sub-screens go back to the Organization screen, the rest to Settings.
+  if (first === 'settings' && segments[1] === 'organization' && segments.length > 2) {
+    return '/settings/organization' as Href;
+  }
   if (first === 'settings' && segments.length > 1) return '/settings';
   if (first === 'game' && sub) return `/game/${segments[1]}` as Href;
   return '/home';

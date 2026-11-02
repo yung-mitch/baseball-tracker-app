@@ -10,6 +10,7 @@ import {
   roleLabel,
   settingsSections,
   validateDisplayName,
+  VIEWER_INVITES_OFF_MESSAGE,
 } from '@/lib/league-settings';
 import type { LeagueMembership } from '@/lib/memberships';
 import { makeLeague } from '@/test/personas';
@@ -70,12 +71,12 @@ describe('settingsSections', () => {
   const everyone = { league: true, seasons: true, rules: true };
 
   it('gives a commissioner and a super admin everything', () => {
-    expect(sections(membership('commissioner'))).toEqual({ ...everyone, members: true, invites: true, account: true });
-    expect(sections(membership(null), true)).toEqual({ ...everyone, members: true, invites: true, account: true });
+    expect(sections(membership('commissioner'))).toEqual({ ...everyone, members: true, invites: true });
+    expect(sections(membership(null), true)).toEqual({ ...everyone, members: true, invites: true });
   });
 
-  it('gives a league admin members and invites but not the account', () => {
-    expect(sections(membership('league_admin'))).toEqual({ ...everyone, members: true, invites: true, account: false });
+  it('gives a league admin members and invites', () => {
+    expect(sections(membership('league_admin'))).toEqual({ ...everyone, members: true, invites: true });
   });
 
   it('gives a team manager members and invites (their team)', () => {
@@ -83,14 +84,20 @@ describe('settingsSections', () => {
       ...everyone,
       members: true,
       invites: true,
-      account: false,
     });
   });
 
-  it('gives team admins and viewers only the read-only league, seasons and rules pages', () => {
-    const none = { ...everyone, members: false, invites: false, account: false };
-    expect(sections(membership(null, [{ id: 't1', name: 'T', role: 'team_admin' }]))).toEqual(none);
+  it('gives team admins and viewers Invites (viewer invites to their team) but not Members', () => {
+    const invitesOnly = { ...everyone, members: false, invites: true };
+    expect(sections(membership(null, [{ id: 't1', name: 'T', role: 'team_admin' }]))).toEqual(invitesOnly);
+    expect(sections(membership(null, [{ id: 't1', name: 'T', role: 'viewer' }]))).toEqual(invitesOnly);
+  });
+
+  it('gives league and organization viewers only the read-only pages', () => {
+    const none = { ...everyone, members: false, invites: false };
     expect(sections(membership('viewer'))).toEqual(none);
+    const viaOrg = makeLeague({ id: 'L', name: 'League', role: null, effectiveRole: 'viewer', roleSource: 'organization' });
+    expect(settingsSections(computePermissions(viaOrg, { id: 'O', name: 'O', role: 'viewer' }, false), viaOrg)).toEqual(none);
   });
 });
 
@@ -129,6 +136,11 @@ describe('adminErrorMessage', () => {
     expect(LAST_OWNER_MESSAGE).toBe('An organization must keep at least one owner.');
     // Any other wrong-state error is not a last-owner refusal.
     expect(adminErrorMessage({ code: '55000', message: 'x' }, 'fb')).toBe('fb');
+    // The invite switch (message pinned in 38_invite_ladder_test.sql).
+    expect(
+      adminErrorMessage({ code: '55000', message: 'viewer invites are turned off for this team' }, 'fb')
+    ).toBe(VIEWER_INVITES_OFF_MESSAGE);
+    expect(VIEWER_INVITES_OFF_MESSAGE).toBe('Viewer invites are turned off for this team.');
     expect(adminErrorMessage({ code: '42501', message: 'x' }, 'fb')).toBe(NOT_ALLOWED_MESSAGE);
     expect(adminErrorMessage({ code: 'P0002', message: 'x' }, 'fb')).toBe(NOT_FOUND_MESSAGE);
   });

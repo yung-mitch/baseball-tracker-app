@@ -931,7 +931,7 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 **Trade-off:**
 - Viewer invites widen who can read a team's data; the caps and the off switch limit the exposure but do not remove it, and a viewer-issued code is a bearer token anyone holding it can use.
 - The ladder lives in one SQL function that the policies, `create_invite` and `redeem_invite` all depend on, so a change to it changes all three; `38_invite_ladder_test.sql` covers every row.
-- The switch has no app screen until Task 7. Until then only SQL, or a direct write by the manager or league staff under `teams_update`, can change it.
+- The switch had no app screen until Task 7; it is now "Viewers can invite viewers" on the team edit screen, for the manager and league staff.
 - A viewer-issued invite is re-checked when redeemed, so a creator who later loses the right (or is demoted) silently kills the open codes they made.
 
 ### D-76 · The app works in an active organization plus an active league; permissions are computed per scope from the effective role
@@ -946,7 +946,7 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 
 ### D-77 · Billing belongs to the organization; the league account is dropped, and the app's Account screen is a stub until Task 7
 *2026-10-28 · Active.*
-**Decision:** `organization_accounts` is the only billing row (G7). `20261028000500` dropped `league_accounts`, its policies and `league_accounts_billing_guard`; its rows had been copied to the organizations' accounts by `20261028000400`, so `private.migrate_leagues_to_organizations` no longer copies anything. The organization's owners (and super admins) read the account and edit its billing contact name, billing email and notes; plan and status stay super admin only (`organization_accounts_billing_guard`). Clients now hold UPDATE on those five columns only, so an owner cannot repoint `organization_id` or rewrite the timestamps. In the app, the league Account screen (`src/app/(tabs)/settings/account.tsx`) becomes a stub, "Billing moved to Organization", that makes no query, and the league account hooks are removed from `src/lib/league-api.ts`; the Organization billing screen replaces it in Task 7.
+**Decision:** `organization_accounts` is the only billing row (G7). `20261028000500` dropped `league_accounts`, its policies and `league_accounts_billing_guard`; its rows had been copied to the organizations' accounts by `20261028000400`, so `private.migrate_leagues_to_organizations` no longer copies anything. The organization's owners (and super admins) read the account and edit its billing contact name, billing email and notes; plan and status stay super admin only (`organization_accounts_billing_guard`). Clients now hold UPDATE on those five columns only, so an owner cannot repoint `organization_id` or rewrite the timestamps. In the app, the league Account screen (`src/app/(tabs)/settings/account.tsx`) becomes a stub, "Billing moved to Organization", that makes no query, and the league account hooks are removed from `src/lib/league-api.ts`; the Organization billing screen replaces it in Task 7. **Update (Task 7):** the stub and its route are removed; billing is `src/app/(tabs)/settings/organization/billing.tsx`, owners only.
 
 **Why:**
 - One organization runs several leagues and pays once; a per-league account would have to be kept in step by hand.
@@ -991,6 +991,19 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 - Changing a game means re-checking its outs and bases by hand. The `|` and `END` checks and the RPCs' own refusals catch mistakes, but only when the reset runs.
 - The fixed runner rules (for example, a runner on 1st always stops at 2nd on a single) make the plays a little less varied than real games.
 - The token player lives only in the seed. It is not a public or tested API, and the app never uses it.
+
+### D-80 · League read policies test membership against a set computed once per query
+*2026-11-02 · Active.*
+
+**Decision:** every league-scoped `<table>_select` policy checks the row's league or game against `private.member_league_ids()` or `private.member_game_ids()` with `x in (select f())`, instead of calling `private.is_league_member` per row (`20261028000700`). `member_league_ids()` returns exactly the leagues `is_league_member` allows: a direct league role, an organization role (organization not soft-deleted), a team role in the league, or super admin. `is_league_member` stays for the RPCs and write policies, which check one league.
+
+**Why:**
+- Since D-74, `is_league_member` goes through `private.effective_league_role`, about 0.4 ms a call. The stats views scan the event tables many times, so with the Phase 8 seed `v_season_pitching` made about 83,000 calls and took 40 s for a commissioner, past PostgREST's statement timeout: Stats spun forever. Found in the Task 6-7 browser check.
+- An uncorrelated `in (select ...)` runs once per query and is hashed, so the cost no longer grows with rows times scans. The same view now takes well under a second.
+
+**Trade-off:**
+- The membership rule now lives in two places, `is_league_member` and `member_league_ids`. `40_set_based_read_policies_test.sql` compares them for every seeded user, with and without a soft-deleted organization, and fails if any SELECT policy goes back to a per-row `is_league_member`.
+- A super admin's set is every league, built on each query. That is a few rows today; it would need another look with thousands of leagues.
 
 ## Sources
 

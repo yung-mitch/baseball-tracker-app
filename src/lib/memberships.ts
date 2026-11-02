@@ -50,8 +50,11 @@ export type Memberships = {
 /**
  * A row of `public.league_members(p_league)`. The generated types mark `display_name`,
  * `email` and `league_role` non-null, but all three can be null: `email` is only returned
- * to league staff, `league_role` is null for team-only members, and a profile may have no
- * display name. Use this type instead of the generated one.
+ * to league staff, `league_role` (the DIRECT role) is null for team-only members, and a profile
+ * may have no display name. `inherited_role` is the league role the member's organization role
+ * maps to (owner -> commissioner, admin -> league_admin, viewer -> viewer) and `inherited_from`
+ * that organization; both are null without an organization role. Inherited roles are read-only in
+ * a league: they change with `set_organization_role`. Use this type instead of the generated one.
  */
 export type LeagueMember = {
   user_id: string;
@@ -59,6 +62,19 @@ export type LeagueMember = {
   email: string | null;
   league_role: LeagueRole | null;
   team_roles: { team_id: string; team_name: string; role: TeamRole }[];
+  inherited_role: LeagueRole | null;
+  inherited_from: string | null;
+};
+
+/**
+ * A row of `public.organization_members(p_org)`. `email` is only returned to owners and admins;
+ * a profile may have no display name. The generated types mark both non-null: use this type.
+ */
+export type OrganizationMember = {
+  user_id: string;
+  display_name: string | null;
+  email: string | null;
+  role: OrgRole;
 };
 
 type RawTeam = { id?: unknown; name?: unknown; role?: unknown };

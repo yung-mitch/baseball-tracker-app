@@ -23,7 +23,10 @@ jest.mock('@/lib/roster-api', () => ({
     data: [{ id: 't1', name: 'Bears', shortName: 'BRS', abbreviation: 'BEA', primaryColor: '#6B4423', secondaryColor: '#F5E6CC' }],
   }),
 }));
-jest.mock('@/lib/team-api', () => ({ useUpdateTeam: () => ({ mutateAsync: mockUpdate, isPending: false }) }));
+jest.mock('@/lib/team-api', () => ({
+  useUpdateTeam: () => ({ mutateAsync: mockUpdate, isPending: false }),
+  useSetViewerInvites: () => ({ mutateAsync: jest.fn(), isPending: false }),
+}));
 
 function stub(name: string) {
   const Screen = () => <Text>{name}</Text>;

@@ -108,6 +108,10 @@ export default function SettingsScreen() {
           ) : null}
         </>
       ) : null}
+      <SecondaryButton
+        label="Create an organization"
+        onPress={() => push('/settings/organization/create')}
+      />
 
       <SectionTitle>League</SectionTitle>
       {activeLeague ? (
@@ -134,12 +138,8 @@ export default function SettingsScreen() {
       {sections.invites ? (
         <SecondaryButton label="Invites" onPress={() => push('/settings/invites')} />
       ) : null}
-      {sections.account ? (
-        <SecondaryButton label="League account" onPress={() => push('/settings/account')} />
-      ) : null}
 
       <SecondaryButton label="Join another league" onPress={() => push('/league/join')} />
-      <SecondaryButton label="Create a league" onPress={() => push('/league/create')} />
 
       <SectionTitle>Account</SectionTitle>
       {signOutError ? <ErrorText>{signOutError}</ErrorText> : null}

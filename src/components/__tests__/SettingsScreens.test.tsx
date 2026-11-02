@@ -2,7 +2,6 @@ import { fireEvent, render, waitFor, within } from '@testing-library/react-nativ
 import * as Clipboard from 'expo-clipboard';
 import { ScrollView, Share } from 'react-native';
 
-import AccountScreen from '@/app/(tabs)/settings/account';
 import SettingsScreen from '@/app/(tabs)/settings/index';
 import InvitesScreen from '@/app/(tabs)/settings/invites';
 import MembersScreen from '@/app/(tabs)/settings/members';
@@ -102,7 +101,15 @@ const member = (
   league_role: LeagueMember['league_role'],
   team_roles: LeagueMember['team_roles'] = [],
   email: string | null = null
-): LeagueMember => ({ user_id: id, display_name: name, email, league_role, team_roles });
+): LeagueMember => ({
+  user_id: id,
+  display_name: name,
+  email,
+  league_role,
+  team_roles,
+  inherited_role: null,
+  inherited_from: null,
+});
 
 const MEMBERS: LeagueMember[] = [
   member('c1', 'Cara Comm', 'commissioner', [], 'cara@x.io'),
@@ -118,6 +125,7 @@ const past = '2000-01-01T00:00:00Z';
 const invite = (overrides: Partial<InviteRow>): InviteRow => ({
   id: 'i',
   league_id: 'L',
+  organization_id: null,
   code: 'CODE0000',
   role: 'viewer',
   team_id: null,
@@ -204,26 +212,29 @@ beforeEach(() => {
 
 describe('SettingsScreen', () => {
   it.each([
-    ['commissioner', true, true, true],
-    ['superAdmin', true, true, true],
-    ['leagueAdmin', true, true, false],
-    ['manager', true, true, false],
-    ['teamAdmin', false, false, false],
-    ['viewer', false, false, false],
-  ] as const)('as %s shows members=%s invites=%s account=%s', async (persona, members, invites, account) => {
+    ['commissioner', true, true],
+    ['superAdmin', true, true],
+    ['leagueAdmin', true, true],
+    ['manager', true, true],
+    // A team admin invites viewers to their team (the viewer tier of the ladder), but manages no one.
+    ['teamAdmin', false, true],
+    ['viewer', false, false],
+  ] as const)('as %s shows members=%s invites=%s', async (persona, members, invites) => {
     as(persona);
     const ui = await render(<SettingsScreen />);
 
     expect(!!ui.queryByLabelText('Members')).toBe(members);
     expect(!!ui.queryByLabelText('Invites')).toBe(invites);
-    expect(!!ui.queryByLabelText('League account')).toBe(account);
+    // Billing moved to the Organization screen; the league Account screen is gone.
+    expect(ui.queryByLabelText('League account')).toBeNull();
     // Every member gets League settings, Seasons and Rules (read-only below staff).
     expect(ui.getByLabelText('League settings')).toBeTruthy();
     expect(ui.getByLabelText('Seasons')).toBeTruthy();
     expect(ui.getByLabelText('Rules')).toBeTruthy();
     // Everyone keeps join/create and sign out.
     expect(ui.getByLabelText('Join another league')).toBeTruthy();
-    expect(ui.getByLabelText('Create a league')).toBeTruthy();
+    expect(ui.getByLabelText('Create an organization')).toBeTruthy();
+    expect(ui.queryByLabelText('Create a league')).toBeNull();
     expect(ui.getByLabelText('Sign out')).toBeTruthy();
   });
 
@@ -240,12 +251,10 @@ describe('SettingsScreen', () => {
     expect(mockPush).toHaveBeenLastCalledWith('/settings/members');
     await fireEvent.press(ui.getByLabelText('Invites'));
     expect(mockPush).toHaveBeenLastCalledWith('/settings/invites');
-    await fireEvent.press(ui.getByLabelText('League account'));
-    expect(mockPush).toHaveBeenLastCalledWith('/settings/account');
     await fireEvent.press(ui.getByLabelText('Join another league'));
     expect(mockPush).toHaveBeenLastCalledWith('/league/join');
-    await fireEvent.press(ui.getByLabelText('Create a league'));
-    expect(mockPush).toHaveBeenLastCalledWith('/league/create');
+    await fireEvent.press(ui.getByLabelText('Create an organization'));
+    expect(mockPush).toHaveBeenLastCalledWith('/settings/organization/create');
   });
 
   it('shows the active league and no league switcher (it moved to the header)', async () => {
@@ -628,28 +637,55 @@ describe('InvitesScreen', () => {
     expect(ui.getByLabelText('Tigers')).toBeTruthy();
   });
 
-  it.each(['viewer', 'teamAdmin'] as const)('blocks a %s', async (persona) => {
-    as(persona);
+  it('blocks a league viewer', async () => {
+    as('viewer');
     const ui = await render(<InvitesScreen />);
-    expect(ui.getByText('Only league staff and team managers can manage invites.')).toBeTruthy();
+    expect(
+      ui.getByText("Only league staff, team managers, and a team's admins and viewers can create invites.")
+    ).toBeTruthy();
   });
 });
 
 // ---------------------------------------------------------------------------
-// Account
+// Inherited organization rows
 // ---------------------------------------------------------------------------
 
-describe('AccountScreen', () => {
-  // Billing moved to the organization (Phase 8, G7): the screen is a stub with no query.
-  it.each(['commissioner', 'superAdmin', 'viewer'] as const)(
-    'tells a %s that billing moved to the organization',
-    async (persona) => {
-      as(persona);
-      const ui = await render(<AccountScreen />);
+describe('MembersScreen: inherited organization rows', () => {
+  const owner: LeagueMember = {
+    ...member('o1', 'Olga Owner', null, [], 'olga@x.io'),
+    inherited_role: 'commissioner',
+    inherited_from: 'O',
+  };
 
-      expect(ui.getByText('Billing moved to Organization')).toBeTruthy();
-      expect(ui.queryByLabelText('Billing email')).toBeNull();
-      expect(ui.queryByText(/commissioner/i)).toBeNull();
-    }
-  );
+  it('lists organization members read-only, apart from the editable league roles', async () => {
+    (useLeagueMembers as jest.Mock).mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: [owner, member('v1', 'Vic Viewer', 'viewer')],
+      refetch: jest.fn(),
+    });
+    const ui = await render(<MembersScreen />);
+
+    expect(ui.getByText('From the organization')).toBeTruthy();
+    expect(ui.getByText('Olga Owner')).toBeTruthy();
+    expect(ui.getByText('Commissioner, via organization')).toBeTruthy();
+    // No role chips and no remove on the inherited row...
+    expect(ui.queryByLabelText('Role for Olga Owner')).toBeNull();
+    expect(ui.queryByLabelText('Remove from league: Olga Owner')).toBeNull();
+    // ...while a direct league member keeps both.
+    expect(ui.getByLabelText('Role for Vic Viewer')).toBeTruthy();
+    expect(ui.getByLabelText('Remove from league: Vic Viewer')).toBeTruthy();
+  });
+
+  it('shows no organization section to a team manager', async () => {
+    as('manager');
+    (useLeagueMembers as jest.Mock).mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: [owner],
+      refetch: jest.fn(),
+    });
+    const ui = await render(<MembersScreen />);
+    expect(ui.queryByText('From the organization')).toBeNull();
+  });
 });

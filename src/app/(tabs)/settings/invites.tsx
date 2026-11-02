@@ -1,8 +1,7 @@
-import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
-import { Share, StyleSheet, View } from 'react-native';
 
-import { Card, Pill, PillRow, SectionTitle } from '@/components/league/settings-ui';
+import { InviteCard, NewInviteCodeCard } from '@/components/league/invite-ui';
+import { Card, SectionTitle } from '@/components/league/settings-ui';
 import { NoAccess } from '@/components/role-ui';
 import { ThemedText } from '@/components/themed-text';
 import {
@@ -15,24 +14,24 @@ import {
   SecondaryButton,
   TextField,
 } from '@/components/ui';
-import { Fonts, Spacing } from '@/constants/theme';
 import { useSession } from '@/lib/auth';
 import { confirmDestructive } from '@/lib/confirm';
 import {
   canRevokeInvite,
   DEFAULT_EXPIRY_DAYS,
+  expiryChoices,
   expiryInterval,
-  INVITE_EXPIRY_DAYS,
-  inviteExpiryText,
+  inviteErrorMessage,
+  inviteLimits,
   inviteScopeChoices,
   inviteScopeKey,
-  inviteScopeLabel,
   inviteShareMessage,
-  inviteStatus,
-  inviteUsesText,
   issuableRoles,
   parseMaxUses,
+  teamsWithViewerInvitesOff,
+  VIEWER_INVITES_OFF_MESSAGE,
   type InviteRow,
+  type InviteTeam,
 } from '@/lib/invites';
 import { useCreateInvite, useInvites, useRevokeInvite } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
@@ -41,10 +40,16 @@ import type { Caller } from '@/lib/members';
 import { usePermissions } from '@/lib/permissions';
 import { useTeams } from '@/lib/roster-api';
 
-const dayLabel = (d: number) => `${d} ${d === 1 ? 'day' : 'days'}`;
-export const COPY_FAILED_TEXT = "Couldn't copy. Long-press the code to select it.";
-const EXPIRY_LABELS = INVITE_EXPIRY_DAYS.map(dayLabel);
+export { COPY_FAILED_TEXT } from '@/components/league/invite-ui';
 
+const dayLabel = (d: number) => `${d} ${d === 1 ? 'day' : 'days'}`;
+
+/**
+ * League and team invites, by the invite ladder (D-75): the scopes and roles offered are exactly
+ * what `canInviteTo` allows. A team's admins and viewers may invite viewers to their own team,
+ * within caps the form explains, and only while the team's "Viewers can invite viewers" switch is
+ * on. Organization invites are on the Organization screen.
+ */
 export default function InvitesScreen() {
   const { activeLeague, isSuperAdmin } = useLeague();
   const userId = useSession().session?.user.id ?? null;
@@ -63,15 +68,12 @@ export default function InvitesScreen() {
   const [expiry, setExpiry] = useState<string | null>(dayLabel(DEFAULT_EXPIRY_DAYS));
   const [formError, setFormError] = useState<string | null>(null);
   const [created, setCreated] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [shareError, setShareError] = useState<string | null>(null);
-  const [copyError, setCopyError] = useState<string | null>(null);
 
   if (!activeLeague || !userId || !settingsSections(perms, activeLeague).invites) {
     return (
       <NoAccess
         title="You can't manage invites"
-        body="Only league staff and team managers can manage invites."
+        body="Only league staff, team managers, and a team's admins and viewers can create invites."
         backLabel="Back to settings"
         fallbackHref="/settings"
       />
@@ -80,13 +82,26 @@ export default function InvitesScreen() {
 
   const caller: Caller = { userId, isSuperAdmin, league: activeLeague };
   const leagueName = activeLeague.name;
-  // Until the league's teams load, a manager can still pick their own teams.
-  const scopes = inviteScopeChoices(perms, teams.data ?? activeLeague.teams);
+  const callerTeamRole = (teamId: string) => activeLeague.teams.find((t) => t.id === teamId)?.role ?? null;
+  // Until the league's teams load, a manager can still pick their own teams (the viewer tiers
+  // wait for the team's switch, which only the loaded team carries).
+  const inviteTeams: InviteTeam[] = (teams.data ?? activeLeague.teams).map((t) => ({
+    id: t.id,
+    name: t.name,
+    callerRole: callerTeamRole(t.id),
+    viewerInvitesEnabled: 'viewerInvitesEnabled' in t ? t.viewerInvitesEnabled : undefined,
+  }));
+  const scopes = inviteScopeChoices(perms, inviteTeams);
+  const switchedOff = teamsWithViewerInvitesOff(perms, inviteTeams);
   // Teams can share a name, so the choice is matched by kind and team id, never by label.
   const scope = scopes.find((s) => inviteScopeKey(s) === scopeKey) ?? scopes[0] ?? null;
   const roles = scope ? issuableRoles(perms, scope) : [];
   const roleLabels = roles.map((r) => roleLabel(r));
-  const role = chosenRole === null ? undefined : roles[roleLabels.indexOf(chosenRole)];
+  // A viewer-only scope has one role to offer: it is the choice.
+  const role = roles.length === 1 ? roles[0] : chosenRole === null ? undefined : roles[roleLabels.indexOf(chosenRole)];
+  const limits = inviteLimits(scope);
+  const fixedUses = limits.maxUses === 1;
+  const expiryLabels = expiryChoices(limits.maxDays).map(dayLabel);
 
   async function onCreate() {
     if (!scope) {
@@ -97,12 +112,12 @@ export default function InvitesScreen() {
       setFormError('Choose a role.');
       return;
     }
-    const uses = parseMaxUses(maxUses);
+    const uses = fixedUses ? { value: 1 } : parseMaxUses(maxUses, limits.maxUses);
     if ('error' in uses) {
       setFormError(uses.error);
       return;
     }
-    const days = INVITE_EXPIRY_DAYS[EXPIRY_LABELS.indexOf(expiry ?? '')] ?? DEFAULT_EXPIRY_DAYS;
+    const days = expiryChoices(limits.maxDays)[expiryLabels.indexOf(expiry ?? '')] ?? DEFAULT_EXPIRY_DAYS;
     setFormError(null);
     try {
       const invite = await createInvite.mutateAsync({
@@ -112,34 +127,11 @@ export default function InvitesScreen() {
         expiresIn: expiryInterval(days),
       });
       setCreated(invite.code);
-      setCopied(false);
-      setCopyError(null);
-      setShareError(null);
       setFormOpen(false);
       setChosenRole(null);
       setMaxUses('1');
     } catch (e) {
-      setFormError(adminErrorMessage(e, 'Could not create the invite.'));
-    }
-  }
-
-  async function onCopy(code: string) {
-    setCopyError(null);
-    try {
-      await Clipboard.setStringAsync(code);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-      setCopyError(COPY_FAILED_TEXT);
-    }
-  }
-
-  async function onShare(code: string) {
-    setShareError(null);
-    try {
-      await Share.share({ message: inviteShareMessage(leagueName, code) });
-    } catch {
-      setShareError('Could not share the code.');
+      setFormError(inviteErrorMessage(e, 'Could not create the invite.'));
     }
   }
 
@@ -167,86 +159,74 @@ export default function InvitesScreen() {
   } else if (invites.data.length === 0) {
     list = <ThemedText themeColor="textSecondary">No invites yet.</ThemedText>;
   } else {
-    list = invites.data.map((invite) => {
-      const status = inviteStatus(invite, now);
-      const revocable = status === 'active' && canRevokeInvite(caller, invite);
-      return (
-        <Card key={invite.id}>
-          <ThemedText style={styles.listCode} selectable>
-            {invite.code}
-          </ThemedText>
-          <PillRow>
-            <Pill label={status} tone={status === 'active' ? 'good' : 'muted'} />
-            <Pill label={inviteScopeLabel(invite)} />
-            <Pill label={roleLabel(invite.role)} />
-          </PillRow>
-          <ThemedText type="small" themeColor="textSecondary">
-            {[
-              inviteUsesText(invite),
-              status === 'active' ? inviteExpiryText(invite, now) : null,
-              invite.created_by_name ? `Created by ${invite.created_by_name}` : null,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </ThemedText>
-          {revocable ? (
-            <SecondaryButton
-              label="Revoke"
-              accessibilityLabel={`Revoke ${invite.code}`}
-              destructive
-              disabled={revokeInvite.isPending}
-              onPress={() => onRevoke(invite)}
-            />
-          ) : null}
-        </Card>
-      );
-    });
+    list = invites.data.map((invite) => (
+      <InviteCard
+        key={invite.id}
+        invite={invite}
+        now={now}
+        canRevoke={canRevokeInvite(caller, invite)}
+        revoking={revokeInvite.isPending}
+        onRevoke={onRevoke}
+      />
+    ));
   }
 
   return (
     <FormScreen>
-        {created ? (
-          <Card>
-            <ThemedText type="smallBold">New invite code</ThemedText>
-            <ThemedText style={styles.bigCode} selectable accessibilityLabel={`Invite code ${created}`}>
-              {created}
-            </ThemedText>
-            <View style={styles.buttons}>
-              <View style={styles.flex}>
-                <SecondaryButton label={copied ? 'Copied' : 'Copy'} onPress={() => void onCopy(created)} />
-              </View>
-              <View style={styles.flex}>
-                <SecondaryButton label="Share" onPress={() => void onShare(created)} />
-              </View>
-            </View>
-            {copyError ? <ErrorText>{copyError}</ErrorText> : null}
-            {shareError ? <ErrorText>{shareError}</ErrorText> : null}
-            <SecondaryButton label="Done" onPress={() => setCreated(null)} />
-          </Card>
-        ) : null}
+      {created ? (
+        <NewInviteCodeCard
+          key={created}
+          code={created}
+          shareMessage={inviteShareMessage(leagueName, created)}
+          onDone={() => setCreated(null)}
+        />
+      ) : null}
 
-        {formOpen ? (
-          <Card>
-            <ThemedText type="subtitle">New invite</ThemedText>
-            <ChipGroup
-              label="Scope"
-              options={scopes.map(inviteScopeKey)}
-              formatLabel={(key) => scopes.find((s) => inviteScopeKey(s) === key)?.label ?? key}
-              value={scope ? inviteScopeKey(scope) : null}
-              allowClear={false}
-              onChange={(key) => {
-                setScopeKey(key);
-                setFormError(null);
-              }}
-            />
-            {teams.isError ? <ErrorText>Could not load the teams.</ErrorText> : null}
-            <ChipGroup
-              label="Role"
-              options={roleLabels}
-              value={role ? roleLabel(role) : null}
-              allowClear={false}
-              onChange={setChosenRole}
-            />
+      {switchedOff.length > 0 ? (
+        <Card>
+          <ThemedText type="smallBold">Viewer invites are off</ThemedText>
+          {switchedOff.map((t) => (
+            <ThemedText key={t.id} type="small" themeColor="textSecondary">
+              {t.name}: {VIEWER_INVITES_OFF_MESSAGE} Ask the team&apos;s manager to turn them on.
+            </ThemedText>
+          ))}
+        </Card>
+      ) : null}
+
+      {scopes.length === 0 ? (
+        teams.isPending && switchedOff.length === 0 ? (
+          <LoadingState />
+        ) : (
+          <ThemedText themeColor="textSecondary">You can&apos;t create invites right now.</ThemedText>
+        )
+      ) : formOpen ? (
+        <Card>
+          <ThemedText type="subtitle">New invite</ThemedText>
+          <ChipGroup
+            label="Scope"
+            options={scopes.map(inviteScopeKey)}
+            formatLabel={(key) => scopes.find((s) => inviteScopeKey(s) === key)?.label ?? key}
+            value={scope ? inviteScopeKey(scope) : null}
+            allowClear={false}
+            onChange={(key) => {
+              setScopeKey(key);
+              setFormError(null);
+            }}
+          />
+          {teams.isError ? <ErrorText>Could not load the teams.</ErrorText> : null}
+          <ChipGroup
+            label="Role"
+            options={roleLabels}
+            value={role ? roleLabel(role) : null}
+            allowClear={false}
+            onChange={setChosenRole}
+          />
+          {limits.note ? (
+            <ThemedText type="small" themeColor="textSecondary">
+              {limits.note}
+            </ThemedText>
+          ) : null}
+          {fixedUses ? null : (
             <TextField
               label="Max uses"
               value={maxUses}
@@ -254,50 +234,37 @@ export default function InvitesScreen() {
               keyboardType="number-pad"
               maxLength={3}
             />
-            <ChipGroup
-              label="Expires in"
-              options={EXPIRY_LABELS}
-              value={expiry}
-              allowClear={false}
-              onChange={setExpiry}
-            />
-            {formError ? <ErrorText>{formError}</ErrorText> : null}
-            <PrimaryButton
-              label="Create invite"
-              loading={createInvite.isPending}
-              onPress={() => void onCreate()}
-            />
-            <SecondaryButton label="Cancel" onPress={() => setFormOpen(false)} />
-          </Card>
-        ) : (
-          <PrimaryButton
-            label="New invite"
-            onPress={() => {
-              setFormOpen(true);
-              setFormError(null);
-            }}
+          )}
+          <ChipGroup
+            label="Expires in"
+            options={expiryLabels}
+            value={expiry}
+            allowClear={false}
+            onChange={setExpiry}
           />
-        )}
+          {formError ? <ErrorText>{formError}</ErrorText> : null}
+          <PrimaryButton
+            label="Create invite"
+            loading={createInvite.isPending}
+            onPress={() => void onCreate()}
+          />
+          <SecondaryButton label="Cancel" onPress={() => setFormOpen(false)} />
+        </Card>
+      ) : (
+        <PrimaryButton
+          label="New invite"
+          onPress={() => {
+            setFormOpen(true);
+            setFormError(null);
+          }}
+        />
+      )}
 
-        {revokeInvite.isError ? (
-          <ErrorText>{adminErrorMessage(revokeInvite.error, 'Could not revoke the invite.')}</ErrorText>
-        ) : null}
-        <SectionTitle>Invites</SectionTitle>
-        {list}
+      {revokeInvite.isError ? (
+        <ErrorText>{adminErrorMessage(revokeInvite.error, 'Could not revoke the invite.')}</ErrorText>
+      ) : null}
+      <SectionTitle>Invites</SectionTitle>
+      {list}
     </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  buttons: { flexDirection: 'row', gap: Spacing.two },
-  bigCode: {
-    fontFamily: Fonts?.mono,
-    fontSize: 40,
-    lineHeight: 48,
-    fontWeight: '700',
-    letterSpacing: 4,
-    textAlign: 'center',
-  },
-  listCode: { fontFamily: Fonts?.mono, fontSize: 18, fontWeight: '600', letterSpacing: 2 },
-});

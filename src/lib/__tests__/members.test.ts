@@ -1,9 +1,10 @@
-import type { LeagueMember, LeagueMembership } from '@/lib/memberships';
+import type { LeagueMember, LeagueMembership, OrganizationMember } from '@/lib/memberships';
 import { makeLeague } from '@/test/personas';
 import {
   groupMembers,
   leagueRowActions,
   memberName,
+  orgRowActions,
   sortRoles,
   teamRowActions,
   visibleMemberGroups,
@@ -15,7 +16,15 @@ const member = (
   league_role: LeagueMember['league_role'],
   team_roles: LeagueMember['team_roles'] = [],
   display_name: string | null = id
-): LeagueMember => ({ user_id: id, display_name, email: null, league_role, team_roles });
+): LeagueMember => ({
+  user_id: id,
+  display_name,
+  email: null,
+  league_role,
+  team_roles,
+  inherited_role: null,
+  inherited_from: null,
+});
 
 const tigers = (role: 'manager' | 'team_admin' | 'viewer') => ({
   team_id: 't1',
@@ -77,7 +86,7 @@ describe('groupMembers', () => {
   });
 
   it('is empty for no members', () => {
-    expect(groupMembers([])).toEqual({ staff: [], teams: [], viewers: [] });
+    expect(groupMembers([])).toEqual({ inherited: [], staff: [], teams: [], viewers: [] });
   });
 });
 
@@ -103,8 +112,9 @@ describe('visibleMemberGroups', () => {
   });
 
   it('shows nothing to team admins and viewers', () => {
-    expect(visibleMemberGroups(groups, tigersAdmin)).toEqual({ staff: [], teams: [], viewers: [] });
-    expect(visibleMemberGroups(groups, viewer)).toEqual({ staff: [], teams: [], viewers: [] });
+    const none = { inherited: [], staff: [], teams: [], viewers: [] };
+    expect(visibleMemberGroups(groups, tigersAdmin)).toEqual(none);
+    expect(visibleMemberGroups(groups, viewer)).toEqual(none);
   });
 });
 
@@ -230,5 +240,66 @@ describe('sortRoles', () => {
     const roles = ['viewer', 'manager'];
     sortRoles(roles);
     expect(roles).toEqual(['viewer', 'manager']);
+  });
+});
+
+describe('inherited organization rows', () => {
+  const inherited = (id: string, role: LeagueMember['inherited_role'], direct: LeagueMember['league_role'] = null) => ({
+    ...member(id, direct),
+    inherited_role: role,
+    inherited_from: 'O',
+  });
+
+  it('lists everyone with an organization role in their own read-only group', () => {
+    const rows = [inherited('owner', 'commissioner'), inherited('ov', 'viewer', 'league_admin'), member('v', 'viewer')];
+    const groups = groupMembers(rows);
+    expect(groups.inherited.map((m) => m.user_id)).toEqual(['owner', 'ov']);
+    // A direct league role still lists (and edits) the direct role; the inherited row never does.
+    expect(groups.staff.map((m) => m.user_id)).toEqual(['ov']);
+    expect(groups.viewers.map((m) => m.user_id)).toEqual(['v']);
+  });
+
+  it('shows the inherited group to league staff only', () => {
+    const groups = groupMembers([inherited('owner', 'commissioner')]);
+    expect(visibleMemberGroups(groups, commissioner).inherited).toHaveLength(1);
+    expect(visibleMemberGroups(groups, tigersManager).inherited).toEqual([]);
+  });
+});
+
+describe('orgRowActions', () => {
+  const orgMember = (id: string, role: OrganizationMember['role']): OrganizationMember => ({
+    user_id: id,
+    display_name: id,
+    email: null,
+    role,
+  });
+  const ladder = (canGrant: (r: string) => boolean, manage = true) => ({
+    canManageOrgMembers: manage,
+    canGrantOrgRole: canGrant as (r: 'owner' | 'admin' | 'viewer') => boolean,
+  });
+  const owner = ladder(() => true);
+  const admin = ladder((r) => r !== 'owner');
+  const viewerOnly = ladder(() => false, false);
+
+  it('lets an owner set any other role and remove anyone', () => {
+    expect(orgRowActions(owner, 'me', orgMember('x', 'admin'))).toEqual({
+      roles: ['owner', 'viewer'],
+      canRemove: true,
+    });
+    expect(orgRowActions(owner, 'me', orgMember('x', 'owner'))).toEqual({
+      roles: ['admin', 'viewer'],
+      canRemove: true,
+    });
+  });
+
+  it('keeps an admin off owners, and off the owner role', () => {
+    expect(orgRowActions(admin, 'me', orgMember('x', 'owner'))).toEqual({ roles: [], canRemove: false });
+    expect(orgRowActions(admin, 'me', orgMember('x', 'viewer'))).toEqual({ roles: ['admin'], canRemove: true });
+    expect(orgRowActions(admin, 'me', orgMember('x', 'admin'))).toEqual({ roles: ['viewer'], canRemove: true });
+  });
+
+  it('lets a viewer only leave', () => {
+    expect(orgRowActions(viewerOnly, 'me', orgMember('x', 'admin'))).toEqual({ roles: [], canRemove: false });
+    expect(orgRowActions(viewerOnly, 'me', orgMember('me', 'viewer'))).toEqual({ roles: [], canRemove: true });
   });
 });

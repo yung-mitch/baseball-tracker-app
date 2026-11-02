@@ -13,6 +13,7 @@ import {
   LoadingState,
   MIN_TOUCH,
   PrimaryButton,
+  SwitchField,
   TextField,
 } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -31,7 +32,7 @@ import {
   type TeamInput,
   type TeamInputErrors,
 } from '@/lib/team';
-import { useUpdateTeam } from '@/lib/team-api';
+import { useSetViewerInvites, useUpdateTeam } from '@/lib/team-api';
 import { useGoBackOr } from '@/lib/nav';
 
 const toForm = (team: Team): TeamInput => ({
@@ -105,6 +106,12 @@ function ColorField({
 function TeamEditForm({ team }: { team: Team }) {
   const goBack = useGoBackOr(`/rosters/team/${team.id}` as Href);
   const update = useUpdateTeam();
+  const setViewerInvites = useSetViewerInvites();
+  const [switchError, setSwitchError] = useState<string | null>(null);
+  // While the change saves, the switch shows the value it is saving.
+  const viewerInvites = setViewerInvites.isPending
+    ? (setViewerInvites.variables?.enabled ?? team.viewerInvitesEnabled)
+    : team.viewerInvitesEnabled;
   // null until the user edits a field; until then the form shows the saved values.
   const [draft, setDraft] = useState<TeamInput | null>(null);
   const [errors, setErrors] = useState<TeamInputErrors>({});
@@ -123,6 +130,15 @@ function TeamEditForm({ team }: { team: Team }) {
       goBack();
     } catch (e) {
       setSaveError(teamErrorMessage(e));
+    }
+  }
+
+  async function onToggleViewerInvites(enabled: boolean) {
+    setSwitchError(null);
+    try {
+      await setViewerInvites.mutateAsync({ teamId: team.id, enabled });
+    } catch (e) {
+      setSwitchError(teamErrorMessage(e));
     }
   }
 
@@ -187,6 +203,14 @@ function TeamEditForm({ team }: { team: Team }) {
         disabled={draft === null}
         onPress={() => void onSave()}
       />
+      <SwitchField
+        label="Viewers can invite viewers"
+        value={viewerInvites}
+        disabled={setViewerInvites.isPending}
+        onValueChange={(enabled) => void onToggleViewerInvites(enabled)}
+        hint="When on, this team's admins and viewers can invite viewers to the team (a viewer's code works once; an admin's up to 10 times; both last up to 14 days). Turning it off also stops unused codes they made. It saves right away."
+      />
+      {switchError ? <ErrorText>{switchError}</ErrorText> : null}
     </FormScreen>
   );
 }

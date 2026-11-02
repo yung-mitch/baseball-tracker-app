@@ -1,3 +1,4 @@
+import { WithActiveLeague } from '@/components/EmptyOrganization';
 import { Stack, useRouter } from 'expo-router';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 
@@ -13,7 +14,7 @@ import { useTeams } from '@/lib/roster-api';
 
 const TEAMS_LOAD_ERROR = "Couldn't load the teams. Check your connection and try again.";
 
-export default function RostersScreen() {
+function RostersContent() {
   const router = useRouter();
   const theme = useTheme();
   const { data, isPending, isError, error, refetch, isRefetching } = useTeams();
@@ -114,3 +115,12 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.6 },
   name: { fontWeight: '600' },
 });
+
+/** The rosters tab: its screen, or the empty-organization state when no league is active. */
+export default function RostersScreen() {
+  return (
+    <WithActiveLeague>
+      <RostersContent />
+    </WithActiveLeague>
+  );
+}

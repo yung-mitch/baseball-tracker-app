@@ -66,6 +66,8 @@ export const PERSONAS = {
   awayTeamAdmin: direct(null, [{ id: 'away', name: 'Tigers', role: 'team_admin' }]),
   /** team_admin of the scorer team. */
   homeTeamAdmin: direct(null, [{ id: 'home', name: 'Bears', role: 'team_admin' }]),
+  /** team viewer of the scorer team (may invite single-use team viewers while the team's switch is on). */
+  homeTeamViewer: direct(null, [{ id: 'home', name: 'Bears', role: 'viewer' }]),
   /** manager of the scorer team. */
   homeManager: direct(null, [{ id: 'home', name: 'Bears', role: 'manager' }]),
   /** manager of the team that does not score the game. */

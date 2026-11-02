@@ -381,6 +381,19 @@ describe('LeagueProvider', () => {
       expect(result.current.activeLeague?.id).toBe('l5');
     });
 
+    it('lands on a given league (a league just joined) over the remembered one, and remembers it', async () => {
+      await AsyncStorage.setItem(lastKey('o2'), 'l4');
+      const { result } = await ready();
+
+      await act(async () => {
+        await result.current.setActiveOrganization('o2', 'l5');
+      });
+
+      expect(result.current.activeOrganization?.id).toBe('o2');
+      expect(result.current.activeLeague?.id).toBe('l5');
+      expect(await AsyncStorage.getItem(lastKey('o2'))).toBe('l5');
+    });
+
     it('lands on the first league when the remembered one is stale', async () => {
       await AsyncStorage.setItem(lastKey('o2'), 'long-gone');
       const { result } = await ready();

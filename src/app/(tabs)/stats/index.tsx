@@ -1,3 +1,4 @@
+import { WithActiveLeague } from '@/components/EmptyOrganization';
 import { Stack, useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
@@ -213,7 +214,7 @@ function LeaderCard({
  * Standings and leaders for one season (games that are final or forfeited). The current season by
  * default; anyone can pick another live season. Rows open a team's or a player's stats page.
  */
-export default function StatsScreen() {
+function StatsContent() {
   const router = useRouter();
   const { isViewerOnly } = usePermissions();
   const currentSeason = useCurrentSeason();
@@ -368,3 +369,12 @@ const styles = StyleSheet.create({
   leaderRow: { minHeight: MIN_TOUCH, flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   leaderValue: { marginLeft: 'auto' },
 });
+
+/** The stats tab: its screen, or the empty-organization state when no league is active. */
+export default function StatsScreen() {
+  return (
+    <WithActiveLeague>
+      <StatsContent />
+    </WithActiveLeague>
+  );
+}

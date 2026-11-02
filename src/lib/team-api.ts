@@ -78,6 +78,29 @@ export function useUpdateTeam() {
   });
 }
 
+/**
+ * Turns a team's "Viewers can invite viewers" switch (`teams.viewer_invites_enabled`) on or off:
+ * the team's manager and league staff (RLS `teams_update`). A team RLS hides matches no row,
+ * which is reported as `42501`. Afterwards the teams list refetches.
+ */
+export function useSetViewerInvites() {
+  const queryClient = useQueryClient();
+  const leagueId = useActiveLeagueId();
+  return useMutation({
+    mutationFn: async ({ teamId, enabled }: { teamId: string; enabled: boolean }) => {
+      const { data, error } = await supabase
+        .from('teams')
+        .update({ viewer_invites_enabled: enabled })
+        .eq('id', teamId)
+        .eq('league_id', requireLeague(leagueId))
+        .select('id');
+      if (error) throw error;
+      if (!data || data.length === 0) throw notAllowed('Not allowed to edit this team.');
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: teamsKey(leagueId ?? '') }),
+  });
+}
+
 /** A team's live coaching staff, by name. Every member of the league reads it. Idle without a league. */
 export function useTeamStaff(teamId: string) {
   const leagueId = useActiveLeagueId();
