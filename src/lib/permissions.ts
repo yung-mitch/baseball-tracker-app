@@ -1,7 +1,13 @@
 import { useMemo } from 'react';
 
 import { useLeague } from '@/lib/league-context';
-import type { LeagueMembership, LeagueRole, TeamRole } from '@/lib/memberships';
+import type {
+  LeagueMembership,
+  LeagueRole,
+  OrgRole,
+  OrganizationMembership,
+  TeamRole,
+} from '@/lib/memberships';
 
 /**
  * Client-side mirror of the role matrix in docs/superpowers/specs/2026-10-23-mllb-platform-design.md
@@ -13,6 +19,11 @@ import type { LeagueMembership, LeagueRole, TeamRole } from '@/lib/memberships';
  * editable while the game is scheduled). The per-entry roster rules (current season only for
  * non-staff managers, no poaching, editing a player through an active entry) are mirrored by
  * `canEditRosterEntry` and `canEditPlayer` in `src/lib/roster.ts`, on top of `canManageRoster`.
+ *
+ * Rights are per scope (G5, D-76): league rights come from the league's EFFECTIVE role (direct
+ * role folded with the organization role, as the database computes it), organization rights from
+ * the role in the one organization passed in. Nothing here looks across leagues or organizations
+ * for a "highest role anywhere".
  */
 
 /**
@@ -35,8 +46,26 @@ export type InviteScope =
 export type Permissions = {
   /** League settings, rules, seasons, schedule, all teams and rosters, members and invites. */
   canManageLeague: boolean;
-  /** League account and billing, deleting the league, assigning commissioners. */
+  /**
+   * Deleting the league and assigning commissioners: a commissioner by effective role (so an
+   * organization owner too). Billing is the organization's: see `canManageBilling`.
+   */
   canManageAccount: boolean;
+  /** The user's role in the active organization (a super admin counts as owner), or null. */
+  organizationRole: OrgRole | null;
+  /** The Organization screen: its leagues, members and invites. Owners and admins. */
+  canManageOrganization: boolean;
+  /** Organization members, roles and organization invites. Owners and admins (see `canGrantOrgRole`). */
+  canManageOrgMembers: boolean;
+  /** Organization account and billing. Owners only. */
+  canManageBilling: boolean;
+  /** Add a league to the organization (`create_league`). Owners and admins. */
+  canAddLeague: boolean;
+  /**
+   * Grant, change or remove an organization role (G9): owners any role, admins only admin and
+   * viewer, never an owner (to grant it or to change an owner's role).
+   */
+  canGrantOrgRole(role: OrgRole): boolean;
   /** Team details: name, colors, coaching staff. */
   canManageTeam(teamId: string): boolean;
   /** Team roster: players, jerseys, positions. */
@@ -56,6 +85,12 @@ export type Permissions = {
 const NONE: Permissions = {
   canManageLeague: false,
   canManageAccount: false,
+  organizationRole: null,
+  canManageOrganization: false,
+  canManageOrgMembers: false,
+  canManageBilling: false,
+  canAddLeague: false,
+  canGrantOrgRole: () => false,
   canManageTeam: () => false,
   canManageRoster: () => false,
   canScoreGame: () => false,
@@ -64,27 +99,58 @@ const NONE: Permissions = {
   isViewerOnly: false,
 };
 
+/** Organization rights of one organization role; a super admin counts as owner of every organization. */
+function organizationPermissions(
+  org: OrganizationMembership | null,
+  isSuperAdmin: boolean
+): Pick<
+  Permissions,
+  | 'organizationRole'
+  | 'canManageOrganization'
+  | 'canManageOrgMembers'
+  | 'canManageBilling'
+  | 'canAddLeague'
+  | 'canGrantOrgRole'
+> {
+  const role: OrgRole | null = !org ? null : isSuperAdmin ? 'owner' : org.role;
+  const isOwner = role === 'owner';
+  const isOwnerOrAdmin = isOwner || role === 'admin';
+  return {
+    organizationRole: role,
+    canManageOrganization: isOwnerOrAdmin,
+    canManageOrgMembers: isOwnerOrAdmin,
+    canManageBilling: isOwner,
+    canAddLeague: isOwnerOrAdmin,
+    canGrantOrgRole: (target) => (target === 'owner' ? isOwner : isOwnerOrAdmin),
+  };
+}
+
 /**
- * Permissions of the user in one league. `league` is the user's membership entry for that
- * league (from `my_memberships`); with no league nothing is allowed, as in the database,
- * where even a super admin has no rights in a league that does not exist.
+ * Permissions of the user in one league of one organization. `league` is the user's membership
+ * entry for the active league and `org` the membership entry for the active organization (both
+ * from `my_memberships`; pass the league's own organization). With no league nothing league-
+ * specific is allowed, and with no organization nothing organization-wide, as in the database,
+ * where even a super admin has no rights in a league or organization that does not exist.
  *
  * Team ids are assumed to belong to `league`: the screens only show the active league's teams.
  * A game that carries its `leagueId` is checked against `league` (see GameRef).
  */
 export function computePermissions(
   league: LeagueMembership | null,
+  org: OrganizationMembership | null,
   isSuperAdmin: boolean
 ): Permissions {
-  if (!league) return NONE;
+  const orgPerms = organizationPermissions(org, isSuperAdmin);
+  if (!league) return { ...NONE, ...orgPerms };
 
   const teamRole = (teamId: string): TeamRole | null =>
     league.teams.find((t) => t.id === teamId)?.role ?? null;
 
-  // private.is_league_staff / is_commissioner: a super admin counts in every existing league.
+  // private.is_league_staff / is_commissioner on the effective role: a super admin counts in every
+  // existing league.
   const isLeagueStaff =
-    isSuperAdmin || league.role === 'commissioner' || league.role === 'league_admin';
-  const isCommissioner = isSuperAdmin || league.role === 'commissioner';
+    isSuperAdmin || league.effectiveRole === 'commissioner' || league.effectiveRole === 'league_admin';
+  const isCommissioner = isSuperAdmin || league.effectiveRole === 'commissioner';
   // private.is_team_manager / is_team_staff: league staff count on every team of the league.
   const isTeamManager = (teamId: string) => isLeagueStaff || teamRole(teamId) === 'manager';
   const isTeamStaff = (teamId: string) => {
@@ -97,6 +163,7 @@ export function computePermissions(
     inThisLeague(game) && (isLeagueStaff || isTeamStaff(game.scorerTeamId));
 
   return {
+    ...orgPerms,
     canManageLeague: isLeagueStaff,
     canManageAccount: isCommissioner,
     canManageTeam: isTeamManager,
@@ -112,7 +179,7 @@ export function computePermissions(
     canInviteTo: (scope) => {
       if (isSuperAdmin) return true;
       if (scope.kind === 'league') {
-        return scope.role === 'commissioner' ? league.role === 'commissioner' : isLeagueStaff;
+        return scope.role === 'commissioner' ? league.effectiveRole === 'commissioner' : isLeagueStaff;
       }
       if (scope.role === 'manager') return isLeagueStaff;
       return isTeamManager(scope.teamId);
@@ -121,8 +188,11 @@ export function computePermissions(
   };
 }
 
-/** Permissions of the signed-in user in the active league. */
+/** Permissions of the signed-in user in the active organization and league. */
 export function usePermissions(): Permissions {
-  const { activeLeague, isSuperAdmin } = useLeague();
-  return useMemo(() => computePermissions(activeLeague, isSuperAdmin), [activeLeague, isSuperAdmin]);
+  const { activeLeague, activeOrganization, isSuperAdmin } = useLeague();
+  return useMemo(
+    () => computePermissions(activeLeague, activeOrganization, isSuperAdmin),
+    [activeLeague, activeOrganization, isSuperAdmin]
+  );
 }

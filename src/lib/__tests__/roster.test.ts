@@ -1,5 +1,6 @@
 import { NOT_ALLOWED_MESSAGE, NOT_FOUND_MESSAGE } from '@/lib/league-settings';
 import type { LeagueMembership } from '@/lib/memberships';
+import { makeLeague } from '@/test/personas';
 import { computePermissions } from '@/lib/permissions';
 import { FriendlyError } from '@/lib/friendly-error';
 import {
@@ -50,10 +51,10 @@ const CURRENT = 'season-current';
 const PAST = 'season-past';
 
 const league = (role: LeagueMembership['role'], teams: LeagueMembership['teams'] = []) =>
-  computePermissions({ id: 'L', name: 'League', role, teams }, false);
+  computePermissions(makeLeague({ id: 'L', name: 'League', role, teams }), null, false);
 
 const PERMS = {
-  superAdmin: computePermissions({ id: 'L', name: 'League', role: null, teams: [] }, true),
+  superAdmin: computePermissions(makeLeague({ id: 'L', name: 'League', role: null, teams: [] }), null, true),
   commissioner: league('commissioner'),
   leagueAdmin: league('league_admin'),
   ownManager: league(null, [{ id: OWN, name: 'Own', role: 'manager' }]),

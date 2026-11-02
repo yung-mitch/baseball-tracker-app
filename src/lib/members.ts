@@ -85,8 +85,8 @@ export function groupMembers(members: readonly LeagueMember[]): MemberGroups {
 }
 
 const isLeagueStaff = (c: Caller) =>
-  c.isSuperAdmin || c.league.role === 'commissioner' || c.league.role === 'league_admin';
-const isCommissioner = (c: Caller) => c.isSuperAdmin || c.league.role === 'commissioner';
+  c.isSuperAdmin || c.league.effectiveRole === 'commissioner' || c.league.effectiveRole === 'league_admin';
+const isCommissioner = (c: Caller) => c.isSuperAdmin || c.league.effectiveRole === 'commissioner';
 const managesTeam = (c: Caller, teamId: string) =>
   c.league.teams.some((t) => t.id === teamId && t.role === 'manager');
 

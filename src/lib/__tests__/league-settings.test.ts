@@ -12,6 +12,7 @@ import {
   validateDisplayName,
 } from '@/lib/league-settings';
 import type { LeagueMembership } from '@/lib/memberships';
+import { makeLeague } from '@/test/personas';
 import { computePermissions } from '@/lib/permissions';
 
 // permissions.ts imports the league context, and through it the Supabase client.
@@ -20,7 +21,7 @@ jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 const membership = (
   role: LeagueMembership['role'],
   teams: LeagueMembership['teams'] = []
-): LeagueMembership => ({ id: 'L', name: 'League', role, teams });
+): LeagueMembership => makeLeague({ id: 'L', name: 'League', role, teams });
 
 describe('roleLabel', () => {
   it('reads like English', () => {
@@ -64,7 +65,7 @@ describe('membershipRoleSummary', () => {
 
 describe('settingsSections', () => {
   const sections = (league: LeagueMembership, superAdmin = false) =>
-    settingsSections(computePermissions(league, superAdmin), league);
+    settingsSections(computePermissions(league, null, superAdmin), league);
   // League settings, Seasons and Rules are open to every member (read-only below staff).
   const everyone = { league: true, seasons: true, rules: true };
 

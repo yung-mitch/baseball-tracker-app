@@ -263,7 +263,7 @@ describe('My team', () => {
     teamRole = 'manager'
   ) {
     const base = leagueContext('viewer');
-    const activeLeague = { ...base.activeLeague, role, teams: teams.map((t) => ({ ...t, role: teamRole })) };
+    const activeLeague = { ...base.activeLeague, role, effectiveRole: role, teams: teams.map((t) => ({ ...t, role: teamRole })) };
     (useLeague as jest.Mock).mockReturnValue({ ...base, memberships: [activeLeague], activeLeague });
   }
 

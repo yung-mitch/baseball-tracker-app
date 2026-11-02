@@ -99,7 +99,7 @@ export function inviteScopeChoices(
 /** revoke_invite: the invite's creator, league staff, or (team invites) the team's manager. */
 export function canRevokeInvite(caller: Caller, invite: Pick<InviteRow, 'created_by' | 'team_id'>): boolean {
   if (invite.created_by !== null && invite.created_by === caller.userId) return true;
-  const role = caller.league.role;
+  const role = caller.league.effectiveRole;
   if (caller.isSuperAdmin || role === 'commissioner' || role === 'league_admin') return true;
   return (
     invite.team_id !== null &&

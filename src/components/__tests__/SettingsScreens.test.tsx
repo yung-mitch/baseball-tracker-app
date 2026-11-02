@@ -20,6 +20,7 @@ import {
 } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
 import type { LeagueMember, LeagueMembership } from '@/lib/memberships';
+import { makeLeague } from '@/test/personas';
 import { useTeams } from '@/lib/roster-api';
 
 const mockPush = jest.fn();
@@ -59,7 +60,7 @@ jest.mock('@/lib/league-api', () => ({
 const league = (
   role: LeagueMembership['role'],
   teams: LeagueMembership['teams'] = []
-): LeagueMembership => ({ id: 'L', name: 'Sunday League', role, teams });
+): LeagueMembership => makeLeague({ id: 'L', name: 'Sunday League', role, teams });
 
 const PERSONAS = {
   commissioner: { league: league('commissioner'), superAdmin: false },
@@ -245,7 +246,12 @@ describe('SettingsScreen', () => {
 
   it('shows the active league and switches with setActiveLeague', async () => {
     as('commissioner', [
-      { id: 'L2', name: 'Weekday League', role: null, teams: [{ id: 'x', name: 'Owls', role: 'manager' }] },
+      makeLeague({
+        id: 'L2',
+        name: 'Weekday League',
+        role: null,
+        teams: [{ id: 'x', name: 'Owls', role: 'manager' }],
+      }),
     ]);
     const ui = await render(<SettingsScreen />);
 

@@ -21,7 +21,7 @@ export function roleLabel(role: LeagueRole | TeamRole | (string & {})): string {
 /** "Commissioner", "Viewer · Manager, Tigers", "Super admin": the caller's roles in a league. */
 export function membershipRoleSummary(league: LeagueMembership, isSuperAdmin: boolean): string {
   const parts = [
-    ...(league.role ? [roleLabel(league.role)] : []),
+    ...(league.effectiveRole ? [roleLabel(league.effectiveRole)] : []),
     ...league.teams.map((t) => `${roleLabel(t.role)}, ${t.name}`),
   ];
   if (parts.length > 0) return parts.join(' · ');

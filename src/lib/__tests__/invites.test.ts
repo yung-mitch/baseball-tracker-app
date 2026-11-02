@@ -14,6 +14,7 @@ import {
   type InviteRow,
 } from '@/lib/invites';
 import type { LeagueMembership } from '@/lib/memberships';
+import { makeLeague } from '@/test/personas';
 import { computePermissions } from '@/lib/permissions';
 import type { Caller } from '@/lib/members';
 
@@ -104,7 +105,7 @@ describe('inviteScopeLabel', () => {
 const membership = (
   role: LeagueMembership['role'],
   teams: LeagueMembership['teams'] = []
-): LeagueMembership => ({ id: 'L', name: 'League', role, teams });
+): LeagueMembership => makeLeague({ id: 'L', name: 'League', role, teams });
 
 const teams = [
   { id: 't1', name: 'Tigers' },
@@ -113,7 +114,7 @@ const teams = [
 
 describe('inviteScopeChoices and issuableRoles', () => {
   it('lets a commissioner invite anything anywhere', () => {
-    const perms = computePermissions(membership('commissioner'), false);
+    const perms = computePermissions(membership('commissioner'), null, false);
     const scopes = inviteScopeChoices(perms, teams);
     expect(scopes).toEqual([
       { kind: 'league', label: 'League' },
@@ -125,13 +126,14 @@ describe('inviteScopeChoices and issuableRoles', () => {
   });
 
   it('keeps the commissioner role from a league admin', () => {
-    const perms = computePermissions(membership('league_admin'), false);
+    const perms = computePermissions(membership('league_admin'), null, false);
     expect(issuableRoles(perms, { kind: 'league', label: 'League' })).toEqual(['league_admin', 'viewer']);
   });
 
   it('gives a manager only their own team, without the manager role', () => {
     const perms = computePermissions(
       membership(null, [{ id: 't1', name: 'Tigers', role: 'manager' }]),
+      null,
       false
     );
     const scopes = inviteScopeChoices(perms, teams);
@@ -140,7 +142,7 @@ describe('inviteScopeChoices and issuableRoles', () => {
   });
 
   it('gives a viewer nothing', () => {
-    const perms = computePermissions(membership('viewer'), false);
+    const perms = computePermissions(membership('viewer'), null, false);
     expect(inviteScopeChoices(perms, teams)).toEqual([]);
   });
 });

@@ -160,6 +160,21 @@ A viewer (or any member) can open a live game: the overview shows the scoreboard
 
 `isViewerOnly` in `src/lib/permissions.ts` (a league or team viewer with no other role) is used by the Games tab: the header shows the "View only" badge in place of "+" (`src/app/(tabs)/games/index.tsx`).
 
+### Organization rights in the app
+
+`computePermissions(league, org, isSuperAdmin)` takes the active league's membership and the active organization's, both from `my_memberships` (D-76). It is per scope (G5): the league rights come from that league's `effectiveRole` and the organization rights from that organization's `role` alone, never from the highest role anywhere. With no league nothing league-specific is allowed; with no organization nothing organization-wide, a super admin included. A super admin counts as owner of every organization that exists.
+
+| Helper | True for | Mirrors |
+|---|---|---|
+| `organizationRole` | the user's role in the active organization (`owner`, `admin`, `viewer`), or null | `private.org_role` |
+| `canManageOrganization` | owner, admin (the Organization screen: leagues, members, invites) | organization member management |
+| `canManageOrgMembers` | owner, admin | `set_organization_role`, `remove_organization_member`, `organization_members` |
+| `canGrantOrgRole(role)` | owner: any role; admin: `admin` and `viewer` only, never `owner` | the G9 ladder in `set_organization_role` |
+| `canManageBilling` | owner only | `organization_accounts` policies |
+| `canAddLeague` | owner, admin | `create_league(p_organization, …)` |
+
+`canManageAccount` (delete the league, assign commissioners) is a commissioner by effective role, so an organization owner has it in every league of the organization; billing is the organization's (`canManageBilling`). The mixed user (Ogdenville owner, Shelbyville league viewer, Springfield Minors commissioner, nothing in Springfield Majors) is pinned in `permissions.test.tsx`: each scope gives exactly its own rights.
+
 ## Invites
 
 An invite is a short code that grants one role at one **scope**: the whole organization (an organization role), the whole league (a league role) or one team (a team role). The scope and role must match (`invites_role_matches_scope`): an organization invite grants `owner`, `admin` or `viewer` and has neither league nor team; a league invite grants `commissioner`, `league_admin` or `viewer`; a team invite grants `manager`, `team_admin` or `viewer`. Roles are per scope (G5): each is resolved for the exact organization, league or team of the invite.
@@ -248,7 +263,7 @@ The app turns the membership and settings codes into plain messages in `src/lib/
 - `supabase/migrations/20261028000500_organization_rpcs.sql`: the organization RPCs (create, add league, the G9 ladder and the last-owner guard, member lists), billing on the organization, column grants on `organization_accounts`, soft-deleted organizations grant nothing
 - `supabase/migrations/20261028000600_invite_ladder.sql`: organization-scoped invites, the invite ladder, the viewer-invite caps and the team switch (`create_invite`, `redeem_invite`, `revoke_invite`, `v_invites`)
 - `supabase/tests/06_permission_matrix_test.sql`, `13_phase1_hardening_test.sql`, `14_phase2_db_test.sql`, `15_phase3_carryovers_test.sql`, `16_phase3_league_ops_test.sql`, `17_league_settings_guard_test.sql`, `18_ruleset_rules_test.sql`, `19_team_details_test.sql`, `20_players_rosters_test.sql`, `21_game_schedule_test.sql`, `22_reopen_lineup_guard_test.sql`, `23_lineups_start_test.sql`, `24_lineup_eligibility_test.sql`, `25_phase4_integrity_test.sql`, `26_version_guard_test.sql`, `27_baserunning_test.sql`, `28_pitch_rules_test.sql`, `29_game_completion_test.sql`, `30_pitch_credit_test.sql`, `31_fielding_credits_test.sql`, `36_organizations_test.sql`, `37_org_rpcs_test.sql`: the database permission tests
-- `src/lib/permissions.ts`: the app's mirror (`computePermissions`, `usePermissions`)
+- `src/lib/permissions.ts`: the app's mirror (`computePermissions(league, org, isSuperAdmin)`, `usePermissions`). League checks use the league's `effectiveRole` (from `my_memberships`, so an organization owner is a commissioner there); organization checks use the one organization's role. See [Organization rights in the app](#organization-rights-in-the-app).
 - `src/lib/members.ts`, `src/lib/invites.ts`, `src/lib/league-settings.ts`, `src/lib/league-onboarding.ts`, `src/lib/seasons.ts`, `src/lib/ruleset.ts`, `src/lib/team.ts`, `src/lib/roster.ts`, `src/lib/schedule.ts`: member, invite, season, rules, team, roster, schedule and error-message helpers (`roster.ts` also holds `canEditRosterEntry` and `canEditPlayer`)
 - `src/components/role-ui.tsx`, `src/components/lineup-editor.tsx`, `src/components/ScheduledGameLineups.tsx` and the screens under `src/app/` named above
 - `docs/superpowers/specs/2026-10-23-mllb-platform-design.md`: the capability matrix

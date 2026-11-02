@@ -1,4 +1,5 @@
 import type { LeagueMember, LeagueMembership } from '@/lib/memberships';
+import { makeLeague } from '@/test/personas';
 import {
   groupMembers,
   leagueRowActions,
@@ -27,12 +28,8 @@ const bears = (role: 'manager' | 'team_admin' | 'viewer') => ({
   role,
 });
 
-const league = (role: LeagueMembership['role'], teams: LeagueMembership['teams'] = []) => ({
-  id: 'L',
-  name: 'League',
-  role,
-  teams,
-});
+const league = (role: LeagueMembership['role'], teams: LeagueMembership['teams'] = []) =>
+  makeLeague({ id: 'L', name: 'League', role, teams });
 
 const caller = (
   role: LeagueMembership['role'],
