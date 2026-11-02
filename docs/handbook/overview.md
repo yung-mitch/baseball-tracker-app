@@ -47,7 +47,7 @@ The work is delivered in phases. The scoring core came first, then Phases 1 and 
 **Phase 2: accounts and league context (app)**
 - Sign-up, sign-in, and password reset by email.
 - Onboarding for a new user: create a league, or join one with an invite code.
-- An "active league" you work in, remembered per user, with a switcher in Settings.
+- An "active league" you work in, remembered per user, with a league switcher in the header of Home, Games and Stats and an organization picker in Settings.
 - Settings: your display name, Members, Invites, and the league Account screen (since Phase 8 a stub that says billing moved to the organization).
 - Every screen is gated by role: controls you cannot use are hidden, screens you may not use show a "no access" notice, and the game overview shows a "View only" badge when you can look but not score.
 

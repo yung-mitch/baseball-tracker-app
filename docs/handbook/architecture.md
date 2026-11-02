@@ -72,7 +72,8 @@ The app's job is to collect input, show the server's state, and make good sugges
 | `auth-redirect.ts` | Reads a password-reset link: is it the `/reset-password` route, and does it carry a `?code=` or an error. |
 | `recovery-links.ts` | Uses a reset link safely: the checks before exchanging the code, the handled-link memory, the timeout, and the fixed error wording. |
 | `auth-validation.ts` | Form checks for email (blank, then a minimal shape: one @, a dot in the domain, no spaces; also used for the billing email), password and display name. |
-| `route-gate.ts` | The pure decision of which part of the app the root layout shows. |
+| `route-gate.ts` | The pure decision of which part of the app the root layout shows (loading, signed out, recovery, error, onboarding, empty organization, app). |
+| `league-switcher.ts` | Pure labels for the organization picker (`organizationRoleLabel`: Owner, Admin, Viewer, or "Through a league"). |
 
 **League context and permissions**
 
@@ -150,7 +151,8 @@ The app uses expo-router: each file under `src/app/` is a route, and each `_layo
 | Route | What it is |
 |---|---|
 | `_layout.tsx` | Root layout: providers, splash screen, and the gate that picks which part of the app is reachable. |
-| `index.tsx` | Redirects to `/games`. |
+| `index.tsx` | Redirects to `/home`, or to `/empty-organization` when the active organization has no reachable league. |
+| `empty-organization.tsx` | The empty-organization state (`EmptyOrganization`), shown by the gate when the user belongs to an organization but can reach no league in the active one. |
 | `(auth)/sign-in`, `(auth)/sign-up`, `(auth)/forgot-password` | The signed-out screens. |
 | `reset-password.tsx` | Choose a new password after opening a reset link. |
 | `onboarding/` (`index`, `create-league`, `join`) | For a signed-in user in no league: create one, or join with an invite code. |
@@ -159,7 +161,7 @@ The app uses expo-router: each file under `src/app/` is a route, and each `_layo
 | `(tabs)/games/` | Stack: `index` (one season's games by local date, the current season by default with a season picker for league staff, and a team filter; "+" for league staff offers "Schedule a game" and "Start an ad-hoc game"), `schedule-game` (modal: schedule a game; `?gameId=` edits one, `&reschedule=1` reschedules it; league staff, `NoAccess` for anyone else). |
 | `(tabs)/rosters/` | Stack: `index` (teams), `team/[id]` (a team's badge, roster, and links to edit it and its staff), `team/[id]/edit` (name, short name, abbreviation and colours: palette chips plus hex entry; the team's manager and league staff), `team/[id]/staff` (the coaching staff: everyone reads it, the team's manager and league staff add, edit and remove), `players` (the league's player directory: search by name, "Unrostered this season" filter; everyone, read-only), `player/[id]` (a player's details and roster history by season; "Edit player" for league staff and the manager of a team the player is active on), `new-team`, `new-player` and `add-to-roster?teamId=` and `transfer?playerId=&seasonId=` (modals; `add-to-roster` picks an existing league player for the current season; `transfer` moves a player to another team for that season, league staff only). `player/[id]` shows league staff a "Transfer" button on each non-archived season where the player is active. On `team/[id]`, league staff pick the season (archived ones included); everyone else sees the current season. Each row opens an edit sheet (jersey, position, active) for whoever `canEditRosterEntry` allows, and the player's page for everyone else (D-34). `team/[id].tsx` stays a file beside the `team/[id]/` folder, which has no layout of its own, so all three are screens of the one Rosters stack (D-33). |
 | `(tabs)/stats/` | Stack: `index`, `team/[id]`, `player/[id]`, `pitchers`. `index` (one season's standings and leaders; the current season by default, with a season picker for every member). Standings (`v_standings`) show rank, team badge, W, L, T, PCT, GB, RS, RA, DIFF, STRK and a Home/Away record line per team; the table scrolls sideways inside itself so the page never does. Leaders show the top five per category (`LEADER_CATEGORIES`: AVG, OBP, OPS, H, HR, RBI, SB, ERA, WHIP, K, IP; rate categories need `qualified`; a counting category (H, HR, RBI, SB, K, IP) leaves out rows at 0; ERA carries the "approximate" earned-runs note). Empty state "No finished games yet". Rows push `/stats/team/[id]` and `/stats/player/[id]`; a button opens `/stats/pitchers`. `team/[id]`: team badge, rank and record (`v_standings`), team batting and pitching totals (`v_team_season_stats`, `useTeamSeasonStats`), and roster batting and pitching tables (the team's rows of `useSeasonBatting`/`useSeasonPitching`); a season picker validated against the league's seasons. `player/[id]`: season lines and a Career row per side (`usePlayerSeasonLines`, `useCareer`: `v_season_*`, `v_career_*`) and a game log (`usePlayerGameLog`: `v_game_batting_log`/`v_game_pitching_log`, final or forfeited only, newest first; H/AB, HR, RBI or IP, K, ER) whose rows open `/game/[id]/box-score`. `pitchers`: `usePitcherEligibility` (`v_pitcher_eligibility` plus roster positions) grouped "Available today" and "Resting" by `pitcher-board.ts`; by default it lists players who have pitched or are rostered as P, with a team filter every active player of that team; `eligible_on` shows as a calendar date (`localDateTitle`, no zone needed). "View stats" on the roster player screen opens the player page. Tables are `stat-table.tsx`, which scrolls sideways inside itself. Keys: `['team-season-stats'\|'player-season-lines'\|'career', leagueId, …]`, `['player-game-log', leagueId, playerId, seasonId]`, `['pitcher-eligibility', leagueId, seasonId, teamId]`. Data flow: `useStandings`, `useSeasonBatting` and `useSeasonPitching` (`stats-api.ts`, keys `['standings'\|'season-batting'\|'season-pitching', leagueId, seasonId]`) read the views and join player names; `leaders.ts` ranks and `stat-format.ts` is the only number formatter (D-59). Every Stats screen has pull-to-refresh (`usePullRefresh`, `src/hooks/use-pull-refresh.ts`), which refetches its queries. The `stats` NativeTabs trigger resolves to this folder route. |
-| `(tabs)/settings/` | Stack: `index` (profile, league card, league switcher, links), `league` (name and time zone), `seasons`, `rules` (the game rules), `members`, `invites`, `account` (a stub since Phase 8: "Billing moved to Organization", no query). |
+| `(tabs)/settings/` | Stack: `index` (profile, organization card with the organization picker when there are two or more and an "Organization" link to `/settings/organization` for members of the organization (Task 7 builds that screen), league card, links), `league` (name and time zone), `seasons`, `rules` (the game rules), `members`, `invites`, `account` (a stub since Phase 8: "Billing moved to Organization", no query). |
 | `new-game/` | Modal stack: `teams` → `lineup-away` → `lineup-home` → `confirm`, plus `new-player`. League staff only. |
 | `game/[id]/` | Stack for one game: `index` (overview), `lineup?teamId=` (one team's lineup: edit, save and clear for whoever `canEditLineup` allows while the game is `scheduled`, read-only otherwise), `pitch`, `in-play`, `runners` (modal: the runner sheet), `box-score`, `substitutions`, `schedule` (modal: the same schedule screen for this game, `?reschedule=1` for a postponed one, so Back returns to the overview; D-39). |
 | `league/` (`create`, `join`) | Create or join another league, for users who already have one (opened from Settings). |
@@ -182,7 +184,9 @@ flowchart TD
   F -- yes --> P["app: tabs, game, new-game, league"]
   F -- no --> G{"Memberships failed to load?"}
   G -- yes --> X["error: MembershipsError with Retry and Sign out"]
-  G -- no --> O["onboarding: create or join a league"]
+  G -- no --> H{"Belongs to an organization?"}
+  H -- yes --> M["empty-organization: add a first league, or no access; switch organization, Settings"]
+  H -- no --> O["onboarding: create or join a league"]
 ```
 
 Points worth knowing:
@@ -190,7 +194,8 @@ Points worth knowing:
 - **A reset link wins over everything**, so neither onboarding nor the tabs can appear before the new password is chosen.
 - **The splash screen stays up** until the first decision is not "loading", so nobody sees a flash of the wrong screen. A later loading state (a sign-in, a Retry) shows a spinner instead.
 - **A failed background refresh does not block the app** when a league is already in hand. Only a user with no league and a failed load sees the error screen, which is never routed past silently.
-- **A super admin with no league** gets onboarding like anyone else.
+- **A super admin in no organization** gets onboarding like anyone else.
+- **An organization with no reachable league** (the user belongs to an organization, but the active one has no league they can reach) is the `empty-organization` gate. `index`, `(tabs)` and `league` stay reachable and `game/[id]` and `new-game` do not; `index` redirects to `empty-organization`. `EmptyOrganization` shows "Add your first league" (to `/settings/organization/new-league`, Task 7) to whoever `canAddLeague` (owners and admins), otherwise "You don't have access to a league in this organization yet". Both show the organization picker (two or more organizations) and a Settings button, so the user can switch organization; the gate then returns to `app` on its own. Because the active organization prefers one that has a reachable league, this state appears only when none of the user's organizations does.
 
 ### Tabs and nested stacks
 
@@ -335,10 +340,10 @@ Every failure is shown in fixed app wording; no text from the link or the server
 5. With an active league, the gate switches from onboarding to the app on its own; the onboarding screens pass an empty `onDone`. If the reload fails, the form shows an error and Try again only reloads; it never creates or redeems twice.
 6. The same forms are reused under `league/create` and `league/join` from Settings, where `onDone` returns to `/games`.
 
-### Switching league
+### Switching league and organization
 
-1. Settings shows a "Switch league" list when the user is in more than one league.
-2. Tapping one calls `setActiveLeague`, which updates the selection and stores it under `mllb.activeLeague.<userId>`.
+1. The header title of Home, Games and Stats is `LeagueSwitcher` (set as `headerTitle` on each stack's `index` screen only, never on pushed screens or on Rosters and Settings): the active league's name with a ▾. With two or more leagues in `leaguesInActiveOrg` it opens a sheet listing them, each with the user's effective role and team roles (`membershipRoleSummary`); with one it is plain text. It never lists another organization's leagues (Review Focus 4).
+2. Tapping a league calls `setActiveLeague`, which updates the selection and stores it as the organization's last league (`mllb.lastLeague.<userId>.<orgId>`). Switching organization is in Settings: `OrganizationPicker` (shown with two or more organizations; also on the empty-organization screen) calls `setActiveOrganization`, which lands on that organization's remembered league.
 3. `LeagueProvider` removes the old league's queries from the cache.
 4. `useResetTabsOnLeagueSwitch` resets every tab to its root screen.
 5. Screens re-render against the new league: their league-scoped queries load fresh, and `usePermissions` reflects the roles in the new league.

@@ -80,8 +80,12 @@ function as(persona: Persona, others: LeagueMembership[] = []) {
   (useLeague as jest.Mock).mockReturnValue({
     memberships: [active, ...others],
     activeLeague: active,
+    activeOrganization: { id: 'O', name: 'Sunday Org', role: null },
+    organizations: [{ id: 'O', name: 'Sunday Org', role: null }],
+    leaguesInActiveOrg: [active, ...others],
     isSuperAdmin: superAdmin,
     setActiveLeague,
+    setActiveOrganization: jest.fn(),
     refresh: jest.fn(),
     loading: false,
     error: null,
@@ -244,30 +248,12 @@ describe('SettingsScreen', () => {
     expect(mockPush).toHaveBeenLastCalledWith('/league/create');
   });
 
-  it('shows the active league and switches with setActiveLeague', async () => {
-    as('commissioner', [
-      makeLeague({
-        id: 'L2',
-        name: 'Weekday League',
-        role: null,
-        teams: [{ id: 'x', name: 'Owls', role: 'manager' }],
-      }),
-    ]);
+  it('shows the active league and no league switcher (it moved to the header)', async () => {
+    as('commissioner', [makeLeague({ id: 'L2', name: 'Weekday League', role: null })]);
     const ui = await render(<SettingsScreen />);
-
     expect(ui.getAllByText('Sunday League').length).toBeGreaterThan(0);
-    expect(ui.getByLabelText('Sunday League, Commissioner').props.accessibilityState).toMatchObject({
-      selected: true,
-    });
-    await fireEvent.press(ui.getByLabelText('Weekday League, Manager, Owls'));
-    expect(setActiveLeague).toHaveBeenCalledWith('L2');
-  });
-
-  it('hides the switcher with one league', async () => {
-    as('viewer');
-    const ui = await render(<SettingsScreen />);
     expect(ui.queryByText('Switch league')).toBeNull();
-    expect(ui.getByText('Viewer')).toBeTruthy();
+    expect(ui.queryByText('Weekday League')).toBeNull();
   });
 
   it('saves the display name, validating it first', async () => {

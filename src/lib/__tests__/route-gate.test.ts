@@ -25,6 +25,16 @@ describe('routeGate', () => {
   it('sends a signed-in user with no league to onboarding', () => {
     expect(routeGate({ ...base, hasActiveLeague: false })).toBe('onboarding');
   });
+  it('sends a user whose organization has no reachable league to the empty-organization state', () => {
+    expect(routeGate({ ...base, hasActiveLeague: false, hasActiveOrganization: true })).toBe(
+      'empty-organization'
+    );
+  });
+  it('still shows the error state before the empty-organization state', () => {
+    expect(
+      routeGate({ ...base, hasActiveLeague: false, hasActiveOrganization: true, membershipsError: true })
+    ).toBe('error');
+  });
   it('shows the error state when loading failed and there is no league', () => {
     expect(routeGate({ ...base, hasActiveLeague: false, membershipsError: true })).toBe('error');
   });

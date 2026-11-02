@@ -10,6 +10,12 @@ import Layout3 from '../../app/(tabs)/rosters/_layout';
 import Layout4 from '../../app/(tabs)/settings/_layout';
 import Layout5 from '../../app/league/_layout';
 
+// The Home and Stats headers hold the league switcher, which reads the league context.
+jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/lib/league-context', () => ({
+  useLeague: () => jest.requireActual('@/test/personas').leagueContext('viewer'),
+}));
+
 // The app's real stack layouts with stand-in screens: back behaviour comes from the layouts and
 // the router, not from the data a screen shows.
 function stub(name: string) {

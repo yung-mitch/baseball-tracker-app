@@ -31,7 +31,7 @@ export default function RootLayout() {
 
 function RootNavigator() {
   const { session, loading: authLoading, passwordRecovery } = useSession();
-  const { activeLeague, loading: membershipsLoading, error } = useLeague();
+  const { activeLeague, activeOrganization, loading: membershipsLoading, error } = useLeague();
 
   const gate = routeGate({
     authLoading,
@@ -40,6 +40,7 @@ function RootNavigator() {
     membershipsLoading,
     membershipsError: !!error,
     hasActiveLeague: !!activeLeague,
+    hasActiveOrganization: !!activeOrganization,
   });
 
   // Once something other than 'loading' has shown, the splash screen is gone for good.
@@ -68,12 +69,18 @@ function RootNavigator() {
 
   return (
     <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Protected guard={gate === 'app'}>
+      {/* index first: it sends the user to Home, or to the empty-organization screen. */}
+      <Stack.Protected guard={gate === 'app' || gate === 'empty-organization'}>
         <Stack.Screen name="index" />
         <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="league" />
+      </Stack.Protected>
+      <Stack.Protected guard={gate === 'app'}>
         <Stack.Screen name="game/[id]" />
         <Stack.Screen name="new-game" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="league" />
+      </Stack.Protected>
+      <Stack.Protected guard={gate === 'empty-organization'}>
+        <Stack.Screen name="empty-organization" options={{ headerShown: true, title: 'Organization' }} />
       </Stack.Protected>
       <Stack.Protected guard={gate === 'onboarding'}>
         <Stack.Screen name="onboarding" />
