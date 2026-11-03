@@ -1,7 +1,9 @@
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import type { PropsWithChildren, ReactNode } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -13,6 +15,7 @@ import {
   type TextInputProps,
   type ViewStyle,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { resolveFont, ThemedText } from '@/components/themed-text';
 import { FontFamily, MaxContentWidth, Radius, Spacing, Touch, Type } from '@/constants/theme';
@@ -195,6 +198,34 @@ export function Card({
       {children}
     </View>
   );
+}
+
+/**
+ * The frame of one row in a grouped list (D-82): the rows of a group share one Chalk White card,
+ * so only the first row has the top corners and border, only the last the bottom ones, and a
+ * chalk line divides them. `accent` gives the whole group the 1.5px clay border of a live game.
+ */
+export function groupedRowFrame(
+  theme: ReturnType<typeof useTheme>,
+  cardBorderWidth: number,
+  { first, last, accent, pressed }: { first: boolean; last: boolean; accent?: boolean; pressed?: boolean }
+): ViewStyle {
+  const width = accent ? Math.max(1.5, cardBorderWidth) : cardBorderWidth;
+  const top = first ? Radius.default : 0;
+  const bottom = last ? Radius.default : 0;
+  return {
+    backgroundColor: pressed ? theme.surfaceContainerHigh : theme.surfaceContainerLowest,
+    borderColor: accent ? theme.secondary : theme.chalkLine,
+    borderLeftWidth: width,
+    borderRightWidth: width,
+    borderTopWidth: first ? width : 0,
+    borderBottomWidth: last ? width : 1,
+    borderBottomColor: last ? (accent ? theme.secondary : theme.chalkLine) : theme.chalkLine,
+    borderTopLeftRadius: top,
+    borderTopRightRadius: top,
+    borderBottomLeftRadius: bottom,
+    borderBottomRightRadius: bottom,
+  };
 }
 
 /** Uppercase micro label above a group (`label-sm`, `on-surface-variant`). */
@@ -602,4 +633,101 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     gap: Spacing.md,
   },
+});
+
+/**
+ * A bar pinned to the bottom of a screen (the in-game action bars): Chalk White over a chalk rule,
+ * clear of the home indicator.
+ */
+export function BottomBar({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <View
+      style={[
+        sheetStyles.bar,
+        {
+          backgroundColor: theme.surfaceContainerLowest,
+          borderTopColor: theme.chalkLine,
+          paddingBottom: Math.max(insets.bottom, 12) + Spacing.sm,
+        },
+        style,
+      ]}>
+      {children}
+    </View>
+  );
+}
+
+/**
+ * A bottom sheet over the current screen (the game menu): a scrim, a 24 pt-cornered tray with a
+ * grabber, a title and a Close button. Tapping the scrim closes it too.
+ */
+export function Sheet({
+  visible,
+  title,
+  subtitle,
+  onClose,
+  children,
+}: PropsWithChildren<{ visible: boolean; title: string; subtitle?: string; onClose: () => void }>) {
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={sheetStyles.root}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+          onPress={onClose}
+          style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(4, 8, 6, 0.5)' }]}
+        />
+        <View
+          accessibilityViewIsModal
+          style={[sheetStyles.tray, { backgroundColor: theme.surface, paddingBottom: insets.bottom + Spacing.md }]}>
+          <View style={[sheetStyles.grabber, { backgroundColor: theme.outline }]} />
+          <View style={sheetStyles.head}>
+            <View style={styles.flex}>
+              <ThemedText type="headlineMd" accessibilityRole="header">
+                {title}
+              </ThemedText>
+              {subtitle ? (
+                <ThemedText type="labelSm" themeColor="onSurfaceVariant">
+                  {subtitle}
+                </ThemedText>
+              ) : null}
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Close ${title}`}
+              onPress={onClose}
+              style={({ pressed }) => [sheetStyles.close, pressed && pressedStyle]}>
+              <MaterialIcons name="close" size={24} color={theme.onSurfaceVariant} aria-hidden />
+            </Pressable>
+          </View>
+          <ScrollView contentContainerStyle={sheetStyles.body}>{children}</ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const sheetStyles = StyleSheet.create({
+  bar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingTop: 12,
+    paddingHorizontal: Spacing.md,
+    borderTopWidth: 1,
+  },
+  root: { flex: 1, justifyContent: 'flex-end' },
+  tray: {
+    maxHeight: '85%',
+    borderTopLeftRadius: Radius.xl,
+    borderTopRightRadius: Radius.xl,
+    boxShadow: '0 -8px 24px rgba(4, 8, 6, 0.25)',
+  },
+  grabber: { alignSelf: 'center', width: 36, height: 4, borderRadius: Radius.full, opacity: 0.5, marginTop: Spacing.sm },
+  head: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm, paddingTop: Spacing.sm, paddingLeft: Spacing.md, paddingRight: Spacing.sm },
+  close: { width: MIN_TOUCH, height: MIN_TOUCH, alignItems: 'center', justifyContent: 'center' },
+  body: { padding: Spacing.md, gap: Spacing.md },
 });

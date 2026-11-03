@@ -1023,7 +1023,35 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 - The root layout now waits for the fonts. A font that fails to load falls back to the system font instead of blocking.
 - Touch targets grew from 44 to 48 (the system's minimum), so some lists are a little longer.
 
-## Sources
+### D-82 · Games and Rosters are compact grouped lists with fixed row heights
+*2026-11-03 · Active.*
+
+**Decision:** the Games tab and the Rosters tab show their rows as grouped lists: the rows of one section share a single Chalk White card with chalk-line dividers (`groupedRowFrame` in `ui.tsx`), at a fixed height (84 pt for a game, 60 pt for a team). A game row puts the time (hour over AM/PM) on the left, both teams with the venue under them in the middle, and the status as a pill on the right. "Live now" games are outlined in clay. Every button stays where it was.
+
+**Why:**
+- The separate cards with 16 pt padding fitted about four games on a phone screen; the compact rows fit seven or eight, which matters on a Saturday with a full schedule.
+- Fixed heights make the list scroll evenly and keep the time column aligned down the page, like a printed schedule.
+- The user approved this layout on the design canvas, as the one change beyond restyling on the main tabs besides Stats.
+
+**Trade-off:**
+- A very long team name is cut with an ellipsis instead of wrapping. The full name is still in the row's accessibility label and on the game screen.
+- A game row always keeps a line for the venue, even when there is none, so every row is the same height.
+
+### D-83 · Stats standings come in Record / Runs / Form column sets, and every abbreviation can be tapped for its meaning
+*2026-11-03 · Active.*
+
+**Decision:** the standings table keeps rank and team fixed and shows one of three column sets at a time (Record: W, L, T, PCT, GB; Runs: RS, RA, DIFF; Form: STRK, HOME, AWAY), picked with a segmented control. It no longer scrolls sideways, and the per-team "Home · Away" line became the HOME and AWAY columns. Each column name, and each leader card's category (AVG, ERA, …), opens a one-line definition panel; the text is in `src/lib/stat-definitions.ts` and matches the views' formulas (ERA per nine innings, PCT counting a tie as half a win).
+
+**Why:**
+- Nine columns plus team did not fit at 390 pt, so the table scrolled sideways and the team name scrolled away from its numbers.
+- Parents and new coaches read the Stats tab and do not all know GB or WHIP. A tap is cheaper than a glossary page, and the panel stays next to the table.
+- The user approved both on the design canvas.
+
+**Trade-off:**
+- Comparing a number in one set with a number in another (wins against runs scored) takes a tap.
+- The set picked resets to Record when the screen remounts; it is not remembered.
+- The definitions are hand-written. A change to a view's formula must be matched here by hand.
+
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions
 - The git history of the repository: commit dates for the entries above

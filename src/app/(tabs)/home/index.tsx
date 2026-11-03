@@ -4,11 +4,11 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ViewOnlyBadge } from '@/components/role-ui';
-import { HomeRow, TeamHomeSection, type TeamHomeState } from '@/components/TeamHomeSection';
+import { HomeRow, HomeSectionHeader, TeamHomeSection, type TeamHomeState } from '@/components/TeamHomeSection';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { EmptyState, ListError, LoadingState, PrimaryButton } from '@/components/ui';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { useGames, useGameTotals } from '@/lib/games-api';
@@ -35,11 +35,7 @@ function Section({
   if (items.length === 0) return null;
   return (
     <View style={styles.section}>
-      <View accessible accessibilityRole="header">
-        <ThemedText type="smallBold" themeColor="onSurfaceVariant">
-          {title}
-        </ThemedText>
-      </View>
+      <HomeSectionHeader title={title} live={title === 'Live now'} />
       {items.map((item) => (
         <HomeRow key={item.game.id} item={item} timeZone={timeZone} onPress={() => onOpen(item.game.id)} />
       ))}
@@ -149,7 +145,7 @@ function HomeContent() {
           <View
             accessible
             accessibilityRole="alert"
-            style={[styles.banner, { backgroundColor: theme.surfaceContainerHighest }]}>
+            style={[styles.banner, { backgroundColor: theme.surfaceContainerHigh, borderColor: theme.chalkLine }]}>
             <ThemedText type="smallBold">Times can&apos;t be shown</ThemedText>
             <ThemedText type="small" themeColor="onSurfaceVariant">
               {unusableTimeZoneMessage(zone ?? '')}
@@ -258,7 +254,7 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   section: { gap: Spacing.sm },
-  banner: { borderRadius: Spacing.sm, padding: Spacing.md, gap: Spacing.xs },
+  banner: { borderRadius: Radius.default, borderWidth: 1, padding: Spacing.md, gap: Spacing.xs },
 });
 
 /** The home tab: its screen, or the empty-organization state when no league is active. */

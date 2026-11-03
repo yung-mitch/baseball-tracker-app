@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import { resolveFont } from '@/components/themed-text';
-import { FontFamily, Radius, Spacing } from '@/constants/theme';
+import { FontFamily, Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { badgeTextColor, defaultAbbreviation, isHexColor } from '@/lib/team';
 
@@ -13,15 +13,19 @@ export type BadgeTeam = {
 };
 
 const SIZES = {
-  xs: { minWidth: 20, height: 20, fontSize: 9, paddingHorizontal: Spacing.xxs },
-  sm: { minWidth: 24, height: 24, fontSize: 10, paddingHorizontal: Spacing.xs },
-  md: { minWidth: 32, height: 32, fontSize: 12, paddingHorizontal: Spacing.xs },
-  lg: { minWidth: 40, height: 40, fontSize: 16, paddingHorizontal: Spacing.sm },
+  xs: { size: 20, fontSize: 9 },
+  sm: { size: 24, fontSize: 10 },
+  md: { size: 32, fontSize: 12 },
+  lg: { size: 40, fontSize: 16 },
 } as const;
 
+/** Longer abbreviations shrink to stay inside the circle. */
+const fit = (fontSize: number, length: number) => (length <= 2 ? fontSize : length === 3 ? fontSize * 0.85 : fontSize * 0.7);
+
 /**
- * A round crest with the team's abbreviation (a pill when it is longer than two letters): the team's primary colour (or the theme's primary-container)
- * with black or white text, whichever contrasts more (`badgeTextColor`). It is decoration next to
+ * A round crest with the team's abbreviation (smaller type for three or four letters, so every
+ * crest is the same circle and names beside it line up): the team's primary colour (or the theme's
+ * primary-container) with black or white text, whichever contrasts more (`badgeTextColor`). It is decoration next to
  * the team's name, so screen readers skip it.
  */
 export function TeamBadge({ team, size = 'sm' }: { team: BadgeTeam; size?: keyof typeof SIZES }) {
@@ -36,11 +40,11 @@ export function TeamBadge({ team, size = 'sm' }: { team: BadgeTeam; size?: keyof
       importantForAccessibility="no-hide-descendants"
       style={[
         styles.badge,
-        { backgroundColor: background, minWidth: s.minWidth, height: s.height, paddingHorizontal: s.paddingHorizontal },
+        { backgroundColor: background, width: s.size, height: s.size },
       ]}>
       <Text
         numberOfLines={1}
-        style={[styles.text, { color: badgeTextColor(background), fontSize: s.fontSize }]}>
+        style={[styles.text, { color: badgeTextColor(background), fontSize: fit(s.fontSize, label.length) }]}>
         {label}
       </Text>
     </View>
@@ -49,5 +53,5 @@ export function TeamBadge({ team, size = 'sm' }: { team: BadgeTeam; size?: keyof
 
 const styles = StyleSheet.create({
   badge: { borderRadius: Radius.full, alignItems: 'center', justifyContent: 'center' },
-  text: resolveFont({ fontFamily: FontFamily.display, fontWeight: '700', letterSpacing: 0.2 }),
+  text: resolveFont({ fontFamily: FontFamily.display, fontWeight: '700', letterSpacing: 0 }),
 });

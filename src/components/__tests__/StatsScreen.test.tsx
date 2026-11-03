@@ -80,8 +80,11 @@ it('shows standings, home/away and leaders to a viewer, on the current season', 
   const bears = ui.getByLabelText(/^Bears, rank 1/);
   expect(within(bears).getByText('BEA', { includeHiddenElements: true })).toBeTruthy();
   expect(within(bears).getByText('.750')).toBeTruthy();
-  expect(within(bears).getByText('Home 1-0-0 · Away 2-1-0')).toBeTruthy();
   expect(ui.getByText('1.5')).toBeTruthy();
+  // Home and away records live in the Form column set.
+  await fireEvent.press(ui.getByRole('tab', { name: 'Form' }));
+  expect(within(ui.getByLabelText(/^Bears, rank 1/)).getByText('1-0-0')).toBeTruthy();
+  expect(within(ui.getByLabelText(/^Bears, rank 1/)).getByText('2-1-0')).toBeTruthy();
   expect(ui.getByText('STRK')).toBeTruthy();
   expect(ui.getByText('Leaders')).toBeTruthy();
   // Unqualified Bo Fox is not an AVG leader.
@@ -89,6 +92,39 @@ it('shows standings, home/away and leaders to a viewer, on the current season', 
   expect(ui.queryByLabelText(/AVG leader 2/)).toBeNull();
   expect(ui.getByLabelText('IP leader 1, Cy Young, 4.2')).toBeTruthy();
   expect(ui.getByLabelText('ERA leader 1, Cy Young, 1.93, approximate')).toBeTruthy();
+});
+
+it('shows one column set at a time beside the fixed rank and team columns', async () => {
+  const ui = await render(<StatsScreen />);
+
+  expect(ui.getByRole('tab', { name: 'Record' }).props.accessibilityState).toMatchObject({ selected: true });
+  expect(ui.getByText('PCT')).toBeTruthy();
+  expect(ui.queryByText('DIFF')).toBeNull();
+
+  await fireEvent.press(ui.getByRole('tab', { name: 'Runs' }));
+  expect(ui.getByText('DIFF')).toBeTruthy();
+  expect(ui.queryByText('PCT')).toBeNull();
+  expect(ui.getByLabelText(/^Bears, rank 1/)).toBeTruthy();
+});
+
+it("opens a column name's meaning, and closes it again", async () => {
+  const ui = await render(<StatsScreen />);
+
+  expect(ui.getByText('Tap a column name to see what it means.')).toBeTruthy();
+  await fireEvent.press(ui.getByLabelText('GB: Games behind. Tap for its meaning.'));
+  expect(ui.getByText(/How far this team trails the leader/)).toBeTruthy();
+  expect(ui.getByLabelText('GB: Games behind. Tap for its meaning.').props.accessibilityState).toMatchObject({
+    expanded: true,
+  });
+
+  await fireEvent.press(ui.getByLabelText('Close definition'));
+  expect(ui.queryByText(/How far this team trails the leader/)).toBeNull();
+
+  // The leader card's abbreviation works the same way, and a second tap closes it.
+  await fireEvent.press(ui.getByLabelText('AVG: Batting average. Tap for its meaning.'));
+  expect(ui.getByText(/Hits divided by at-bats/)).toBeTruthy();
+  await fireEvent.press(ui.getByLabelText('AVG: Batting average. Tap for its meaning.'));
+  expect(ui.queryByText(/Hits divided by at-bats/)).toBeNull();
 });
 
 it('switches season from the picker', async () => {

@@ -2,9 +2,18 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { TeamBadge, type BadgeTeam } from '@/components/TeamBadge';
 import { ThemedText } from '@/components/themed-text';
-import { ChipGroup, EmptyState, ListError, LoadingState, MIN_TOUCH, SecondaryButton } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import {
+  Card,
+  ChipGroup,
+  EmptyState,
+  ListError,
+  LoadingState,
+  MIN_TOUCH,
+  SecondaryButton,
+  SectionLabel,
+} from '@/components/ui';
+import { FontFamily, Radius, Spacing } from '@/constants/theme';
+import { useElevation, useTheme } from '@/hooks/use-theme';
 import { STATUS_LABELS } from '@/lib/games-api';
 import type { HomeGame, LeaderRow, TeamHome } from '@/lib/home';
 import { fromUtcIso, localDateTitle, timeLabel } from '@/lib/schedule';
@@ -15,10 +24,21 @@ function Side({ team, name, value }: { team: HomeGame['game']['homeTeam']; name:
   return (
     <View style={styles.side}>
       <TeamBadge team={team} />
-      <ThemedText type="small" style={styles.flexShrink} numberOfLines={1}>
+      <ThemedText type="small" style={styles.flex} numberOfLines={1}>
         {name}
       </ThemedText>
-      {value !== null ? <ThemedText type="smallBold">{value}</ThemedText> : null}
+      {value !== null ? <ThemedText style={styles.score}>{value}</ThemedText> : null}
+    </View>
+  );
+}
+
+/** A group's heading: an uppercase micro label, with a clay dot and clay text for "Live now". */
+export function HomeSectionHeader({ title, live }: { title: string; live?: boolean }) {
+  const theme = useTheme();
+  return (
+    <View accessible accessibilityRole="header" style={styles.header}>
+      {live ? <View style={[styles.liveDot, { backgroundColor: theme.secondary }]} /> : null}
+      <SectionLabel color={live ? theme.secondary : undefined}>{title}</SectionLabel>
     </View>
   );
 }
@@ -55,6 +75,7 @@ export function HomeRow({
   resultFor?: string;
 }) {
   const theme = useTheme();
+  const { cardBorderWidth } = useElevation();
   const { game, score, forfeit } = item;
   const status = STATUS_LABELS[game.status] ?? game.status;
   const outcome = resultFor ? outcomeFor(item, resultFor) : null;
@@ -70,14 +91,17 @@ export function HomeRow({
       accessibilityRole="button"
       accessibilityLabel={`${result}, ${detail}`}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, { backgroundColor: theme.surfaceContainer }, pressed && styles.pressed]}>
+      style={({ pressed }) => [
+        styles.row,
+        {
+          backgroundColor: pressed ? theme.surfaceContainerHigh : theme.surfaceContainerLowest,
+          borderColor: live ? theme.secondary : theme.chalkLine,
+          borderWidth: live ? Math.max(1.5, cardBorderWidth) : cardBorderWidth,
+        },
+      ]}>
       <Side team={game.awayTeam} name={game.awayName} value={awayValue} />
       <Side team={game.homeTeam} name={game.homeName} value={homeValue} />
-      <ThemedText
-        type="small"
-        numberOfLines={2}
-        style={live ? { color: theme.secondary } : undefined}
-        themeColor={live ? undefined : 'onSurfaceVariant'}>
+      <ThemedText type="labelSm" numberOfLines={2} themeColor={live ? 'secondary' : 'onSurfaceVariant'}>
         {detail}
       </ThemedText>
     </Pressable>
@@ -100,11 +124,7 @@ function GameList({
   if (items.length === 0) return null;
   return (
     <View style={styles.section}>
-      <View accessible accessibilityRole="header">
-        <ThemedText type="smallBold" themeColor="onSurfaceVariant">
-          {title}
-        </ThemedText>
-      </View>
+      <HomeSectionHeader title={title} live={title === 'Live now'} />
       {items.map((item) => (
         <HomeRow
           key={item.game.id}
@@ -145,10 +165,12 @@ function LeaderLine({
       accessibilityLabel={`${label} leader ${row.name}, ${value}${approximate ? ', approximate' : ''}`}
       onPress={onPress}
       style={({ pressed }) => [styles.leaderRow, pressed && styles.pressed]}>
-      <ThemedText type="small" style={styles.flexShrink} numberOfLines={1}>
+      <ThemedText type="small" style={styles.flex} numberOfLines={1}>
         {row.name}
       </ThemedText>
-      <ThemedText type="smallBold">{value}</ThemedText>
+      <ThemedText type="headlineSm" style={styles.leaderValue}>
+        {value}
+      </ThemedText>
     </Pressable>
   );
 }
@@ -188,6 +210,7 @@ export function TeamHomeSection({
   onOpenPitchers: () => void;
 }) {
   const theme = useTheme();
+  const { cardBorderWidth } = useElevation();
   const nameOf = (id: string) => teams.find((t) => t.id === id)?.name ?? '';
 
   let content;
@@ -212,17 +235,30 @@ export function TeamHomeSection({
           accessibilityRole="button"
           accessibilityLabel={`${team.name}, record ${record}, ${facts}`}
           onPress={onOpenTeam}
-          style={({ pressed }) => [styles.card, { backgroundColor: theme.surfaceContainer }, pressed && styles.pressed]}>
-          <View style={styles.cardTop}>
-            <TeamBadge team={team} size="md" />
-            <ThemedText type="subtitle" style={styles.flexShrink} numberOfLines={1}>
-              {team.name}
+          style={({ pressed }) => [
+            styles.card,
+            {
+              backgroundColor: pressed ? theme.surfaceContainerHigh : theme.surfaceContainerLowest,
+              borderColor: theme.chalkLine,
+              borderWidth: cardBorderWidth,
+            },
+          ]}>
+          {/* The header card's 3px pine strip. */}
+          <View style={[styles.strip, { backgroundColor: theme.primaryContainer }]} />
+          <View style={styles.cardBody}>
+            <View style={styles.cardTop}>
+              <TeamBadge team={team} size="lg" />
+              <ThemedText type="headlineMd" style={styles.flexShrink} numberOfLines={1}>
+                {team.name}
+              </ThemedText>
+            </View>
+            <ThemedText type="headlineXlMobile" style={styles.record}>
+              {record}
+            </ThemedText>
+            <ThemedText type="labelSm" themeColor="onSurfaceVariant">
+              {facts}
             </ThemedText>
           </View>
-          <ThemedText type="smallBold">{record}</ThemedText>
-          <ThemedText type="small" themeColor="onSurfaceVariant">
-            {facts}
-          </ThemedText>
         </Pressable>
         <GameList title="Live now" items={home.live ? [home.live] : []} timeZone={timeZone} onOpen={onOpenGame} />
         <GameList title="Next game" items={home.next ? [home.next] : []} timeZone={timeZone} onOpen={onOpenGame} />
@@ -239,14 +275,12 @@ export function TeamHomeSection({
         ) : null}
         {leaderGroups.length > 0 ? (
           <View style={styles.section}>
-            <View accessible accessibilityRole="header">
-              <ThemedText type="smallBold" themeColor="onSurfaceVariant">
-                Team leaders
-              </ThemedText>
-            </View>
+            <HomeSectionHeader title="Team leaders" />
             {leaderGroups.map((g) => (
-              <View key={g.key} style={[styles.leaderGroup, { backgroundColor: theme.surfaceContainer }]}>
-                <ThemedText type="smallBold">{g.label}</ThemedText>
+              <Card key={g.key} style={styles.leaderGroup}>
+                <ThemedText type="labelSm" style={{ color: theme.tertiaryContainer }}>
+                  {g.label}
+                </ThemedText>
                 {home.leaders[g.key].map((row) => (
                   <LeaderLine
                     key={row.playerId}
@@ -262,7 +296,7 @@ export function TeamHomeSection({
                     * Earned runs are approximate.
                   </ThemedText>
                 ) : null}
-              </View>
+              </Card>
             ))}
           </View>
         ) : null}
@@ -289,14 +323,34 @@ export function TeamHomeSection({
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1, minWidth: 0 },
   flexShrink: { flexShrink: 1 },
   section: { gap: Spacing.sm },
-  card: { borderRadius: Spacing.sm, padding: Spacing.md, gap: Spacing.sm, minHeight: MIN_TOUCH },
-  cardTop: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
-  row: { minHeight: MIN_TOUCH, borderRadius: Spacing.sm, padding: Spacing.md, gap: Spacing.sm },
+  header: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  liveDot: { width: 10, height: 10, borderRadius: Radius.full },
+  card: { borderRadius: Radius.lg, overflow: 'hidden', minHeight: MIN_TOUCH },
+  strip: { height: 3 },
+  cardBody: { padding: Spacing.md, gap: Spacing.sm },
+  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  record: { fontSize: 32, lineHeight: 36, fontVariant: ['tabular-nums'] },
+  row: {
+    minHeight: MIN_TOUCH,
+    borderRadius: Radius.default,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 12,
+    gap: 6,
+  },
   pressed: { opacity: 0.6 },
-  side: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, justifyContent: 'space-between' },
-  leaderGroup: { borderRadius: Spacing.sm, padding: Spacing.md, gap: Spacing.xs },
+  side: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  score: {
+    fontFamily: FontFamily.display,
+    fontWeight: '800',
+    fontSize: 22,
+    lineHeight: 26,
+    fontVariant: ['tabular-nums'],
+  },
+  leaderGroup: { paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm, gap: Spacing.xs },
+  leaderValue: { fontWeight: '800', fontVariant: ['tabular-nums'] },
   leaderRow: {
     minHeight: MIN_TOUCH,
     flexDirection: 'row',
