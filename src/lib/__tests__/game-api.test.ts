@@ -689,7 +689,7 @@ describe('fetchPlayerMap', () => {
             team_id: 't-home',
             batting_order: 1,
             fielding_position: 'P',
-            player: { id: 'h-1', first_name: 'Hal', last_name: 'Home' },
+            player: { id: 'h-1', first_name: 'Hal', last_name: 'Home', bats: 'L' },
           },
         ],
         error: null,
@@ -701,7 +701,7 @@ describe('fetchPlayerMap', () => {
         ],
         error: null,
       }),
-      players: chain({ data: [{ id: 'a-9', first_name: 'Sub', last_name: 'Stitute' }], error: null }),
+      players: chain({ data: [{ id: 'a-9', first_name: 'Sub', last_name: 'Stitute', bats: 'R' }], error: null }),
       games: chain({ data: { season_id: 's-game' }, error: null }),
       roster_entries: chain({
         data: [
@@ -719,8 +719,9 @@ describe('fetchPlayerMap', () => {
     const map = await fetchPlayerMap('g1');
 
     expect(map.get('a-1')).toEqual({ name: 'Ann Ace', jersey: '7' });
-    expect(map.get('h-1')).toEqual({ name: 'Hal Home', jersey: '12' });
-    expect(map.get('a-9')).toEqual({ name: 'Sub Stitute', jersey: null });
+    // The batting side comes along when the player has one (the Pitch screen draws the batter).
+    expect(map.get('h-1')).toEqual({ name: 'Hal Home', jersey: '12', bats: 'L' });
+    expect(map.get('a-9')).toEqual({ name: 'Sub Stitute', jersey: null, bats: 'R' });
     // Only the substitute who is not already a starter is fetched.
     expect((tables.players as { in: jest.Mock }).in).toHaveBeenCalledWith('id', ['a-9']);
     // Jerseys come from the game's own season, not another season's entries.

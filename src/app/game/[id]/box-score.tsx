@@ -92,8 +92,8 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    padding: Spacing.three,
-    gap: Spacing.four,
+    padding: Spacing.md,
+    gap: Spacing.lg,
   },
-  section: { gap: Spacing.two },
+  section: { gap: Spacing.sm },
 });

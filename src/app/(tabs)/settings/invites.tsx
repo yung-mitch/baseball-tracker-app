@@ -157,7 +157,7 @@ export default function InvitesScreen() {
       />
     );
   } else if (invites.data.length === 0) {
-    list = <ThemedText themeColor="textSecondary">No invites yet.</ThemedText>;
+    list = <ThemedText themeColor="onSurfaceVariant">No invites yet.</ThemedText>;
   } else {
     list = invites.data.map((invite) => (
       <InviteCard
@@ -186,7 +186,7 @@ export default function InvitesScreen() {
         <Card>
           <ThemedText type="smallBold">Viewer invites are off</ThemedText>
           {switchedOff.map((t) => (
-            <ThemedText key={t.id} type="small" themeColor="textSecondary">
+            <ThemedText key={t.id} type="small" themeColor="onSurfaceVariant">
               {t.name}: {VIEWER_INVITES_OFF_MESSAGE} Ask the team&apos;s manager to turn them on.
             </ThemedText>
           ))}
@@ -197,7 +197,7 @@ export default function InvitesScreen() {
         teams.isPending && switchedOff.length === 0 ? (
           <LoadingState />
         ) : (
-          <ThemedText themeColor="textSecondary">You can&apos;t create invites right now.</ThemedText>
+          <ThemedText themeColor="onSurfaceVariant">You can&apos;t create invites right now.</ThemedText>
         )
       ) : formOpen ? (
         <Card>
@@ -222,7 +222,7 @@ export default function InvitesScreen() {
             onChange={setChosenRole}
           />
           {limits.note ? (
-            <ThemedText type="small" themeColor="textSecondary">
+            <ThemedText type="small" themeColor="onSurfaceVariant">
               {limits.note}
             </ThemedText>
           ) : null}

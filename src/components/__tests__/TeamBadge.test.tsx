@@ -27,13 +27,13 @@ describe('TeamBadge', () => {
     expect(style(ui.getByText('NAV', OPTS)).color).toBe('#FFFFFF');
   });
 
-  it('falls back to the theme accent and the default abbreviation', async () => {
+  it('falls back to the theme primary-container and the default abbreviation', async () => {
     const ui = await render(<TeamBadge team={{ name: 'Blue Jays', abbreviation: null, primaryColor: null }} />);
 
     const text = ui.getByText('BJ', OPTS);
-    // The light scheme is pinned above, so the fallback is exactly the light accent.
-    expect(style(ui.getByTestId('team-badge', OPTS)).backgroundColor).toBe(Colors.light.accent);
-    expect(style(text).color).toBe(badgeTextColor(Colors.light.accent));
+    // The light scheme is pinned above, so the fallback is exactly the standard primary-container.
+    expect(style(ui.getByTestId('team-badge', OPTS)).backgroundColor).toBe(Colors.standard.primaryContainer);
+    expect(style(text).color).toBe(badgeTextColor(Colors.standard.primaryContainer));
     expect(style(text).color).toBe('#FFFFFF');
   });
 

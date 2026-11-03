@@ -169,7 +169,7 @@ export default function TeamScreen() {
   const seasonList = seasons.data ?? [];
   const showPicker = isStaff && seasonList.length > 0;
   const headerCard = team ? (
-    <View style={[styles.header, { backgroundColor: theme.backgroundElement }]}>
+    <View style={[styles.header, { backgroundColor: theme.surfaceContainer }]}>
       <View style={styles.identity}>
         <TeamBadge team={team} size="md" />
         <View style={styles.flex}>
@@ -177,7 +177,7 @@ export default function TeamScreen() {
             {team.name}
           </ThemedText>
           {team.shortName ? (
-            <ThemedText type="small" themeColor="textSecondary">
+            <ThemedText type="small" themeColor="onSurfaceVariant">
               {team.shortName}
             </ThemedText>
           ) : null}
@@ -197,7 +197,7 @@ export default function TeamScreen() {
         )}
       </View>
       {showPicker ? null : seasonLabel ? (
-        <ThemedText type="small" themeColor="textSecondary">
+        <ThemedText type="small" themeColor="onSurfaceVariant">
           {seasonLabel}
         </ThemedText>
       ) : null}
@@ -296,10 +296,10 @@ export default function TeamScreen() {
               onPress={() => (canEdit ? setEditing(item) : openPlayer(item.playerId))}
               style={({ pressed }) => [
                 styles.row,
-                { backgroundColor: theme.backgroundElement },
+                { backgroundColor: theme.surfaceContainer },
                 pressed && styles.pressed,
               ]}>
-              <ThemedText themeColor={item.active ? 'text' : 'textSecondary'}>{describe(item)}</ThemedText>
+              <ThemedText themeColor={item.active ? 'onSurface' : 'onSurfaceVariant'}>{describe(item)}</ThemedText>
             </Pressable>
           );
         }}
@@ -339,19 +339,19 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    padding: Spacing.three,
-    gap: Spacing.two,
+    padding: Spacing.md,
+    gap: Spacing.sm,
   },
   row: {
     minHeight: MIN_TOUCH,
-    borderRadius: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
+    borderRadius: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
     justifyContent: 'center',
   },
   pressed: { opacity: 0.6 },
-  footer: { paddingTop: Spacing.two, gap: Spacing.two },
-  header: { borderRadius: Spacing.two, padding: Spacing.three, gap: Spacing.three, marginBottom: Spacing.two },
-  identity: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  footer: { paddingTop: Spacing.sm, gap: Spacing.sm },
+  header: { borderRadius: Spacing.sm, padding: Spacing.md, gap: Spacing.md, marginBottom: Spacing.sm },
+  identity: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
 });

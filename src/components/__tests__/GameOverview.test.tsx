@@ -22,7 +22,11 @@ const mockPush = jest.fn();
 const mockReplace = jest.fn();
 
 jest.mock('expo-router', () => ({
-  Stack: { Screen: () => null },
+  // The header's right button (the game menu) renders, so tests can open the menu.
+  Stack: {
+    Screen: ({ options }: { options?: { headerRight?: () => React.ReactNode } }) =>
+      options?.headerRight ? options.headerRight() : null,
+  },
   useLocalSearchParams: () => ({ id: 'g1' }),
   useRouter: () => ({ push: mockPush, replace: mockReplace }),
 }));
@@ -166,16 +170,20 @@ beforeEach(() => {
 describe('GameOverviewScreen', () => {
   it('shows a viewer the situation, pitcher, play-by-play (newest first), box score link and no controls', async () => {
     setup({}, 'viewer');
-    const { getByText, getByLabelText, queryByLabelText, getAllByRole } = await render(<GameOverviewScreen />);
+    const { getByText, getAllByText, getByLabelText, queryByLabelText, getAllByRole } = await render(
+      <GameOverviewScreen />
+    );
     expect(getByText('View only')).toBeTruthy();
-    expect(getByText('2 outs')).toBeTruthy();
-    expect(getByText('4. Hal Hitter #4')).toBeTruthy();
-    expect(getByText('Pitching: Unknown player (40 pitches)')).toBeTruthy();
-    expect(getByText('Play-by-play')).toBeTruthy();
-    expect(getByText('Hal Hitter grounded out 6-3')).toBeTruthy();
-    expect(getByText('Hal Hitter homered, 1 run scores')).toBeTruthy();
-    const headers = getAllByRole('header').map((h) => h.props.children).filter((c) => typeof c === 'string');
-    expect(headers.indexOf('Bottom 1st')).toBeLessThan(headers.indexOf('Top 1st'));
+    expect(getByLabelText('2 outs')).toBeTruthy();
+    expect(getByText('#4 Hal Hitter')).toBeTruthy();
+    expect(getByText('Pitching: Unknown player')).toBeTruthy();
+    expect(getByText(/^40 (of \d+ )?pitches$/)).toBeTruthy();
+    // A live game opens on the last plays, newest first.
+    expect(getByText('Last plays')).toBeTruthy();
+    const plays = getAllByText(/^Hal Hitter /).map((t) => t.props.children);
+    expect(plays.indexOf('Hal Hitter grounded out 6-3')).toBeLessThan(plays.indexOf('Hal Hitter homered, 1 run scores'));
+    expect(getAllByRole('header').length).toBeGreaterThan(0);
+    expect(queryByLabelText('Game menu')).toBeNull();
     expect(getByLabelText('Box score')).toBeTruthy();
     expect(queryByLabelText('Score at-bat')).toBeNull();
     expect(queryByLabelText('End game')).toBeNull();
@@ -187,6 +195,7 @@ describe('GameOverviewScreen', () => {
     const { getByText, getByLabelText } = await render(<GameOverviewScreen />);
     expect(getByText('Hal Hitter homered, 1 run scores')).toBeTruthy();
     expect(getByLabelText('Score at-bat')).toBeTruthy();
+    await fireEvent.press(getByLabelText('Game menu'));
     expect(getByLabelText('End game')).toBeTruthy();
   });
 
@@ -202,11 +211,11 @@ describe('GameOverviewScreen', () => {
     const { getByText, getByLabelText } = await render(<GameOverviewScreen />);
 
     expect(getByText('▼ Bottom 3rd')).toBeTruthy();
-    expect(getByText('2 outs')).toBeTruthy();
+    expect(getByLabelText('2 outs')).toBeTruthy();
     expect(getByLabelText('Count: 3 balls, 1 strike, 0 fouls')).toBeTruthy();
     expect(getByLabelText('Runners on first and third')).toBeTruthy();
     expect(getByText('Bears batting')).toBeTruthy();
-    expect(getByText('4. Hal Hitter #4')).toBeTruthy();
+    expect(getByText('#4 Hal Hitter')).toBeTruthy();
 
     await fireEvent.press(getByLabelText('Score at-bat'));
     expect(mockPush).toHaveBeenCalledWith('/game/g1/pitch');
@@ -220,6 +229,7 @@ describe('GameOverviewScreen', () => {
     setup({});
     const { getByLabelText } = await render(<GameOverviewScreen />);
 
+    await fireEvent.press(getByLabelText('Game menu'));
     await fireEvent.press(getByLabelText('End game'));
     expect(mocked.confirm).toHaveBeenCalledTimes(1);
     expect(mutate).not.toHaveBeenCalled();
@@ -249,6 +259,7 @@ describe('GameOverviewScreen', () => {
     setup({ pa_open: true, pitch_number_in_pa: 2 });
     const { getByLabelText, getByText } = await render(<GameOverviewScreen />);
 
+    await fireEvent.press(getByLabelText('Game menu'));
     expect(getByText('Finish or undo the current at-bat first.')).toBeTruthy();
     expect(getByLabelText('End game').props.accessibilityState).toEqual(
       expect.objectContaining({ disabled: true })
@@ -319,7 +330,7 @@ describe('GameOverviewScreen', () => {
     const { getByText, getByLabelText } = await render(<GameOverviewScreen />);
 
     expect(getByLabelText('Score at-bat')).toBeTruthy();
-    expect(getByText('4. Unknown player')).toBeTruthy();
+    expect(getByText('Unknown player')).toBeTruthy();
     await fireEvent.press(getByLabelText('Retry'));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
@@ -395,8 +406,9 @@ describe('GameOverviewScreen role gate', () => {
       expect(queryByLabelText('View only')).toBeNull();
       expect(getByLabelText('Score at-bat')).toBeTruthy();
       expect(getByLabelText('Substitutions')).toBeTruthy();
-      expect(getByLabelText('End game')).toBeTruthy();
       expect(getByLabelText('Box score')).toBeTruthy();
+      await fireEvent.press(getByLabelText('Game menu'));
+      expect(getByLabelText('End game')).toBeTruthy();
     }
   );
 
@@ -496,6 +508,8 @@ describe('GameOverviewScreen schedule and status actions', () => {
       status === 'forfeited' ? { forfeitWinnerTeamId: 'away' } : {}
     );
     const ui = await render(<GameOverviewScreen />);
+    // A live game keeps its schedule and status actions in the header menu.
+    if (status === 'in_progress') await fireEvent.press(ui.getByLabelText('Game menu'));
     expect(shown(ui)).toEqual(labels);
   });
 
@@ -809,6 +823,7 @@ describe('GameOverviewScreen forfeiting a started game', () => {
       setup({ status });
       const ui = await render(<GameOverviewScreen />);
 
+      if (status === 'in_progress') await fireEvent.press(ui.getByLabelText('Game menu'));
       await fireEvent.press(ui.getByLabelText('Forfeit'));
       await fireEvent.press(ui.getByLabelText('Bears win'));
       expect(mocked.confirm.mock.calls[0][0]).toMatchObject({

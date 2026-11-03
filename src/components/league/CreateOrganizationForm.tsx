@@ -77,7 +77,7 @@ export function CreateOrganizationForm({ onDone }: { onDone: () => void }) {
 
   return (
     <FormScreen>
-      <ThemedText themeColor="textSecondary">
+      <ThemedText themeColor="onSurfaceVariant">
         An organization holds your leagues and the people who run them. You will be its owner and
         the commissioner of its first league. You can add more leagues and invite people afterwards.
       </ThemedText>

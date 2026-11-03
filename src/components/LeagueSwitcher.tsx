@@ -5,7 +5,7 @@ import { Pill } from '@/components/league/settings-ui';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MIN_TOUCH, SecondaryButton } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useLeague } from '@/lib/league-context';
 import { membershipRoleSummary } from '@/lib/league-settings';
@@ -24,7 +24,7 @@ export function LeagueSwitcher({ fallbackTitle = '' }: { fallbackTitle?: string 
   const title = activeLeague?.name ?? fallbackTitle;
   if (leaguesInActiveOrg.length < 2) {
     return (
-      <ThemedText type="smallBold" numberOfLines={1} accessibilityRole="header">
+      <ThemedText type="headlineSm" numberOfLines={1} accessibilityRole="header" style={[styles.headerTitle, { color: theme.onPrimaryFill }]}>
         {title}
       </ThemedText>
     );
@@ -47,10 +47,15 @@ export function LeagueSwitcher({ fallbackTitle = '' }: { fallbackTitle?: string 
         hitSlop={8}
         onPress={() => setOpen(true)}
         style={({ pressed }) => [styles.title, pressed && styles.pressed]}>
-        <ThemedText type="smallBold" numberOfLines={1} style={styles.titleText}>
+        <ThemedText
+          type="headlineSm"
+          numberOfLines={1}
+          style={[styles.titleText, styles.headerTitle, { color: theme.onPrimaryFill }]}>
           {title}
         </ThemedText>
-        <ThemedText type="smallBold">{' ▾'}</ThemedText>
+        <ThemedText type="headlineSm" style={{ color: theme.onPrimaryFill }}>
+          {' ▾'}
+        </ThemedText>
       </Pressable>
       <Modal
         visible={open}
@@ -74,12 +79,12 @@ export function LeagueSwitcher({ fallbackTitle = '' }: { fallbackTitle?: string 
                   onPress={() => void choose(league.id)}
                   style={({ pressed }) => [
                     styles.row,
-                    { backgroundColor: selected ? theme.backgroundSelected : theme.backgroundElement },
+                    { backgroundColor: selected ? theme.surfaceContainerHighest : theme.surfaceContainer },
                     pressed && styles.pressed,
                   ]}>
                   <View style={styles.flex}>
                     <ThemedText style={styles.bold}>{league.name}</ThemedText>
-                    <ThemedText type="small" themeColor="textSecondary">
+                    <ThemedText type="small" themeColor="onSurfaceVariant">
                       {roles}
                     </ThemedText>
                   </View>
@@ -100,16 +105,18 @@ const styles = StyleSheet.create({
   bold: { fontWeight: '600' },
   title: { flexDirection: 'row', alignItems: 'center', maxWidth: 240 },
   titleText: { flexShrink: 1 },
-  sheet: { flex: 1, padding: Spacing.three, gap: Spacing.three },
-  list: { gap: Spacing.two },
+  // The pine header's title: Outfit 700, as every stack title.
+  headerTitle: { fontWeight: '700', fontSize: 20 },
+  sheet: { flex: 1, padding: Spacing.md, gap: Spacing.md },
+  list: { gap: Spacing.sm },
   row: {
     minHeight: MIN_TOUCH,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.two,
-    borderRadius: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
+    gap: Spacing.sm,
+    borderRadius: Radius.default,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
   },
   pressed: { opacity: 0.6 },
 });

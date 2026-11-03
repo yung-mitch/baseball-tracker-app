@@ -191,11 +191,11 @@ function TransferForm({ playerId, seasonId }: { playerId: string; seasonId: stri
     <FormScreen>
       <CancelHeader disabled={confirmed !== null} />
       <ThemedText type="subtitle">{playerName}</ThemedText>
-      <ThemedText themeColor="textSecondary">
+      <ThemedText themeColor="onSurfaceVariant">
         {joinNames(leaving.map((e) => e.teamName))} · {season.seasonName}
       </ThemedText>
       {targets.length === 0 ? (
-        <ThemedText themeColor="textSecondary">There is no other team to move them to.</ThemedText>
+        <ThemedText themeColor="onSurfaceVariant">There is no other team to move them to.</ThemedText>
       ) : (
         <>
           <ChipGroup
@@ -205,7 +205,7 @@ function TransferForm({ playerId, seasonId }: { playerId: string; seasonId: stri
             onChange={setToTeamId}
             formatLabel={(id) => targets.find((t) => t.id === id)?.name ?? id}
           />
-          <ThemedText type="small" themeColor="textSecondary">
+          <ThemedText type="small" themeColor="onSurfaceVariant">
             Leave the jersey and position blank to keep the ones they have now.
           </ThemedText>
           <TextField

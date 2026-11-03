@@ -132,7 +132,7 @@ function AddToRosterForm({ teamId }: { teamId: string }) {
         <ThemedText type="subtitle">
           {selected.firstName} {selected.lastName}
         </ThemedText>
-        <ThemedText themeColor="textSecondary">
+        <ThemedText themeColor="onSurfaceVariant">
           Joins the {team.name} roster for {season.name}.
         </ThemedText>
         <TextField
@@ -167,7 +167,7 @@ function AddToRosterForm({ teamId }: { teamId: string }) {
   return (
     <FormScreen>
       {header}
-      <ThemedText themeColor="textSecondary">
+      <ThemedText themeColor="onSurfaceVariant">
         Pick a league player to add to the {team.name} roster for {season.name}.
       </ThemedText>
       <TextField
@@ -179,7 +179,7 @@ function AddToRosterForm({ teamId }: { teamId: string }) {
         autoCorrect={false}
       />
       {candidates.length === 0 ? (
-        <ThemedText themeColor="textSecondary">
+        <ThemedText themeColor="onSurfaceVariant">
           {players.data.length === 0
             ? 'The league has no players yet. Use Add player to create one.'
             : canManageLeague
@@ -187,7 +187,7 @@ function AddToRosterForm({ teamId }: { teamId: string }) {
               : 'Every league player is already on a team this season. Use Add player to create a new one.'}
         </ThemedText>
       ) : shown.length === 0 ? (
-        <ThemedText themeColor="textSecondary">No matching players.</ThemedText>
+        <ThemedText themeColor="onSurfaceVariant">No matching players.</ThemedText>
       ) : (
         <Card>
           {shown.map((p) => (
@@ -196,11 +196,11 @@ function AddToRosterForm({ teamId }: { teamId: string }) {
               accessibilityRole="button"
               accessibilityLabel={`${p.firstName} ${p.lastName}`}
               onPress={() => setSelected(p)}
-              style={({ pressed }) => [styles.row, { borderColor: theme.backgroundSelected }, pressed && styles.pressed]}>
+              style={({ pressed }) => [styles.row, { borderColor: theme.surfaceContainerHighest }, pressed && styles.pressed]}>
               <ThemedText style={styles.name}>
                 {p.firstName} {p.lastName}
               </ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
+              <ThemedText type="small" themeColor="onSurfaceVariant">
                 {candidateNote(p)}
               </ThemedText>
             </Pressable>
@@ -229,10 +229,10 @@ export default function AddToRosterScreen() {
 const styles = StyleSheet.create({
   row: {
     minHeight: MIN_TOUCH,
-    paddingVertical: Spacing.two,
+    paddingVertical: Spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
     justifyContent: 'center',
-    gap: Spacing.one,
+    gap: Spacing.xs,
   },
   pressed: { opacity: 0.6 },
   name: { fontWeight: '600' },

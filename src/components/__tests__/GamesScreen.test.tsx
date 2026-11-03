@@ -101,7 +101,11 @@ it('pins live games under "Live now", then groups the rest by local date, unsche
     'Tigers at Bears, Scheduled, 7:00 PM, Memorial Field',
     'Tigers at Hawks, Cancelled, Unscheduled',
   ]);
-  expect(ui.getByText('7:00 PM · Memorial Field')).toBeTruthy();
+  // The compact row: the hour over AM/PM, and the venue under the teams.
+  const row = ui.getByLabelText(/^Tigers at Bears/);
+  expect(within(row).getByText('7:00')).toBeTruthy();
+  expect(within(row).getByText('PM')).toBeTruthy();
+  expect(within(row).getByText('Memorial Field')).toBeTruthy();
 });
 
 it("shows a league in another zone its own dates and times, whatever the device's zone", async () => {

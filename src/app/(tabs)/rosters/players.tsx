@@ -81,13 +81,13 @@ export default function PlayersScreen() {
             onPress={() => router.push({ pathname: '/rosters/player/[id]', params: { id: item.id } })}
             style={({ pressed }) => [
               styles.row,
-              { backgroundColor: theme.backgroundElement },
+              { backgroundColor: theme.surfaceContainer },
               pressed && styles.pressed,
             ]}>
             <ThemedText style={styles.name}>
               {item.firstName} {item.lastName}
             </ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
+            <ThemedText type="small" themeColor="onSurfaceVariant">
               {currentTeamsLabel(item)}
             </ThemedText>
           </Pressable>
@@ -103,17 +103,17 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    padding: Spacing.three,
-    gap: Spacing.two,
+    padding: Spacing.md,
+    gap: Spacing.sm,
   },
-  filters: { gap: Spacing.two, marginBottom: Spacing.two },
+  filters: { gap: Spacing.sm, marginBottom: Spacing.sm },
   row: {
     minHeight: MIN_TOUCH,
-    borderRadius: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
+    borderRadius: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
     justifyContent: 'center',
-    gap: Spacing.one,
+    gap: Spacing.xs,
   },
   pressed: { opacity: 0.6 },
   name: { fontWeight: '600' },

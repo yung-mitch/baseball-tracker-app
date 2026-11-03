@@ -1005,6 +1005,89 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 - The membership rule now lives in two places, `is_league_member` and `member_league_ids`. `40_set_based_read_policies_test.sql` compares them for every seeded user, with and without a soft-deleted organization, and fails if any SELECT policy goes back to a per-row `is_league_member`.
 - A super admin's set is every league, built on each query. That is a few rows today; it would need another look with thousands of leagues.
 
+### D-81 · The app adopts the Ballpark Tradition design system
+*2026-11-03 · Active.*
+
+**Decision:** the app takes its colors, type, spacing, radius and shadows from the user's Ballpark Tradition design system, copied into `src/constants/theme.ts`. There are three themes from one token set: Standard, High contrast and Dark. Dark follows the system color scheme; High contrast follows the system's contrast setting (iOS "Increase contrast", Android "High contrast text", the web's `prefers-contrast: more`); Standard is everything else. Fonts are Outfit (display) and Public Sans (body), bundled from `@expo-google-fonts`. The screens follow the Ballpark Tradition design canvas the user reviewed and approved.
+
+**Why:**
+- The old template palette (system blue, generic grays) had no character and no rules for status colors. The design system was made for this app: pine for navigation and primary actions, clay for outs and strikes, gold for standings and occupied bases.
+- Roles instead of hues mean a screen is written once and works in all three themes.
+- High contrast exists for scoring in outdoor glare. Following the system setting means a scorer who already asks for more contrast gets it without an app setting.
+- Bundled fonts work offline and render the same on every platform. Loading only the seven weights in use keeps the bundle small.
+
+**Trade-off:**
+- Every color key changed name (`accent` → `primaryContainer` or `primary`, `text` → `onSurface`, `background` → `surface`), and the spacing keys too (`two` → `sm`, `three` → `md`). Old code or branches will not compile until they move.
+- There is no in-app theme switch. A scorer who wants High contrast without the system setting can't get it.
+- Three roles are app-derived, not in `tokens.json`: `onPrimaryFill` (the README says labels on pine are white in light themes and `on-surface` in Dark), `onTrophyGold` and `dividerOnPrimaryFill`. They must be updated by hand if the system changes.
+- The root layout now waits for the fonts. A font that fails to load falls back to the system font instead of blocking.
+- Touch targets grew from 44 to 48 (the system's minimum), so some lists are a little longer.
+
+### D-82 · Games and Rosters are compact grouped lists with fixed row heights
+*2026-11-03 · Active.*
+
+**Decision:** the Games tab and the Rosters tab show their rows as grouped lists: the rows of one section share a single Chalk White card with chalk-line dividers (`groupedRowFrame` in `ui.tsx`), at a fixed height (84 pt for a game, 60 pt for a team). A game row puts the time (hour over AM/PM) on the left, both teams with the venue under them in the middle, and the status as a pill on the right. "Live now" games are outlined in clay. Every button stays where it was.
+
+**Why:**
+- The separate cards with 16 pt padding fitted about four games on a phone screen; the compact rows fit seven or eight, which matters on a Saturday with a full schedule.
+- Fixed heights make the list scroll evenly and keep the time column aligned down the page, like a printed schedule.
+- The user approved this layout on the design canvas, as the one change beyond restyling on the main tabs besides Stats.
+
+**Trade-off:**
+- A very long team name is cut with an ellipsis instead of wrapping. The full name is still in the row's accessibility label and on the game screen.
+- A game row always keeps a line for the venue, even when there is none, so every row is the same height.
+
+### D-83 · Stats standings come in Record / Runs / Form column sets, and every abbreviation can be tapped for its meaning
+*2026-11-03 · Active.*
+
+**Decision:** the standings table keeps rank and team fixed and shows one of three column sets at a time (Record: W, L, T, PCT, GB; Runs: RS, RA, DIFF; Form: STRK, HOME, AWAY), picked with a segmented control. It no longer scrolls sideways, and the per-team "Home · Away" line became the HOME and AWAY columns. Each column name, and each leader card's category (AVG, ERA, …), opens a one-line definition panel; the text is in `src/lib/stat-definitions.ts` and matches the views' formulas (ERA per nine innings, PCT counting a tie as half a win).
+
+**Why:**
+- Nine columns plus team did not fit at 390 pt, so the table scrolled sideways and the team name scrolled away from its numbers.
+- Parents and new coaches read the Stats tab and do not all know GB or WHIP. A tap is cheaper than a glossary page, and the panel stays next to the table.
+- The user approved both on the design canvas.
+
+**Trade-off:**
+- Comparing a number in one set with a number in another (wins against runs scored) takes a tap.
+- The set picked resets to Record when the screen remounts; it is not remembered.
+- The definitions are hand-written. A change to a view's formula must be matched here by hand.
+
+### D-84 · The in-game screens move their buttons to the approved layouts
+*2026-11-03 · Active.*
+
+**Decision:** unlike the main tabs, the in-game screens take the proposed layouts the user approved on the design canvas, which move buttons:
+- **Overview:** one pine score card with the score, inning, bases, count and outs; Score at-bat, Box and Subs in a bar pinned to the bottom; End game (and league staff's schedule and status actions of a live game) in the header's game menu; the last three plays with "See all".
+- **Pitch:** Undo in the header; a pinned situation strip; 64 pt bead counters for balls, strikes and outs; a large strike zone in catcher's view with the batter drawn on their side of the plate (from the player's `bats`; none for a switch hitter for now); the main results as 72 pt buttons in the counter colors at the bottom, and Hit by pitch, Int. walk, Foul tip and Runners in one row under them. "Swing and miss" is now "Swinging strike".
+- **Ball in play:** the result first, in two groups; the field open by default (Skip hides it), drawing where the runners end up; the ball type as one chip; a one-row segmented picker per runner ("Home" is now "Scores"); a pinned bar with the summary and Confirm.
+
+What gets recorded does not change: the same RPCs, the same version checks, the same permission gates, the same zone and landing coordinates (both stay relative to the drawn zone and field).
+
+**Why:**
+- The scorer's thumb lives at the bottom of the phone. Putting the main results and Score at-bat there, at 72 and 56 pt, makes the common taps the easy ones; Undo in the header is always in sight and away from the results, so it is hard to hit by mistake.
+- End game was a large destructive button at the bottom of a long page. In the menu it is two deliberate taps, and still confirms.
+- The batter figure tells the scorer at a glance which side is inside and which is away, which the old square zone could not.
+- The ball-in-play field already shows the diamond, so drawing the runners on it removes a second diagram and frees room for the pinned Confirm.
+
+**Trade-off:**
+- Scorers used to the old screens will find Undo, End game and the secondary actions in new places.
+- On a short phone the strike zone and the field shrink to fit; the buttons keep their sizes.
+- The batter figure trusts `players.bats`. A wrong or missing side draws the batter on the wrong side or not at all; it never changes what is recorded.
+- Ball counters show three beads and strike and out counters two: the fourth ball and the third strike or out end the at-bat or the half before they could show.
+
+### D-85 · The runner sheet is a form sheet over the pitch screen
+*2026-11-03 · Active.*
+
+**Decision:** `game/[id]/runners` is presented as a form sheet (`presentation: 'formSheet'`, detents 70% and full, grabber, 24 pt corners) instead of a full modal page, so the count and batter stay in view behind it. The sheet draws its own title and Close, because an Android form sheet has no stack header. On the web, where expo-router 57 offers a sheet only behind the unstable `EXPO_UNSTABLE_WEB_MODAL` flag, the route is a transparent modal and the screen draws the scrim and a 70% tray itself (`SheetFrame`).
+
+**Why:**
+- A steal or a wild pitch happens between pitches. Seeing the count and the batter while recording it keeps the scorer oriented.
+- The user approved the sheet on the design canvas.
+- Turning on an unstable flag for the whole web build to get one sheet is not worth the risk.
+
+**Trade-off:**
+- The web tray is drawn by the app, so it cannot be swiped down; Close, Cancel and a tap on the scrim dismiss it.
+- Two code paths (native sheet, web tray) to keep looking alike.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

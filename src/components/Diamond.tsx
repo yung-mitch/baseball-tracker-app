@@ -4,53 +4,62 @@ import Svg, { Polygon } from 'react-native-svg';
 import { useTheme } from '@/hooks/use-theme';
 import { runnersLabel, type Runners } from '@/lib/game-state';
 
-const SIZE = 96;
+/** Width and height of each size; the bases sit on a 56x40 grid scaled to fit. */
+const SIZES = { sm: { w: 40, h: 28 }, md: { w: 56, h: 40 }, lg: { w: 84, h: 60 } } as const;
 
-// Each base is a small diamond centred on its corner of a 100x100 field.
-function base(cx: number, cy: number, r = 11): string {
+// Base centres on the 56x40 grid: second at the top, third left, first right (catcher's view).
+const CENTRES = { second: [28, 9], third: [10, 27], first: [46, 27] } as const;
+
+/** A base: a square rotated 45°, `r` from centre to corner. */
+function base([cx, cy]: readonly [number, number], r: number): string {
   return `${cx},${cy - r} ${cx + r},${cy} ${cx},${cy + r} ${cx - r},${cy}`;
 }
 
-const BASES = {
-  second: base(50, 14),
-  third: base(14, 50),
-  first: base(86, 50),
-} as const;
-const HOME = '50,76 62,88 62,94 38,94 38,88';
-
-/** The base diamond with a filled base wherever a runner stands. */
-export function Diamond({ runners }: { runners: Runners }) {
+/**
+ * The three bases as the design system draws them: an occupied base is a filled `trophy-gold`
+ * diamond, an empty one a dashed outline, so the state reads by shape as well as color. `onPine`
+ * draws the empty outlines in sage, for the pine score card.
+ */
+export function Diamond({
+  runners,
+  size = 'md',
+  onPine,
+}: {
+  runners: Runners;
+  size?: keyof typeof SIZES;
+  onPine?: boolean;
+}) {
   const theme = useTheme();
-  const fillFor = (occupied: boolean) => (occupied ? theme.accent : theme.backgroundSelected);
+  const { w, h } = SIZES[size];
+  const empty = onPine ? theme.onPrimaryContainer : theme.outline;
 
   return (
     <View
       accessible
       accessibilityRole="image"
       accessibilityLabel={runnersLabel(runners)}
-      style={styles.box}>
-      <Svg width={SIZE} height={SIZE} viewBox="0 0 100 100">
-        <Polygon
-          points="50,14 86,50 50,86 14,50"
-          fill="none"
-          stroke={theme.textSecondary}
-          strokeWidth={2}
-        />
-        {(['first', 'second', 'third'] as const).map((name) => (
-          <Polygon
-            key={name}
-            points={BASES[name]}
-            fill={fillFor(runners[name] !== null)}
-            stroke={theme.textSecondary}
-            strokeWidth={2}
-          />
-        ))}
-        <Polygon points={HOME} fill={theme.background} stroke={theme.textSecondary} strokeWidth={2} />
+      style={[styles.box, { width: w, height: h }]}>
+      <Svg width={w} height={h} viewBox="0 0 56 40">
+        {(['first', 'second', 'third'] as const).map((name) => {
+          const occupied = runners[name] !== null;
+          return occupied ? (
+            <Polygon key={name} points={base(CENTRES[name], 9)} fill={theme.trophyGold} />
+          ) : (
+            <Polygon
+              key={name}
+              points={base(CENTRES[name], 7.5)}
+              fill="none"
+              stroke={empty}
+              strokeWidth={1.5}
+              strokeDasharray="3 2"
+            />
+          );
+        })}
       </Svg>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  box: { width: SIZE, height: SIZE },
+  box: { alignItems: 'center', justifyContent: 'center' },
 });

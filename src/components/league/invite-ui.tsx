@@ -106,7 +106,7 @@ export function InviteCard({
           }
         />
       </PillRow>
-      <ThemedText type="small" themeColor="textSecondary">
+      <ThemedText type="small" themeColor="onSurfaceVariant">
         {[
           inviteUsesText(invite),
           status === 'active' ? inviteExpiryText(invite, now) : null,
@@ -130,7 +130,7 @@ export function InviteCard({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  buttons: { flexDirection: 'row', gap: Spacing.two },
+  buttons: { flexDirection: 'row', gap: Spacing.sm },
   bigCode: {
     fontFamily: Fonts?.mono,
     fontSize: 40,

@@ -77,7 +77,7 @@ export function JoinLeagueForm({ onDone }: { onDone: () => void }) {
 
   return (
     <FormScreen>
-      <ThemedText themeColor="textSecondary">
+      <ThemedText themeColor="onSurfaceVariant">
         Ask an organization, league or team admin for an invite code, then enter it below.
       </ThemedText>
       <TextField

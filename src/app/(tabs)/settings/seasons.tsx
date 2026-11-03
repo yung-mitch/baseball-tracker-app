@@ -128,7 +128,7 @@ export default function SeasonsScreen() {
               autoCapitalize="none"
               autoCorrect={false}
             />
-            <ThemedText type="small" themeColor="textSecondary">
+            <ThemedText type="small" themeColor="onSurfaceVariant">
               A new season is not current until you make it current.
             </ThemedText>
             {formError ? <ErrorText>{formError}</ErrorText> : null}
@@ -146,7 +146,7 @@ export default function SeasonsScreen() {
           <PrimaryButton label="New season" onPress={() => setForm(EMPTY_FORM)} />
         )
       ) : (
-        <ThemedText type="small" themeColor="textSecondary">
+        <ThemedText type="small" themeColor="onSurfaceVariant">
           Only league staff can change seasons.
         </ThemedText>
       )}
@@ -154,7 +154,7 @@ export default function SeasonsScreen() {
       {actionError ? <ErrorText>{actionError}</ErrorText> : null}
 
       {seasons.data.length === 0 ? (
-        <ThemedText themeColor="textSecondary">This league has no seasons yet.</ThemedText>
+        <ThemedText themeColor="onSurfaceVariant">This league has no seasons yet.</ThemedText>
       ) : null}
 
       {seasons.data.map((season) => {
@@ -171,7 +171,7 @@ export default function SeasonsScreen() {
                 </PillRow>
               ) : null}
             </View>
-            <ThemedText type="small" themeColor="textSecondary">
+            <ThemedText type="small" themeColor="onSurfaceVariant">
               {seasonDatesLabel(season)}
             </ThemedText>
             {canManageLeague && !season.isCurrent ? (
@@ -218,6 +218,6 @@ export default function SeasonsScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  actions: { gap: Spacing.two },
+  header: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  actions: { gap: Spacing.sm },
 });

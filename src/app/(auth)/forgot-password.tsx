@@ -56,7 +56,7 @@ export default function ForgotPasswordScreen() {
           <ThemedText type="title">Reset password</ThemedText>
           {sent ? (
             <>
-              <ThemedText themeColor="textSecondary">
+              <ThemedText themeColor="onSurfaceVariant">
                 If an account exists for {email.trim()}, we sent a link to reset the password.
                 Check your email. If you asked more than once, only the most recent email works,
                 and you need to open it on this device.
@@ -65,7 +65,7 @@ export default function ForgotPasswordScreen() {
             </>
           ) : (
             <>
-              <ThemedText themeColor="textSecondary">
+              <ThemedText themeColor="onSurfaceVariant">
                 Enter your email and we will send you a link to reset your password.
               </ThemedText>
               <TextField
@@ -100,6 +100,6 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '100%',
     maxWidth: MaxContentWidth,
-    paddingHorizontal: Spacing.two,
+    paddingHorizontal: Spacing.sm,
   },
 });

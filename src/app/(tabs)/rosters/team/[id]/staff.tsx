@@ -189,7 +189,7 @@ export default function TeamStaffScreen() {
       {staff.data.length === 0 && editing !== 'new' ? (
         <View style={styles.empty}>
           <ThemedText type="subtitle">No coaching staff yet</ThemedText>
-          <ThemedText themeColor="textSecondary">
+          <ThemedText themeColor="onSurfaceVariant">
             {canEdit
               ? `Add the ${team.name} coaches so everyone in the league can see who runs the team.`
               : `The ${team.name} coaching staff will show up here.`}
@@ -202,7 +202,7 @@ export default function TeamStaffScreen() {
         ) : (
           <Card key={member.id}>
             <ThemedText type="smallBold">{member.name}</ThemedText>
-            {member.title ? <ThemedText themeColor="textSecondary">{member.title}</ThemedText> : null}
+            {member.title ? <ThemedText themeColor="onSurfaceVariant">{member.title}</ThemedText> : null}
             {member.email ? <ThemedText type="small">{member.email}</ThemedText> : null}
             {member.phone ? <ThemedText type="small">{member.phone}</ThemedText> : null}
             {canEdit ? (
@@ -237,6 +237,6 @@ export default function TeamStaffScreen() {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  empty: { gap: Spacing.two, paddingVertical: Spacing.three },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
+  empty: { gap: Spacing.sm, paddingVertical: Spacing.md },
 });

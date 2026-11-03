@@ -81,14 +81,14 @@ function ChoiceRow({
       onPress={onPress}
       style={({ pressed }) => [
         styles.choice,
-        { backgroundColor: selected ? theme.accent : theme.backgroundElement },
+        { backgroundColor: selected ? theme.primaryContainer : theme.surfaceContainer },
         (pressed || disabled) && styles.dim,
       ]}>
       <ThemedText style={[styles.choiceName, selected && styles.selectedText]} numberOfLines={1}>
         {label}
       </ThemedText>
       {detail ? (
-        <ThemedText type="small" style={selected ? styles.selectedText : undefined} themeColor={selected ? undefined : 'textSecondary'}>
+        <ThemedText type="small" style={selected ? styles.selectedText : undefined} themeColor={selected ? undefined : 'onSurfaceVariant'}>
           {detail}
         </ThemedText>
       ) : null}
@@ -126,7 +126,7 @@ function IncomingPicker({
   }
   if (candidates.length === 0) {
     return (
-      <ThemedText themeColor="textSecondary">
+      <ThemedText themeColor="onSurfaceVariant">
         {pitchingChange
           ? 'Nobody else is on this roster. Add a player in the Rosters tab first.'
           : 'Everyone on this roster is already in the lineup. Add a player in the Rosters tab first.'}
@@ -434,7 +434,7 @@ function TeamSubstitution({
       );
     } else if (currentPitcherId === null) {
       outgoingPicker = (
-        <ThemedText themeColor="textSecondary">Nobody is pitching for this team right now.</ThemedText>
+        <ThemedText themeColor="onSurfaceVariant">Nobody is pitching for this team right now.</ThemedText>
       );
     } else {
       const info = roster.players.get(currentPitcherId);
@@ -488,7 +488,7 @@ function TeamSubstitution({
     );
   } else if (reEntryChoices.length === 0) {
     reEntryPicker = (
-      <ThemedText themeColor="textSecondary">
+      <ThemedText themeColor="onSurfaceVariant">
         No starter can re-enter right now. A starter who left the game can come back once, in his
         own batting spot.
       </ThemedText>
@@ -553,12 +553,12 @@ function TeamSubstitution({
               />
             ) : null}
             {pitchingChange && rest.isError ? (
-              <ThemedText type="small" themeColor="textSecondary">
+              <ThemedText type="small" themeColor="onSurfaceVariant">
                 {LOAD_REST_ERROR}
               </ThemedText>
             ) : null}
             {pitchingChange && !canOverride && resting.size > 0 ? (
-              <ThemedText type="small" themeColor="textSecondary">
+              <ThemedText type="small" themeColor="onSurfaceVariant">
                 {REST_BLOCKED_NOTE}
               </ThemedText>
             ) : null}
@@ -566,7 +566,7 @@ function TeamSubstitution({
 
           {needsReason && restingUntil ? (
             <View style={styles.group}>
-              <ThemedText type="small" themeColor="textSecondary">
+              <ThemedText type="small" themeColor="onSurfaceVariant">
                 {`${roster.players.get(incoming ?? '')?.name ?? 'This pitcher'} must rest until ${localDateTitle(restingUntil)}. As league staff you can let him pitch; the reason is kept with the game.`}
               </ThemedText>
               <TextField
@@ -604,17 +604,17 @@ function TeamSubstitution({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  group: { gap: Spacing.two },
-  list: { gap: Spacing.one },
+  group: { gap: Spacing.sm },
+  list: { gap: Spacing.xs },
   choice: {
     minHeight: MIN_TOUCH,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: Spacing.two,
-    borderRadius: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
+    gap: Spacing.sm,
+    borderRadius: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
   },
   choiceName: { flex: 1 },
   selectedText: { color: '#ffffff' },

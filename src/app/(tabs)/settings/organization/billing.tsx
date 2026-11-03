@@ -88,7 +88,7 @@ export default function OrganizationBillingScreen() {
           <Pill label={`Plan: ${account.data.plan}`} />
           <Pill label={`Status: ${account.data.status}`} />
         </PillRow>
-        <ThemedText type="small" themeColor="textSecondary">
+        <ThemedText type="small" themeColor="onSurfaceVariant">
           Billing isn&apos;t connected yet
         </ThemedText>
       </Card>
@@ -116,7 +116,7 @@ export default function OrganizationBillingScreen() {
       />
       {error ? <ErrorText>{error}</ErrorText> : null}
       {saved ? (
-        <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">
+        <ThemedText type="small" themeColor="onSurfaceVariant" accessibilityLiveRegion="polite">
           Saved.
         </ThemedText>
       ) : null}

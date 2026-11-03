@@ -1,25 +1,29 @@
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Field } from '@/components/Field';
+import { scorebookName } from '@/components/BattingOrderList';
+import { Field, landingWords, type FieldRunner } from '@/components/Field';
 import { FieldingPicker } from '@/components/FieldingPicker';
 import { ScoringGuard } from '@/components/role-ui';
 import { RunnerRow } from '@/components/RunnerRow';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import {
+  BottomBar,
   ErrorText,
   ListError,
   LoadingState,
   MIN_TOUCH,
   PrimaryButton,
   SecondaryButton,
+  SectionLabel,
   StaleDataBanner,
 } from '@/components/ui';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { FontFamily, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { useElevation, useTheme } from '@/hooks/use-theme';
 import {
   advancesProblem,
   buildAtBat,
@@ -42,24 +46,38 @@ import { shortPlayerName } from '@/lib/format';
 import { LOAD_GAME_ERROR, scoringErrorText } from '@/lib/scoring-errors';
 import { goBackOr } from '@/lib/nav';
 
-const RESULTS: readonly { result: Result; label: string; spoken: string }[] = [
+type ResultChoice = { result: Result; label: string; spoken: string };
+
+/** The results in two groups (D-84): hits first, then outs and the rest. */
+const HITS: readonly ResultChoice[] = [
   { result: 'single', label: '1B', spoken: 'Single' },
   { result: 'double', label: '2B', spoken: 'Double' },
   { result: 'triple', label: '3B', spoken: 'Triple' },
   { result: 'home_run', label: 'HR', spoken: 'Home run' },
+];
+const OUTS_AND_OTHER: readonly ResultChoice[] = [
   { result: 'groundout', label: 'Ground out', spoken: 'Ground out' },
   { result: 'flyout', label: 'Fly out', spoken: 'Fly out' },
-  { result: 'reached_on_error', label: 'Error', spoken: 'Reached on error' },
   { result: 'fielders_choice', label: "Fielder's choice", spoken: "Fielder's choice" },
+  { result: 'reached_on_error', label: 'Error', spoken: 'Reached on error' },
+];
+const RESULTS = [...HITS, ...OUTS_AND_OTHER];
+
+const BALL_TYPES: readonly { type: BattedBallType; label: string; long: string }[] = [
+  { type: 'ground', label: 'Ground', long: 'Ground ball' },
+  { type: 'line', label: 'Line', long: 'Line drive' },
+  { type: 'fly', label: 'Fly', long: 'Fly ball' },
+  { type: 'popup', label: 'Pop up', long: 'Pop up' },
+  { type: 'bunt', label: 'Bunt', long: 'Bunt' },
 ];
 
-const BALL_TYPES: readonly { type: BattedBallType; label: string }[] = [
-  { type: 'ground', label: 'Ground' },
-  { type: 'line', label: 'Line' },
-  { type: 'fly', label: 'Fly' },
-  { type: 'popup', label: 'Pop up' },
-  { type: 'bunt', label: 'Bunt' },
-];
+/** "Runners on 2nd and 3rd", "Runner on 1st", "Bases empty": where the play leaves runners. */
+function basesWords(bases: number[]): string {
+  if (bases.length === 0) return 'Bases empty';
+  const names = bases.map((b) => ordinal(b));
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `${bases.length === 1 ? 'Runner' : 'Runners'} on ${list}`;
+}
 
 /** The ball type a result most likely means; the scorer can override it. */
 const DEFAULT_BALL_TYPE: Record<Result, BattedBallType> = {
@@ -84,6 +102,8 @@ function InPlayContent() {
   const params = useLocalSearchParams<{ id: string; zone_x?: string; zone_y?: string }>();
   const id = params.id;
   const router = useRouter();
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const state = useGameState(id);
   const players = usePlayerMap(id);
   // Bumped by "Start over": the form remounts with a fresh draft and the current version.
@@ -118,7 +138,7 @@ function InPlayContent() {
         <ThemedText type="subtitle" style={styles.centered}>
           Nothing to score
         </ThemedText>
-        <ThemedText themeColor="textSecondary" style={styles.centered}>
+        <ThemedText themeColor="onSurfaceVariant" style={styles.centered}>
           {state.data.status === 'in_progress'
             ? 'There is no batter up right now.'
             : 'This game is not in progress, so no at-bat can be recorded.'}
@@ -130,11 +150,16 @@ function InPlayContent() {
   } else {
     stale = failed.length > 0;
     const batter = state.data.batter;
-    title = `${batter.batting_order}. ${players.data.get(batter.player_id)?.name ?? 'Unknown player'}`;
+    title = `${scorebookName(players.data.get(batter.player_id))} · In play`;
     const s = state.data;
-    subtitle =
-      (s.inning !== null && s.half !== null ? `${formatHalfInning(s.inning, s.half)} · ` : '') +
-      `${s.outs} ${s.outs === 1 ? 'out' : 'outs'}`;
+    const occupied = ([1, 2, 3] as const).filter((b) => s.runners[(['first', 'second', 'third'] as const)[b - 1]] !== null);
+    subtitle = [
+      s.inning !== null && s.half !== null ? formatHalfInning(s.inning, s.half) : null,
+      `${s.outs} ${s.outs === 1 ? 'out' : 'outs'}`,
+      basesWords([...occupied]),
+    ]
+      .filter(Boolean)
+      .join(' · ');
     body = (
       <InPlayForm
         key={formKey}
@@ -150,26 +175,34 @@ function InPlayContent() {
 
   return (
     <ThemedView style={styles.flex}>
-      <SafeAreaView style={styles.flex}>
-        <View style={styles.column}>
-          <View style={styles.header}>
-            <BackButton onPress={goBack} />
-            <View style={styles.flex}>
-              {subtitle ? (
-                <ThemedText type="smallBold" themeColor="textSecondary" numberOfLines={1}>
-                  {subtitle}
-                </ThemedText>
-              ) : null}
-              <ThemedText style={styles.title} numberOfLines={1} accessibilityRole="header">
-                {title}
+      <View style={[styles.header, { backgroundColor: theme.primaryContainer, paddingTop: insets.top }]}>
+        <View style={styles.headerRow}>
+          <BackButton onPress={goBack} />
+          <View style={styles.flex}>
+            <ThemedText
+              type="headlineSm"
+              style={[styles.title, { color: theme.onPrimaryFill }]}
+              numberOfLines={1}
+              accessibilityRole="header">
+              {title}
+            </ThemedText>
+            {subtitle ? (
+              <ThemedText type="labelSm" numberOfLines={1} style={{ color: theme.primaryFixed }}>
+                {subtitle}
               </ThemedText>
-            </View>
+            ) : null}
           </View>
-          {/* Always this slot, so showing the notice never remounts the form below. */}
-          {stale ? <StaleDataBanner onRetry={retry} /> : null}
-          {body}
         </View>
-      </SafeAreaView>
+      </View>
+      <View style={styles.column}>
+        {/* Always this slot, so showing the notice never remounts the form below. */}
+        {stale ? (
+          <View style={styles.staleRow}>
+            <StaleDataBanner onRetry={retry} />
+          </View>
+        ) : null}
+        {body}
+      </View>
     </ThemedView>
   );
 }
@@ -200,6 +233,8 @@ function InPlayForm({
   onStartOver: () => void;
 }) {
   const router = useRouter();
+  const theme = useTheme();
+  const { cardBorderWidth } = useElevation();
   const recordBallInPlay = useRecordBallInPlay(gameId);
 
   const [result, setResult] = useState<Result | null>(null);
@@ -210,6 +245,7 @@ function InPlayForm({
   // Fielders in tap order (an out) or the one who erred; cleared with the result.
   const [fielders, setFielders] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [pickingType, setPickingType] = useState(false);
   // The game version this draft began from. It is what a write is checked against, and it never
   // follows the cache: a draft built on an old at-bat must not be sent against a newer one.
   const [draftVersion] = useState(state.version);
@@ -299,9 +335,6 @@ function InPlayForm({
     );
   };
 
-  // Room for the batter plus every occupied base, so choosing a result does not shift the layout.
-  const rowCount = 1 + [state.runners.first, state.runners.second, state.runners.third].filter(Boolean).length;
-
   if (sendFailed && state.version !== draftVersion) {
     return (
       <View style={styles.message}>
@@ -315,38 +348,41 @@ function InPlayForm({
     );
   }
 
-  return (
-    <View style={styles.form}>
-      <View style={styles.sectionHeader}>
-        <ThemedText type="smallBold" themeColor="textSecondary" style={styles.flex}>
-          Where did it go
-        </ThemedText>
-        <TextLink
-          label={skipped ? 'Add location' : 'Skip location'}
-          disabled={pending}
-          onPress={() => {
-            setSendFailed(false);
-            setSkipped(!skipped);
-            setLanding(null);
-          }}
-        />
-      </View>
+  const fromWords = (advance: Advance) => (advance.from_base === 0 ? 'batter' : `from ${ordinal(advance.from_base)}`);
+  const tag = (runnerId: string) => {
+    const info = players.get(runnerId);
+    return info?.jersey ? `#${info.jersey}` : shortPlayerName(info?.name);
+  };
+  const visibleName = (runnerId: string) => {
+    const info = players.get(runnerId);
+    const last = info?.name.split(' ').slice(-1)[0] ?? 'Unknown';
+    return info?.jersey ? `#${info.jersey} ${last}` : shortPlayerName(info?.name);
+  };
 
-      <Field
-        value={landing}
-        onChange={(next) => {
-          if (pending) return;
-          setSendFailed(false);
-          setLanding(next);
-          setSkipped(false);
-        }}
-      />
+  // Where the play leaves runners, as edited: drawn on the field and summed up in the bar.
+  const ending = (built?.advances ?? advances).filter((a) => !a.is_out && a.to_base !== null && a.to_base >= 1 && a.to_base <= 3);
+  const fieldRunners: FieldRunner[] = result
+    ? ending.map((a) => ({ base: a.to_base as 1 | 2 | 3, label: tag(a.runner_id) }))
+    : [];
+  const chosen = RESULTS.find((r) => r.result === result);
+  const where = landingWords(landing);
+  const summary = chosen
+    ? `${built?.result === 'sac_fly' ? 'Sac fly' : chosen.spoken}${where ? ` to ${where}` : ''}`
+    : 'No result yet';
+  const detail = blocker
+    ? blocker
+    : built
+      ? [`${built.rbi} RBI`, basesWords([...new Set(ending.map((a) => a.to_base as number))].sort()), outsOnPlay > 0 ? `${outsOnPlay} out${outsOnPlay === 1 ? '' : 's'} on the play` : null]
+          .filter(Boolean)
+          .join(' · ')
+      : '';
+  const ballTypeLong = BALL_TYPES.find((b) => b.type === ballType)?.long ?? 'Ball type';
 
-      <ThemedText type="smallBold" themeColor="textSecondary">
-        Result
-      </ThemedText>
+  const resultGroup = (title: string, items: readonly ResultChoice[], display: boolean) => (
+    <View style={styles.group}>
+      <SectionLabel>{title}</SectionLabel>
       <View style={styles.grid}>
-        {RESULTS.map((r) => (
+        {items.map((r) => (
           <ChoiceButton
             key={r.result}
             label={r.label}
@@ -354,86 +390,158 @@ function InPlayForm({
             selected={result === r.result}
             disabled={pending}
             onPress={() => selectResult(r.result)}
-            style={styles.resultCell}
+            display={display}
           />
         ))}
       </View>
+    </View>
+  );
 
-      <View style={styles.ballRow}>
-        <ThemedText type="smallBold" themeColor="textSecondary" style={styles.ballLabel}>
-          Ball type
-        </ThemedText>
-        <View style={styles.ballChoices} accessibilityRole="radiogroup" accessibilityLabel="Ball type">
-          {BALL_TYPES.map((b) => (
-            <ChoiceButton
-              key={b.type}
-              label={b.label}
-              accessibilityLabel={`Ball type ${b.label}`}
-              selected={ballType === b.type}
+  return (
+    <View style={styles.flex}>
+      <ScrollView style={styles.flex} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+        {resultGroup('Hits', HITS, true)}
+        {resultGroup('Outs and other', OUTS_AND_OTHER, false)}
+
+        <View style={[styles.fieldCard, { backgroundColor: theme.surfaceContainerLowest, borderColor: theme.chalkLine, borderWidth: cardBorderWidth }]}>
+          <View style={styles.fieldHead}>
+            <SectionLabel>Where did it go</SectionLabel>
+            <View style={styles.flex} />
+            {result ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Ball type: ${ballTypeLong}. Change`}
+                accessibilityState={{ expanded: pickingType, disabled: pending }}
+                disabled={pending}
+                hitSlop={8}
+                onPress={() => setPickingType((open) => !open)}
+                style={[styles.typeChip, { borderColor: theme.tertiaryContainer, backgroundColor: theme.surfaceContainerLowest }]}>
+                <ThemedText style={styles.typeChipText}>{ballTypeLong}</ThemedText>
+                <MaterialIcons name={pickingType ? 'expand-less' : 'expand-more'} size={16} color={theme.onSurfaceVariant} aria-hidden />
+              </Pressable>
+            ) : null}
+            <TextLink
+              label={skipped ? 'Add location' : 'Skip location'}
+              text={skipped ? 'Add' : 'Skip'}
               disabled={pending}
               onPress={() => {
                 setSendFailed(false);
-                setBallTypeChoice(b.type);
+                setSkipped(!skipped);
+                setLanding(null);
               }}
-              style={styles.ballCell}
-              radio
             />
-          ))}
+          </View>
+          {pickingType && result ? (
+            <View style={styles.ballChoices} accessibilityRole="radiogroup" accessibilityLabel="Ball type">
+              {BALL_TYPES.map((b) => (
+                <ChoiceButton
+                  key={b.type}
+                  label={b.label}
+                  accessibilityLabel={`Ball type ${b.label}`}
+                  selected={ballType === b.type}
+                  disabled={pending}
+                  onPress={() => {
+                    setSendFailed(false);
+                    setBallTypeChoice(b.type);
+                  }}
+                  radio
+                  compact
+                />
+              ))}
+            </View>
+          ) : null}
+          {skipped ? (
+            <ThemedText type="small" themeColor="onSurfaceVariant" style={styles.skipped}>
+              Location skipped.
+            </ThemedText>
+          ) : (
+            <View style={styles.fieldBox}>
+              <Field
+                value={landing}
+                runners={fieldRunners}
+                onChange={(next) => {
+                  if (pending) return;
+                  setSendFailed(false);
+                  setLanding(next);
+                  setSkipped(false);
+                }}
+              />
+            </View>
+          )}
         </View>
-      </View>
 
-      <ThemedText type="smallBold" themeColor="textSecondary">
-        Runners
-      </ThemedText>
-      <View style={[styles.runners, { minHeight: rowCount * MIN_TOUCH + (rowCount - 1) * Spacing.one }]}>
-        {result ? (
-          advances.map((advance, i) => (
-            <RunnerRow
-              key={advance.runner_id}
-              label={labelFor(advance)}
-              advance={advance}
-              onChange={(next) => setAdvance(i, next)}
-            />
-          ))
-        ) : (
-          <ThemedText type="small" themeColor="textSecondary">
-            Choose a result and the runners are filled in for you. Change any that moved differently.
+        <View style={styles.group}>
+          <SectionLabel>{chosen ? `Runners · filled in for ${articled(chosen.spoken)}` : 'Runners'}</SectionLabel>
+          {result ? (
+            advances.map((advance, i) => (
+              <RunnerRow
+                key={advance.runner_id}
+                label={labelFor(advance)}
+                name={visibleName(advance.runner_id)}
+                from={fromWords(advance)}
+                advance={advance}
+                onChange={(next) => setAdvance(i, next)}
+              />
+            ))
+          ) : (
+            <ThemedText type="small" themeColor="onSurfaceVariant">
+              Choose a result and the runners are filled in for you. Change any that moved differently.
+            </ThemedText>
+          )}
+        </View>
+
+        {onError || outsOnPlay > 0 ? (
+          <FieldingPicker
+            title={onError ? 'Error by' : 'Fielded by'}
+            mode={onError ? 'single' : 'sequence'}
+            value={fielders}
+            disabled={pending}
+            onChange={(next) => {
+              setSendFailed(false);
+              setFielders(next);
+            }}
+          />
+        ) : null}
+
+        {error ? <ErrorText>{error}</ErrorText> : null}
+        {built?.result === 'sac_fly' ? (
+          <ThemedText type="smallBold" testID="sac-fly-note" accessibilityLiveRegion="polite">
+            Sac fly
           </ThemedText>
-        )}
-      </View>
+        ) : null}
+      </ScrollView>
 
-      {onError || outsOnPlay > 0 ? (
-        <FieldingPicker
-          title={onError ? 'Error by' : 'Fielded by'}
-          mode={onError ? 'single' : 'sequence'}
-          value={fielders}
-          disabled={pending}
-          onChange={(next) => {
-            setSendFailed(false);
-            setFielders(next);
-          }}
-        />
-      ) : null}
-
-      {error ? <ErrorText>{error}</ErrorText> : null}
-      {built?.result === 'sac_fly' ? (
-        <ThemedText type="smallBold" testID="sac-fly-note" accessibilityLiveRegion="polite">
-          Sac fly
-        </ThemedText>
-      ) : null}
-      {blocker ? (
-        <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">
-          {blocker}
-        </ThemedText>
-      ) : null}
-      <PrimaryButton
-        label="Confirm at-bat"
-        onPress={confirm}
-        disabled={blocker !== null}
-        loading={pending}
-      />
+      {/* The pinned bar: what will be recorded, next to Confirm. */}
+      <BottomBar style={styles.bar}>
+        <View style={styles.summary}>
+          <ThemedText type="headlineSm" numberOfLines={1} style={styles.summaryTitle}>
+            {summary}
+          </ThemedText>
+          {detail ? (
+            <ThemedText type="bodySm" themeColor="onSurfaceVariant" numberOfLines={2} accessibilityLiveRegion="polite">
+              {detail}
+            </ThemedText>
+          ) : null}
+        </View>
+        <View style={styles.confirm}>
+          <PrimaryButton
+            label="Confirm"
+            accessibilityLabel="Confirm at-bat"
+            large
+            onPress={confirm}
+            disabled={blocker !== null}
+            loading={pending}
+          />
+        </View>
+      </BottomBar>
     </View>
   );
+}
+
+/** "a double", "an error": the result as the runners note says it. */
+function articled(spoken: string): string {
+  const word = spoken.toLowerCase();
+  return /^[aeiou]/.test(word) ? `an ${word}` : `a ${word}`;
 }
 
 function BackButton({ onPress }: { onPress: () => void }) {
@@ -442,20 +550,22 @@ function BackButton({ onPress }: { onPress: () => void }) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="Back"
-      hitSlop={8}
+      hitSlop={4}
       onPress={onPress}
       style={({ pressed }) => [styles.back, pressed && styles.dim]}>
-      <ThemedText style={{ color: theme.accent, fontSize: 17, fontWeight: '600' }}>‹ Back</ThemedText>
+      <MaterialIcons name="arrow-back" size={24} color={theme.onPrimaryFill} aria-hidden />
     </Pressable>
   );
 }
 
 function TextLink({
   label,
+  text,
   onPress,
   disabled,
 }: {
   label: string;
+  text?: string;
   onPress: () => void;
   disabled?: boolean;
 }) {
@@ -466,33 +576,36 @@ function TextLink({
       accessibilityLabel={label}
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
-      hitSlop={8}
+      hitSlop={4}
       onPress={onPress}
       style={styles.link}>
-      <ThemedText type="smallBold" style={{ color: theme.accent }}>
-        {label}
+      <ThemedText type="labelLg" style={{ color: theme.primary, fontWeight: '700' }}>
+        {text ?? label}
       </ThemedText>
     </Pressable>
   );
 }
 
-/** A single choice. The selected one is filled, bold and carries a check mark, not just a colour. */
+/** A single choice. The selected one is pine, bold and carries a check mark, not just a colour. */
 function ChoiceButton({
   label,
   accessibilityLabel,
   selected,
   disabled,
   onPress,
-  style,
   radio,
+  display,
+  compact,
 }: {
   label: string;
   accessibilityLabel: string;
   selected: boolean;
   disabled: boolean;
   onPress: () => void;
-  style: object;
   radio?: boolean;
+  /** Outfit at 18 pt, for the short hit codes (1B, 2B…). */
+  display?: boolean;
+  compact?: boolean;
 }) {
   const theme = useTheme();
   return (
@@ -504,21 +617,21 @@ function ChoiceButton({
       onPress={onPress}
       style={({ pressed }) => [
         styles.choice,
-        style,
-        {
-          backgroundColor: selected ? theme.accent : theme.backgroundElement,
-          borderColor: selected ? theme.accent : theme.backgroundSelected,
-        },
-        (pressed || disabled) && styles.dim,
+        compact && styles.compactChoice,
+        selected
+          ? { backgroundColor: theme.primaryContainer, borderColor: theme.primaryContainer, borderWidth: 1.5 }
+          : { backgroundColor: theme.surfaceContainerLowest, borderColor: theme.outline },
+        pressed && styles.pressed,
+        disabled && styles.dim,
       ]}>
+      {selected ? <MaterialIcons name="check" size={display ? 18 : 14} color={theme.onPrimaryFill} aria-hidden /> : null}
       <ThemedText
         numberOfLines={2}
         style={[
-          styles.choiceText,
-          { color: selected ? '#ffffff' : theme.text, fontWeight: selected ? '800' : '500' },
-          selected && styles.underline,
+          display ? styles.displayText : styles.choiceText,
+          { color: selected ? theme.onPrimaryFill : theme.onSurface, fontWeight: selected ? '800' : '700' },
         ]}>
-        {selected ? `✓ ${label}` : label}
+        {label}
       </ThemedText>
     </Pressable>
   );
@@ -531,40 +644,66 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    paddingHorizontal: Spacing.three,
-    gap: Spacing.one,
   },
-  form: { flex: 1, gap: Spacing.two, paddingBottom: Spacing.two },
+  staleRow: { paddingHorizontal: Spacing.md, paddingTop: Spacing.sm },
+  form: { padding: Spacing.md, gap: 12 },
   message: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.three,
-    padding: Spacing.four,
+    gap: Spacing.md,
+    padding: Spacing.lg,
   },
   centered: { textAlign: 'center' },
-  header: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: MIN_TOUCH },
-  title: { fontSize: 18, lineHeight: 22, fontWeight: '700' },
-  back: { minHeight: MIN_TOUCH, minWidth: MIN_TOUCH, justifyContent: 'center' },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 28 },
-  link: { minHeight: 28, justifyContent: 'center' },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one },
-  resultCell: { flexBasis: '23%', flexGrow: 1 },
-  ballRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  ballLabel: { width: 60 },
-  ballChoices: { flex: 1, flexDirection: 'row', gap: Spacing.one },
-  ballCell: { flex: 1 },
-  choice: {
-    minHeight: MIN_TOUCH,
-    minWidth: MIN_TOUCH,
-    borderRadius: Spacing.two,
+  header: { width: '100%' },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, minHeight: 56, paddingHorizontal: Spacing.sm },
+  title: { fontWeight: '700', lineHeight: 22 },
+  back: { minHeight: MIN_TOUCH, minWidth: MIN_TOUCH, alignItems: 'center', justifyContent: 'center' },
+  group: { gap: Spacing.sm },
+  grid: { flexDirection: 'row', gap: Spacing.sm },
+  fieldCard: { borderRadius: Radius.lg, overflow: 'hidden' },
+  fieldHead: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, minHeight: 44, paddingLeft: Spacing.md, paddingRight: Spacing.xs },
+  typeChip: {
+    minHeight: 32,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingLeft: 12,
+    paddingRight: Spacing.sm,
+    borderRadius: Radius.full,
     borderWidth: 1,
-    paddingHorizontal: Spacing.half,
+  },
+  typeChipText: {
+    fontFamily: FontFamily.display,
+    fontWeight: '600',
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.48,
+    textTransform: 'uppercase',
+  },
+  link: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' },
+  ballChoices: { flexDirection: 'row', gap: Spacing.xs, paddingHorizontal: Spacing.sm, paddingBottom: Spacing.sm },
+  fieldBox: { height: 200 },
+  skipped: { paddingHorizontal: Spacing.md, paddingBottom: 12 },
+  choice: {
+    flex: 1,
+    minHeight: 52,
+    minWidth: MIN_TOUCH,
+    flexDirection: 'row',
+    gap: Spacing.xs,
+    borderRadius: Radius.default,
+    borderWidth: 1,
+    paddingHorizontal: Spacing.xs,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  compactChoice: { minHeight: MIN_TOUCH },
+  displayText: { fontFamily: FontFamily.display, fontSize: 18, lineHeight: 22, textAlign: 'center' },
   choiceText: { fontSize: 13, lineHeight: 16, textAlign: 'center' },
-  underline: { textDecorationLine: 'underline' },
-  runners: { gap: Spacing.one },
+  bar: { maxWidth: MaxContentWidth, width: '100%', alignSelf: 'center' },
+  summary: { flex: 1, minWidth: 0, gap: 2 },
+  summaryTitle: { fontWeight: '700', lineHeight: 22 },
+  confirm: { minWidth: 120 },
+  pressed: { transform: [{ translateY: 1 }], opacity: 0.92 },
   dim: { opacity: 0.5 },
 });

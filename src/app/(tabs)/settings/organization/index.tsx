@@ -39,7 +39,7 @@ export default function OrganizationScreen() {
     <FormScreen>
       <Card>
         <ThemedText type="subtitle">{activeOrganization.name}</ThemedText>
-        <ThemedText themeColor="textSecondary">
+        <ThemedText themeColor="onSurfaceVariant">
           {organizationRoleLabel(perms.organizationRole)}
         </ThemedText>
       </Card>
@@ -47,7 +47,7 @@ export default function OrganizationScreen() {
 
       <SectionTitle>Leagues</SectionTitle>
       {leaguesInActiveOrg.length === 0 ? (
-        <ThemedText themeColor="textSecondary">This organization has no leagues yet.</ThemedText>
+        <ThemedText themeColor="onSurfaceVariant">This organization has no leagues yet.</ThemedText>
       ) : (
         leaguesInActiveOrg.map((league) => (
           <Card key={league.id}>

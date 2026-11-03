@@ -3,7 +3,8 @@ import { LeagueSwitcher } from '@/components/LeagueSwitcher';
 
 export default function GamesLayout() {
   return (
-    <Stack>
+    // Centered titles on the pine header, as the design system draws it.
+    <Stack screenOptions={{ headerTitleAlign: 'center' }}>
       <Stack.Screen name="index" options={{ title: 'Games', headerTitle: () => <LeagueSwitcher fallbackTitle="Games" /> }} />
       <Stack.Screen name="schedule-game" options={{ title: 'Schedule a game', presentation: 'modal' }} />
     </Stack>

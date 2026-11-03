@@ -1,4 +1,5 @@
 import { fireEvent, render } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
 import { RunnerRow, choicesFor } from '@/components/RunnerRow';
 import type { Advance } from '@/lib/advances';
@@ -15,15 +16,15 @@ const labels = (from: Advance['from_base']) => choicesFor(from).map((c) => c.lab
 
 describe('choicesFor', () => {
   it('offers only bases at or past the current one', () => {
-    expect(labels(0)).toEqual(['1st', '2nd', '3rd', 'Home', 'Out']);
-    expect(labels(1)).toEqual(['Stay', '2nd', '3rd', 'Home', 'Out']);
-    expect(labels(2)).toEqual(['Stay', '3rd', 'Home', 'Out']);
-    expect(labels(3)).toEqual(['Stay', 'Home', 'Out']);
+    expect(labels(0)).toEqual(['1st', '2nd', '3rd', 'Scores', 'Out']);
+    expect(labels(1)).toEqual(['Stay', '2nd', '3rd', 'Scores', 'Out']);
+    expect(labels(2)).toEqual(['Stay', '3rd', 'Scores', 'Out']);
+    expect(labels(3)).toEqual(['Stay', 'Scores', 'Out']);
   });
 });
 
 describe('RunnerRow', () => {
-  it('marks the selected choice with a check as well as state', async () => {
+  it('marks the selected choice by weight as well as state', async () => {
     const { getByLabelText, getByText } = await render(
       <RunnerRow label="On 1st: Sam R." advance={adv(1, 3)} onChange={jest.fn()} />
     );
@@ -34,7 +35,9 @@ describe('RunnerRow', () => {
     expect(getByLabelText('On 1st: Sam R. stays').props.accessibilityState).toEqual(
       expect.objectContaining({ selected: false })
     );
-    expect(getByText('✓ 3rd')).toBeTruthy();
+    // The picked segment is raised and bold, so it never reads by color alone.
+    expect(StyleSheet.flatten(getByText('3rd').props.style).fontFamily).toBe('PublicSans_800ExtraBold');
+    expect(StyleSheet.flatten(getByText('Stay').props.style).fontFamily).toBe('PublicSans_700Bold');
   });
 
   it('shows a runner who holds as Stay', async () => {

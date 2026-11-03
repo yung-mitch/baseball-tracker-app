@@ -1,6 +1,7 @@
 import { NativeTabs } from 'expo-router/unstable-native-tabs';
 
 import { useResetTabsOnLeagueSwitch } from '@/hooks/use-reset-tabs-on-league-switch';
+import { FontFamily, fontFor } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export default function TabsLayout() {
@@ -9,10 +10,16 @@ export default function TabsLayout() {
   useResetTabsOnLeagueSwitch();
 
   return (
+    // Chalk White bar; the active tab gets a pine-tint pill (`primary-fixed`) and ink label.
     <NativeTabs
-      tintColor={theme.accent}
-      backgroundColor={theme.background}
-      indicatorColor={theme.backgroundElement}>
+      tintColor={theme.onPrimaryFixed}
+      backgroundColor={theme.surfaceContainerLowest}
+      indicatorColor={theme.primaryFixed}
+      iconColor={{ default: theme.onSurfaceVariant, selected: theme.onPrimaryFixed }}
+      labelStyle={{
+        default: { color: theme.onSurfaceVariant, fontFamily: fontFor(FontFamily.body, '600'), fontSize: 11 },
+        selected: { color: theme.onSurface, fontFamily: fontFor(FontFamily.body, '700'), fontSize: 11 },
+      }}>
       {/* Home is first, so it is the initial tab (native tabs open on the first trigger). */}
       <NativeTabs.Trigger name="home">
         <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>

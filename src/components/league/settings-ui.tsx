@@ -2,31 +2,38 @@ import type { PropsWithChildren } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { Card as UiCard, SectionHeading } from '@/components/ui';
+import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
-/** Small heading above a group of settings. */
+/** Heading above a group of settings: Outfit, uppercase, leather, over a chalk rule. */
 export function SectionTitle({ children }: PropsWithChildren) {
   return (
-    <ThemedText type="smallBold" themeColor="textSecondary" accessibilityRole="header" style={styles.section}>
-      {children}
-    </ThemedText>
+    <View style={styles.section}>
+      <SectionHeading>{children}</SectionHeading>
+    </View>
   );
 }
 
-/** A rounded panel on the element background. */
+/** A Chalk White card for a group's summary (an organization, a league). */
 export function Card({ children }: PropsWithChildren) {
-  const theme = useTheme();
-  return <View style={[styles.card, { backgroundColor: theme.backgroundElement }]}>{children}</View>;
+  return <UiCard style={styles.card}>{children}</UiCard>;
 }
 
-/** A read-only tag, e.g. a role or an invite status. */
+/** A read-only tag, e.g. a role or an invite status. The word carries the meaning. */
 export function Pill({ label, tone = 'neutral' }: { label: string; tone?: 'neutral' | 'good' | 'muted' }) {
   const theme = useTheme();
-  const color = tone === 'good' ? theme.success : tone === 'muted' ? theme.textSecondary : theme.text;
+  const color = tone === 'good' ? theme.primary : tone === 'muted' ? theme.onSurfaceVariant : theme.onSurface;
   return (
-    <View style={[styles.pill, { backgroundColor: theme.backgroundSelected }]}>
-      <ThemedText type="small" style={{ color }}>
+    <View
+      style={[
+        styles.pill,
+        {
+          backgroundColor: tone === 'good' ? theme.primaryFixed : theme.surfaceContainerLowest,
+          borderColor: tone === 'good' ? theme.primaryFixed : theme.tertiaryContainer,
+        },
+      ]}>
+      <ThemedText type="labelSm" style={{ color: tone === 'good' ? theme.onPrimaryFixed : color }}>
         {label}
       </ThemedText>
     </View>
@@ -38,8 +45,14 @@ export function PillRow({ children }: PropsWithChildren) {
 }
 
 const styles = StyleSheet.create({
-  section: { textTransform: 'uppercase', marginTop: Spacing.two },
-  card: { borderRadius: Spacing.three, padding: Spacing.three, gap: Spacing.two },
-  pill: { borderRadius: Spacing.two, paddingHorizontal: Spacing.two, paddingVertical: Spacing.half },
-  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one },
+  section: { marginTop: Spacing.sm },
+  card: { padding: Spacing.md, gap: Spacing.xs },
+  pill: {
+    minHeight: 24,
+    justifyContent: 'center',
+    borderRadius: Radius.full,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+  },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs },
 });

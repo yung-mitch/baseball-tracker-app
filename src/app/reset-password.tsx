@@ -83,7 +83,7 @@ function NewPasswordForm() {
   return (
     <Shell>
       <ThemedText type="title">Choose a new password</ThemedText>
-      <ThemedText themeColor="textSecondary">
+      <ThemedText themeColor="onSurfaceVariant">
         Enter a new password for your account. You will stay signed in on this device.
       </ThemedText>
       <TextField
@@ -134,6 +134,6 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '100%',
     maxWidth: MaxContentWidth,
-    paddingHorizontal: Spacing.two,
+    paddingHorizontal: Spacing.sm,
   },
 });

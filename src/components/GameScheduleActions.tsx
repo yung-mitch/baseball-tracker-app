@@ -161,7 +161,7 @@ export function GameScheduleActions({
   return (
     <View style={styles.box}>
       {whenWhere ? (
-        <ThemedText type="small" themeColor="textSecondary" style={styles.centered}>
+        <ThemedText type="small" themeColor="onSurfaceVariant" style={styles.centered}>
           {whenWhere}
         </ThemedText>
       ) : null}
@@ -171,7 +171,7 @@ export function GameScheduleActions({
         </ThemedText>
       ) : null}
       {pickingWinner && actions.includes('forfeit') ? (
-        <View style={[styles.picker, { backgroundColor: theme.backgroundElement }]}>
+        <View style={[styles.picker, { backgroundColor: theme.surfaceContainer }]}>
           <ThemedText type="smallBold">Who wins by forfeit?</ThemedText>
           <SecondaryButton label={`${game.homeName} win`} onPress={() => forfeitTo(game.homeTeamId, game.homeName)} />
           <SecondaryButton label={`${game.awayName} win`} onPress={() => forfeitTo(game.awayTeamId, game.awayName)} />
@@ -199,8 +199,8 @@ export function GameScheduleActions({
 }
 
 const styles = StyleSheet.create({
-  box: { gap: Spacing.two },
+  box: { gap: Spacing.sm },
   centered: { textAlign: 'center' },
-  picker: { gap: Spacing.two, borderRadius: Spacing.two, padding: Spacing.three },
-  actions: { gap: Spacing.two },
+  picker: { gap: Spacing.sm, borderRadius: Spacing.sm, padding: Spacing.md },
+  actions: { gap: Spacing.sm },
 });

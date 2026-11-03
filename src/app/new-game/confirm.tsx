@@ -39,7 +39,7 @@ function LineupSummary({
 }) {
   const theme = useTheme();
   return (
-    <View style={[styles.card, { backgroundColor: theme.backgroundElement }]}>
+    <View style={[styles.card, { backgroundColor: theme.surfaceContainer }]}>
       <ThemedText type="smallBold">
         {label}: {teamName}
       </ThemedText>
@@ -189,7 +189,7 @@ function ConfirmBody({
         names={names}
       />
       {!valid ? (
-        <ThemedText type="small" themeColor="textSecondary">
+        <ThemedText type="small" themeColor="onSurfaceVariant">
           Fix the lineup problems above to start the game.
         </ThemedText>
       ) : null}
@@ -205,5 +205,5 @@ function ConfirmBody({
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: Spacing.two, padding: Spacing.three, gap: Spacing.one },
+  card: { borderRadius: Spacing.sm, padding: Spacing.md, gap: Spacing.xs },
 });

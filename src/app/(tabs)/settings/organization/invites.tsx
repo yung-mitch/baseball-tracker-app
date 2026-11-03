@@ -122,7 +122,7 @@ export default function OrganizationInvitesScreen() {
       />
     );
   } else if (invites.data.length === 0) {
-    list = <ThemedText themeColor="textSecondary">No invites yet.</ThemedText>;
+    list = <ThemedText themeColor="onSurfaceVariant">No invites yet.</ThemedText>;
   } else {
     list = invites.data.map((invite) => (
       <InviteCard

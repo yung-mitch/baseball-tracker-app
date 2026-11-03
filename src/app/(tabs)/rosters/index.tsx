@@ -1,13 +1,14 @@
 import { WithActiveLeague } from '@/components/EmptyOrganization';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Stack, useRouter } from 'expo-router';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 
 import { TeamBadge } from '@/components/TeamBadge';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { EmptyState, HeaderButton, ListError, LoadingState, MIN_TOUCH } from '@/components/ui';
+import { EmptyState, groupedRowFrame, HeaderButton, ListError, LoadingState, SectionLabel } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useElevation, useTheme } from '@/hooks/use-theme';
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { usePermissions } from '@/lib/permissions';
 import { useTeams } from '@/lib/roster-api';
@@ -17,6 +18,7 @@ const TEAMS_LOAD_ERROR = "Couldn't load the teams. Check your connection and try
 function RostersContent() {
   const router = useRouter();
   const theme = useTheme();
+  const { cardBorderWidth } = useElevation();
   const { data, isPending, isError, error, refetch, isRefetching } = useTeams();
   // Only league staff may create teams.
   const { canManageLeague } = usePermissions();
@@ -51,25 +53,36 @@ function RostersContent() {
         contentContainerStyle={styles.list}
         onRefresh={() => void refetch()}
         refreshing={isRefetching}
-        renderItem={({ item }) => (
+        ListHeaderComponent={
+          <View accessible accessibilityRole="header" style={styles.count}>
+            <SectionLabel>{data.length === 1 ? '1 team' : `${data.length} teams`}</SectionLabel>
+          </View>
+        }
+        renderItem={({ item, index }) => (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={item.name}
             onPress={() => router.push({ pathname: '/rosters/team/[id]', params: { id: item.id } })}
             style={({ pressed }) => [
               styles.row,
-              { backgroundColor: theme.backgroundElement },
-              pressed && styles.pressed,
+              groupedRowFrame(theme, cardBorderWidth, {
+                first: index === 0,
+                last: index === data.length - 1,
+                pressed,
+              }),
             ]}>
-            <TeamBadge team={item} />
+            <TeamBadge team={item} size="md" />
             <View style={styles.text}>
-              <ThemedText style={styles.name}>{item.name}</ThemedText>
+              <ThemedText type="headlineSm" style={styles.name} numberOfLines={1}>
+                {item.name}
+              </ThemedText>
               {item.shortName ? (
-                <ThemedText type="small" themeColor="textSecondary">
+                <ThemedText type="labelSm" style={{ color: theme.tertiaryContainer }} numberOfLines={1}>
                   {item.shortName}
                 </ThemedText>
               ) : null}
             </View>
+            <MaterialIcons name="chevron-right" size={20} color={theme.outline} aria-hidden />
           </Pressable>
         )}
       />
@@ -100,20 +113,20 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    padding: Spacing.three,
-    gap: Spacing.two,
+    padding: Spacing.md,
   },
+  count: { paddingBottom: Spacing.sm },
+  // Fixed row height (D-82).
   row: {
-    minHeight: MIN_TOUCH,
-    borderRadius: Spacing.two,
-    padding: Spacing.three,
-    gap: Spacing.three,
+    height: 60,
+    paddingLeft: Spacing.md,
+    paddingRight: 12,
+    gap: 12,
     flexDirection: 'row',
     alignItems: 'center',
   },
-  text: { flex: 1, gap: Spacing.one },
-  pressed: { opacity: 0.6 },
-  name: { fontWeight: '600' },
+  text: { flex: 1, minWidth: 0, gap: 2 },
+  name: { fontSize: 16, lineHeight: 20 },
 });
 
 /** The rosters tab: its screen, or the empty-organization state when no league is active. */

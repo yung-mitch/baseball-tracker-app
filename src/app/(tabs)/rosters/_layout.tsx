@@ -3,7 +3,8 @@ import { backHeaderLeft } from '@/components/BackButton';
 
 export default function RostersLayout() {
   return (
-    <Stack>
+    // Centered titles on the pine header, as the design system draws it.
+    <Stack screenOptions={{ headerTitleAlign: 'center' }}>
       <Stack.Screen name="index" options={{ title: 'Rosters' }} />
       <Stack.Screen name="team/[id]" options={{ headerLeft: backHeaderLeft, title: 'Team' }} />
       {/* Beside team/[id].tsx, with no layout of their own: one stack for the whole tab. */}

@@ -39,12 +39,12 @@ function TableRow({
       accessibilityLabel={accessibilityLabel}
       style={[
         styles.row,
-        header && { borderBottomColor: theme.backgroundSelected, borderBottomWidth: 1 },
-        total && { borderTopColor: theme.backgroundSelected, borderTopWidth: 1 },
+        header && { borderBottomColor: theme.surfaceContainerHighest, borderBottomWidth: 1 },
+        total && { borderTopColor: theme.surfaceContainerHighest, borderTopWidth: 1 },
       ]}>
       <ThemedText
         type={bold ? 'smallBold' : 'small'}
-        themeColor={header ? 'textSecondary' : undefined}
+        themeColor={header ? 'onSurfaceVariant' : undefined}
         numberOfLines={1}
         style={styles.name}>
         {name}
@@ -53,7 +53,7 @@ function TableRow({
         <ThemedText
           key={i}
           type={bold ? 'smallBold' : 'small'}
-          themeColor={header ? 'textSecondary' : undefined}
+          themeColor={header ? 'onSurfaceVariant' : undefined}
           accessibilityLabel={cell.label}
           style={[styles.num, cell.wide && styles.wideNum]}>
           {cell.text}
@@ -81,7 +81,7 @@ function TableFrame({ children, testID }: { children: ReactNode; testID: string 
         <View style={styles.table}>{children}</View>
       </ScrollView>
       {overflows ? (
-        <ThemedText type="small" themeColor="textSecondary" style={styles.scrollCue}>
+        <ThemedText type="small" themeColor="onSurfaceVariant" style={styles.scrollCue}>
           Scroll for more →
         </ThemedText>
       ) : null}
@@ -102,7 +102,7 @@ export function BattingTable({
 }) {
   if (lines.length === 0 || totals === null) {
     return (
-      <ThemedText themeColor="textSecondary" type="small">
+      <ThemedText themeColor="onSurfaceVariant" type="small">
         No at-bats yet.
       </ThemedText>
     );
@@ -152,7 +152,7 @@ export function BattingTable({
 export function PitchingTable({ lines }: { lines: readonly PitchingLine[] }) {
   if (lines.length === 0) {
     return (
-      <ThemedText themeColor="textSecondary" type="small">
+      <ThemedText themeColor="onSurfaceVariant" type="small">
         No pitching yet.
       </ThemedText>
     );
@@ -190,7 +190,7 @@ export function PitchingTable({ lines }: { lines: readonly PitchingLine[] }) {
           />
         ))}
       </TableFrame>
-      <ThemedText type="small" themeColor="textSecondary">
+      <ThemedText type="small" themeColor="onSurfaceVariant">
         * ER (approx.): earned runs are estimated and can differ from official scoring. P is pitches thrown.
       </ThemedText>
     </View>
@@ -224,7 +224,7 @@ export function BaserunningNotes({
         <ThemedText
           key={key}
           type="small"
-          themeColor="textSecondary"
+          themeColor="onSurfaceVariant"
           accessibilityLabel={notes[key]!.replace(/^[A-Z]{2}/, NOTE_WORDS[key])}>
           {notes[key]}
         </ThemedText>
@@ -237,15 +237,15 @@ const styles = StyleSheet.create({
   notes: { gap: 2 },
   frame: { minWidth: '100%' },
   table: { flex: 1, minWidth: '100%' },
-  tableWithNote: { gap: Spacing.one },
+  tableWithNote: { gap: Spacing.xs },
   scrollCue: { textAlign: 'right' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     minHeight: 36,
-    paddingVertical: Spacing.one,
+    paddingVertical: Spacing.xs,
   },
-  name: { flex: 1, minWidth: NAME_MIN_WIDTH, paddingRight: Spacing.two },
+  name: { flex: 1, minWidth: NAME_MIN_WIDTH, paddingRight: Spacing.sm },
   num: { width: NUM_WIDTH, textAlign: 'right', fontVariant: ['tabular-nums'] },
   wideNum: { width: WIDE_NUM_WIDTH },
 });

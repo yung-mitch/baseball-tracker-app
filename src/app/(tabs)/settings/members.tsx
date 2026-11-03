@@ -124,18 +124,18 @@ export default function MembersScreen() {
   return (
     <ScrollView
       ref={scrollRef}
-      style={{ backgroundColor: theme.background }}
+      style={{ backgroundColor: theme.surface }}
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.content}>
       {change.isError ? (
         <ErrorText>{adminErrorMessage(change.error, 'Could not update the member.')}</ErrorText>
       ) : null}
-      {empty ? <ThemedText themeColor="textSecondary">No members to show.</ThemedText> : null}
+      {empty ? <ThemedText themeColor="onSurfaceVariant">No members to show.</ThemedText> : null}
 
       {groups.inherited.length > 0 ? (
         <>
           <SectionTitle>From the organization</SectionTitle>
-          <ThemedText type="small" themeColor="textSecondary">
+          <ThemedText type="small" themeColor="onSurfaceVariant">
             These people act in this league through their organization role. Change them on the
             Organization screen.
           </ThemedText>
@@ -143,7 +143,7 @@ export default function MembersScreen() {
             <Card key={`inherited-${member.user_id}`}>
               <ThemedText style={styles.name}>{memberName(member)}</ThemedText>
               {member.email ? (
-                <ThemedText type="small" themeColor="textSecondary">
+                <ThemedText type="small" themeColor="onSurfaceVariant">
                   {member.email}
                 </ThemedText>
               ) : null}
@@ -242,7 +242,7 @@ function MemberRow<R extends LeagueRole | TeamRole>({
     <Card>
       <ThemedText style={styles.name}>{name}</ThemedText>
       {member.email ? (
-        <ThemedText type="small" themeColor="textSecondary">
+        <ThemedText type="small" themeColor="onSurfaceVariant">
           {member.email}
         </ThemedText>
       ) : null}
@@ -284,10 +284,10 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    padding: Spacing.three,
-    gap: Spacing.three,
+    padding: Spacing.md,
+    gap: Spacing.md,
   },
-  team: { gap: Spacing.two },
+  team: { gap: Spacing.sm },
   name: { fontWeight: '600' },
   // While a change is saving, the role chips ignore taps.
   busy: { pointerEvents: 'none', opacity: 0.5 },

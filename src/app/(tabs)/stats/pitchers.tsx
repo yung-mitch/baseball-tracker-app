@@ -44,7 +44,7 @@ function PitcherRow({
       accessibilityRole="button"
       accessibilityLabel={`${row.name}, ${team?.name ?? 'Unknown team'}, ${status}. ${last}`}
       onPress={onOpen}
-      style={({ pressed }) => [styles.row, { backgroundColor: theme.backgroundElement }, pressed && styles.pressed]}>
+      style={({ pressed }) => [styles.row, { backgroundColor: theme.surfaceContainer }, pressed && styles.pressed]}>
       <View style={styles.top}>
         {team ? <TeamBadge team={team} /> : null}
         <ThemedText numberOfLines={1} style={styles.flexShrink}>
@@ -54,7 +54,7 @@ function PitcherRow({
           {status}
         </ThemedText>
       </View>
-      <ThemedText type="small" themeColor="textSecondary">
+      <ThemedText type="small" themeColor="onSurfaceVariant">
         {last}
       </ThemedText>
     </Pressable>
@@ -116,7 +116,7 @@ export default function PitchersScreen() {
               Available today
             </ThemedText>
             {board.available.length === 0 ? (
-              <ThemedText themeColor="textSecondary">Nobody is available.</ThemedText>
+              <ThemedText themeColor="onSurfaceVariant">Nobody is available.</ThemedText>
             ) : (
               board.available.map((r) => (
                 <PitcherRow key={`${r.teamId}-${r.playerId}`} row={r} team={teamMap.get(r.teamId)} onOpen={() => open(r.playerId)} />
@@ -128,7 +128,7 @@ export default function PitchersScreen() {
               Resting
             </ThemedText>
             {board.resting.length === 0 ? (
-              <ThemedText themeColor="textSecondary">Nobody is resting.</ThemedText>
+              <ThemedText themeColor="onSurfaceVariant">Nobody is resting.</ThemedText>
             ) : (
               board.resting.map((r) => (
                 <PitcherRow key={`${r.teamId}-${r.playerId}`} row={r} team={teamMap.get(r.teamId)} onOpen={() => open(r.playerId)} />
@@ -169,12 +169,12 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    padding: Spacing.three,
-    gap: Spacing.three,
+    padding: Spacing.md,
+    gap: Spacing.md,
   },
-  section: { gap: Spacing.two },
-  row: { minHeight: MIN_TOUCH, borderRadius: Spacing.two, padding: Spacing.two, gap: Spacing.half },
-  top: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  section: { gap: Spacing.sm },
+  row: { minHeight: MIN_TOUCH, borderRadius: Spacing.sm, padding: Spacing.sm, gap: Spacing.xxs },
+  top: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   status: { marginLeft: 'auto' },
   pressed: { opacity: 0.6 },
 });

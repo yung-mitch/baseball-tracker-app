@@ -10,15 +10,16 @@ import { ThemedView } from '@/components/themed-view';
 import {
   ChipGroup,
   EmptyState,
+  groupedRowFrame,
   HeaderButton,
   ListError,
   LoadingState,
-  MIN_TOUCH,
   PrimaryButton,
   SecondaryButton,
+  StatusPill,
 } from '@/components/ui';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { useElevation, useTheme } from '@/hooks/use-theme';
 import { STATUS_LABELS, useGames, type GameListItem } from '@/lib/games-api';
 import { useLeagueDetails } from '@/lib/league-api';
 import { usePermissions } from '@/lib/permissions';
@@ -38,28 +39,51 @@ import {
   type GameSection,
 } from '@/lib/schedule';
 
-/** The status as a small pill: a live game in the success colour, every other status muted. */
+/** A row's fixed height, so the list scrolls and jumps evenly (D-82). */
+const ROW_HEIGHT = 84;
+
+/** The status as a pill: the word carries the state; a live game is also filled clay. */
 function StatusChip({ status }: { status: string }) {
-  const theme = useTheme();
-  const live = status === 'in_progress';
+  return <StatusPill label={STATUS_LABELS[status] ?? status} tone={status === 'in_progress' ? 'live' : 'neutral'} />;
+}
+
+/** One side: a small crest and the team name. */
+function TeamLine({ team, name }: { team: GameListItem['homeTeam']; name: string }) {
   return (
-    <View style={[styles.chip, { backgroundColor: theme.backgroundSelected }]}>
-      <ThemedText
-        type="smallBold"
-        style={live ? { color: theme.success } : undefined}
-        themeColor={live ? undefined : 'textSecondary'}>
-        {STATUS_LABELS[status] ?? status}
+    <View style={styles.teamLine}>
+      <TeamBadge team={team} size="xs" />
+      <ThemedText type="smallBold" style={styles.flexShrink} numberOfLines={1}>
+        {name}
       </ThemedText>
     </View>
   );
 }
 
-/** One game. With `timeZone` null (this device can't use the league's zone) it shows no time. */
-function GameRow({ game, timeZone, onPress }: { game: GameListItem; timeZone: string | null; onPress: () => void }) {
+/**
+ * One game, as a compact row of a grouped list: the time (hour over AM/PM) on the left, both teams
+ * with the venue under them, the status pill on the right. With `timeZone` null (this device can't
+ * use the league's zone) it shows no time.
+ */
+function GameRow({
+  game,
+  timeZone,
+  onPress,
+  first,
+  last,
+  live,
+}: {
+  game: GameListItem;
+  timeZone: string | null;
+  onPress: () => void;
+  first: boolean;
+  last: boolean;
+  live: boolean;
+}) {
   const theme = useTheme();
+  const { cardBorderWidth } = useElevation();
   const status = STATUS_LABELS[game.status] ?? game.status;
   const time = game.scheduledAt && timeZone ? timeLabel(fromUtcIso(game.scheduledAt, timeZone).time) : null;
-  const detail = [time, game.venue].filter(Boolean).join(' · ');
+  const [clock, meridiem] = time ? time.split(' ') : [null, null];
   const when = time ?? (game.scheduledAt ? null : UNSCHEDULED_TITLE);
   const label = [`${game.awayName} at ${game.homeName}`, status, when, game.venue].filter(Boolean).join(', ');
   return (
@@ -67,22 +91,34 @@ function GameRow({ game, timeZone, onPress }: { game: GameListItem; timeZone: st
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, { backgroundColor: theme.backgroundElement }, pressed && styles.pressed]}>
-      <View style={styles.matchup}>
-        <TeamBadge team={game.awayTeam} />
-        <ThemedText type="default" style={styles.teams} numberOfLines={1}>
-          {game.awayName} at {game.homeName}
-        </ThemedText>
-        <TeamBadge team={game.homeTeam} />
-      </View>
-      <View style={styles.detail}>
-        <StatusChip status={game.status} />
-        {detail ? (
-          <ThemedText type="small" themeColor="textSecondary" numberOfLines={1} style={styles.flexShrink}>
-            {detail}
+      style={({ pressed }) => [
+        styles.row,
+        groupedRowFrame(theme, cardBorderWidth, { first, last, accent: live, pressed }),
+      ]}>
+      <View style={styles.when}>
+        {clock ? (
+          <>
+            <ThemedText type="headlineSm" style={styles.clock}>
+              {clock}
+            </ThemedText>
+            <ThemedText type="labelSm" themeColor="onSurfaceVariant">
+              {meridiem}
+            </ThemedText>
+          </>
+        ) : (
+          <ThemedText type="labelSm" themeColor="onSurfaceVariant">
+            {game.scheduledAt ? '—' : 'TBD'}
           </ThemedText>
-        ) : null}
+        )}
       </View>
+      <View style={styles.matchup}>
+        <TeamLine team={game.awayTeam} name={game.awayName} />
+        <TeamLine team={game.homeTeam} name={game.homeName} />
+        <ThemedText type="bodySm" themeColor="onSurfaceVariant" numberOfLines={1}>
+          {game.venue ?? ' '}
+        </ThemedText>
+      </View>
+      <StatusChip status={game.status} />
     </Pressable>
   );
 }
@@ -162,9 +198,9 @@ function GamesList({
             <View
               accessible
               accessibilityRole="alert"
-              style={[styles.banner, { backgroundColor: theme.backgroundSelected }]}>
+              style={[styles.banner, { backgroundColor: theme.surfaceContainerHighest }]}>
               <ThemedText type="smallBold">Times can&apos;t be shown</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
+              <ThemedText type="small" themeColor="onSurfaceVariant">
                 {unusableTimeZoneMessage(leagueZone)}
               </ThemedText>
             </View>
@@ -188,15 +224,24 @@ function GamesList({
       }
       renderSectionHeader={({ section }) => (
         <View accessible accessibilityRole="header" style={styles.sectionHeader}>
-          <ThemedText
-            type="smallBold"
-            style={section.kind === 'live' ? { color: theme.success } : undefined}
-            themeColor={section.kind === 'live' ? undefined : 'textSecondary'}>
+          {section.kind === 'live' ? (
+            <View style={[styles.liveDot, { backgroundColor: theme.secondary }]} />
+          ) : null}
+          <ThemedText type="labelSm" themeColor={section.kind === 'live' ? 'secondary' : 'onSurfaceVariant'}>
             {section.title}
           </ThemedText>
         </View>
       )}
-      renderItem={({ item }) => <GameRow game={item} timeZone={timeZone} onPress={() => onOpen(item.id)} />}
+      renderItem={({ item, index, section }) => (
+        <GameRow
+          game={item}
+          timeZone={timeZone}
+          onPress={() => onOpen(item.id)}
+          first={index === 0}
+          last={index === section.data.length - 1}
+          live={section.kind === 'live'}
+        />
+      )}
     />
   );
 }
@@ -322,30 +367,37 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    padding: Spacing.three,
-    gap: Spacing.two,
+    padding: Spacing.md,
   },
   menu: {
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    padding: Spacing.three,
-    gap: Spacing.two,
+    padding: Spacing.md,
+    gap: Spacing.sm,
   },
-  sectionHeader: { paddingTop: Spacing.three, paddingBottom: Spacing.one },
-  header: { gap: Spacing.two },
-  banner: { borderRadius: Spacing.two, padding: Spacing.three, gap: Spacing.one },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingTop: Spacing.md,
+    paddingBottom: Spacing.sm,
+  },
+  liveDot: { width: 8, height: 8, borderRadius: Radius.full },
+  header: { gap: Spacing.md },
+  banner: { borderRadius: Radius.default, padding: Spacing.md, gap: Spacing.xs },
   row: {
-    minHeight: MIN_TOUCH,
-    borderRadius: Spacing.two,
-    padding: Spacing.three,
-    gap: Spacing.two,
+    height: ROW_HEIGHT,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: Spacing.md,
+    overflow: 'hidden',
   },
-  pressed: { opacity: 0.6 },
-  matchup: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  teams: { fontWeight: '600', flexShrink: 1 },
-  detail: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  chip: { borderRadius: Spacing.one, paddingHorizontal: Spacing.two, paddingVertical: 2 },
+  when: { width: 52, gap: 2 },
+  clock: { fontWeight: '700', fontSize: 16, lineHeight: 20, fontVariant: ['tabular-nums'] },
+  matchup: { flex: 1, minWidth: 0, gap: 2 },
+  teamLine: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
 });
 
 /** The games tab: its screen, or the empty-organization state when no league is active. */

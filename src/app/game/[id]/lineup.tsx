@@ -155,12 +155,12 @@ function LineupForm({
   return (
     <FormScreen>
       {candidates.length === 0 ? (
-        <ThemedText themeColor="textSecondary">
+        <ThemedText themeColor="onSurfaceVariant">
           This team has no active players this season. Add some in the Rosters tab first.
         </ThemedText>
       ) : null}
       {start.dropped > 0 ? (
-        <ThemedText themeColor="textSecondary">
+        <ThemedText themeColor="onSurfaceVariant">
           {start.dropped === 1
             ? "1 saved player is no longer on this team's roster. Pick someone for that slot."
             : `${start.dropped} saved players are no longer on this team's roster. Pick someone for those slots.`}
@@ -227,20 +227,20 @@ function ReadOnlyLineup({
       {otherLeague ? (
         <View style={styles.note}>
           <ThemedText type="smallBold">{OTHER_LEAGUE_TITLE}</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
+          <ThemedText type="small" themeColor="onSurfaceVariant">
             {OTHER_LEAGUE_BODY}
           </ThemedText>
         </View>
       ) : null}
       {mayEdit && game.status !== 'scheduled' ? (
-        <ThemedText themeColor="textSecondary">
+        <ThemedText themeColor="onSurfaceVariant">
           {game.status === 'postponed' ? POSTPONED_TEXT : LINEUP_LOCKED_TEXT}
         </ThemedText>
       ) : null}
       {saved.length === 0 ? (
-        <ThemedText themeColor="textSecondary">No lineup yet.</ThemedText>
+        <ThemedText themeColor="onSurfaceVariant">No lineup yet.</ThemedText>
       ) : (
-        <View style={[styles.card, { backgroundColor: theme.backgroundElement }]}>
+        <View style={[styles.card, { backgroundColor: theme.surfaceContainer }]}>
           {saved.map((slot) => {
             const info = roster.data?.players.get(slot.player_id);
             const name = info?.name ?? 'Unknown player';
@@ -272,6 +272,6 @@ function ReadOnlyLineup({
 }
 
 const styles = StyleSheet.create({
-  note: { gap: Spacing.one },
-  card: { borderRadius: Spacing.two, padding: Spacing.three, gap: Spacing.one },
+  note: { gap: Spacing.xs },
+  card: { borderRadius: Spacing.sm, padding: Spacing.md, gap: Spacing.xs },
 });

@@ -127,11 +127,11 @@ function NewGameLineup({
     <FormScreen>
       <View style={styles.heading}>
         <ThemedText type="subtitle">{teamName}</ThemedText>
-        <ThemedText themeColor="textSecondary">{sideLabel} batting order</ThemedText>
+        <ThemedText themeColor="onSurfaceVariant">{sideLabel} batting order</ThemedText>
       </View>
 
       {candidates.length === 0 ? (
-        <ThemedText themeColor="textSecondary">
+        <ThemedText themeColor="onSurfaceVariant">
           {canAddPlayer
             ? 'This team has no players yet. Add one to start the lineup.'
             : 'This team has no players yet. Ask a league admin or the team manager to add some.'}
@@ -215,7 +215,7 @@ export function LineupBuilder({
         const available = candidates.filter((p) => !taken.has(p.playerId));
 
         return (
-          <View key={index} style={[styles.slot, { backgroundColor: theme.backgroundElement }]}>
+          <View key={index} style={[styles.slot, { backgroundColor: theme.surfaceContainer }]}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Batting slot ${index + 1}`}
@@ -224,14 +224,14 @@ export function LineupBuilder({
               onPress={() => setActiveIndex(open ? null : index)}
               style={styles.slotHeader}>
               <ThemedText style={{ fontWeight: '600' }}>{summary}</ThemedText>
-              <ThemedText themeColor="textSecondary">{open ? 'Done' : 'Edit'}</ThemedText>
+              <ThemedText themeColor="onSurfaceVariant">{open ? 'Done' : 'Edit'}</ThemedText>
             </Pressable>
 
             {open ? (
               <View style={styles.slotBody}>
                 <ThemedText type="smallBold">Player</ThemedText>
                 {available.length === 0 ? (
-                  <ThemedText type="small" themeColor="textSecondary">
+                  <ThemedText type="small" themeColor="onSurfaceVariant">
                     Every player on this roster is already in the lineup.
                   </ThemedText>
                 ) : (
@@ -246,16 +246,16 @@ export function LineupBuilder({
                         onPress={() => choosePlayer(index, p)}
                         style={({ pressed }) => [
                           styles.playerRow,
-                          { backgroundColor: selected ? theme.accent : theme.background },
+                          { backgroundColor: selected ? theme.primaryContainer : theme.surface },
                           pressed && styles.dim,
                         ]}>
-                        <ThemedText style={{ color: selected ? '#ffffff' : theme.text }}>
+                        <ThemedText style={{ color: selected ? theme.onPrimaryFill : theme.onSurface }}>
                           {playerLabel(p)}
                         </ThemedText>
                         {p.primaryPosition ? (
                           <ThemedText
                             type="small"
-                            style={{ color: selected ? '#ffffff' : theme.textSecondary }}>
+                            style={{ color: selected ? theme.onPrimaryFill : theme.onSurfaceVariant }}>
                             {p.primaryPosition}
                           </ThemedText>
                         ) : null}
@@ -297,29 +297,29 @@ export function LineupBuilder({
 }
 
 const styles = StyleSheet.create({
-  heading: { gap: Spacing.one },
-  slot: { borderRadius: Spacing.two, overflow: 'hidden' },
+  heading: { gap: Spacing.xs },
+  slot: { borderRadius: Spacing.sm, overflow: 'hidden' },
   slotHeader: {
     minHeight: MIN_TOUCH,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: Spacing.two,
+    gap: Spacing.sm,
   },
-  slotBody: { padding: Spacing.three, paddingTop: Spacing.one, gap: Spacing.two },
+  slotBody: { padding: Spacing.md, paddingTop: Spacing.xs, gap: Spacing.sm },
   playerRow: {
     minHeight: MIN_TOUCH,
-    borderRadius: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
+    borderRadius: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: Spacing.two,
+    gap: Spacing.sm,
   },
-  actions: { gap: Spacing.two },
-  errors: { gap: Spacing.one },
+  actions: { gap: Spacing.sm },
+  errors: { gap: Spacing.xs },
   dim: { opacity: 0.5 },
 });

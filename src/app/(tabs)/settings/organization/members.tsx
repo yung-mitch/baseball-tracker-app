@@ -123,18 +123,18 @@ export default function OrganizationMembersScreen() {
   return (
     <ScrollView
       ref={scrollRef}
-      style={{ backgroundColor: theme.background }}
+      style={{ backgroundColor: theme.surface }}
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.content}>
       {change.isError ? (
         <ErrorText>{adminErrorMessage(change.error, 'Could not update the member.')}</ErrorText>
       ) : null}
       {!perms.canManageOrgMembers ? (
-        <ThemedText type="small" themeColor="textSecondary">
+        <ThemedText type="small" themeColor="onSurfaceVariant">
           Only owners and admins can change roles.
         </ThemedText>
       ) : null}
-      {groups.length === 0 ? <ThemedText themeColor="textSecondary">No members to show.</ThemedText> : null}
+      {groups.length === 0 ? <ThemedText themeColor="onSurfaceVariant">No members to show.</ThemedText> : null}
       {groups.map((group) => (
         <View key={group.role} style={styles.group}>
           <SectionTitle>{GROUP_TITLES[group.role]}</SectionTitle>
@@ -168,7 +168,7 @@ function OrgMemberRow({
     <Card>
       <ThemedText style={styles.name}>{name}</ThemedText>
       {member.email ? (
-        <ThemedText type="small" themeColor="textSecondary">
+        <ThemedText type="small" themeColor="onSurfaceVariant">
           {member.email}
         </ThemedText>
       ) : null}
@@ -205,10 +205,10 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    padding: Spacing.three,
-    gap: Spacing.three,
+    padding: Spacing.md,
+    gap: Spacing.md,
   },
-  group: { gap: Spacing.two },
+  group: { gap: Spacing.sm },
   name: { fontWeight: '600' },
   // While a change is saving, the role chips ignore taps.
   busy: { pointerEvents: 'none', opacity: 0.5 },

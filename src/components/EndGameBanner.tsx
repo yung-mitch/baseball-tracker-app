@@ -77,7 +77,7 @@ export function EndGameBanner({
     <View
       testID="end-game-banner"
       accessibilityRole="alert"
-      style={[styles.box, { backgroundColor: theme.backgroundSelected }]}>
+      style={[styles.box, { backgroundColor: theme.surfaceContainerHighest }]}>
       <ThemedText type="smallBold" style={styles.text}>
         {text}
       </ThemedText>
@@ -93,6 +93,6 @@ export function EndGameBanner({
 }
 
 const styles = StyleSheet.create({
-  box: { borderRadius: Spacing.two, padding: Spacing.three, gap: Spacing.two },
+  box: { borderRadius: Spacing.sm, padding: Spacing.md, gap: Spacing.sm },
   text: { textAlign: 'center' },
 });
