@@ -96,10 +96,10 @@ function RulesSummary({ rules }: { rules: RulesValues }) {
           ))
         )}
       </Card>
-      <ThemedText type="small" themeColor="textSecondary">
+      <ThemedText type="small" themeColor="onSurfaceVariant">
         Only league staff can change the rules.
       </ThemedText>
-      <ThemedText type="small" themeColor="textSecondary">
+      <ThemedText type="small" themeColor="onSurfaceVariant">
         {RULES_NOTE}
       </ThemedText>
     </FormScreen>
@@ -246,12 +246,12 @@ export default function RulesScreen() {
         {...numberField}
       />
       <ThemedText type="smallBold">Rest-day tiers</ThemedText>
-      <ThemedText type="small" themeColor="textSecondary">
+      <ThemedText type="small" themeColor="onSurfaceVariant">
         A pitcher who throws at least this many pitches in a day rests this many days. List the
         highest pitch count first.
       </ThemedText>
       {form.restTiers.length === 0 ? (
-        <ThemedText themeColor="textSecondary">No rest-day tiers.</ThemedText>
+        <ThemedText themeColor="onSurfaceVariant">No rest-day tiers.</ThemedText>
       ) : null}
       {form.restTiers.map((tier, i) => {
         const n = i + 1;
@@ -290,7 +290,7 @@ export default function RulesScreen() {
 
       {saveError ? <ErrorText>{saveError}</ErrorText> : null}
       {saved ? (
-        <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">
+        <ThemedText type="small" themeColor="onSurfaceVariant" accessibilityLiveRegion="polite">
           Saved.
         </ThemedText>
       ) : null}
@@ -300,7 +300,7 @@ export default function RulesScreen() {
         disabled={draft === null}
         onPress={() => void onSave()}
       />
-      <ThemedText type="small" themeColor="textSecondary">
+      <ThemedText type="small" themeColor="onSurfaceVariant">
         {RULES_NOTE}
       </ThemedText>
     </FormScreen>
@@ -308,5 +308,5 @@ export default function RulesScreen() {
 }
 
 const styles = StyleSheet.create({
-  row: { gap: Spacing.half },
+  row: { gap: Spacing.xxs },
 });

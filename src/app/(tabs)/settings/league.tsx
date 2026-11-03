@@ -73,7 +73,7 @@ export default function LeagueSettingsScreen() {
           <ThemedText type="smallBold">Time zone</ThemedText>
           <ThemedText>{zoneText(league.data.timezone)}</ThemedText>
         </Card>
-        <ThemedText type="small" themeColor="textSecondary">
+        <ThemedText type="small" themeColor="onSurfaceVariant">
           Only league staff can change these.
         </ThemedText>
       </FormScreen>
@@ -130,16 +130,16 @@ export default function LeagueSettingsScreen() {
           onChangeText={(otherZone) => edit({ otherZone })}
         />
       ) : null}
-      <ThemedText type="small" themeColor="textSecondary">
+      <ThemedText type="small" themeColor="onSurfaceVariant">
         Game times are entered and shown in this time zone.
       </ThemedText>
       {/* Games are stored as UTC instants (D-30), so a new zone shows them at a new local time. */}
-      <ThemedText type="small" themeColor="textSecondary">
+      <ThemedText type="small" themeColor="onSurfaceVariant">
         {ZONE_CHANGE_NOTE}
       </ThemedText>
       {error ? <ErrorText>{error}</ErrorText> : null}
       {saved ? (
-        <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">
+        <ThemedText type="small" themeColor="onSurfaceVariant" accessibilityLiveRegion="polite">
           Saved.
         </ThemedText>
       ) : null}

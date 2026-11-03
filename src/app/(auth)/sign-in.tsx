@@ -5,8 +5,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { MIN_TOUCH, SecondaryButton } from '@/components/ui';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { inputFont, MIN_TOUCH, SecondaryButton } from '@/components/ui';
+import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/lib/auth';
 
@@ -36,7 +36,8 @@ export default function SignInScreen() {
 
   const inputStyle = [
     styles.input,
-    { backgroundColor: theme.backgroundElement, color: theme.text },
+    inputFont,
+    { backgroundColor: theme.surfaceContainerLowest, color: theme.onSurface, borderColor: theme.outline },
   ];
 
   return (
@@ -46,7 +47,7 @@ export default function SignInScreen() {
         <TextInput
           style={inputStyle}
           placeholder="Email"
-          placeholderTextColor={theme.textSecondary}
+          placeholderTextColor={theme.onSurfaceVariant}
           autoCapitalize="none"
           autoComplete="email"
           autoCorrect={false}
@@ -58,7 +59,7 @@ export default function SignInScreen() {
         <TextInput
           style={inputStyle}
           placeholder="Password"
-          placeholderTextColor={theme.textSecondary}
+          placeholderTextColor={theme.onSurfaceVariant}
           autoCapitalize="none"
           autoComplete="current-password"
           secureTextEntry
@@ -68,7 +69,7 @@ export default function SignInScreen() {
           onSubmitEditing={onSubmit}
         />
         {error ? (
-          <ThemedText style={{ color: theme.danger }} accessibilityRole="alert">
+          <ThemedText style={{ color: theme.error }} accessibilityRole="alert">
             {error}
           </ThemedText>
         ) : null}
@@ -78,13 +79,13 @@ export default function SignInScreen() {
           onPress={onSubmit}
           style={({ pressed }) => [
             styles.button,
-            { backgroundColor: theme.accent },
+            { backgroundColor: theme.primaryContainer },
             (pressed || submitting || !email || !password) && styles.buttonDim,
           ]}>
           {submitting ? (
-            <ActivityIndicator color="#ffffff" />
+            <ActivityIndicator color={theme.onPrimaryFill} />
           ) : (
-            <ThemedText style={styles.buttonText}>Sign in</ThemedText>
+            <ThemedText style={[styles.buttonText, { color: theme.onPrimaryFill }]}>Sign in</ThemedText>
           )}
         </Pressable>
         <Pressable
@@ -93,7 +94,7 @@ export default function SignInScreen() {
           disabled={submitting}
           onPress={() => router.push(FORGOT_PASSWORD)}
           style={styles.link}>
-          <ThemedText style={{ color: theme.accent, fontWeight: '600' }}>Forgot password?</ThemedText>
+          <ThemedText style={{ color: theme.primary, fontWeight: '600' }}>Forgot password?</ThemedText>
         </Pressable>
         <SecondaryButton
           label="Create account"
@@ -112,21 +113,24 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     justifyContent: 'center',
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.three,
+    paddingHorizontal: Spacing.lg,
+    gap: Spacing.md,
   },
   input: {
-    borderRadius: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.three,
-    fontSize: 16,
+    minHeight: MIN_TOUCH,
+    borderRadius: Radius.default,
+    borderWidth: 1.5,
+    paddingHorizontal: 12,
+    paddingVertical: Spacing.sm,
   },
   button: {
-    borderRadius: Spacing.two,
-    paddingVertical: Spacing.three,
+    minHeight: MIN_TOUCH,
+    justifyContent: 'center',
+    borderRadius: Radius.default,
+    paddingVertical: Spacing.sm,
     alignItems: 'center',
   },
   buttonDim: { opacity: 0.6 },
   link: { minHeight: MIN_TOUCH, alignItems: 'center', justifyContent: 'center' },
-  buttonText: { color: '#ffffff', fontWeight: '600' },
+  buttonText: { fontWeight: '700' },
 });

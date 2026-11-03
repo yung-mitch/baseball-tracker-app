@@ -26,7 +26,7 @@ export function FieldingPicker({ title, mode, value, onChange, disabled = false 
   return (
     <View style={styles.group}>
       <View style={styles.header}>
-        <ThemedText type="smallBold" themeColor="textSecondary" style={styles.flex}>
+        <ThemedText type="smallBold" themeColor="onSurfaceVariant" style={styles.flex}>
           {title}
           {value.length > 0 ? `: ${value.join('-')}` : mode === 'single' ? '' : ' (optional)'}
         </ThemedText>
@@ -39,7 +39,7 @@ export function FieldingPicker({ title, mode, value, onChange, disabled = false 
             hitSlop={8}
             onPress={() => onChange([])}
             style={styles.clear}>
-            <ThemedText type="smallBold" style={{ color: theme.accent }}>
+            <ThemedText type="smallBold" style={{ color: theme.primary }}>
               Clear
             </ThemedText>
           </Pressable>
@@ -59,16 +59,16 @@ export function FieldingPicker({ title, mode, value, onChange, disabled = false 
               style={({ pressed }) => [
                 styles.chip,
                 {
-                  backgroundColor: selected ? theme.accent : theme.backgroundElement,
-                  borderColor: selected ? theme.accent : theme.backgroundSelected,
+                  backgroundColor: selected ? theme.primaryContainer : theme.surfaceContainer,
+                  borderColor: selected ? theme.primaryContainer : theme.surfaceContainerHighest,
                 },
                 (pressed || disabled) && styles.dim,
               ]}>
               <ThemedText
-                style={{ color: selected ? '#ffffff' : theme.text, fontWeight: selected ? '800' : '500' }}>
+                style={{ color: selected ? theme.onPrimaryFill : theme.onSurface, fontWeight: selected ? '800' : '500' }}>
                 {selected ? `✓ ${p.position}` : String(p.position)}
               </ThemedText>
-              <ThemedText type="small" style={{ color: selected ? '#ffffff' : theme.textSecondary }}>
+              <ThemedText type="small" style={{ color: selected ? theme.onPrimaryFill : theme.onSurfaceVariant }}>
                 {p.label}
               </ThemedText>
             </Pressable>
@@ -81,16 +81,16 @@ export function FieldingPicker({ title, mode, value, onChange, disabled = false 
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  group: { gap: Spacing.one },
-  header: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  group: { gap: Spacing.xs },
+  header: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   clear: { minHeight: 28, justifyContent: 'center' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs },
   chip: {
     minHeight: MIN_TOUCH,
     minWidth: MIN_TOUCH,
     flexGrow: 1,
     flexBasis: '9%',
-    borderRadius: Spacing.two,
+    borderRadius: Spacing.sm,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

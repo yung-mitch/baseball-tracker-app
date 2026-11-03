@@ -149,7 +149,7 @@ export default function PlayerScreen() {
           <ThemedText type="subtitle">
             {data.firstName} {data.lastName}
           </ThemedText>
-          {facts ? <ThemedText themeColor="textSecondary">{facts}</ThemedText> : null}
+          {facts ? <ThemedText themeColor="onSurfaceVariant">{facts}</ThemedText> : null}
           {canEdit ? <SecondaryButton label="Edit player" onPress={() => setEditing(true)} /> : null}
           <SecondaryButton
             label="View stats"
@@ -159,7 +159,7 @@ export default function PlayerScreen() {
       )}
       <SectionTitle>Roster history</SectionTitle>
       {seasons.length === 0 ? (
-        <ThemedText themeColor="textSecondary">Not on any roster yet.</ThemedText>
+        <ThemedText themeColor="onSurfaceVariant">Not on any roster yet.</ThemedText>
       ) : (
         seasons.map((season) => (
           <Card key={season.seasonId}>
@@ -168,7 +168,7 @@ export default function PlayerScreen() {
               {season.isCurrent ? ' · Current' : season.archived ? ' · Archived' : ''}
             </ThemedText>
             {season.entries.map((entry) => (
-              <ThemedText key={entry.entryId} themeColor={entry.active ? 'text' : 'textSecondary'}>
+              <ThemedText key={entry.entryId} themeColor={entry.active ? 'onSurface' : 'onSurfaceVariant'}>
                 {historyEntryLabel(entry)}
               </ThemedText>
             ))}
@@ -192,5 +192,5 @@ export default function PlayerScreen() {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
 });

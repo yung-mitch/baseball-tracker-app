@@ -55,8 +55,8 @@ export function Scoreboard({ linescore, state, away, home }: ScoreboardProps) {
         style={[
           styles.cell,
           current && {
-            backgroundColor: theme.backgroundSelected,
-            borderColor: theme.accent,
+            backgroundColor: theme.surfaceContainerHighest,
+            borderColor: theme.primaryContainer,
             borderWidth: 2,
           },
         ]}>
@@ -68,7 +68,7 @@ export function Scoreboard({ linescore, state, away, home }: ScoreboardProps) {
   return (
     <View
       accessibilityLabel="Scoreboard"
-      style={[styles.table, { backgroundColor: theme.backgroundElement }]}>
+      style={[styles.table, { backgroundColor: theme.surfaceContainer }]}>
       <View testID="scoreboard-names" style={styles.names}>
         <View style={styles.row} />
         {rows.map((row) => (
@@ -89,7 +89,7 @@ export function Scoreboard({ linescore, state, away, home }: ScoreboardProps) {
           <View style={styles.row}>
             {innings.map((inning) => (
               <View key={inning} style={styles.cell}>
-                <ThemedText type="small" themeColor="textSecondary" style={styles.centered}>
+                <ThemedText type="small" themeColor="onSurfaceVariant" style={styles.centered}>
                   {inning}
                 </ThemedText>
               </View>
@@ -104,7 +104,7 @@ export function Scoreboard({ linescore, state, away, home }: ScoreboardProps) {
       </ScrollView>
       <View testID="scoreboard-totals" style={styles.totals}>
         <View style={[styles.row, styles.total]}>
-          <ThemedText type="smallBold" themeColor="textSecondary" style={styles.centered}>
+          <ThemedText type="smallBold" themeColor="onSurfaceVariant" style={styles.centered}>
             R
           </ThemedText>
         </View>
@@ -126,18 +126,18 @@ export function Scoreboard({ linescore, state, away, home }: ScoreboardProps) {
 }
 
 const styles = StyleSheet.create({
-  table: { flexDirection: 'row', borderRadius: Spacing.two, padding: Spacing.two },
-  names: { width: NAME_WIDTH, gap: Spacing.one, paddingRight: Spacing.two },
+  table: { flexDirection: 'row', borderRadius: Spacing.sm, padding: Spacing.sm },
+  names: { width: NAME_WIDTH, gap: Spacing.xs, paddingRight: Spacing.sm },
   innings: { flex: 1 },
-  inningsBody: { gap: Spacing.one },
-  totals: { width: TOTAL_WIDTH, gap: Spacing.one },
+  inningsBody: { gap: Spacing.xs },
+  totals: { width: TOTAL_WIDTH, gap: Spacing.xs },
   row: { flexDirection: 'row', alignItems: 'center', height: CELL_WIDTH },
-  team: { gap: Spacing.one },
+  team: { gap: Spacing.xs },
   teamName: { flexShrink: 1 },
   cell: {
     width: CELL_WIDTH,
     height: CELL_WIDTH,
-    borderRadius: Spacing.one,
+    borderRadius: Spacing.xs,
     borderWidth: 2,
     borderColor: 'transparent',
     alignItems: 'center',

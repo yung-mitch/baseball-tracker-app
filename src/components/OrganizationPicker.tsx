@@ -33,12 +33,12 @@ export function OrganizationPicker() {
             onPress={() => void setActiveOrganization(org.id)}
             style={({ pressed }) => [
               styles.row,
-              { backgroundColor: selected ? theme.backgroundSelected : theme.backgroundElement },
+              { backgroundColor: selected ? theme.surfaceContainerHighest : theme.surfaceContainer },
               pressed && styles.pressed,
             ]}>
             <View style={styles.flex}>
               <ThemedText style={styles.bold}>{org.name}</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
+              <ThemedText type="small" themeColor="onSurfaceVariant">
                 {role}
               </ThemedText>
             </View>
@@ -53,15 +53,15 @@ export function OrganizationPicker() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   bold: { fontWeight: '600' },
-  group: { gap: Spacing.two },
+  group: { gap: Spacing.sm },
   row: {
     minHeight: MIN_TOUCH,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.two,
-    borderRadius: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
+    gap: Spacing.sm,
+    borderRadius: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
   },
   pressed: { opacity: 0.6 },
 });

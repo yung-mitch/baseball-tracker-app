@@ -4,7 +4,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { ListError, LoadingState, PrimaryButton } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { useGameTeams } from '@/lib/game-api';
@@ -30,8 +30,8 @@ export function ViewOnlyBadge() {
     <View
       accessible
       accessibilityLabel={VIEW_ONLY_LABEL}
-      style={[styles.badge, { backgroundColor: theme.backgroundSelected }]}>
-      <ThemedText type="smallBold" themeColor="textSecondary">
+      style={[styles.badge, { backgroundColor: theme.surfaceContainerHighest }]}>
+      <ThemedText type="smallBold" themeColor="onSurfaceVariant">
         {VIEW_ONLY_LABEL}
       </ThemedText>
     </View>
@@ -63,7 +63,7 @@ export function NoAccess({
       <ThemedText type="subtitle" style={styles.centered}>
         {title}
       </ThemedText>
-      <ThemedText themeColor="textSecondary" style={styles.centered}>
+      <ThemedText themeColor="onSurfaceVariant" style={styles.centered}>
         {body}
       </ThemedText>
       <PrimaryButton label={backLabel} onPress={back} />
@@ -130,16 +130,16 @@ export function ScoringGuard({ gameId, children }: PropsWithChildren<{ gameId: s
 const styles = StyleSheet.create({
   badge: {
     alignSelf: 'center',
-    borderRadius: Spacing.five,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.one,
+    borderRadius: Radius.full,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.xs,
   },
   message: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.three,
-    padding: Spacing.four,
+    gap: Spacing.md,
+    padding: Spacing.lg,
   },
   centered: { textAlign: 'center' },
 });

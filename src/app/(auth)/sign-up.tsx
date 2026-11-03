@@ -53,7 +53,7 @@ export default function SignUpScreen() {
     return (
       <Shell>
         <ThemedText type="title">Check your email</ThemedText>
-        <ThemedText themeColor="textSecondary">
+        <ThemedText themeColor="onSurfaceVariant">
           We sent a confirmation link to {email.trim()}. Open it to finish creating your account,
           then sign in.
         </ThemedText>
@@ -130,6 +130,6 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '100%',
     maxWidth: MaxContentWidth,
-    paddingHorizontal: Spacing.two,
+    paddingHorizontal: Spacing.sm,
   },
 });

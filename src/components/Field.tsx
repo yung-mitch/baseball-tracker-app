@@ -114,14 +114,14 @@ export function Field({
           {/* Over the fence: fair territory beyond the arc, up to the top edge. */}
           <Path
             d={`M ${leftEnd.x} ${leftEnd.y} A ${FENCE} ${FENCE} 0 0 1 ${rightEnd.x} ${rightEnd.y} L ${rightEnd.x + rightEnd.y} 0 L ${leftEnd.x - leftEnd.y} 0 Z`}
-            fill={theme.backgroundSelected}
+            fill={theme.surfaceContainerHighest}
             opacity={0.5}
           />
           {/* Fair territory: wedge between the foul lines, closed by the outfield arc. */}
           <Path
             d={`M ${HOME.x} ${HOME.y} L ${leftEnd.x} ${leftEnd.y} A ${FENCE} ${FENCE} 0 0 1 ${rightEnd.x} ${rightEnd.y} Z`}
-            fill={theme.backgroundElement}
-            stroke={theme.textSecondary}
+            fill={theme.surfaceContainer}
+            stroke={theme.onSurfaceVariant}
             strokeWidth={2}
           />
           <Line
@@ -129,7 +129,7 @@ export function Field({
             y1={HOME.y}
             x2={leftEnd.x}
             y2={leftEnd.y}
-            stroke={theme.text}
+            stroke={theme.onSurface}
             strokeWidth={2}
           />
           <Line
@@ -137,28 +137,28 @@ export function Field({
             y1={HOME.y}
             x2={rightEnd.x}
             y2={rightEnd.y}
-            stroke={theme.text}
+            stroke={theme.onSurface}
             strokeWidth={2}
           />
           <Polygon
             points={`${HOME.x},${HOME.y} ${first.x},${first.y} ${second.x},${second.y} ${third.x},${third.y}`}
-            fill={theme.backgroundSelected}
-            stroke={theme.textSecondary}
+            fill={theme.surfaceContainerHighest}
+            stroke={theme.onSurfaceVariant}
             strokeWidth={1.5}
           />
           {[first, second, third].map((b, i) => (
             <Polygon
               key={i}
               points={diamond(b.x, b.y, 6)}
-              fill={theme.background}
-              stroke={theme.text}
+              fill={theme.surface}
+              stroke={theme.onSurface}
               strokeWidth={1.5}
             />
           ))}
           <Polygon
             points={`${HOME.x},${HOME.y - 6} ${HOME.x + 6},${HOME.y} ${HOME.x + 4},${HOME.y + 6} ${HOME.x - 4},${HOME.y + 6} ${HOME.x - 6},${HOME.y}`}
-            fill={theme.background}
-            stroke={theme.text}
+            fill={theme.surface}
+            stroke={theme.onSurface}
             strokeWidth={1.5}
           />
           {marker ? (
@@ -166,7 +166,7 @@ export function Field({
               cx={marker.cx}
               cy={marker.cy}
               r={MARKER_RADIUS}
-              fill={theme.accent}
+              fill={theme.primaryContainer}
               stroke="#ffffff"
               strokeWidth={2.5}
             />

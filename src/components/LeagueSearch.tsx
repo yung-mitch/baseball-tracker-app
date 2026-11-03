@@ -59,10 +59,10 @@ export function SearchResults({
     return <ListError message={friendlyLoadError(players.error, SEARCH_ERROR)} onRetry={() => void players.refetch()} />;
   }
   if (!players.data) {
-    return <ThemedText themeColor="textSecondary">Loading players…</ThemedText>;
+    return <ThemedText themeColor="onSurfaceVariant">Loading players…</ThemedText>;
   }
   if (results.length === 0) {
-    return <ThemedText themeColor="textSecondary">No players or teams match</ThemedText>;
+    return <ThemedText themeColor="onSurfaceVariant">No players or teams match</ThemedText>;
   }
 
   return (
@@ -76,12 +76,12 @@ export function SearchResults({
               accessibilityRole="button"
               accessibilityLabel={`Team ${r.team.name}`}
               onPress={() => router.push(`/stats/team/${r.team.id}` as Href)}
-              style={({ pressed }) => [styles.row, { backgroundColor: theme.backgroundElement }, pressed && styles.pressed]}>
+              style={({ pressed }) => [styles.row, { backgroundColor: theme.surfaceContainer }, pressed && styles.pressed]}>
               <TeamBadge team={team} />
               <ThemedText numberOfLines={1} style={styles.shrink}>
                 {r.team.name}
               </ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
+              <ThemedText type="small" themeColor="onSurfaceVariant">
                 Team
               </ThemedText>
             </Pressable>
@@ -100,16 +100,16 @@ export function SearchResults({
             accessibilityRole="button"
             accessibilityLabel={parts.join(', ')}
             onPress={() => router.push(`/stats/player/${player.id}` as Href)}
-            style={({ pressed }) => [styles.row, { backgroundColor: theme.backgroundElement }, pressed && styles.pressed]}>
+            style={({ pressed }) => [styles.row, { backgroundColor: theme.surfaceContainer }, pressed && styles.pressed]}>
             {team ? <TeamBadge team={team} /> : null}
             <View style={styles.shrink}>
               <ThemedText numberOfLines={1}>{player.name}</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+              <ThemedText type="small" themeColor="onSurfaceVariant" numberOfLines={1}>
                 {[teamName, player.jersey ? `#${player.jersey}` : null, player.position].filter(Boolean).join(' · ')}
               </ThemedText>
             </View>
             {!player.active ? (
-              <ThemedText type="small" themeColor="textSecondary">
+              <ThemedText type="small" themeColor="onSurfaceVariant">
                 Inactive
               </ThemedText>
             ) : null}
@@ -121,15 +121,15 @@ export function SearchResults({
 }
 
 const styles = StyleSheet.create({
-  list: { gap: Spacing.one },
+  list: { gap: Spacing.xs },
   row: {
     minHeight: MIN_TOUCH,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.two,
-    borderRadius: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.one,
+    gap: Spacing.sm,
+    borderRadius: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.xs,
   },
   shrink: { flexShrink: 1, flexGrow: 1 },
   pressed: { opacity: 0.6 },

@@ -169,7 +169,7 @@ function PitchEntry({
         <ThemedText type="subtitle" style={styles.centered}>
           Nothing to score
         </ThemedText>
-        <ThemedText themeColor="textSecondary" style={styles.centered}>
+        <ThemedText themeColor="onSurfaceVariant" style={styles.centered}>
           {state.status === 'in_progress'
             ? 'There is no batter up right now.'
             : 'This game is not in progress, so no more pitches can be scored.'}
@@ -258,7 +258,7 @@ function PitchEntry({
       <View style={styles.column}>
         <View style={styles.header}>
           <View style={styles.batter}>
-            <ThemedText type="smallBold" themeColor="textSecondary">
+            <ThemedText type="smallBold" themeColor="onSurfaceVariant">
               {state.inning !== null && state.half !== null
                 ? `${state.half === 'top' ? '▲' : '▼'} ${formatHalfInning(state.inning, state.half)} · `
                 : ''}
@@ -298,7 +298,7 @@ function PitchEntry({
           <ResultBanner text={banner} />
         ) : (
           <View style={styles.hintRow}>
-            <ThemedText type="small" themeColor="textSecondary" style={styles.flex}>
+            <ThemedText type="small" themeColor="onSurfaceVariant" style={styles.flex}>
               Optional: tap the zone first, then choose the result.
             </ThemedText>
             {zone ? <ClearLink onPress={() => setZone(null)} disabled={locked} /> : null}
@@ -358,7 +358,7 @@ function ResultBanner({ text }: { text: string }) {
       testID="result-banner"
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
-      style={[styles.banner, { backgroundColor: theme.backgroundSelected }]}>
+      style={[styles.banner, { backgroundColor: theme.surfaceContainerHighest }]}>
       <ThemedText type="smallBold" style={styles.centered}>
         {text}
       </ThemedText>
@@ -377,7 +377,7 @@ function ClearLink({ onPress, disabled }: { onPress: () => void; disabled: boole
       hitSlop={8}
       onPress={onPress}
       style={styles.clear}>
-      <ThemedText type="smallBold" style={{ color: theme.accent }}>
+      <ThemedText type="smallBold" style={{ color: theme.primaryContainer }}>
         Clear
       </ThemedText>
     </Pressable>
@@ -397,7 +397,7 @@ function OutcomeButton({
 }) {
   const theme = useTheme();
   const primary = tone === 'primary';
-  const color = tone === 'ball' ? theme.ball : tone === 'strike' ? theme.strike : theme.textSecondary;
+  const color = tone === 'ball' ? theme.primaryContainer : tone === 'strike' ? theme.secondary : theme.onSurfaceVariant;
   return (
     <Pressable
       accessibilityRole="button"
@@ -408,8 +408,8 @@ function OutcomeButton({
       style={({ pressed }) => [
         styles.outcome,
         primary
-          ? { backgroundColor: theme.accent }
-          : { backgroundColor: theme.backgroundElement, borderColor: color, borderWidth: 2 },
+          ? { backgroundColor: theme.primaryContainer }
+          : { backgroundColor: theme.surfaceContainer, borderColor: color, borderWidth: 2 },
         !primary && styles.gridCell,
         (pressed || disabled) && styles.dim,
       ]}>
@@ -437,13 +437,13 @@ function SmallButton({
       onPress={onPress}
       style={({ pressed }) => [
         styles.small,
-        { borderColor: theme.accent },
+        { borderColor: theme.primaryContainer },
         (pressed || disabled) && styles.dim,
       ]}>
       {/* Two lines at most, centred: "Intentional walk" does not fit one line on a phone. */}
       <ThemedText
         numberOfLines={2}
-        style={{ color: theme.accent, fontWeight: '600', textAlign: 'center' }}>
+        style={{ color: theme.primaryContainer, fontWeight: '600', textAlign: 'center' }}>
         {label}
       </ThemedText>
     </Pressable>
@@ -456,56 +456,56 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    paddingHorizontal: Spacing.three,
-    paddingTop: Spacing.two,
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.sm,
   },
   column: {
     flex: 1,
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    paddingHorizontal: Spacing.three,
-    paddingTop: Spacing.two,
-    paddingBottom: Spacing.two,
-    gap: Spacing.two,
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.sm,
+    paddingBottom: Spacing.sm,
+    gap: Spacing.sm,
   },
   message: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.three,
-    padding: Spacing.four,
+    gap: Spacing.md,
+    padding: Spacing.lg,
   },
   centered: { textAlign: 'center' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: Spacing.two,
+    gap: Spacing.sm,
   },
   batter: { flex: 1 },
   batterName: { fontSize: 18, lineHeight: 24, fontWeight: '700' },
-  hintRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 28 },
+  hintRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, minHeight: 28 },
   clear: { minHeight: 28, justifyContent: 'center' },
-  banner: { borderRadius: Spacing.two, padding: Spacing.two, minHeight: 28, justifyContent: 'center' },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  banner: { borderRadius: Spacing.sm, padding: Spacing.sm, minHeight: 28, justifyContent: 'center' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   gridCell: { flexBasis: '47%', flexGrow: 1 },
   outcome: {
     minHeight: OUTCOME_HEIGHT,
-    borderRadius: Spacing.two,
-    paddingHorizontal: Spacing.two,
+    borderRadius: Spacing.sm,
+    paddingHorizontal: Spacing.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
   outcomeText: { fontSize: 17, fontWeight: '700' },
   primaryText: { color: '#ffffff' },
-  bottomRow: { flexDirection: 'row', gap: Spacing.two },
+  bottomRow: { flexDirection: 'row', gap: Spacing.sm },
   small: {
     flex: 1,
     minHeight: MIN_TOUCH,
-    borderRadius: Spacing.two,
+    borderRadius: Spacing.sm,
     borderWidth: 2,
-    paddingHorizontal: Spacing.one,
+    paddingHorizontal: Spacing.xs,
     alignItems: 'center',
     justifyContent: 'center',
   },

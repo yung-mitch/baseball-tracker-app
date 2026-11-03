@@ -157,7 +157,7 @@ function Overview({
         <ThemedText type="subtitle" style={styles.centered}>
           Not started yet
         </ThemedText>
-        <ThemedText themeColor="textSecondary" style={styles.centered}>
+        <ThemedText themeColor="onSurfaceVariant" style={styles.centered}>
           {teams.awayName} at {teams.homeName} was set up but has not been started, so there is
           nothing to score yet.
         </ThemedText>
@@ -193,7 +193,7 @@ function Overview({
           <ThemedText type="smallBold" style={styles.centered}>
             {OTHER_LEAGUE_TITLE}
           </ThemedText>
-          <ThemedText type="small" themeColor="textSecondary" style={styles.centered}>
+          <ThemedText type="small" themeColor="onSurfaceVariant" style={styles.centered}>
             {OTHER_LEAGUE_BODY}
           </ThemedText>
         </View>
@@ -202,7 +202,7 @@ function Overview({
       {!live ? (
         <View
           accessibilityRole="header"
-          style={[styles.banner, { backgroundColor: theme.backgroundSelected }]}>
+          style={[styles.banner, { backgroundColor: theme.surfaceContainerHighest }]}>
           <ThemedText type="smallBold" style={styles.centered}>
             {STATUS_LABELS[state.status] ?? state.status}
           </ThemedText>
@@ -230,7 +230,7 @@ function Overview({
       ) : overrideLines.length > 0 ? (
         <View style={styles.section} testID="rest-overrides">
           {overrideLines.map((line) => (
-            <ThemedText key={line.key} type="small" themeColor="textSecondary">
+            <ThemedText key={line.key} type="small" themeColor="onSurfaceVariant">
               {line.text}
             </ThemedText>
           ))}
@@ -239,7 +239,7 @@ function Overview({
 
       {live && state.inning !== null && state.half !== null ? (
         <>
-          <View style={[styles.panel, { backgroundColor: theme.backgroundElement }]}>
+          <View style={[styles.panel, { backgroundColor: theme.surfaceContainer }]}>
             <View style={styles.situation}>
               <ThemedText
                 type="subtitle"
@@ -255,13 +255,13 @@ function Overview({
           </View>
 
           {state.pitcher ? (
-            <ThemedText type="small" themeColor="textSecondary">
+            <ThemedText type="small" themeColor="onSurfaceVariant">
               {`Pitching: ${players.get(state.pitcher.player_id)?.name ?? 'Unknown player'} (${state.pitcher.pitches} pitches)`}
             </ThemedText>
           ) : null}
 
           <View style={styles.section}>
-            <ThemedText type="smallBold" themeColor="textSecondary">
+            <ThemedText type="smallBold" themeColor="onSurfaceVariant">
               {battingName} batting
             </ThemedText>
             <BattingOrderList
@@ -300,7 +300,7 @@ function Overview({
             onPress={onEndGame}
           />
           {midAtBat ? (
-            <ThemedText type="small" themeColor="textSecondary" style={styles.centered}>
+            <ThemedText type="small" themeColor="onSurfaceVariant" style={styles.centered}>
               {END_GAME_BLOCKED}
             </ThemedText>
           ) : null}
@@ -317,31 +317,31 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    paddingHorizontal: Spacing.three,
-    paddingTop: Spacing.two,
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.sm,
   },
   content: {
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    padding: Spacing.three,
-    gap: Spacing.three,
+    padding: Spacing.md,
+    gap: Spacing.md,
   },
-  notStarted: { paddingTop: Spacing.four },
+  notStarted: { paddingTop: Spacing.lg },
   centered: { textAlign: 'center' },
-  otherLeague: { gap: Spacing.one },
-  banner: { borderRadius: Spacing.two, padding: Spacing.two },
+  otherLeague: { gap: Spacing.xs },
+  banner: { borderRadius: Spacing.sm, padding: Spacing.sm },
   panel: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: Spacing.three,
-    borderRadius: Spacing.two,
-    padding: Spacing.three,
+    gap: Spacing.md,
+    borderRadius: Spacing.sm,
+    padding: Spacing.md,
   },
-  situation: { flex: 1, gap: Spacing.two },
+  situation: { flex: 1, gap: Spacing.sm },
   outs: { fontWeight: '600' },
-  section: { gap: Spacing.two },
-  actions: { gap: Spacing.two },
-  endGame: { gap: Spacing.two, marginTop: Spacing.three },
+  section: { gap: Spacing.sm },
+  actions: { gap: Spacing.sm },
+  endGame: { gap: Spacing.sm, marginTop: Spacing.md },
 });

@@ -75,13 +75,13 @@ function ColorField({
               style={({ pressed }) => [
                 styles.swatch,
                 {
-                  backgroundColor: chip.hex || theme.backgroundElement,
-                  borderColor: selected ? theme.text : 'transparent',
+                  backgroundColor: chip.hex || theme.surfaceContainer,
+                  borderColor: selected ? theme.onSurface : 'transparent',
                 },
                 pressed && styles.pressed,
               ]}>
               {chip.hex ? null : (
-                <ThemedText type="small" themeColor="textSecondary">
+                <ThemedText type="small" themeColor="onSurfaceVariant">
                   None
                 </ThemedText>
               )}
@@ -181,7 +181,7 @@ function TeamEditForm({ team }: { team: Team }) {
         maxLength={MAX_ABBREVIATION_LENGTH}
         error={errors.abbreviation}
       />
-      <ThemedText type="small" themeColor="textSecondary">
+      <ThemedText type="small" themeColor="onSurfaceVariant">
         Shown on the team&apos;s badge. Leave it blank to use the first letters of the name.
       </ThemedText>
       <ColorField
@@ -258,17 +258,17 @@ export default function TeamEditScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  field: { gap: Spacing.two },
-  preview: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
-  swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  field: { gap: Spacing.sm },
+  preview: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   swatch: {
     minWidth: MIN_TOUCH,
     height: MIN_TOUCH,
-    borderRadius: Spacing.two,
+    borderRadius: Spacing.sm,
     borderWidth: 3,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: Spacing.one,
+    paddingHorizontal: Spacing.xs,
   },
   pressed: { opacity: 0.6 },
 });

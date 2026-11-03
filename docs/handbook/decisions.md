@@ -1005,6 +1005,24 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 - The membership rule now lives in two places, `is_league_member` and `member_league_ids`. `40_set_based_read_policies_test.sql` compares them for every seeded user, with and without a soft-deleted organization, and fails if any SELECT policy goes back to a per-row `is_league_member`.
 - A super admin's set is every league, built on each query. That is a few rows today; it would need another look with thousands of leagues.
 
+### D-81 · The app adopts the Ballpark Tradition design system
+*2026-11-03 · Active.*
+
+**Decision:** the app takes its colors, type, spacing, radius and shadows from the user's Ballpark Tradition design system, copied into `src/constants/theme.ts`. There are three themes from one token set: Standard, High contrast and Dark. Dark follows the system color scheme; High contrast follows the system's contrast setting (iOS "Increase contrast", Android "High contrast text", the web's `prefers-contrast: more`); Standard is everything else. Fonts are Outfit (display) and Public Sans (body), bundled from `@expo-google-fonts`. The screens follow the Ballpark Tradition design canvas the user reviewed and approved.
+
+**Why:**
+- The old template palette (system blue, generic grays) had no character and no rules for status colors. The design system was made for this app: pine for navigation and primary actions, clay for outs and strikes, gold for standings and occupied bases.
+- Roles instead of hues mean a screen is written once and works in all three themes.
+- High contrast exists for scoring in outdoor glare. Following the system setting means a scorer who already asks for more contrast gets it without an app setting.
+- Bundled fonts work offline and render the same on every platform. Loading only the seven weights in use keeps the bundle small.
+
+**Trade-off:**
+- Every color key changed name (`accent` → `primaryContainer` or `primary`, `text` → `onSurface`, `background` → `surface`), and the spacing keys too (`two` → `sm`, `three` → `md`). Old code or branches will not compile until they move.
+- There is no in-app theme switch. A scorer who wants High contrast without the system setting can't get it.
+- Three roles are app-derived, not in `tokens.json`: `onPrimaryFill` (the README says labels on pine are white in light themes and `on-surface` in Dark), `onTrophyGold` and `dividerOnPrimaryFill`. They must be updated by hand if the system changes.
+- The root layout now waits for the fonts. A font that fails to load falls back to the system font instead of blocking.
+- Touch targets grew from 44 to 48 (the system's minimum), so some lists are a little longer.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

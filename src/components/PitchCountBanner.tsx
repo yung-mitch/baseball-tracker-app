@@ -24,13 +24,13 @@ export function PitchCountBanner({
   disabled?: boolean;
 }) {
   const theme = useTheme();
-  const color = kind === 'warning' ? theme.out : theme.danger;
+  const color = kind === 'warning' ? theme.inverseSurface : theme.error;
   return (
     <View
       testID="pitch-count-banner"
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
-      style={[styles.box, { backgroundColor: theme.backgroundElement, borderColor: color }]}>
+      style={[styles.box, { backgroundColor: theme.surfaceContainer, borderColor: color }]}>
       <ThemedText type="smallBold" style={styles.text}>
         {text}
       </ThemedText>
@@ -42,6 +42,6 @@ export function PitchCountBanner({
 }
 
 const styles = StyleSheet.create({
-  box: { borderRadius: Spacing.two, borderWidth: 2, padding: Spacing.two, gap: Spacing.two },
+  box: { borderRadius: Spacing.sm, borderWidth: 2, padding: Spacing.sm, gap: Spacing.sm },
   text: { textAlign: 'center' },
 });

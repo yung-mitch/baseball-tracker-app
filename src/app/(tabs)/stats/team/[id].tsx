@@ -85,7 +85,7 @@ export default function TeamStatsScreen() {
             <ThemedText type="subtitle" accessibilityRole="header">
               {team.name}
             </ThemedText>
-            <ThemedText themeColor="textSecondary">
+            <ThemedText themeColor="onSurfaceVariant">
               {row ? `Rank ${row.rank} · ` : ''}Record {record}
             </ThemedText>
           </View>
@@ -161,7 +161,7 @@ export default function TeamStatsScreen() {
                 Batting
               </ThemedText>
               {hitters.length === 0 ? (
-                <ThemedText themeColor="textSecondary">No batting lines yet.</ThemedText>
+                <ThemedText themeColor="onSurfaceVariant">No batting lines yet.</ThemedText>
               ) : (
                 <StatTable
                   title="Roster batting table"
@@ -194,7 +194,7 @@ export default function TeamStatsScreen() {
                 Pitching
               </ThemedText>
               {arms.length === 0 ? (
-                <ThemedText themeColor="textSecondary">No pitching lines yet.</ThemedText>
+                <ThemedText themeColor="onSurfaceVariant">No pitching lines yet.</ThemedText>
               ) : (
                 <>
                   <StatTable
@@ -220,7 +220,7 @@ export default function TeamStatsScreen() {
                       ],
                     }))}
                   />
-                  <ThemedText type="small" themeColor="textSecondary">
+                  <ThemedText type="small" themeColor="onSurfaceVariant">
                     * Earned runs are approximate.
                   </ThemedText>
                 </>
@@ -268,9 +268,9 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    padding: Spacing.three,
-    gap: Spacing.three,
+    padding: Spacing.md,
+    gap: Spacing.md,
   },
-  header: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  section: { gap: Spacing.two },
+  header: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  section: { gap: Spacing.sm },
 });

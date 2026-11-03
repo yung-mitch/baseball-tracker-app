@@ -92,7 +92,7 @@ export function AddLeagueForm({ onDone }: { onDone: () => void }) {
 
   return (
     <FormScreen>
-      <ThemedText themeColor="textSecondary">
+      <ThemedText themeColor="onSurfaceVariant">
         {`The league is added to ${activeOrganization.name}. You will be its commissioner, and the organization's owners and admins run it with you.`}
       </ThemedText>
       <TextField

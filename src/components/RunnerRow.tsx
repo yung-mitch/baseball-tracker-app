@@ -72,15 +72,15 @@ export function RunnerRow({
               style={({ pressed }) => [
                 styles.choice,
                 {
-                  backgroundColor: isSelected ? theme.accent : theme.backgroundElement,
-                  borderColor: isSelected ? theme.accent : theme.backgroundSelected,
+                  backgroundColor: isSelected ? theme.primaryContainer : theme.surfaceContainer,
+                  borderColor: isSelected ? theme.primaryContainer : theme.surfaceContainerHighest,
                 },
                 pressed && styles.dim,
               ]}>
               <ThemedText
                 style={[
                   styles.choiceText,
-                  { color: isSelected ? '#ffffff' : theme.text, fontWeight: isSelected ? '800' : '500' },
+                  { color: isSelected ? theme.onPrimaryFill : theme.onSurface, fontWeight: isSelected ? '800' : '500' },
                   isSelected && styles.underline,
                 ]}>
                 {isSelected ? `✓ ${choice.label}` : choice.label}
@@ -94,14 +94,14 @@ export function RunnerRow({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: MIN_TOUCH },
+  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, minHeight: MIN_TOUCH },
   label: { width: 96, fontSize: 13, lineHeight: 16 },
-  choices: { flex: 1, flexDirection: 'row', gap: Spacing.one },
+  choices: { flex: 1, flexDirection: 'row', gap: Spacing.xs },
   choice: {
     flex: 1,
     minHeight: MIN_TOUCH,
     minWidth: MIN_TOUCH,
-    borderRadius: Spacing.two,
+    borderRadius: Spacing.sm,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

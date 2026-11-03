@@ -48,6 +48,6 @@ export function MembershipsError() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, alignItems: 'center' },
-  safeArea: { flex: 1, width: '100%', maxWidth: MaxContentWidth, padding: Spacing.three },
-  body: { flex: 1, justifyContent: 'center', gap: Spacing.three },
+  safeArea: { flex: 1, width: '100%', maxWidth: MaxContentWidth, padding: Spacing.md },
+  body: { flex: 1, justifyContent: 'center', gap: Spacing.md },
 });

@@ -71,7 +71,7 @@ function RunnersContent() {
         <ThemedText type="subtitle" style={styles.centered}>
           Nothing to score
         </ThemedText>
-        <ThemedText themeColor="textSecondary" style={styles.centered}>
+        <ThemedText themeColor="onSurfaceVariant" style={styles.centered}>
           {state.data.status === 'in_progress'
             ? 'There is no batter up right now.'
             : 'This game is not in progress, so no runner event can be recorded.'}
@@ -223,7 +223,7 @@ function RunnersForm({
         <ThemedText type="subtitle" style={styles.centered}>
           No runners on base
         </ThemedText>
-        <ThemedText themeColor="textSecondary" style={styles.centered}>
+        <ThemedText themeColor="onSurfaceVariant" style={styles.centered}>
           There is nobody to move right now.
         </ThemedText>
         <PrimaryButton label="Back to game" onPress={goBack} />
@@ -239,7 +239,7 @@ function RunnersForm({
 
   return (
     <FormScreen>
-      <ThemedText type="smallBold" themeColor="textSecondary">
+      <ThemedText type="smallBold" themeColor="onSurfaceVariant">
         {situation}
       </ThemedText>
 
@@ -261,7 +261,7 @@ function RunnersForm({
       <View style={styles.group}>
         <ThemedText type="smallBold">Runners</ThemedText>
         {kind === null ? (
-          <ThemedText type="small" themeColor="textSecondary">
+          <ThemedText type="small" themeColor="onSurfaceVariant">
             Choose what happened and the runners are filled in for you. Change any that moved
             differently.
           </ThemedText>
@@ -293,7 +293,7 @@ function RunnersForm({
 
       {error ? <ErrorText>{error}</ErrorText> : null}
       {blocker ? (
-        <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">
+        <ThemedText type="small" themeColor="onSurfaceVariant" accessibilityLiveRegion="polite">
           {blocker}
         </ThemedText>
       ) : null}
@@ -326,13 +326,13 @@ function KindChip({
       style={({ pressed }) => [
         styles.chip,
         {
-          backgroundColor: selected ? theme.accent : theme.backgroundElement,
-          borderColor: selected ? theme.accent : theme.backgroundSelected,
+          backgroundColor: selected ? theme.primaryContainer : theme.surfaceContainer,
+          borderColor: selected ? theme.primaryContainer : theme.surfaceContainerHighest,
         },
         (pressed || disabled) && styles.dim,
       ]}>
       <ThemedText
-        style={{ color: selected ? '#ffffff' : theme.text, fontWeight: selected ? '800' : '500' }}>
+        style={{ color: selected ? theme.onPrimaryFill : theme.onSurface, fontWeight: selected ? '800' : '500' }}>
         {selected ? `✓ ${label}` : label}
       </ThemedText>
     </Pressable>
@@ -341,22 +341,22 @@ function KindChip({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  staleRow: { paddingHorizontal: Spacing.three, paddingTop: Spacing.two },
+  staleRow: { paddingHorizontal: Spacing.md, paddingTop: Spacing.sm },
   message: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.three,
-    padding: Spacing.four,
+    gap: Spacing.md,
+    padding: Spacing.lg,
   },
   centered: { textAlign: 'center' },
-  group: { gap: Spacing.two },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  group: { gap: Spacing.sm },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   chip: {
     minHeight: MIN_TOUCH,
-    borderRadius: Spacing.two,
+    borderRadius: Spacing.sm,
     borderWidth: 1,
-    paddingHorizontal: Spacing.three,
+    paddingHorizontal: Spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
   },

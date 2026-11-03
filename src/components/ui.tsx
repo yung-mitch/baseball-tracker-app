@@ -1,4 +1,4 @@
-import type { PropsWithChildren } from 'react';
+import type { PropsWithChildren, ReactNode } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -9,51 +9,74 @@ import {
   Switch,
   TextInput,
   View,
+  type StyleProp,
   type TextInputProps,
+  type ViewStyle,
 } from 'react-native';
 
-import { ThemedText } from '@/components/themed-text';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { resolveFont, ThemedText } from '@/components/themed-text';
+import { FontFamily, MaxContentWidth, Radius, Spacing, Touch, Type } from '@/constants/theme';
+import { useElevation, useTheme } from '@/hooks/use-theme';
 
-/** Minimum touch target on a phone. */
-export const MIN_TOUCH = 44;
+/** Minimum touch target (48px, the design system's rule). */
+export const MIN_TOUCH = Touch.min;
+
+/** Pressed buttons move 1px down and darken (the system's mechanical press). */
+const pressedStyle: ViewStyle = { transform: [{ translateY: 1 }], opacity: 0.92 };
 
 export function PrimaryButton({
   label,
   onPress,
   disabled,
   loading,
+  tone = 'primary',
+  accessibilityLabel,
 }: {
   label: string;
   onPress: () => void;
   disabled?: boolean;
   loading?: boolean;
+  /** `alert` is the clay action fill (Record out, End inning). */
+  tone?: 'primary' | 'alert';
+  accessibilityLabel?: string;
 }) {
   const theme = useTheme();
+  const { buttonShadow } = useElevation();
   const inactive = disabled || loading;
+  const fill = tone === 'alert' ? theme.secondary : theme.primaryContainer;
+  const ink = tone === 'alert' ? theme.onSecondary : theme.onPrimaryFill;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: !!inactive, busy: !!loading }}
       disabled={inactive}
       onPress={onPress}
       style={({ pressed }) => [
-        styles.primary,
-        { backgroundColor: theme.accent },
-        (pressed || inactive) && styles.dim,
+        styles.button,
+        { backgroundColor: fill, boxShadow: buttonShadow },
+        disabled && !loading && { backgroundColor: theme.surfaceVariant, boxShadow: undefined },
+        pressed && pressedStyle,
+        // The High contrast offset shadow collapses to 0 on press.
+        pressed && { boxShadow: undefined },
       ]}>
       {loading ? (
-        <ActivityIndicator color="#ffffff" />
+        <ActivityIndicator color={ink} />
       ) : (
-        <ThemedText style={styles.primaryText}>{label}</ThemedText>
+        <ThemedText
+          type="labelLg"
+          style={[styles.buttonText, { color: disabled ? theme.onSurfaceVariant : ink }]}>
+          {label}
+        </ThemedText>
       )}
     </Pressable>
   );
 }
 
-/** Lower-emphasis action: outlined, accent text (danger colour when destructive). */
+/**
+ * Utility action: `surface-container` fill, `on-surface` label, chalk-line border. Destructive
+ * actions take the `error` color for the label and border.
+ */
 export function SecondaryButton({
   label,
   onPress,
@@ -71,8 +94,9 @@ export function SecondaryButton({
   accessibilityLabel?: string;
 }) {
   const theme = useTheme();
+  const { cardBorderWidth } = useElevation();
   const inactive = disabled || loading;
-  const color = destructive ? theme.danger : theme.accent;
+  const color = destructive ? theme.error : theme.onSurface;
   return (
     <Pressable
       accessibilityRole="button"
@@ -81,20 +105,29 @@ export function SecondaryButton({
       disabled={inactive}
       onPress={onPress}
       style={({ pressed }) => [
-        styles.secondary,
-        { borderColor: color },
-        (pressed || inactive) && styles.dim,
+        styles.button,
+        {
+          backgroundColor: theme.surfaceContainer,
+          borderWidth: destructive ? 1.5 : cardBorderWidth,
+          borderColor: destructive ? theme.error : theme.chalkLine,
+        },
+        disabled && !loading && { backgroundColor: theme.surfaceVariant },
+        pressed && pressedStyle,
       ]}>
       {loading ? (
         <ActivityIndicator color={color} />
       ) : (
-        <ThemedText style={{ color, fontWeight: '600' }}>{label}</ThemedText>
+        <ThemedText
+          type="labelLg"
+          style={[styles.buttonText, { color: disabled ? theme.onSurfaceVariant : color }]}>
+          {label}
+        </ThemedText>
       )}
     </Pressable>
   );
 }
 
-/** Text button for navigation headers (Save, Cancel, +). */
+/** Text button for the pine navigation headers (Save, Cancel, +). */
 export function HeaderButton({
   label,
   accessibilityLabel,
@@ -109,20 +142,106 @@ export function HeaderButton({
   bold?: boolean;
 }) {
   const theme = useTheme();
+  const plus = label === '+';
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
-      hitSlop={8}
+      hitSlop={4}
       onPress={onPress}
-      style={({ pressed }) => [styles.header, (pressed || disabled) && styles.dim]}>
+      style={({ pressed }) => [styles.header, pressed && pressedStyle, disabled && styles.dim]}>
       <ThemedText
-        style={{ color: theme.accent, fontSize: label === '+' ? 28 : 17, fontWeight: bold ? '700' : '500' }}>
+        style={{
+          color: theme.onPrimaryFill,
+          fontFamily: plus ? FontFamily.display : FontFamily.body,
+          fontSize: plus ? 28 : 15,
+          lineHeight: plus ? 32 : 20,
+          fontWeight: plus ? '600' : bold ? '700' : '600',
+        }}>
         {label}
       </ThemedText>
     </Pressable>
+  );
+}
+
+/** Chalk White card: `surface-container-lowest`, a chalk-line border, 8px (or 16px) corners. */
+export function Card({
+  children,
+  style,
+  large,
+  accent,
+}: PropsWithChildren<{
+  style?: StyleProp<ViewStyle>;
+  large?: boolean;
+  /** A 1.5px active-selection border (`secondary`), as on a live game. */
+  accent?: boolean;
+}>) {
+  const theme = useTheme();
+  const { cardBorderWidth } = useElevation();
+  return (
+    <View
+      style={[
+        styles.card,
+        {
+          backgroundColor: theme.surfaceContainerLowest,
+          borderColor: accent ? theme.secondary : theme.chalkLine,
+          borderWidth: accent ? Math.max(1.5, cardBorderWidth) : cardBorderWidth,
+          borderRadius: large ? Radius.lg : Radius.default,
+        },
+        style,
+      ]}>
+      {children}
+    </View>
+  );
+}
+
+/** Uppercase micro label above a group (`label-sm`, `on-surface-variant`). */
+export function SectionLabel({
+  children,
+  color,
+  accessibilityRole,
+}: PropsWithChildren<{ color?: string; accessibilityRole?: 'header' }>) {
+  return (
+    <ThemedText
+      type="labelSm"
+      themeColor="onSurfaceVariant"
+      accessibilityRole={accessibilityRole}
+      style={color ? { color } : undefined}>
+      {children}
+    </ThemedText>
+  );
+}
+
+/** Settings-style section heading: Outfit, uppercase, leather, with a chalk rule under it. */
+export function SectionHeading({ children }: PropsWithChildren) {
+  const theme = useTheme();
+  return (
+    <ThemedText
+      type="headlineSm"
+      accessibilityRole="header"
+      style={[
+        styles.sectionHeading,
+        { color: theme.tertiaryContainer, borderBottomColor: theme.chalkLine, fontWeight: '700' },
+      ]}>
+      {children}
+    </ThemedText>
+  );
+}
+
+/** A status pill (LIVE, FINAL, SCHED): the word carries the state, the fill only echoes it. */
+export function StatusPill({ label, tone = 'neutral' }: { label: string; tone?: 'live' | 'neutral' | 'pine' }) {
+  const theme = useTheme();
+  const bg =
+    tone === 'live' ? theme.secondary : tone === 'pine' ? theme.primaryContainer : theme.surfaceContainerHigh;
+  const ink = tone === 'live' ? theme.onSecondary : tone === 'pine' ? theme.onPrimaryFill : theme.onSurface;
+  return (
+    <View style={[styles.pill, { backgroundColor: bg }]}>
+      <ThemedText type="labelSm" style={{ color: ink }}>
+        {label}
+      </ThemedText>
+    </View>
   );
 }
 
@@ -140,10 +259,10 @@ export function EmptyState({
 }) {
   return (
     <View style={styles.empty}>
-      <ThemedText type="subtitle" style={styles.center}>
+      <ThemedText type="headlineMd" style={styles.center}>
         {title}
       </ThemedText>
-      <ThemedText themeColor="textSecondary" style={styles.center}>
+      <ThemedText type="bodyMd" themeColor="onSurfaceVariant" style={styles.center}>
         {body}
       </ThemedText>
       {actionLabel && onAction ? <PrimaryButton label={actionLabel} onPress={onAction} /> : null}
@@ -154,16 +273,17 @@ export function EmptyState({
 export function ErrorText({ children }: PropsWithChildren) {
   const theme = useTheme();
   return (
-    <ThemedText type="small" style={{ color: theme.danger }} accessibilityRole="alert">
+    <ThemedText type="small" style={{ color: theme.error }} accessibilityRole="alert">
       {children}
     </ThemedText>
   );
 }
 
 export function LoadingState() {
+  const theme = useTheme();
   return (
     <View style={styles.empty}>
-      <ActivityIndicator accessibilityLabel="Loading" />
+      <ActivityIndicator accessibilityLabel="Loading" color={theme.primaryContainer} />
     </View>
   );
 }
@@ -188,23 +308,29 @@ export function StaleDataBanner({ onRetry }: { onRetry: () => void }) {
   return (
     <View
       accessibilityLiveRegion="polite"
-      style={[styles.stale, { backgroundColor: theme.backgroundSelected }]}>
+      style={[
+        styles.stale,
+        { backgroundColor: theme.surfaceContainerHigh, borderColor: theme.chalkLine },
+      ]}>
       <ThemedText type="small" style={styles.flex}>
         {STALE_DATA_TEXT}
       </ThemedText>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Retry"
-        hitSlop={8}
+        hitSlop={4}
         onPress={onRetry}
-        style={({ pressed }) => [styles.staleRetry, pressed && styles.dim]}>
-        <ThemedText type="smallBold" style={{ color: theme.accent }}>
+        style={({ pressed }) => [styles.staleRetry, pressed && pressedStyle]}>
+        <ThemedText type="labelLg" style={{ color: theme.primary, fontWeight: '700' }}>
           Retry
         </ThemedText>
       </Pressable>
     </View>
   );
 }
+
+/** Input text style: Public Sans body-lg, resolved to the loaded font file. */
+export const inputFont = resolveFont({ ...Type.bodyLg, lineHeight: undefined });
 
 export function TextField({
   label,
@@ -213,15 +339,21 @@ export function TextField({
 }: TextInputProps & { label: string; error?: string | null }) {
   const theme = useTheme();
   return (
-    <View style={styles.field}>
-      <ThemedText type="smallBold">{label}</ThemedText>
+    <View style={styles.fieldTight}>
+      <ThemedText type="labelSm" themeColor="onSurfaceVariant">
+        {label}
+      </ThemedText>
       <TextInput
         accessibilityLabel={label}
-        placeholderTextColor={theme.textSecondary}
+        placeholderTextColor={theme.onSurfaceVariant}
         style={[
           styles.input,
-          { backgroundColor: theme.backgroundElement, color: theme.text },
-          error ? { borderColor: theme.danger } : null,
+          inputFont,
+          {
+            backgroundColor: theme.surfaceContainerLowest,
+            color: theme.onSurface,
+            borderColor: error ? theme.error : theme.outline,
+          },
         ]}
         {...input}
       />
@@ -254,31 +386,68 @@ export function ChipGroup<T extends string>({
   const theme = useTheme();
   return (
     <View style={styles.field}>
-      <ThemedText type="smallBold">{label}</ThemedText>
+      <ThemedText type="labelSm" themeColor="onSurfaceVariant">
+        {label}
+      </ThemedText>
       <View style={styles.chips} accessibilityRole="radiogroup" accessibilityLabel={label}>
         {options.map((option) => {
           const selected = option === value;
           const text = formatLabel ? formatLabel(option) : option;
           return (
-            <Pressable
+            <Chip
               key={option}
+              text={text}
+              selected={selected}
               accessibilityRole="radio"
               accessibilityLabel={formatLabel ? text : `${label} ${option}`}
-              accessibilityState={{ selected }}
               onPress={() => onChange(selected && allowClear ? null : option)}
-              style={({ pressed }) => [
-                styles.chip,
-                { backgroundColor: selected ? theme.accent : theme.backgroundElement },
-                pressed && styles.dim,
-              ]}>
-              <ThemedText style={{ color: selected ? '#ffffff' : theme.text, fontWeight: '600' }}>
-                {text}
-              </ThemedText>
-            </Pressable>
+              theme={theme}
+            />
           );
         })}
       </View>
     </View>
+  );
+}
+
+/** One pill chip: pine fill when selected, Chalk White with a leather border otherwise. */
+export function Chip({
+  text,
+  selected,
+  onPress,
+  accessibilityLabel,
+  accessibilityRole = 'button',
+  theme,
+  trailing,
+}: {
+  text: string;
+  selected: boolean;
+  onPress: () => void;
+  accessibilityLabel?: string;
+  accessibilityRole?: 'radio' | 'button';
+  theme: ReturnType<typeof useTheme>;
+  trailing?: ReactNode;
+}) {
+  return (
+    <Pressable
+      accessibilityRole={accessibilityRole}
+      accessibilityLabel={accessibilityLabel ?? text}
+      accessibilityState={{ selected }}
+      hitSlop={4}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.chip,
+        selected
+          ? { backgroundColor: theme.primaryContainer, borderColor: theme.primaryContainer }
+          : { backgroundColor: theme.surfaceContainerLowest, borderColor: theme.tertiaryContainer },
+        pressed && pressedStyle,
+      ]}>
+      <ThemedText
+        style={[styles.chipText, { color: selected ? theme.onPrimaryFill : theme.onSurface }]}>
+        {text}
+      </ThemedText>
+      {trailing}
+    </Pressable>
   );
 }
 
@@ -312,11 +481,12 @@ export function SwitchField({
           value={value}
           onValueChange={onValueChange}
           disabled={disabled}
-          trackColor={{ true: theme.accent }}
+          trackColor={{ true: theme.primaryContainer, false: theme.surfaceVariant }}
+          thumbColor={theme.surfaceContainerLowest}
         />
       </View>
       {hint ? (
-        <ThemedText type="small" themeColor="textSecondary">
+        <ThemedText type="small" themeColor="onSurfaceVariant">
           {hint}
         </ThemedText>
       ) : null}
@@ -329,7 +499,7 @@ export function FormScreen({ children }: PropsWithChildren) {
   const theme = useTheme();
   return (
     <KeyboardAvoidingView
-      style={[styles.flex, { backgroundColor: theme.background }]}
+      style={[styles.flex, { backgroundColor: theme.surface }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView
         style={styles.flex}
@@ -345,72 +515,91 @@ export function FormScreen({ children }: PropsWithChildren) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  primary: {
+  button: {
     minHeight: MIN_TOUCH,
-    borderRadius: Spacing.two,
-    paddingHorizontal: Spacing.four,
+    borderRadius: Radius.default,
+    paddingHorizontal: Spacing.lg,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  secondary: {
-    minHeight: MIN_TOUCH,
-    borderRadius: Spacing.two,
-    borderWidth: 2,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryText: { color: '#ffffff', fontWeight: '600' },
+  buttonText: { fontWeight: '700' },
   dim: { opacity: 0.5 },
   header: {
     minHeight: MIN_TOUCH,
     minWidth: MIN_TOUCH,
-    paddingHorizontal: Spacing.two,
+    paddingHorizontal: Spacing.sm,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  card: { overflow: 'hidden' },
+  sectionHeading: {
+    textTransform: 'uppercase',
+    letterSpacing: 0.72,
+    paddingBottom: Spacing.xs,
+    borderBottomWidth: 1,
+  },
+  pill: {
+    minHeight: 24,
+    paddingHorizontal: 10,
+    borderRadius: Radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
   },
   empty: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.three,
-    padding: Spacing.four,
+    gap: Spacing.md,
+    padding: Spacing.lg,
   },
   center: { textAlign: 'center' },
   stale: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.two,
-    borderRadius: Spacing.two,
-    paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.one,
+    gap: Spacing.sm,
+    borderRadius: Radius.default,
+    borderWidth: 1,
+    paddingLeft: Spacing.md,
+    paddingRight: Spacing.xs,
+    paddingVertical: Spacing.xs,
   },
-  staleRetry: { minHeight: 28, justifyContent: 'center' },
-  field: { gap: Spacing.two },
-  switchRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, minHeight: MIN_TOUCH },
+  staleRetry: { minHeight: 40, paddingHorizontal: Spacing.sm, justifyContent: 'center' },
+  field: { gap: Spacing.sm },
+  fieldTight: { gap: Spacing.xs },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, minHeight: MIN_TOUCH },
   input: {
     minHeight: MIN_TOUCH,
-    borderRadius: Spacing.two,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
-    fontSize: 16,
+    borderRadius: Radius.default,
+    borderWidth: 1.5,
+    paddingHorizontal: Spacing.md - 4,
+    paddingVertical: Spacing.sm,
   },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   chip: {
-    minHeight: MIN_TOUCH,
+    minHeight: 40,
     minWidth: MIN_TOUCH,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.two,
+    flexDirection: 'row',
+    gap: Spacing.xs,
+    paddingHorizontal: Spacing.md,
+    borderRadius: Radius.full,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  chipText: {
+    fontFamily: FontFamily.display,
+    fontWeight: '600',
+    fontSize: 14,
+    lineHeight: 18,
+    letterSpacing: 0.56,
+    textTransform: 'uppercase',
   },
   form: {
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    padding: Spacing.three,
-    gap: Spacing.three,
+    padding: Spacing.md,
+    gap: Spacing.md,
   },
 });

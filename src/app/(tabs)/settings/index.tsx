@@ -88,7 +88,7 @@ export default function SettingsScreen() {
         disabled={draftName === null}
       />
       {nameSaved ? (
-        <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">
+        <ThemedText type="small" themeColor="onSurfaceVariant" accessibilityLiveRegion="polite">
           Name saved.
         </ThemedText>
       ) : null}
@@ -98,7 +98,7 @@ export default function SettingsScreen() {
           <SectionTitle>Organization</SectionTitle>
           <Card>
             <ThemedText type="subtitle">{activeOrganization.name}</ThemedText>
-            <ThemedText themeColor="textSecondary">
+            <ThemedText themeColor="onSurfaceVariant">
               {organizationRoleLabel(activeOrganization.role)}
             </ThemedText>
           </Card>
@@ -117,7 +117,7 @@ export default function SettingsScreen() {
       {activeLeague ? (
         <Card>
           <ThemedText type="subtitle">{activeLeague.name}</ThemedText>
-          <ThemedText themeColor="textSecondary">
+          <ThemedText themeColor="onSurfaceVariant">
             {membershipRoleSummary(activeLeague, isSuperAdmin)}
           </ThemedText>
         </Card>

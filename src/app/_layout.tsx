@@ -1,11 +1,16 @@
+import { useFonts } from 'expo-font';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { StyleSheet, useColorScheme } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 
 import { MembershipsError } from '@/components/league/MembershipsError';
 import { ThemedView } from '@/components/themed-view';
 import { LoadingState } from '@/components/ui';
+import { APP_FONTS } from '@/constants/fonts';
+import { Colors, fontFor, FontFamily, type ThemeName } from '@/constants/theme';
+import { useThemeName } from '@/hooks/use-theme';
 import { AuthProvider, useSession } from '@/lib/auth';
 import { LeagueProvider, useLeague } from '@/lib/league-context';
 import { AppQueryClientProvider } from '@/lib/query-client';
@@ -13,14 +18,48 @@ import { routeGate } from '@/lib/route-gate';
 
 SplashScreen.preventAutoHideAsync();
 
+/**
+ * The navigation theme from the design system: pine headers (`primary-container`) with their
+ * label color, the cream page behind every screen, chalk-line borders, Outfit header titles.
+ */
+function navigationTheme(name: ThemeName) {
+  const c = Colors[name];
+  const base = name === 'dark' ? DarkTheme : DefaultTheme;
+  // Each weight is its own font file; native platforms must not ask that file for a weight.
+  const face = (family: string, weight: '400' | '600' | '700' | '800') => ({
+    fontFamily: fontFor(family, weight),
+    fontWeight: Platform.OS === 'web' ? weight : ('normal' as const),
+  });
+  return {
+    ...base,
+    colors: {
+      ...base.colors,
+      primary: c.onPrimaryFill,
+      background: c.surface,
+      card: c.primaryContainer,
+      text: c.onPrimaryFill,
+      border: c.chalkLine,
+      notification: c.secondary,
+    },
+    fonts: {
+      regular: face(FontFamily.body, '400'),
+      medium: face(FontFamily.body, '600'),
+      bold: face(FontFamily.display, '700'),
+      heavy: face(FontFamily.display, '800'),
+    },
+  };
+}
+
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
+  const themeName = useThemeName();
 
   return (
     <AuthProvider>
       <AppQueryClientProvider>
         <LeagueProvider>
-          <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+          <ThemeProvider value={navigationTheme(themeName)}>
+            {/* Pine headers in every theme: light status-bar content. */}
+            <StatusBar style="light" />
             <RootNavigator />
           </ThemeProvider>
         </LeagueProvider>
@@ -32,9 +71,12 @@ export default function RootLayout() {
 function RootNavigator() {
   const { session, loading: authLoading, passwordRecovery } = useSession();
   const { activeLeague, activeOrganization, loading: membershipsLoading, error } = useLeague();
+  // Outfit and Public Sans. A font that fails to load falls back to the system font, never a hang.
+  const [fontsLoaded, fontError] = useFonts(APP_FONTS);
+  const fontsReady = fontsLoaded || !!fontError;
 
   const gate = routeGate({
-    authLoading,
+    authLoading: authLoading || !fontsReady,
     signedIn: !!session,
     passwordRecovery: !!passwordRecovery,
     membershipsLoading,

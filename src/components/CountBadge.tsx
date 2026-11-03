@@ -20,9 +20,9 @@ export function CountBadge({
 }) {
   const theme = useTheme();
   const items = [
-    { key: 'balls', label: 'B', value: balls, color: theme.ball },
-    { key: 'strikes', label: 'S', value: strikes, color: theme.strike },
-    { key: 'fouls', label: 'F', value: fouls, color: theme.textSecondary },
+    { key: 'balls', label: 'B', value: balls, color: theme.primaryContainer },
+    { key: 'strikes', label: 'S', value: strikes, color: theme.secondary },
+    { key: 'fouls', label: 'F', value: fouls, color: theme.onSurfaceVariant },
   ];
 
   return (
@@ -34,7 +34,7 @@ export function CountBadge({
         <View
           key={item.key}
           testID={`count-${item.key}`}
-          style={[styles.pill, { borderColor: item.color, backgroundColor: theme.backgroundElement }]}>
+          style={[styles.pill, { borderColor: item.color, backgroundColor: theme.surfaceContainer }]}>
           <ThemedText type="smallBold" style={{ color: item.color }}>
             {item.label}
           </ThemedText>
@@ -46,14 +46,14 @@ export function CountBadge({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', gap: Spacing.two },
+  row: { flexDirection: 'row', gap: Spacing.sm },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.one,
+    gap: Spacing.xs,
     borderWidth: 2,
-    borderRadius: Spacing.three,
-    paddingHorizontal: Spacing.two + 2,
-    paddingVertical: Spacing.one,
+    borderRadius: Spacing.md,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: Spacing.xs,
   },
 });

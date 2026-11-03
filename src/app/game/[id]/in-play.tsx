@@ -118,7 +118,7 @@ function InPlayContent() {
         <ThemedText type="subtitle" style={styles.centered}>
           Nothing to score
         </ThemedText>
-        <ThemedText themeColor="textSecondary" style={styles.centered}>
+        <ThemedText themeColor="onSurfaceVariant" style={styles.centered}>
           {state.data.status === 'in_progress'
             ? 'There is no batter up right now.'
             : 'This game is not in progress, so no at-bat can be recorded.'}
@@ -156,7 +156,7 @@ function InPlayContent() {
             <BackButton onPress={goBack} />
             <View style={styles.flex}>
               {subtitle ? (
-                <ThemedText type="smallBold" themeColor="textSecondary" numberOfLines={1}>
+                <ThemedText type="smallBold" themeColor="onSurfaceVariant" numberOfLines={1}>
                   {subtitle}
                 </ThemedText>
               ) : null}
@@ -318,7 +318,7 @@ function InPlayForm({
   return (
     <View style={styles.form}>
       <View style={styles.sectionHeader}>
-        <ThemedText type="smallBold" themeColor="textSecondary" style={styles.flex}>
+        <ThemedText type="smallBold" themeColor="onSurfaceVariant" style={styles.flex}>
           Where did it go
         </ThemedText>
         <TextLink
@@ -342,7 +342,7 @@ function InPlayForm({
         }}
       />
 
-      <ThemedText type="smallBold" themeColor="textSecondary">
+      <ThemedText type="smallBold" themeColor="onSurfaceVariant">
         Result
       </ThemedText>
       <View style={styles.grid}>
@@ -360,7 +360,7 @@ function InPlayForm({
       </View>
 
       <View style={styles.ballRow}>
-        <ThemedText type="smallBold" themeColor="textSecondary" style={styles.ballLabel}>
+        <ThemedText type="smallBold" themeColor="onSurfaceVariant" style={styles.ballLabel}>
           Ball type
         </ThemedText>
         <View style={styles.ballChoices} accessibilityRole="radiogroup" accessibilityLabel="Ball type">
@@ -382,10 +382,10 @@ function InPlayForm({
         </View>
       </View>
 
-      <ThemedText type="smallBold" themeColor="textSecondary">
+      <ThemedText type="smallBold" themeColor="onSurfaceVariant">
         Runners
       </ThemedText>
-      <View style={[styles.runners, { minHeight: rowCount * MIN_TOUCH + (rowCount - 1) * Spacing.one }]}>
+      <View style={[styles.runners, { minHeight: rowCount * MIN_TOUCH + (rowCount - 1) * Spacing.xs }]}>
         {result ? (
           advances.map((advance, i) => (
             <RunnerRow
@@ -396,7 +396,7 @@ function InPlayForm({
             />
           ))
         ) : (
-          <ThemedText type="small" themeColor="textSecondary">
+          <ThemedText type="small" themeColor="onSurfaceVariant">
             Choose a result and the runners are filled in for you. Change any that moved differently.
           </ThemedText>
         )}
@@ -422,7 +422,7 @@ function InPlayForm({
         </ThemedText>
       ) : null}
       {blocker ? (
-        <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">
+        <ThemedText type="small" themeColor="onSurfaceVariant" accessibilityLiveRegion="polite">
           {blocker}
         </ThemedText>
       ) : null}
@@ -445,7 +445,7 @@ function BackButton({ onPress }: { onPress: () => void }) {
       hitSlop={8}
       onPress={onPress}
       style={({ pressed }) => [styles.back, pressed && styles.dim]}>
-      <ThemedText style={{ color: theme.accent, fontSize: 17, fontWeight: '600' }}>‹ Back</ThemedText>
+      <ThemedText style={{ color: theme.primaryContainer, fontSize: 17, fontWeight: '600' }}>‹ Back</ThemedText>
     </Pressable>
   );
 }
@@ -469,7 +469,7 @@ function TextLink({
       hitSlop={8}
       onPress={onPress}
       style={styles.link}>
-      <ThemedText type="smallBold" style={{ color: theme.accent }}>
+      <ThemedText type="smallBold" style={{ color: theme.primaryContainer }}>
         {label}
       </ThemedText>
     </Pressable>
@@ -506,8 +506,8 @@ function ChoiceButton({
         styles.choice,
         style,
         {
-          backgroundColor: selected ? theme.accent : theme.backgroundElement,
-          borderColor: selected ? theme.accent : theme.backgroundSelected,
+          backgroundColor: selected ? theme.primaryContainer : theme.surfaceContainer,
+          borderColor: selected ? theme.primaryContainer : theme.surfaceContainerHighest,
         },
         (pressed || disabled) && styles.dim,
       ]}>
@@ -515,7 +515,7 @@ function ChoiceButton({
         numberOfLines={2}
         style={[
           styles.choiceText,
-          { color: selected ? '#ffffff' : theme.text, fontWeight: selected ? '800' : '500' },
+          { color: selected ? theme.onPrimaryFill : theme.onSurface, fontWeight: selected ? '800' : '500' },
           selected && styles.underline,
         ]}>
         {selected ? `✓ ${label}` : label}
@@ -531,40 +531,40 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    paddingHorizontal: Spacing.three,
-    gap: Spacing.one,
+    paddingHorizontal: Spacing.md,
+    gap: Spacing.xs,
   },
-  form: { flex: 1, gap: Spacing.two, paddingBottom: Spacing.two },
+  form: { flex: 1, gap: Spacing.sm, paddingBottom: Spacing.sm },
   message: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.three,
-    padding: Spacing.four,
+    gap: Spacing.md,
+    padding: Spacing.lg,
   },
   centered: { textAlign: 'center' },
-  header: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: MIN_TOUCH },
+  header: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, minHeight: MIN_TOUCH },
   title: { fontSize: 18, lineHeight: 22, fontWeight: '700' },
   back: { minHeight: MIN_TOUCH, minWidth: MIN_TOUCH, justifyContent: 'center' },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 28 },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, minHeight: 28 },
   link: { minHeight: 28, justifyContent: 'center' },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs },
   resultCell: { flexBasis: '23%', flexGrow: 1 },
-  ballRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  ballRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   ballLabel: { width: 60 },
-  ballChoices: { flex: 1, flexDirection: 'row', gap: Spacing.one },
+  ballChoices: { flex: 1, flexDirection: 'row', gap: Spacing.xs },
   ballCell: { flex: 1 },
   choice: {
     minHeight: MIN_TOUCH,
     minWidth: MIN_TOUCH,
-    borderRadius: Spacing.two,
+    borderRadius: Spacing.sm,
     borderWidth: 1,
-    paddingHorizontal: Spacing.half,
+    paddingHorizontal: Spacing.xxs,
     alignItems: 'center',
     justifyContent: 'center',
   },
   choiceText: { fontSize: 13, lineHeight: 16, textAlign: 'center' },
   underline: { textDecorationLine: 'underline' },
-  runners: { gap: Spacing.one },
+  runners: { gap: Spacing.xs },
   dim: { opacity: 0.5 },
 });

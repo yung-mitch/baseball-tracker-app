@@ -50,14 +50,14 @@ function TeamChoice({
               onPress={() => onSelect(team.id)}
               style={({ pressed }) => [
                 styles.row,
-                { backgroundColor: selected ? theme.accent : theme.backgroundElement },
+                { backgroundColor: selected ? theme.primaryContainer : theme.surfaceContainer },
                 (pressed || blocked) && styles.dim,
               ]}>
-              <ThemedText style={{ color: selected ? '#ffffff' : theme.text, fontWeight: '600' }}>
+              <ThemedText style={{ color: selected ? theme.onPrimaryFill : theme.onSurface, fontWeight: '600' }}>
                 {team.name}
               </ThemedText>
               {blocked ? (
-                <ThemedText type="small" themeColor="textSecondary">
+                <ThemedText type="small" themeColor="onSurfaceVariant">
                   Already chosen
                 </ThemedText>
               ) : null}
@@ -130,16 +130,16 @@ export default function NewGameTeams() {
 }
 
 const styles = StyleSheet.create({
-  group: { gap: Spacing.two },
+  group: { gap: Spacing.sm },
   row: {
     minHeight: MIN_TOUCH,
-    borderRadius: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
+    borderRadius: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: Spacing.two,
+    gap: Spacing.sm,
   },
   dim: { opacity: 0.5 },
 });

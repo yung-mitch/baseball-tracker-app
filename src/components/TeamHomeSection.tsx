@@ -70,14 +70,14 @@ export function HomeRow({
       accessibilityRole="button"
       accessibilityLabel={`${result}, ${detail}`}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, { backgroundColor: theme.backgroundElement }, pressed && styles.pressed]}>
+      style={({ pressed }) => [styles.row, { backgroundColor: theme.surfaceContainer }, pressed && styles.pressed]}>
       <Side team={game.awayTeam} name={game.awayName} value={awayValue} />
       <Side team={game.homeTeam} name={game.homeName} value={homeValue} />
       <ThemedText
         type="small"
         numberOfLines={2}
-        style={live ? { color: theme.success } : undefined}
-        themeColor={live ? undefined : 'textSecondary'}>
+        style={live ? { color: theme.secondary } : undefined}
+        themeColor={live ? undefined : 'onSurfaceVariant'}>
         {detail}
       </ThemedText>
     </Pressable>
@@ -101,7 +101,7 @@ function GameList({
   return (
     <View style={styles.section}>
       <View accessible accessibilityRole="header">
-        <ThemedText type="smallBold" themeColor="textSecondary">
+        <ThemedText type="smallBold" themeColor="onSurfaceVariant">
           {title}
         </ThemedText>
       </View>
@@ -212,7 +212,7 @@ export function TeamHomeSection({
           accessibilityRole="button"
           accessibilityLabel={`${team.name}, record ${record}, ${facts}`}
           onPress={onOpenTeam}
-          style={({ pressed }) => [styles.card, { backgroundColor: theme.backgroundElement }, pressed && styles.pressed]}>
+          style={({ pressed }) => [styles.card, { backgroundColor: theme.surfaceContainer }, pressed && styles.pressed]}>
           <View style={styles.cardTop}>
             <TeamBadge team={team} size="md" />
             <ThemedText type="subtitle" style={styles.flexShrink} numberOfLines={1}>
@@ -220,7 +220,7 @@ export function TeamHomeSection({
             </ThemedText>
           </View>
           <ThemedText type="smallBold">{record}</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
+          <ThemedText type="small" themeColor="onSurfaceVariant">
             {facts}
           </ThemedText>
         </Pressable>
@@ -240,12 +240,12 @@ export function TeamHomeSection({
         {leaderGroups.length > 0 ? (
           <View style={styles.section}>
             <View accessible accessibilityRole="header">
-              <ThemedText type="smallBold" themeColor="textSecondary">
+              <ThemedText type="smallBold" themeColor="onSurfaceVariant">
                 Team leaders
               </ThemedText>
             </View>
             {leaderGroups.map((g) => (
-              <View key={g.key} style={[styles.leaderGroup, { backgroundColor: theme.backgroundElement }]}>
+              <View key={g.key} style={[styles.leaderGroup, { backgroundColor: theme.surfaceContainer }]}>
                 <ThemedText type="smallBold">{g.label}</ThemedText>
                 {home.leaders[g.key].map((row) => (
                   <LeaderLine
@@ -258,7 +258,7 @@ export function TeamHomeSection({
                   />
                 ))}
                 {g.key === 'era' ? (
-                  <ThemedText type="small" themeColor="textSecondary">
+                  <ThemedText type="small" themeColor="onSurfaceVariant">
                     * Earned runs are approximate.
                   </ThemedText>
                 ) : null}
@@ -290,18 +290,18 @@ export function TeamHomeSection({
 
 const styles = StyleSheet.create({
   flexShrink: { flexShrink: 1 },
-  section: { gap: Spacing.two },
-  card: { borderRadius: Spacing.two, padding: Spacing.three, gap: Spacing.two, minHeight: MIN_TOUCH },
-  cardTop: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  row: { minHeight: MIN_TOUCH, borderRadius: Spacing.two, padding: Spacing.three, gap: Spacing.two },
+  section: { gap: Spacing.sm },
+  card: { borderRadius: Spacing.sm, padding: Spacing.md, gap: Spacing.sm, minHeight: MIN_TOUCH },
+  cardTop: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  row: { minHeight: MIN_TOUCH, borderRadius: Spacing.sm, padding: Spacing.md, gap: Spacing.sm },
   pressed: { opacity: 0.6 },
-  side: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, justifyContent: 'space-between' },
-  leaderGroup: { borderRadius: Spacing.two, padding: Spacing.three, gap: Spacing.one },
+  side: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, justifyContent: 'space-between' },
+  leaderGroup: { borderRadius: Spacing.sm, padding: Spacing.md, gap: Spacing.xs },
   leaderRow: {
     minHeight: MIN_TOUCH,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: Spacing.two,
+    gap: Spacing.sm,
   },
 });

@@ -34,7 +34,7 @@ export function StatTable({
         <View style={styles.row}>
           <View style={{ width: labelWidth }} />
           {columns.map((c) => (
-            <ThemedText key={c.label} type="smallBold" themeColor="textSecondary" style={[styles.num, { width: c.width }]}>
+            <ThemedText key={c.label} type="smallBold" themeColor="onSurfaceVariant" style={[styles.num, { width: c.width }]}>
               {c.label}
             </ThemedText>
           ))}
@@ -60,13 +60,13 @@ export function StatTable({
               onPress={r.onPress}
               style={({ pressed }) => [
                 styles.line,
-                { backgroundColor: theme.backgroundElement },
+                { backgroundColor: theme.surfaceContainer },
                 pressed && styles.pressed,
               ]}>
               {content}
             </Pressable>
           ) : (
-            <View key={r.key} style={[styles.line, { backgroundColor: theme.backgroundElement }]}>
+            <View key={r.key} style={[styles.line, { backgroundColor: theme.surfaceContainer }]}>
               {content}
             </View>
           );
@@ -78,8 +78,8 @@ export function StatTable({
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
-  line: { minHeight: MIN_TOUCH, borderRadius: Spacing.two, marginTop: Spacing.one, justifyContent: 'center' },
-  label: { paddingLeft: Spacing.two },
+  line: { minHeight: MIN_TOUCH, borderRadius: Spacing.sm, marginTop: Spacing.xs, justifyContent: 'center' },
+  label: { paddingLeft: Spacing.sm },
   num: { textAlign: 'center' },
   pressed: { opacity: 0.6 },
 });

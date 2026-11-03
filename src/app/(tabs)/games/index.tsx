@@ -43,11 +43,11 @@ function StatusChip({ status }: { status: string }) {
   const theme = useTheme();
   const live = status === 'in_progress';
   return (
-    <View style={[styles.chip, { backgroundColor: theme.backgroundSelected }]}>
+    <View style={[styles.chip, { backgroundColor: theme.surfaceContainerHighest }]}>
       <ThemedText
         type="smallBold"
-        style={live ? { color: theme.success } : undefined}
-        themeColor={live ? undefined : 'textSecondary'}>
+        style={live ? { color: theme.secondary } : undefined}
+        themeColor={live ? undefined : 'onSurfaceVariant'}>
         {STATUS_LABELS[status] ?? status}
       </ThemedText>
     </View>
@@ -67,7 +67,7 @@ function GameRow({ game, timeZone, onPress }: { game: GameListItem; timeZone: st
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, { backgroundColor: theme.backgroundElement }, pressed && styles.pressed]}>
+      style={({ pressed }) => [styles.row, { backgroundColor: theme.surfaceContainer }, pressed && styles.pressed]}>
       <View style={styles.matchup}>
         <TeamBadge team={game.awayTeam} />
         <ThemedText type="default" style={styles.teams} numberOfLines={1}>
@@ -78,7 +78,7 @@ function GameRow({ game, timeZone, onPress }: { game: GameListItem; timeZone: st
       <View style={styles.detail}>
         <StatusChip status={game.status} />
         {detail ? (
-          <ThemedText type="small" themeColor="textSecondary" numberOfLines={1} style={styles.flexShrink}>
+          <ThemedText type="small" themeColor="onSurfaceVariant" numberOfLines={1} style={styles.flexShrink}>
             {detail}
           </ThemedText>
         ) : null}
@@ -162,9 +162,9 @@ function GamesList({
             <View
               accessible
               accessibilityRole="alert"
-              style={[styles.banner, { backgroundColor: theme.backgroundSelected }]}>
+              style={[styles.banner, { backgroundColor: theme.surfaceContainerHighest }]}>
               <ThemedText type="smallBold">Times can&apos;t be shown</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
+              <ThemedText type="small" themeColor="onSurfaceVariant">
                 {unusableTimeZoneMessage(leagueZone)}
               </ThemedText>
             </View>
@@ -190,8 +190,8 @@ function GamesList({
         <View accessible accessibilityRole="header" style={styles.sectionHeader}>
           <ThemedText
             type="smallBold"
-            style={section.kind === 'live' ? { color: theme.success } : undefined}
-            themeColor={section.kind === 'live' ? undefined : 'textSecondary'}>
+            style={section.kind === 'live' ? { color: theme.secondary } : undefined}
+            themeColor={section.kind === 'live' ? undefined : 'onSurfaceVariant'}>
             {section.title}
           </ThemedText>
         </View>
@@ -322,30 +322,30 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    padding: Spacing.three,
-    gap: Spacing.two,
+    padding: Spacing.md,
+    gap: Spacing.sm,
   },
   menu: {
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    padding: Spacing.three,
-    gap: Spacing.two,
+    padding: Spacing.md,
+    gap: Spacing.sm,
   },
-  sectionHeader: { paddingTop: Spacing.three, paddingBottom: Spacing.one },
-  header: { gap: Spacing.two },
-  banner: { borderRadius: Spacing.two, padding: Spacing.three, gap: Spacing.one },
+  sectionHeader: { paddingTop: Spacing.md, paddingBottom: Spacing.xs },
+  header: { gap: Spacing.sm },
+  banner: { borderRadius: Spacing.sm, padding: Spacing.md, gap: Spacing.xs },
   row: {
     minHeight: MIN_TOUCH,
-    borderRadius: Spacing.two,
-    padding: Spacing.three,
-    gap: Spacing.two,
+    borderRadius: Spacing.sm,
+    padding: Spacing.md,
+    gap: Spacing.sm,
   },
   pressed: { opacity: 0.6 },
-  matchup: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  matchup: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   teams: { fontWeight: '600', flexShrink: 1 },
-  detail: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  chip: { borderRadius: Spacing.one, paddingHorizontal: Spacing.two, paddingVertical: 2 },
+  detail: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  chip: { borderRadius: Spacing.xs, paddingHorizontal: Spacing.sm, paddingVertical: 2 },
 });
 
 /** The games tab: its screen, or the empty-organization state when no league is active. */

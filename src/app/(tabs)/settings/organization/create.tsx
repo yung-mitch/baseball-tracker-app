@@ -71,7 +71,7 @@ export default function CreateOrganizationScreen() {
 
   return (
     <FormScreen>
-      <ThemedText themeColor="textSecondary">
+      <ThemedText themeColor="onSurfaceVariant">
         An organization holds leagues and the people who run them. You will be its owner. Add its
         first league afterwards.
       </ThemedText>

@@ -68,9 +68,9 @@ export function ScheduledGameLineups({ gameId, game }: { gameId: string; game: G
   // An archived season's games are frozen: no lineup edits and no start (the database refuses both).
   if (game.seasonArchived) {
     return (
-      <View style={[styles.block, styles.card, { backgroundColor: theme.backgroundElement }]}>
+      <View style={[styles.block, styles.card, { backgroundColor: theme.surfaceContainer }]}>
         <ThemedText type="smallBold">Lineups</ThemedText>
-        <ThemedText themeColor="textSecondary">This season is archived.</ThemedText>
+        <ThemedText themeColor="onSurfaceVariant">This season is archived.</ThemedText>
       </View>
     );
   }
@@ -138,7 +138,7 @@ export function ScheduledGameLineups({ gameId, game }: { gameId: string; game: G
   };
 
   return (
-    <View style={[styles.block, styles.card, { backgroundColor: theme.backgroundElement }]}>
+    <View style={[styles.block, styles.card, { backgroundColor: theme.surfaceContainer }]}>
       <ThemedText type="smallBold">Lineups</ThemedText>
       {sides.map((s) => (
         <View key={s.teamId} style={styles.row}>
@@ -146,7 +146,7 @@ export function ScheduledGameLineups({ gameId, game }: { gameId: string; game: G
             {s.name} ({s.side}): {STATUS_TEXT[s.status]}
           </ThemedText>
           {s.status === 'stale' ? (
-            <ThemedText type="small" themeColor="textSecondary">
+            <ThemedText type="small" themeColor="onSurfaceVariant">
               {staleText(s.stale)}
             </ThemedText>
           ) : null}
@@ -162,14 +162,14 @@ export function ScheduledGameLineups({ gameId, game }: { gameId: string; game: G
       {canStart ? (
         <>
           {!bothReady ? (
-            <ThemedText type="small" themeColor="textSecondary">
+            <ThemedText type="small" themeColor="onSurfaceVariant">
               {anyStale
                 ? 'Fix the lineups that need changes before the game can start.'
                 : 'Both lineups need to be set before the game can start.'}
             </ThemedText>
           ) : null}
           {restingStarters.map((p) => (
-            <ThemedText key={p.key} type="small" themeColor="textSecondary">
+            <ThemedText key={p.key} type="small" themeColor="onSurfaceVariant">
               {blockedByRest
                 ? `${p.name} can't pitch until ${localDateTitle(p.until)}. Change the pitcher, or ask league staff to override.`
                 : `${p.name} must rest until ${localDateTitle(p.until)}. As league staff you can start the game anyway.`}
@@ -199,7 +199,7 @@ export function ScheduledGameLineups({ gameId, game }: { gameId: string; game: G
 }
 
 const styles = StyleSheet.create({
-  block: { gap: Spacing.two, alignSelf: 'stretch' },
-  card: { borderRadius: Spacing.two, padding: Spacing.three },
-  row: { gap: Spacing.one },
+  block: { gap: Spacing.sm, alignSelf: 'stretch' },
+  card: { borderRadius: Spacing.sm, padding: Spacing.md },
+  row: { gap: Spacing.xs },
 });

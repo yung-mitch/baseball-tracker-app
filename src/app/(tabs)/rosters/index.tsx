@@ -58,14 +58,14 @@ function RostersContent() {
             onPress={() => router.push({ pathname: '/rosters/team/[id]', params: { id: item.id } })}
             style={({ pressed }) => [
               styles.row,
-              { backgroundColor: theme.backgroundElement },
+              { backgroundColor: theme.surfaceContainer },
               pressed && styles.pressed,
             ]}>
             <TeamBadge team={item} />
             <View style={styles.text}>
               <ThemedText style={styles.name}>{item.name}</ThemedText>
               {item.shortName ? (
-                <ThemedText type="small" themeColor="textSecondary">
+                <ThemedText type="small" themeColor="onSurfaceVariant">
                   {item.shortName}
                 </ThemedText>
               ) : null}
@@ -100,18 +100,18 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    padding: Spacing.three,
-    gap: Spacing.two,
+    padding: Spacing.md,
+    gap: Spacing.sm,
   },
   row: {
     minHeight: MIN_TOUCH,
-    borderRadius: Spacing.two,
-    padding: Spacing.three,
-    gap: Spacing.three,
+    borderRadius: Spacing.sm,
+    padding: Spacing.md,
+    gap: Spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
   },
-  text: { flex: 1, gap: Spacing.one },
+  text: { flex: 1, gap: Spacing.xs },
   pressed: { opacity: 0.6 },
   name: { fontWeight: '600' },
 });

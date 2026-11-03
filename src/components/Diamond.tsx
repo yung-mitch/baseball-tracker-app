@@ -21,7 +21,7 @@ const HOME = '50,76 62,88 62,94 38,94 38,88';
 /** The base diamond with a filled base wherever a runner stands. */
 export function Diamond({ runners }: { runners: Runners }) {
   const theme = useTheme();
-  const fillFor = (occupied: boolean) => (occupied ? theme.accent : theme.backgroundSelected);
+  const fillFor = (occupied: boolean) => (occupied ? theme.primaryContainer : theme.surfaceContainerHighest);
 
   return (
     <View
@@ -33,7 +33,7 @@ export function Diamond({ runners }: { runners: Runners }) {
         <Polygon
           points="50,14 86,50 50,86 14,50"
           fill="none"
-          stroke={theme.textSecondary}
+          stroke={theme.onSurfaceVariant}
           strokeWidth={2}
         />
         {(['first', 'second', 'third'] as const).map((name) => (
@@ -41,11 +41,11 @@ export function Diamond({ runners }: { runners: Runners }) {
             key={name}
             points={BASES[name]}
             fill={fillFor(runners[name] !== null)}
-            stroke={theme.textSecondary}
+            stroke={theme.onSurfaceVariant}
             strokeWidth={2}
           />
         ))}
-        <Polygon points={HOME} fill={theme.background} stroke={theme.textSecondary} strokeWidth={2} />
+        <Polygon points={HOME} fill={theme.surface} stroke={theme.onSurfaceVariant} strokeWidth={2} />
       </Svg>
     </View>
   );

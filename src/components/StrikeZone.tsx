@@ -103,8 +103,8 @@ export function StrikeZone({
             width={BALL_AREA.width}
             height={BALL_AREA.height}
             rx={10}
-            fill={theme.backgroundElement}
-            stroke={theme.textSecondary}
+            fill={theme.surfaceContainer}
+            stroke={theme.onSurfaceVariant}
             strokeWidth={2}
             strokeDasharray="8 6"
           />
@@ -113,8 +113,8 @@ export function StrikeZone({
             y={ZONE_RECT.y}
             width={ZONE_RECT.width}
             height={ZONE_RECT.height}
-            fill={theme.background}
-            stroke={theme.text}
+            fill={theme.surface}
+            stroke={theme.onSurface}
             strokeWidth={3}
           />
           {[1, 2].map((i) => (
@@ -124,7 +124,7 @@ export function StrikeZone({
               y1={ZONE_RECT.y}
               x2={ZONE_RECT.x + third * i}
               y2={ZONE_RECT.y + ZONE_RECT.height}
-              stroke={theme.textSecondary}
+              stroke={theme.onSurfaceVariant}
               strokeWidth={1.5}
             />
           ))}
@@ -135,7 +135,7 @@ export function StrikeZone({
               y1={ZONE_RECT.y + third * i}
               x2={ZONE_RECT.x + ZONE_RECT.width}
               y2={ZONE_RECT.y + third * i}
-              stroke={theme.textSecondary}
+              stroke={theme.onSurfaceVariant}
               strokeWidth={1.5}
             />
           ))}
@@ -144,7 +144,7 @@ export function StrikeZone({
               cx={marker.cx}
               cy={marker.cy}
               r={MARKER_RADIUS}
-              fill={theme.accent}
+              fill={theme.primaryContainer}
               stroke="#ffffff"
               strokeWidth={2.5}
             />

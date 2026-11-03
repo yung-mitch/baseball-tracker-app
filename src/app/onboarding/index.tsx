@@ -17,7 +17,7 @@ export default function OnboardingScreen() {
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.body}>
           <ThemedText type="title">Welcome to MLLB</ThemedText>
-          <ThemedText themeColor="textSecondary">
+          <ThemedText themeColor="onSurfaceVariant">
             You are not in a league yet. Start your own organization with its first league, or join one
             with an invite code from an organization, league or team admin.
           </ThemedText>
@@ -39,6 +39,6 @@ export default function OnboardingScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, alignItems: 'center' },
-  safeArea: { flex: 1, width: '100%', maxWidth: MaxContentWidth, padding: Spacing.three },
-  body: { flex: 1, justifyContent: 'center', gap: Spacing.three },
+  safeArea: { flex: 1, width: '100%', maxWidth: MaxContentWidth, padding: Spacing.md },
+  body: { flex: 1, justifyContent: 'center', gap: Spacing.md },
 });

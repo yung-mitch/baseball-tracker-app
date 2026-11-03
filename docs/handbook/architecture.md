@@ -52,8 +52,8 @@ The app's job is to collect input, show the server's state, and make good sugges
 | `src/components/__tests__/` | Screen and component tests (Jest with React Native Testing Library). |
 | `src/lib/` | Everything that is not a screen: the Supabase client, auth, league context, permissions, data-access hooks, and pure logic. |
 | `src/lib/__tests__/` | Unit tests for `src/lib`, including the handbook check (`handbook.test.ts`). |
-| `src/hooks/` | Small React hooks: theme and color scheme, sign-out, the tab reset on league switch, and `useLiveGame` (the Realtime subscription of a live game). |
-| `src/constants/theme.ts` | Design tokens: `Colors` (light and dark), `Fonts`, `Spacing`, `MaxContentWidth`. |
+| `src/hooks/` | Small React hooks: theme (`useTheme`, `useThemeName`, `useElevation`, `useHighContrast`: Dark in dark mode, High contrast when the system asks for more contrast, else Standard) and color scheme, sign-out, the tab reset on league switch, and `useLiveGame` (the Realtime subscription of a live game). |
+| `src/constants/theme.ts` | The Ballpark Tradition design tokens (D-81): `Colors` (every color role for the `standard`, `highContrast` and `dark` themes, copied from the design system's `tokens.json`, plus three app-derived roles: `onPrimaryFill`, `onTrophyGold`, `dividerOnPrimaryFill`), `Elevation` (card shadow and border width per theme), `FontFamily` and `fontFor`, the `Type` styles, `Spacing` (the 8px scale: `xxs` 2 … `xxxl` 64), `Radius`, `Touch` (48 and 64), `MaxContentWidth`. `src/constants/fonts.ts` lists the font files. |
 | `src/test/personas.ts` | Role fixtures for screen tests (viewer, team admin, manager, league admin, commissioner). |
 | `supabase/migrations/` | The database schema as SQL, applied in file-name order. |
 | `supabase/tests/` | Database tests (pgTAP). |
@@ -140,8 +140,8 @@ The app's job is to collect input, show the server's state, and make good sugges
 ### Conventions
 
 - **Imports use the `@/` alias** for `src/` (set in `tsconfig.json`), for example `import { supabase } from '@/lib/supabase'`.
-- **UI primitives come from `src/components/ui.tsx`**: `PrimaryButton`, `SecondaryButton`, `HeaderButton`, `TextField`, `ChipGroup` (with `formatLabel` when its options are ids, as the season picker's are), `SwitchField`, `FormScreen` (the one keyboard-avoiding scroll wrapper; the Invites screen uses it too), `EmptyState`, `LoadingState`, `ListError`, `ErrorText`, `StaleDataBanner`, and `MIN_TOUCH` (44 pt minimum touch target). Text and backgrounds use `ThemedText` and `ThemedView`.
-- **Colors and spacing come from theme tokens** in `src/constants/theme.ts`, read through `useTheme()`; screens do not hard-code colors.
+- **UI primitives come from `src/components/ui.tsx`**: `PrimaryButton`, `SecondaryButton`, `HeaderButton`, `TextField`, `ChipGroup` (with `formatLabel` when its options are ids, as the season picker's are), `SwitchField`, `FormScreen` (the one keyboard-avoiding scroll wrapper; the Invites screen uses it too), `EmptyState`, `LoadingState`, `ListError`, `ErrorText`, `StaleDataBanner`, `Card`, `Chip`, `SectionLabel`, `SectionHeading`, `StatusPill`, `inputFont`, and `MIN_TOUCH` (48 pt minimum touch target). Text and backgrounds use `ThemedText` (its `type` is a design-system type style such as `headlineMd` or `labelSm`, or one of the older names mapped onto them) and `ThemedView`.
+- **Colors, type, spacing and radius come from the design system's tokens** in `src/constants/theme.ts`, read through `useTheme()`; screens do not hard-code colors. Use roles, not hues: `surface` is the page, `surfaceContainerLowest` a card, `primaryContainer` the pine brand fill with `onPrimaryFill` on it, `secondary` (clay) for outs, strikes and alerts, `trophyGold` for standings and occupied bases. Status is never color alone: a word or a shape goes with it.
 - **Pure logic goes in `src/lib/*.ts`** with its tests in `src/lib/__tests__/`. Screens stay thin and call those functions.
 - **Screen tests live in `src/components/__tests__/`**, even for screens under `src/app/`, and use the personas in `src/test/personas.ts` to check role gating.
 
@@ -220,7 +220,7 @@ The Games tab's "+" (league staff) offers two ways to add a game: "Schedule a ga
 
 ### Team badges
 
-`TeamBadge` (`src/components/TeamBadge.tsx`) is a small coloured chip with a team's abbreviation, in two sizes (`sm`, `md`). The chip is the team's primary colour, or the theme accent when it has none; the text is the abbreviation, or `defaultAbbreviation(name)`; the text colour is `badgeTextColor`, black or white by WCAG contrast. It always sits next to the team's name, so screen readers skip it. It shows in the Rosters team list, on the team screen and the edit screen's preview, in the games list (both teams) and on the scoreboard (one per row).
+`TeamBadge` (`src/components/TeamBadge.tsx`) is a round crest with a team's abbreviation (a pill when it is longer than two letters), in four sizes (`xs` 20, `sm` 24, `md` 32, `lg` 40). The crest is the team's primary colour, or `primaryContainer` when it has none; the text is the abbreviation, or `defaultAbbreviation(name)`; the text colour is `badgeTextColor`, black or white by WCAG contrast. It always sits next to the team's name, so screen readers skip it. It shows in the Rosters team list, on the team screen and the edit screen's preview, in the games list (both teams) and on the scoreboard (one per row).
 
 ### The game screens
 
@@ -239,7 +239,7 @@ The root layout nests the providers in this order, outermost first:
 1. `AuthProvider` (`src/lib/auth.tsx`): the session and the password-reset state.
 2. `AppQueryClientProvider` (`src/lib/query-client.tsx`): the React Query cache.
 3. `LeagueProvider` (`src/lib/league-context.tsx`): memberships and the active organization and league. It needs both the session and the query client, so it sits inside both.
-4. `ThemeProvider` (from expo-router): light or dark navigation theme.
+4. `ThemeProvider` (from expo-router): the navigation theme built from the active design-system theme (pine headers with `onPrimaryFill` titles in Outfit, the `surface` page). Fonts load with `useFonts` in `RootNavigator`; until they load (or fail) the gate stays on loading, so no screen draws in the wrong font.
 5. `RootNavigator`: the gate and the root stack.
 
 The new-game flow adds its own `NewGameProvider` inside `new-game/_layout.tsx`.

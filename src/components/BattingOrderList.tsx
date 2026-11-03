@@ -36,8 +36,8 @@ export function BattingOrderList({
             testID={`batting-${key}`}
             accessible
             accessibilityLabel={`${label}: ${spot.batting_order}, ${name}${player?.jersey ? `, jersey ${player.jersey}` : ''}`}
-            style={[styles.row, { backgroundColor: theme.backgroundElement }]}>
-            <ThemedText type="small" themeColor="textSecondary" style={styles.label}>
+            style={[styles.row, { backgroundColor: theme.surfaceContainer }]}>
+            <ThemedText type="small" themeColor="onSurfaceVariant" style={styles.label}>
               {label}
             </ThemedText>
             <ThemedText style={styles.name} numberOfLines={1}>
@@ -52,14 +52,14 @@ export function BattingOrderList({
 }
 
 const styles = StyleSheet.create({
-  list: { gap: Spacing.one },
+  list: { gap: Spacing.xs },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.two,
-    borderRadius: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
+    gap: Spacing.sm,
+    borderRadius: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
   },
   label: { width: 84 },
   name: { flex: 1, fontWeight: '600' },

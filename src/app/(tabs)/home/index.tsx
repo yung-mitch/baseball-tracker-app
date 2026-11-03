@@ -36,7 +36,7 @@ function Section({
   return (
     <View style={styles.section}>
       <View accessible accessibilityRole="header">
-        <ThemedText type="smallBold" themeColor="textSecondary">
+        <ThemedText type="smallBold" themeColor="onSurfaceVariant">
           {title}
         </ThemedText>
       </View>
@@ -149,9 +149,9 @@ function HomeContent() {
           <View
             accessible
             accessibilityRole="alert"
-            style={[styles.banner, { backgroundColor: theme.backgroundSelected }]}>
+            style={[styles.banner, { backgroundColor: theme.surfaceContainerHighest }]}>
             <ThemedText type="smallBold">Times can&apos;t be shown</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
+            <ThemedText type="small" themeColor="onSurfaceVariant">
               {unusableTimeZoneMessage(zone ?? '')}
             </ThemedText>
           </View>
@@ -254,11 +254,11 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    padding: Spacing.three,
-    gap: Spacing.three,
+    padding: Spacing.md,
+    gap: Spacing.md,
   },
-  section: { gap: Spacing.two },
-  banner: { borderRadius: Spacing.two, padding: Spacing.three, gap: Spacing.one },
+  section: { gap: Spacing.sm },
+  banner: { borderRadius: Spacing.sm, padding: Spacing.md, gap: Spacing.xs },
 });
 
 /** The home tab: its screen, or the empty-organization state when no league is active. */

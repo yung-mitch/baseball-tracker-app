@@ -29,7 +29,7 @@ export function PlayByPlay({ gameId, players }: { gameId: string; players: Playe
   } else {
     body = groupPlays(feed.data).map((group) => (
       <View key={group.key} style={styles.group}>
-        <ThemedText type="smallBold" themeColor="textSecondary" accessibilityRole="header">
+        <ThemedText type="smallBold" themeColor="onSurfaceVariant" accessibilityRole="header">
           {group.inning !== null && group.half !== null
             ? formatHalfInning(group.inning, group.half)
             : 'Game'}
@@ -54,6 +54,6 @@ export function PlayByPlay({ gameId, players }: { gameId: string; players: Playe
 }
 
 const styles = StyleSheet.create({
-  section: { gap: Spacing.two },
-  group: { gap: Spacing.one },
+  section: { gap: Spacing.sm },
+  group: { gap: Spacing.xs },
 });

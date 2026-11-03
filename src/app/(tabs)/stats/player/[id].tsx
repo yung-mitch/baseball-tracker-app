@@ -75,7 +75,7 @@ function GameLog({
   if (log.isPending || !log.data) return <LoadingState />;
   const { batting, pitching } = log.data;
   if (batting.length === 0 && pitching.length === 0) {
-    return <ThemedText themeColor="textSecondary">{NO_GAMES_YET}</ThemedText>;
+    return <ThemedText themeColor="onSurfaceVariant">{NO_GAMES_YET}</ThemedText>;
   }
 
   const row = (
@@ -92,10 +92,10 @@ function GameLog({
         accessibilityRole="button"
         accessibilityLabel={`${when}, ${g.isHome ? 'vs' : 'at'} ${oppName}, ${summary}`}
         onPress={() => router.push(`/game/${g.gameId}/box-score` as Href)}
-        style={({ pressed }) => [styles.logRow, { backgroundColor: theme.backgroundElement }, pressed && styles.pressed]}>
+        style={({ pressed }) => [styles.logRow, { backgroundColor: theme.surfaceContainer }, pressed && styles.pressed]}>
         <View style={styles.logTop}>
           <ThemedText type="smallBold">{when}</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
+          <ThemedText type="small" themeColor="onSurfaceVariant">
             {g.isHome ? 'vs' : 'at'}
           </ThemedText>
           {opp ? <TeamBadge team={opp} /> : null}
@@ -112,7 +112,7 @@ function GameLog({
     <View style={styles.section}>
       {batting.length > 0 ? (
         <>
-          <ThemedText type="smallBold" themeColor="textSecondary">
+          <ThemedText type="smallBold" themeColor="onSurfaceVariant">
             Batting
           </ThemedText>
           {batting.map((g) => row('bat', g, `H/AB ${g.h}/${g.ab} · HR ${g.hr} · RBI ${g.rbi}`))}
@@ -120,7 +120,7 @@ function GameLog({
       ) : null}
       {pitching.length > 0 ? (
         <>
-          <ThemedText type="smallBold" themeColor="textSecondary">
+          <ThemedText type="smallBold" themeColor="onSurfaceVariant">
             Pitching
           </ThemedText>
           {pitching.map((g) => row('pit', g, `IP ${fmtIp(g.outsRecorded)} · K ${g.k} · ER ${g.er}`))}
@@ -246,7 +246,7 @@ export default function PlayerStatsScreen() {
               ]}
               rows={pitRows}
             />
-            <ThemedText type="small" themeColor="textSecondary">
+            <ThemedText type="small" themeColor="onSurfaceVariant">
               * Earned runs are approximate.
             </ThemedText>
           </View>
@@ -256,7 +256,7 @@ export default function PlayerStatsScreen() {
             Game log
           </ThemedText>
           {logSeasonId === null ? (
-            <ThemedText themeColor="textSecondary">{NO_GAMES_YET}</ThemedText>
+            <ThemedText themeColor="onSurfaceVariant">{NO_GAMES_YET}</ThemedText>
           ) : (
             <>
               {logSeasonIds.length > 1 ? (
@@ -306,11 +306,11 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    padding: Spacing.three,
-    gap: Spacing.three,
+    padding: Spacing.md,
+    gap: Spacing.md,
   },
-  section: { gap: Spacing.two },
-  logRow: { minHeight: MIN_TOUCH, borderRadius: Spacing.two, padding: Spacing.two, gap: Spacing.half },
-  logTop: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
+  section: { gap: Spacing.sm },
+  logRow: { minHeight: MIN_TOUCH, borderRadius: Spacing.sm, padding: Spacing.sm, gap: Spacing.xxs },
+  logTop: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
   pressed: { opacity: 0.6 },
 });

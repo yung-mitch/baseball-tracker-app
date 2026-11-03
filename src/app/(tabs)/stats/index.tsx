@@ -86,17 +86,17 @@ function StandingsTable({
     <ScrollView horizontal showsHorizontalScrollIndicator accessibilityLabel="Standings table">
       <View>
         <View style={styles.tableRow}>
-          <ThemedText type="smallBold" themeColor="textSecondary" style={styles.rank}>
+          <ThemedText type="smallBold" themeColor="onSurfaceVariant" style={styles.rank}>
             #
           </ThemedText>
-          <ThemedText type="smallBold" themeColor="textSecondary" style={styles.teamCol}>
+          <ThemedText type="smallBold" themeColor="onSurfaceVariant" style={styles.teamCol}>
             Team
           </ThemedText>
           {COLUMNS.map((c) => (
             <ThemedText
               key={c.key}
               type="smallBold"
-              themeColor="textSecondary"
+              themeColor="onSurfaceVariant"
               style={[styles.num, { width: c.width }]}>
               {c.label}
             </ThemedText>
@@ -113,7 +113,7 @@ function StandingsTable({
               onPress={() => onOpen(row.teamId)}
               style={({ pressed }) => [
                 styles.teamRow,
-                { backgroundColor: theme.backgroundElement },
+                { backgroundColor: theme.surfaceContainer },
                 pressed && styles.pressed,
               ]}>
               <View style={styles.tableRow}>
@@ -130,7 +130,7 @@ function StandingsTable({
                   </ThemedText>
                 ))}
               </View>
-              <ThemedText type="small" themeColor="textSecondary" style={styles.split}>
+              <ThemedText type="small" themeColor="onSurfaceVariant" style={styles.split}>
                 Home {record(row.homeW, row.homeL, row.homeT)} · Away{' '}
                 {record(row.awayW, row.awayL, row.awayT)}
               </ThemedText>
@@ -174,7 +174,7 @@ function LeaderCard({
 }) {
   const theme = useTheme();
   return (
-    <View style={[styles.card, { backgroundColor: theme.backgroundElement }]}>
+    <View style={[styles.card, { backgroundColor: theme.surfaceContainer }]}>
       <ThemedText type="smallBold" accessibilityRole="header">
         {category.id === 'era' ? 'ERA*' : category.label}
       </ThemedText>
@@ -188,7 +188,7 @@ function LeaderCard({
             accessibilityLabel={`${category.label} leader ${i + 1}, ${line.name}, ${value}${category.id === 'era' ? ', approximate' : ''}`}
             onPress={() => onOpen(line.playerId)}
             style={({ pressed }) => [styles.leaderRow, pressed && styles.pressed]}>
-            <ThemedText themeColor="textSecondary" style={styles.rank}>
+            <ThemedText themeColor="onSurfaceVariant" style={styles.rank}>
               {i + 1}
             </ThemedText>
             {team ? <TeamBadge team={team} /> : null}
@@ -202,7 +202,7 @@ function LeaderCard({
         );
       })}
       {category.id === 'era' ? (
-        <ThemedText type="small" themeColor="textSecondary">
+        <ThemedText type="small" themeColor="onSurfaceVariant">
           * Earned runs are approximate.
         </ThemedText>
       ) : null}
@@ -312,7 +312,7 @@ function StatsContent() {
             Leaders
           </ThemedText>
           {cards.length === 0 ? (
-            <ThemedText themeColor="textSecondary">No leaders yet.</ThemedText>
+            <ThemedText themeColor="onSurfaceVariant">No leaders yet.</ThemedText>
           ) : (
             cards.map(({ category, lines }) => (
               <LeaderCard
@@ -354,19 +354,19 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    padding: Spacing.three,
-    gap: Spacing.three,
+    padding: Spacing.md,
+    gap: Spacing.md,
   },
-  section: { gap: Spacing.two },
+  section: { gap: Spacing.sm },
   tableRow: { flexDirection: 'row', alignItems: 'center' },
-  teamRow: { minHeight: MIN_TOUCH, borderRadius: Spacing.two, marginTop: Spacing.one, paddingVertical: Spacing.one },
+  teamRow: { minHeight: MIN_TOUCH, borderRadius: Spacing.sm, marginTop: Spacing.xs, paddingVertical: Spacing.xs },
   rank: { width: 28, textAlign: 'center' },
-  teamCol: { width: 96, flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
+  teamCol: { width: 96, flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
   num: { textAlign: 'center' },
-  split: { paddingHorizontal: Spacing.two },
+  split: { paddingHorizontal: Spacing.sm },
   pressed: { opacity: 0.6 },
-  card: { borderRadius: Spacing.two, padding: Spacing.three, gap: Spacing.one },
-  leaderRow: { minHeight: MIN_TOUCH, flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  card: { borderRadius: Spacing.sm, padding: Spacing.md, gap: Spacing.xs },
+  leaderRow: { minHeight: MIN_TOUCH, flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   leaderValue: { marginLeft: 'auto' },
 });
 

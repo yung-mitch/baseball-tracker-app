@@ -78,8 +78,8 @@ function TeamPicker({
               onPress={() => onChange(team.id)}
               style={({ pressed }) => [
                 styles.teamChip,
-                { backgroundColor: selected ? theme.backgroundSelected : theme.backgroundElement },
-                { borderColor: selected ? theme.accent : 'transparent' },
+                { backgroundColor: selected ? theme.surfaceContainerHighest : theme.surfaceContainer },
+                { borderColor: selected ? theme.primaryContainer : 'transparent' },
                 pressed && styles.pressed,
               ]}>
               <TeamBadge team={team} />
@@ -184,7 +184,7 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
     <FormScreen>
       <Stack.Screen options={{ title }} />
       {mode.kind === 'reschedule' ? (
-        <ThemedText themeColor="textSecondary">
+        <ThemedText themeColor="onSurfaceVariant">
           Pick the new date and time. The game goes back on the schedule as Scheduled.
         </ThemedText>
       ) : null}
@@ -229,7 +229,7 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
           <ThemedText type="smallBold">
             {game.awayName} at {game.homeName}
           </ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
+          <ThemedText type="small" themeColor="onSurfaceVariant">
             The game is under way or over, so only its date, time and venue can be corrected.
           </ThemedText>
         </View>
@@ -254,7 +254,7 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
         maxLength={5}
         error={errors.time}
       />
-      <ThemedText type="small" themeColor="textSecondary">
+      <ThemedText type="small" themeColor="onSurfaceVariant">
         In the league&apos;s time zone, {timeZone}.
         {allowUnscheduled ? ' Leave both blank to keep the game unscheduled.' : ''}
       </ThemedText>
@@ -348,16 +348,16 @@ export function ScheduleGameScreen({ gameId, reschedule = false }: { gameId?: st
 }
 
 const styles = StyleSheet.create({
-  field: { gap: Spacing.two },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  field: { gap: Spacing.sm },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   teamChip: {
     minHeight: MIN_TOUCH,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.two,
-    borderRadius: Spacing.two,
+    gap: Spacing.sm,
+    borderRadius: Spacing.sm,
     borderWidth: 2,
-    paddingHorizontal: Spacing.two,
+    paddingHorizontal: Spacing.sm,
   },
   teamName: { fontWeight: '600' },
   pressed: { opacity: 0.6 },
