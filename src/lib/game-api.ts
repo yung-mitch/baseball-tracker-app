@@ -275,7 +275,7 @@ export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
     supabase
       .from('lineup_slots')
       .select(
-        'team_id, batting_order, fielding_position, player:players!lineup_slots_player_id_fkey(id, first_name, last_name)'
+        'team_id, batting_order, fielding_position, player:players!lineup_slots_player_id_fkey(id, first_name, last_name, bats)'
       )
       .eq('game_id', gameId),
     // Only live substitutions: an undone one changes nobody's slot, position or team.
@@ -295,12 +295,14 @@ export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
   const seasonId = game.data?.season_id ?? null;
 
   const names = new Map<string, string>();
+  const batsOf = new Map<string, string | null>();
   const teamOf = new Map<string, string>();
   const orderOf = new Map<string, number>();
   const positionOf = new Map<string, string>();
   const reEntered = new Set<string>();
   for (const slot of slots.data) {
     names.set(slot.player.id, `${slot.player.first_name} ${slot.player.last_name}`);
+    batsOf.set(slot.player.id, slot.player.bats ?? null);
     teamOf.set(slot.player.id, slot.team_id);
     orderOf.set(slot.player.id, slot.batting_order);
     positionOf.set(slot.player.id, slot.fielding_position);
@@ -327,10 +329,13 @@ export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
   if (missingIds.length > 0) {
     const extra = await supabase
       .from('players')
-      .select('id, first_name, last_name')
+      .select('id, first_name, last_name, bats')
       .in('id', missingIds);
     if (extra.error) throw new Error(`Could not load the players. ${messageOf(extra.error)}`);
-    for (const p of extra.data) names.set(p.id, `${p.first_name} ${p.last_name}`);
+    for (const p of extra.data) {
+      names.set(p.id, `${p.first_name} ${p.last_name}`);
+      batsOf.set(p.id, p.bats ?? null);
+    }
   }
 
   const jerseys = new Map<string, string | null>();
@@ -353,7 +358,13 @@ export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
   }
 
   const players: PlayerMap = new Map(
-    [...names].map(([id, name]) => [id, { name, jersey: jerseys.get(id) ?? null }] as const)
+    [...names].map(([id, name]) => {
+      const bats = batsOf.get(id);
+      const info: PlayerInfo = { name, jersey: jerseys.get(id) ?? null };
+      // Only a known side is kept, so a player with none reads as before.
+      if (bats === 'L' || bats === 'R' || bats === 'S') info.bats = bats;
+      return [id, info] as const;
+    })
   );
   return { players, teamOf, orderOf, positionOf, reEntered };
 }

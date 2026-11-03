@@ -40,11 +40,12 @@ describe('Scoreboard', () => {
   });
 
   it('shows each team badge, with the default abbreviation when there is none', async () => {
-    const { getByText } = await render(<Scoreboard {...BASE} state={TOP_OF_THIRD} />);
+    const { getAllByText } = await render(<Scoreboard {...BASE} state={TOP_OF_THIRD} />);
 
     const hidden = { includeHiddenElements: true } as const;
-    expect(StyleSheet.flatten(getByText('TIG', hidden).props.style).color).toBe('#000000');
-    expect(StyleSheet.flatten(getByText('BEA', hidden).props.style).color).toBe('#FFFFFF');
+    // The crest comes first; the line score repeats the abbreviation in the score card's ink.
+    expect(StyleSheet.flatten(getAllByText('TIG', hidden)[0].props.style).color).toBe('#000000');
+    expect(StyleSheet.flatten(getAllByText('BEA', hidden)[0].props.style).color).toBe('#FFFFFF');
   });
 
   it('marks only the current half inning cell as selected', async () => {
@@ -133,9 +134,9 @@ describe('Scoreboard pinned columns', () => {
     expect(inside.getByTestId('cell-away-1')).toBeTruthy();
     expect(inside.queryByTestId('total-away')).toBeNull();
     expect(inside.queryByTestId('total-home')).toBeNull();
-    expect(inside.queryByText('Tigers')).toBeNull();
+    expect(inside.queryByText('TIG')).toBeNull();
 
-    expect(within(getByTestId('scoreboard-names')).getByText('Tigers')).toBeTruthy();
+    expect(within(getByTestId('scoreboard-names')).getByText('TIG')).toBeTruthy();
     expect(within(getByTestId('scoreboard-totals')).getByTestId('total-home')).toBeTruthy();
     expect(getByText('Bears')).toBeTruthy();
   });

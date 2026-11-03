@@ -130,9 +130,20 @@ describe('RunnersScreen', () => {
     ]) {
       expect(getByLabelText(`Event ${label}`)).toBeTruthy();
     }
-    expect(getByText('Top 3rd · 1 out')).toBeTruthy();
+    expect(getByText(/^Top 3rd · 1 out · Count stays [0-3]-[0-2]$/)).toBeTruthy();
     expect(getByText('Choose what happened.')).toBeTruthy();
-    expect(isDisabled(getByLabelText('Confirm'))).toBe(true);
+    expect(isDisabled(getByLabelText(/^Confirm/))).toBe(true);
+  });
+
+  it('says on Confirm what will be recorded', async () => {
+    setup();
+    const { getByLabelText } = await render(<RunnersScreen />);
+
+    expect(getByLabelText('Confirm')).toBeTruthy();
+    await fireEvent.press(getByLabelText('Event Wild pitch'));
+    expect(getByLabelText('Confirm wild pitch')).toBeTruthy();
+    await fireEvent.press(getByLabelText('Event Caught stealing'));
+    expect(getByLabelText('Confirm caught stealing')).toBeTruthy();
   });
 
   it('a team admin picks Caught stealing: one call with the lead runner out and the version, then back to the pitch screen', async () => {
@@ -141,7 +152,7 @@ describe('RunnersScreen', () => {
 
     await fireEvent.press(getByLabelText('Event Caught stealing'));
     expect(isSelected(getByLabelText('On 3rd: Lou V. is out'))).toBe(true);
-    await fireEvent.press(getByLabelText('Confirm'));
+    await fireEvent.press(getByLabelText(/^Confirm/));
 
     expect(mutate).toHaveBeenCalledTimes(1);
     expect(sent()).toEqual({
@@ -168,7 +179,7 @@ describe('RunnersScreen', () => {
     // The runner on third holds; the one on first takes third.
     await fireEvent.press(getByLabelText('On 3rd: Lou V. stays'));
     await fireEvent.press(getByLabelText('On 1st: Sam R. to 3rd'));
-    expect(isDisabled(getByLabelText('Confirm'))).toBe(true);
+    expect(isDisabled(getByLabelText(/^Confirm/))).toBe(true);
   });
 
   it('caught stealing offers Put out by and sends the credits in tap order', async () => {
@@ -178,7 +189,7 @@ describe('RunnersScreen', () => {
     await fireEvent.press(getByLabelText('Event Caught stealing'));
     await fireEvent.press(getByLabelText('Put out by 2 C'));
     await fireEvent.press(getByLabelText('Put out by 6 SS'));
-    await fireEvent.press(getByLabelText('Confirm'));
+    await fireEvent.press(getByLabelText(/^Confirm/));
 
     expect(sent().fielding).toEqual([
       { position: 2, credit: 'assist' },
@@ -191,7 +202,7 @@ describe('RunnersScreen', () => {
     const { getByLabelText } = await render(<RunnersScreen />);
 
     await fireEvent.press(getByLabelText('Event Caught stealing'));
-    await fireEvent.press(getByLabelText('Confirm'));
+    await fireEvent.press(getByLabelText(/^Confirm/));
 
     expect(sent().fielding).toBeNull();
   });
@@ -203,7 +214,7 @@ describe('RunnersScreen', () => {
     await fireEvent.press(getByLabelText('Event Stolen base'));
     expect(queryByLabelText('Put out by 2 C')).toBeNull();
     expect(queryByLabelText('Error by 6 SS')).toBeNull();
-    await fireEvent.press(getByLabelText('Confirm'));
+    await fireEvent.press(getByLabelText(/^Confirm/));
 
     expect(sent().fielding).toBeNull();
   });
@@ -214,9 +225,9 @@ describe('RunnersScreen', () => {
 
     await fireEvent.press(getByLabelText('Event Advance on error'));
     expect(getByText('Choose who made the error.')).toBeTruthy();
-    expect(isDisabled(getByLabelText('Confirm'))).toBe(true);
+    expect(isDisabled(getByLabelText(/^Confirm/))).toBe(true);
     await fireEvent.press(getByLabelText('Error by 5 3B'));
-    await fireEvent.press(getByLabelText('Confirm'));
+    await fireEvent.press(getByLabelText(/^Confirm/));
 
     expect(sent().fielding).toEqual([{ position: 5, credit: 'error' }]);
   });
@@ -227,7 +238,7 @@ describe('RunnersScreen', () => {
 
     await fireEvent.press(getByLabelText('Event Passed ball'));
     await fireEvent.press(getByLabelText('On 3rd: Lou V. stays'));
-    await fireEvent.press(getByLabelText('Confirm'));
+    await fireEvent.press(getByLabelText(/^Confirm/));
 
     expect(sent()).toEqual({
       kind: 'passed_ball',
@@ -246,7 +257,7 @@ describe('RunnersScreen', () => {
     expect(getByText('On 3rd: Lou V. scores')).toBeTruthy();
     expect(getByText('On 1st: Sam R. to 2nd')).toBeTruthy();
     expect(queryByLabelText('On 3rd: Lou V. stays')).toBeNull();
-    await fireEvent.press(getByLabelText('Confirm'));
+    await fireEvent.press(getByLabelText(/^Confirm/));
     expect(sent()).toEqual({
       kind: 'balk',
       moves: [
@@ -267,8 +278,8 @@ describe('RunnersScreen', () => {
       await fireEvent.press(getByLabelText('On 1st: Sam R. is out'));
 
       expect(getByText('A caught stealing puts out exactly one runner.')).toBeTruthy();
-      expect(isDisabled(getByLabelText('Confirm'))).toBe(true);
-      await fireEvent.press(getByLabelText('Confirm'));
+      expect(isDisabled(getByLabelText(/^Confirm/))).toBe(true);
+      await fireEvent.press(getByLabelText(/^Confirm/));
       expect(mutate).not.toHaveBeenCalled();
     });
 
@@ -280,7 +291,7 @@ describe('RunnersScreen', () => {
       await fireEvent.press(getByLabelText('On 1st: Sam R. is out'));
 
       expect(getByText('No runner is out on a stolen base.')).toBeTruthy();
-      expect(isDisabled(getByLabelText('Confirm'))).toBe(true);
+      expect(isDisabled(getByLabelText(/^Confirm/))).toBe(true);
     });
 
     it('a steal of an occupied base', async () => {
@@ -293,7 +304,7 @@ describe('RunnersScreen', () => {
       await fireEvent.press(getByLabelText('On 1st: Sam R. to 2nd'));
 
       expect(getByText('Two runners cannot end on the same base.')).toBeTruthy();
-      expect(isDisabled(getByLabelText('Confirm'))).toBe(true);
+      expect(isDisabled(getByLabelText(/^Confirm/))).toBe(true);
     });
 
     it('nobody moving', async () => {
@@ -305,7 +316,7 @@ describe('RunnersScreen', () => {
       await fireEvent.press(getByLabelText('On 1st: Sam R. stays'));
 
       expect(getByText('A wild pitch needs at least one runner to move.')).toBeTruthy();
-      expect(isDisabled(getByLabelText('Confirm'))).toBe(true);
+      expect(isDisabled(getByLabelText(/^Confirm/))).toBe(true);
     });
   });
 
@@ -313,7 +324,7 @@ describe('RunnersScreen', () => {
     setup();
     const { getByLabelText } = await render(<RunnersScreen />);
     await fireEvent.press(getByLabelText('Event Caught stealing'));
-    const confirm = getByLabelText('Confirm');
+    const confirm = getByLabelText(/^Confirm/);
 
     const click = { stopPropagation: () => {}, nativeEvent: {} };
     await act(async () => {
@@ -329,7 +340,7 @@ describe('RunnersScreen', () => {
     const { getByLabelText } = await render(<RunnersScreen />);
 
     expect(isDisabled(getByLabelText('Event Balk'))).toBe(true);
-    expect(isDisabled(getByLabelText('Confirm'))).toBe(true);
+    expect(isDisabled(getByLabelText(/^Confirm/))).toBe(true);
   });
 
   it('Cancel writes nothing and goes back', async () => {
@@ -347,7 +358,7 @@ describe('RunnersScreen', () => {
     setup();
     const { getByLabelText } = await render(<RunnersScreen />);
     await fireEvent.press(getByLabelText('Event Caught stealing'));
-    await fireEvent.press(getByLabelText('Confirm'));
+    await fireEvent.press(getByLabelText(/^Confirm/));
     await act(async () => callbacks().onSuccess({ ...LIVE, version: 10 }));
 
     expect(mockReplace).toHaveBeenCalledWith('/game/g1/pitch');
@@ -376,7 +387,7 @@ describe('RunnersScreen', () => {
       setup();
       const utils = await render(<RunnersScreen />);
       await fireEvent.press(utils.getByLabelText('Event Caught stealing'));
-      await fireEvent.press(utils.getByLabelText('Confirm'));
+      await fireEvent.press(utils.getByLabelText(/^Confirm/));
       await act(async () => {
         callbacks().onError(error);
         callbacks().onSettled();
@@ -389,7 +400,7 @@ describe('RunnersScreen', () => {
       await utils.rerender(<RunnersScreen />);
 
       expect(utils.getByText('That pitcher must rest today.')).toBeTruthy();
-      await fireEvent.press(utils.getByLabelText('Confirm'));
+      await fireEvent.press(utils.getByLabelText(/^Confirm/));
       expect(mutate).toHaveBeenCalledTimes(2);
       expect(sent(1).expectedVersion).toBe(9);
     });
@@ -434,7 +445,7 @@ describe('RunnersScreen', () => {
 
       await fireEvent.press(utils.getByLabelText('Start over'));
       await fireEvent.press(utils.getByLabelText('Event Stolen base'));
-      await fireEvent.press(utils.getByLabelText('Confirm'));
+      await fireEvent.press(utils.getByLabelText(/^Confirm/));
 
       expect(sent(1)).toEqual({
         kind: 'stolen_base',
@@ -446,7 +457,7 @@ describe('RunnersScreen', () => {
 
     it('a new attempt clears the failure, so a later change by another device is not called a committed write', async () => {
       const utils = await failedSend();
-      await fireEvent.press(utils.getByLabelText('Confirm'));
+      await fireEvent.press(utils.getByLabelText(/^Confirm/));
       expect(mutate).toHaveBeenCalledTimes(2);
       mocked.state.mockReturnValue({
         isPending: false,
@@ -456,7 +467,7 @@ describe('RunnersScreen', () => {
       await utils.rerender(<RunnersScreen />);
 
       expect(utils.queryByText(/changed while the event was being sent/)).toBeNull();
-      expect(utils.getByLabelText('Confirm')).toBeTruthy();
+      expect(utils.getByLabelText(/^Confirm/)).toBeTruthy();
     });
 
     it('choosing another kind after a failed send also starts a new attempt', async () => {

@@ -1052,6 +1052,43 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 - The set picked resets to Record when the screen remounts; it is not remembered.
 - The definitions are hand-written. A change to a view's formula must be matched here by hand.
 
+### D-84 · The in-game screens move their buttons to the approved layouts
+*2026-11-03 · Active.*
+
+**Decision:** unlike the main tabs, the in-game screens take the proposed layouts the user approved on the design canvas, which move buttons:
+- **Overview:** one pine score card with the score, inning, bases, count and outs; Score at-bat, Box and Subs in a bar pinned to the bottom; End game (and league staff's schedule and status actions of a live game) in the header's game menu; the last three plays with "See all".
+- **Pitch:** Undo in the header; a pinned situation strip; 64 pt bead counters for balls, strikes and outs; a large strike zone in catcher's view with the batter drawn on their side of the plate (from the player's `bats`; none for a switch hitter for now); the main results as 72 pt buttons in the counter colors at the bottom, and Hit by pitch, Int. walk, Foul tip and Runners in one row under them. "Swing and miss" is now "Swinging strike".
+- **Ball in play:** the result first, in two groups; the field open by default (Skip hides it), drawing where the runners end up; the ball type as one chip; a one-row segmented picker per runner ("Home" is now "Scores"); a pinned bar with the summary and Confirm.
+
+What gets recorded does not change: the same RPCs, the same version checks, the same permission gates, the same zone and landing coordinates (both stay relative to the drawn zone and field).
+
+**Why:**
+- The scorer's thumb lives at the bottom of the phone. Putting the main results and Score at-bat there, at 72 and 56 pt, makes the common taps the easy ones; Undo in the header is always in sight and away from the results, so it is hard to hit by mistake.
+- End game was a large destructive button at the bottom of a long page. In the menu it is two deliberate taps, and still confirms.
+- The batter figure tells the scorer at a glance which side is inside and which is away, which the old square zone could not.
+- The ball-in-play field already shows the diamond, so drawing the runners on it removes a second diagram and frees room for the pinned Confirm.
+
+**Trade-off:**
+- Scorers used to the old screens will find Undo, End game and the secondary actions in new places.
+- On a short phone the strike zone and the field shrink to fit; the buttons keep their sizes.
+- The batter figure trusts `players.bats`. A wrong or missing side draws the batter on the wrong side or not at all; it never changes what is recorded.
+- Ball counters show three beads and strike and out counters two: the fourth ball and the third strike or out end the at-bat or the half before they could show.
+
+### D-85 · The runner sheet is a form sheet over the pitch screen
+*2026-11-03 · Active.*
+
+**Decision:** `game/[id]/runners` is presented as a form sheet (`presentation: 'formSheet'`, detents 70% and full, grabber, 24 pt corners) instead of a full modal page, so the count and batter stay in view behind it. The sheet draws its own title and Close, because an Android form sheet has no stack header. On the web, where expo-router 57 offers a sheet only behind the unstable `EXPO_UNSTABLE_WEB_MODAL` flag, the route is a transparent modal and the screen draws the scrim and a 70% tray itself (`SheetFrame`).
+
+**Why:**
+- A steal or a wild pitch happens between pitches. Seeing the count and the batter while recording it keeps the scorer oriented.
+- The user approved the sheet on the design canvas.
+- Turning on an unstable flag for the whole web build to get one sheet is not worth the risk.
+
+**Trade-off:**
+- The web tray is drawn by the app, so it cannot be swiped down; Close, Cancel and a tap on the scrim dismiss it.
+- Two code paths (native sheet, web tray) to keep looking alike.
+
+## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions
 - The git history of the repository: commit dates for the entries above

@@ -1,7 +1,7 @@
 import { act, fireEvent, render } from '@testing-library/react-native';
 
 import PitchScreen, { RESULT_BANNER_MS } from '@/app/game/[id]/pitch';
-import { ZONE_LABEL } from '@/components/StrikeZone';
+import { ZONE_LABEL, ZONE_RECT } from '@/components/StrikeZone';
 import { confirmDestructive } from '@/lib/confirm';
 import {
   useEndGame,
@@ -24,7 +24,15 @@ const mockReplace = jest.fn();
 let mockCanGoBack = true;
 
 jest.mock('expo-router', () => ({
-  Stack: { Screen: () => null },
+  // The header's title (the batter) and right button (Undo) render, so tests can reach them.
+  Stack: {
+    Screen: ({ options }: { options?: { headerTitle?: () => React.ReactNode; headerRight?: () => React.ReactNode } }) => (
+      <>
+        {options?.headerTitle ? options.headerTitle() : null}
+        {options?.headerRight ? options.headerRight() : null}
+      </>
+    ),
+  },
   useLocalSearchParams: () => ({ id: 'g1' }),
   useRouter: () => ({
     push: mockPush,
@@ -125,7 +133,13 @@ function setup(
 }
 
 const callbacksOf = (m: jest.Mock) => m.mock.calls[0][1] as Callbacks;
-const tap = (x: number, y: number) => ({ nativeEvent: { locationX: x, locationY: y } });
+/** A tap at a zone-relative point (0..1 inside the strike zone), in the control's drawing units. */
+const tap = (zoneX: number, zoneY: number) => ({
+  nativeEvent: {
+    locationX: ZONE_RECT.x + zoneX * ZONE_RECT.width,
+    locationY: ZONE_RECT.y + zoneY * ZONE_RECT.height,
+  },
+});
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -138,8 +152,9 @@ describe('PitchScreen', () => {
     const { getByText, getByLabelText } = await render(<PitchScreen />);
 
     expect(getByLabelText('At bat: 4, Ann Ace, jersey 4')).toBeTruthy();
+    expect(getByText('#4 Ann Ace')).toBeTruthy();
     expect(getByLabelText('Count: 3 balls, 2 strikes, 1 foul')).toBeTruthy();
-    expect(getByText(/1 out$/)).toBeTruthy();
+    expect(getByLabelText('1 out')).toBeTruthy();
   });
 
   it('records exactly one pitch when Ball is pressed twice in the same tick', async () => {
@@ -175,7 +190,7 @@ describe('PitchScreen', () => {
     const { getByLabelText } = await render(<PitchScreen />);
 
     // (130, 115) is the centre of the zone; (235, 115) is just outside it on the right.
-    await fireEvent.press(getByLabelText(ZONE_LABEL), tap(235, 115));
+    await fireEvent.press(getByLabelText(ZONE_LABEL), tap(1.2, 0.5));
     expect(getByLabelText(ZONE_LABEL).props.accessibilityValue).toEqual({
       text: 'Marked outside the strike zone, right',
     });
@@ -201,14 +216,14 @@ describe('PitchScreen', () => {
     for (const label of [
       'Ball',
       'Called strike',
-      'Swing and miss',
+      'Swinging strike',
       'Foul',
       'In play',
       'Undo',
       'Hit by pitch',
       'Intentional walk',
       'Foul tip',
-      'Runners…',
+      'Runners',
     ]) {
       expect(getByLabelText(label).props.accessibilityState).toEqual(
         expect.objectContaining({ disabled: true })
@@ -250,7 +265,7 @@ describe('PitchScreen', () => {
       setup({ balls: 0, strikes: 2, outs: 0 });
       const { getByLabelText, getByText } = await render(<PitchScreen />);
 
-      await fireEvent.press(getByLabelText('Swing and miss'));
+      await fireEvent.press(getByLabelText('Swinging strike'));
       await act(async () =>
         callbacksOf(pitchMutate).onSuccess({
           ...LIVE,
@@ -391,7 +406,7 @@ describe('PitchScreen', () => {
     setup();
     const { getByLabelText } = await render(<PitchScreen />);
 
-    await fireEvent.press(getByLabelText(ZONE_LABEL), tap(130, 115));
+    await fireEvent.press(getByLabelText(ZONE_LABEL), tap(0.5, 0.5));
     await fireEvent.press(getByLabelText('In play'));
 
     expect(mockPush).toHaveBeenCalledWith({
@@ -417,7 +432,7 @@ describe('PitchScreen', () => {
     setup();
     const { getByLabelText } = await render(<PitchScreen />);
 
-    await fireEvent.press(getByLabelText(ZONE_LABEL), tap(130, 115));
+    await fireEvent.press(getByLabelText(ZONE_LABEL), tap(0.5, 0.5));
     await fireEvent.press(getByLabelText('Intentional walk'));
     expect(freeBaseMutate).toHaveBeenLastCalledWith(
       { kind: 'intentional_walk', zone: null, expectedVersion: 9 },
@@ -448,7 +463,7 @@ describe('PitchScreen', () => {
     it('sends foul_tip with the marked zone', async () => {
       setup({ strikes: 1 });
       const { getByLabelText } = await render(<PitchScreen />);
-      await fireEvent.press(getByLabelText(ZONE_LABEL), tap(130, 115));
+      await fireEvent.press(getByLabelText(ZONE_LABEL), tap(0.5, 0.5));
       await fireEvent.press(getByLabelText('Foul tip'));
 
       expect(pitchMutate).toHaveBeenCalledTimes(1);
@@ -480,15 +495,15 @@ describe('PitchScreen', () => {
     });
   });
 
-  describe('Runners…', () => {
+  describe('Runners', () => {
     it('is disabled with the bases empty, and opens nothing', async () => {
       setup();
       const { getByLabelText } = await render(<PitchScreen />);
 
-      expect(getByLabelText('Runners…').props.accessibilityState).toEqual(
+      expect(getByLabelText('Runners').props.accessibilityState).toEqual(
         expect.objectContaining({ disabled: true })
       );
-      await fireEvent.press(getByLabelText('Runners…'));
+      await fireEvent.press(getByLabelText('Runners'));
       expect(mockPush).not.toHaveBeenCalled();
     });
 
@@ -500,10 +515,10 @@ describe('PitchScreen', () => {
       setup({ runners });
       const { getByLabelText } = await render(<PitchScreen />);
 
-      expect(getByLabelText('Runners…').props.accessibilityState).toEqual(
+      expect(getByLabelText('Runners').props.accessibilityState).toEqual(
         expect.objectContaining({ disabled: false })
       );
-      await fireEvent.press(getByLabelText('Runners…'));
+      await fireEvent.press(getByLabelText('Runners'));
 
       expect(mockPush).toHaveBeenCalledWith({ pathname: '/game/[id]/runners', params: { id: 'g1' } });
       expect(pitchMutate).not.toHaveBeenCalled();
@@ -562,7 +577,7 @@ describe('PitchScreen', () => {
 
     expect(utils.getByLabelText('Count: 1 ball, 2 strikes, 0 fouls')).toBeTruthy();
     expect(utils.getByLabelText('At bat: 4, Ann Ace, jersey 4')).toBeTruthy();
-    expect(utils.getByText(/2 outs$/)).toBeTruthy();
+    expect(utils.getByLabelText('2 outs')).toBeTruthy();
     // No result banner: an undo is not a result, and the next tap is sent against the restored version.
     expect(utils.queryByTestId('result-banner')).toBeNull();
     await fireEvent.press(utils.getByLabelText('Ball'));
@@ -765,7 +780,7 @@ describe('PitchScreen pitch counts', () => {
   const OUTCOME_LABELS = [
     'Ball',
     'Called strike',
-    'Swing and miss',
+    'Swinging strike',
     'Foul',
     'In play',
     'Hit by pitch',
@@ -847,10 +862,10 @@ describe('PitchScreen pitch counts', () => {
     setup({ ...CHANGE, runners: { first: 'r1', second: null, third: null } });
     const { getByLabelText } = await render(<PitchScreen />);
 
-    expect(getByLabelText('Runners…').props.accessibilityState).toEqual(
+    expect(getByLabelText('Runners').props.accessibilityState).toEqual(
       expect.objectContaining({ disabled: false })
     );
-    await fireEvent.press(getByLabelText('Runners…'));
+    await fireEvent.press(getByLabelText('Runners'));
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/game/[id]/runners', params: { id: 'g1' } });
   });
 

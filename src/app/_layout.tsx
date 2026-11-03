@@ -10,7 +10,7 @@ import { ThemedView } from '@/components/themed-view';
 import { LoadingState } from '@/components/ui';
 import { APP_FONTS } from '@/constants/fonts';
 import { Colors, fontFor, FontFamily, type ThemeName } from '@/constants/theme';
-import { useThemeName } from '@/hooks/use-theme';
+import { AppThemeProvider, useThemeName } from '@/hooks/use-theme';
 import { AuthProvider, useSession } from '@/lib/auth';
 import { LeagueProvider, useLeague } from '@/lib/league-context';
 import { AppQueryClientProvider } from '@/lib/query-client';
@@ -51,6 +51,14 @@ function navigationTheme(name: ThemeName) {
 }
 
 export default function RootLayout() {
+  return (
+    <AppThemeProvider>
+      <ThemedRoot />
+    </AppThemeProvider>
+  );
+}
+
+function ThemedRoot() {
   const themeName = useThemeName();
 
   return (

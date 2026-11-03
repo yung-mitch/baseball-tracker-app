@@ -1,9 +1,12 @@
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { CountBadge } from '@/components/CountBadge';
+import { scorebookName } from '@/components/BattingOrderList';
+import { CountBeads } from '@/components/CountBadge';
+import { Diamond } from '@/components/Diamond';
 import { EndGameBanner, useEndGameFlow } from '@/components/EndGameBanner';
 import { PitchCountBanner } from '@/components/PitchCountBanner';
 import { ScoringGuard } from '@/components/role-ui';
@@ -18,8 +21,8 @@ import {
   PrimaryButton,
   StaleDataBanner,
 } from '@/components/ui';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { FontFamily, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { useElevation, useTheme } from '@/hooks/use-theme';
 import {
   useGameState,
   useGameTeams,
@@ -28,18 +31,20 @@ import {
   useRecordPitch,
   useUndoLast,
   type FreeBaseKind,
+  type GameTeams,
   type PitchOutcome,
   type PitchZone,
 } from '@/lib/game-api';
-import { formatHalfInning, type GameState, type PlayerInfo } from '@/lib/game-state';
+import { formatHalfInning, ordinal, type GameState, type PlayerInfo } from '@/lib/game-state';
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { endPromptCopy, pitchBanner } from '@/lib/pitch-rules';
 import { LOAD_GAME_ERROR, scoringErrorText } from '@/lib/scoring-errors';
 import { goBackOr } from '@/lib/nav';
+import { defaultAbbreviation } from '@/lib/team';
 
 /** How long the result banner stays up before returning to the overview. */
 export const RESULT_BANNER_MS = 900;
-const OUTCOME_HEIGHT = 56;
+const OUTCOME_HEIGHT = 72;
 
 const STRIKE_TYPES: readonly PitchOutcome[] = ['called_strike', 'swinging_strike', 'foul_tip'];
 
@@ -129,8 +134,10 @@ function PitchEntry({
   gameId: string;
   state: GameState;
   players: ReadonlyMap<string, PlayerInfo>;
-  teams: { homeName: string; awayName: string } | null;
+  teams: GameTeams | null;
 }) {
+  const theme = useTheme();
+  const { cardBorderWidth } = useElevation();
   const router = useRouter();
   const { endGame, confirmEnd } = useEndGameFlow(gameId);
   const recordPitch = useRecordPitch(gameId);
@@ -182,7 +189,6 @@ function PitchEntry({
   const batter = state.batter;
   const player = players.get(batter.player_id);
   const name = player?.name ?? 'Unknown player';
-  const jersey = player?.jersey ? ` #${player.jersey}` : '';
   const jerseySpoken = player?.jersey ? `, jersey ${player.jersey}` : '';
 
   /** Runs one write. `start` fires the mutation; the callbacks handle the outcome. */
@@ -253,27 +259,76 @@ function PitchEntry({
     router.push({ pathname: '/game/[id]/runners', params: { id: gameId } } as unknown as Href);
   };
 
+  const bats = player?.bats ?? null;
+  const subtitle = [`Batting ${ordinal(batter.batting_order)}`, bats ? `Bats ${bats}` : null]
+    .filter(Boolean)
+    .join(' · ');
+  const short = (team: GameTeams['awayTeam'] | undefined, fallback: string) =>
+    (team?.abbreviation || (team ? defaultAbbreviation(team.name) : '') || fallback).toUpperCase();
+
   return (
     <SafeAreaView edges={['bottom']} style={styles.flex}>
+      <Stack.Screen
+        options={{
+          // The batter is the title: number and name, with the order and side under it.
+          headerTitle: () => (
+            <View
+              accessible
+              accessibilityRole="header"
+              accessibilityLabel={`At bat: ${batter.batting_order}, ${name}${jerseySpoken}`}
+              style={styles.headerTitle}>
+              <ThemedText type="headlineSm" numberOfLines={1} style={[styles.headerName, { color: theme.onPrimaryFill }]}>
+                {scorebookName(player)}
+              </ThemedText>
+              <ThemedText type="labelSm" numberOfLines={1} style={{ color: theme.primaryFixed }}>
+                {subtitle}
+              </ThemedText>
+            </View>
+          ),
+          // Undo is always in view, in the header (D-84).
+          headerRight: () => (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Undo"
+              accessibilityState={{ disabled: locked }}
+              disabled={locked}
+              onPress={onUndo}
+              style={({ pressed }) => [
+                styles.undo,
+                { borderColor: theme.dividerOnPrimaryFill },
+                (pressed || locked) && styles.dim,
+              ]}>
+              <MaterialIcons name="undo" size={18} color={theme.onPrimaryFill} aria-hidden />
+              <ThemedText type="labelLg" style={{ color: theme.onPrimaryFill, fontWeight: '700' }}>
+                Undo
+              </ThemedText>
+            </Pressable>
+          ),
+        }}
+      />
+
+      {/* The pinned situation strip: score, inning, bases and the pitcher's count. */}
+      <View style={[styles.strip, { backgroundColor: theme.surfaceContainerHigh, borderBottomColor: theme.chalkLine }]}>
+        <ThemedText type="headlineSm" style={styles.stripScore}>
+          {`${short(teams?.awayTeam, 'Away')} ${state.score.away} · ${short(teams?.homeTeam, 'Home')} ${state.score.home}`}
+        </ThemedText>
+        {state.inning !== null && state.half !== null ? (
+          <ThemedText
+            type="labelSm"
+            accessibilityLabel={`${state.half === 'top' ? 'Top' : 'Bottom'} of inning ${state.inning}`}>
+            {`${state.half === 'top' ? '▲' : '▼'} ${formatHalfInning(state.inning, state.half)}`}
+          </ThemedText>
+        ) : null}
+        <Diamond runners={state.runners} size="sm" />
+        {state.pitcher ? (
+          <ThemedText type="small" themeColor="onSurfaceVariant" accessibilityLabel={`Pitch count ${state.pitcher.pitches}`}>
+            P <ThemedText type="smallBold">{String(state.pitcher.pitches)}</ThemedText>
+          </ThemedText>
+        ) : null}
+      </View>
+
       <View style={styles.column}>
-        <View style={styles.header}>
-          <View style={styles.batter}>
-            <ThemedText type="smallBold" themeColor="onSurfaceVariant">
-              {state.inning !== null && state.half !== null
-                ? `${state.half === 'top' ? '▲' : '▼'} ${formatHalfInning(state.inning, state.half)} · `
-                : ''}
-              {state.outs} {state.outs === 1 ? 'out' : 'outs'}
-            </ThemedText>
-            <ThemedText
-              style={styles.batterName}
-              numberOfLines={1}
-              accessibilityLabel={`At bat: ${batter.batting_order}, ${name}${jerseySpoken}`}>
-              {batter.batting_order}. {name}
-              {jersey}
-            </ThemedText>
-          </View>
-          <CountBadge balls={state.balls} strikes={state.strikes} fouls={state.fouls} />
-        </View>
+        <CountBeads balls={state.balls} strikes={state.strikes} fouls={state.fouls} outs={state.outs} />
 
         {count ? (
           <PitchCountBanner
@@ -294,57 +349,58 @@ function PitchEntry({
           />
         ) : null}
 
-        {banner ? (
-          <ResultBanner text={banner} />
-        ) : (
-          <View style={styles.hintRow}>
-            <ThemedText type="small" themeColor="onSurfaceVariant" style={styles.flex}>
-              Optional: tap the zone first, then choose the result.
-            </ThemedText>
-            {zone ? <ClearLink onPress={() => setZone(null)} disabled={locked} /> : null}
-          </View>
-        )}
+        {banner ? <ResultBanner text={banner} /> : null}
 
-        <StrikeZone value={zone} onChange={setZone} />
+        <View
+          style={[
+            styles.zoneCard,
+            { backgroundColor: theme.surfaceContainerLowest, borderColor: theme.chalkLine, borderWidth: cardBorderWidth },
+          ]}>
+          <View style={styles.zoneHead}>
+            <ThemedText type="labelSm" themeColor="onSurfaceVariant" style={styles.flex}>
+              Location · optional
+            </ThemedText>
+            <ThemedText type="bodySm" themeColor="onSurfaceVariant">
+              Catcher&apos;s view
+            </ThemedText>
+            {zone ? <ClearLink onPress={() => setZone(null)} disabled={locked} /> : <View style={styles.clearSpace} />}
+          </View>
+          <StrikeZone value={zone} onChange={setZone} bats={bats} />
+        </View>
 
         {error ? <ErrorText>{error}</ErrorText> : null}
 
-        <View style={styles.grid}>
-          <OutcomeButton
-            label="Ball"
-            tone="ball"
-            disabled={outcomesLocked}
-            onPress={() => onOutcome('ball')}
-          />
-          <OutcomeButton
-            label="Called strike"
-            tone="strike"
-            disabled={outcomesLocked}
-            onPress={() => onOutcome('called_strike')}
-          />
-          <OutcomeButton
-            label="Swing and miss"
-            tone="strike"
-            disabled={outcomesLocked}
-            onPress={() => onOutcome('swinging_strike')}
-          />
-          <OutcomeButton label="Foul" tone="foul" disabled={outcomesLocked} onPress={() => onOutcome('foul')} />
-        </View>
-
-        <OutcomeButton label="In play" tone="primary" disabled={outcomesLocked} onPress={onInPlay} />
-
-        <View style={styles.bottomRow}>
-          <SmallButton label="Undo" disabled={locked} onPress={onUndo} />
-          <SmallButton label="Hit by pitch" disabled={outcomesLocked} onPress={() => onFreeBase('hbp')} />
-          <SmallButton
-            label="Intentional walk"
-            disabled={outcomesLocked}
-            onPress={() => onFreeBase('intentional_walk')}
-          />
-        </View>
-        <View style={styles.bottomRow}>
-          <SmallButton label="Foul tip" disabled={outcomesLocked} onPress={() => onOutcome('foul_tip')} />
-          <SmallButton label="Runners…" disabled={locked || !hasRunners} onPress={onRunners} />
+        <View style={styles.results}>
+          <View style={styles.resultRow}>
+            <OutcomeButton label="Ball" tone="ball" disabled={outcomesLocked} onPress={() => onOutcome('ball')} />
+            <OutcomeButton
+              label="Called strike"
+              tone="strike"
+              disabled={outcomesLocked}
+              onPress={() => onOutcome('called_strike')}
+            />
+            <OutcomeButton
+              label="Swinging strike"
+              tone="strike"
+              disabled={outcomesLocked}
+              onPress={() => onOutcome('swinging_strike')}
+            />
+          </View>
+          <View style={styles.resultRow}>
+            <OutcomeButton label="Foul" tone="foul" disabled={outcomesLocked} onPress={() => onOutcome('foul')} />
+            <OutcomeButton label="In play" tone="inPlay" wide disabled={outcomesLocked} onPress={onInPlay} />
+          </View>
+          <View style={styles.secondaryRow}>
+            <SmallButton label="Hit by pitch" disabled={outcomesLocked} onPress={() => onFreeBase('hbp')} />
+            <SmallButton
+              label="Int. walk"
+              accessibilityLabel="Intentional walk"
+              disabled={outcomesLocked}
+              onPress={() => onFreeBase('intentional_walk')}
+            />
+            <SmallButton label="Foul tip" disabled={outcomesLocked} onPress={() => onOutcome('foul_tip')} />
+            <SmallButton label="Runners" disabled={locked || !hasRunners} onPress={onRunners} />
+          </View>
         </View>
       </View>
     </SafeAreaView>
@@ -358,8 +414,8 @@ function ResultBanner({ text }: { text: string }) {
       testID="result-banner"
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
-      style={[styles.banner, { backgroundColor: theme.surfaceContainerHighest }]}>
-      <ThemedText type="smallBold" style={styles.centered}>
+      style={[styles.banner, { backgroundColor: theme.inverseSurface }]}>
+      <ThemedText type="smallBold" style={[styles.centered, { color: theme.inverseOnSurface }]}>
         {text}
       </ThemedText>
     </View>
@@ -374,30 +430,40 @@ function ClearLink({ onPress, disabled }: { onPress: () => void; disabled: boole
       accessibilityLabel="Clear location"
       accessibilityState={{ disabled }}
       disabled={disabled}
-      hitSlop={8}
+      hitSlop={4}
       onPress={onPress}
       style={styles.clear}>
-      <ThemedText type="smallBold" style={{ color: theme.primaryContainer }}>
+      <ThemedText type="labelLg" style={{ color: theme.primary, fontWeight: '700' }}>
         Clear
       </ThemedText>
     </Pressable>
   );
 }
 
+/**
+ * A main result, 72 pt tall, in the counter colors: Ball pine, the strikes clay, Foul a utility
+ * button, In play `inverse-surface`. The word on each says what it records.
+ */
 function OutcomeButton({
   label,
   tone,
   onPress,
   disabled,
+  wide,
 }: {
   label: string;
-  tone: 'ball' | 'strike' | 'foul' | 'primary';
+  tone: 'ball' | 'strike' | 'foul' | 'inPlay';
   onPress: () => void;
   disabled: boolean;
+  wide?: boolean;
 }) {
   const theme = useTheme();
-  const primary = tone === 'primary';
-  const color = tone === 'ball' ? theme.primaryContainer : tone === 'strike' ? theme.secondary : theme.onSurfaceVariant;
+  const fill = {
+    ball: { bg: theme.primaryContainer, ink: theme.onPrimaryFill },
+    strike: { bg: theme.secondary, ink: theme.onSecondary },
+    foul: { bg: theme.surfaceContainer, ink: theme.onSurface },
+    inPlay: { bg: theme.inverseSurface, ink: theme.inverseOnSurface },
+  }[tone];
   return (
     <Pressable
       accessibilityRole="button"
@@ -407,23 +473,28 @@ function OutcomeButton({
       onPress={onPress}
       style={({ pressed }) => [
         styles.outcome,
-        primary
-          ? { backgroundColor: theme.primaryContainer }
-          : { backgroundColor: theme.surfaceContainer, borderColor: color, borderWidth: 2 },
-        !primary && styles.gridCell,
-        (pressed || disabled) && styles.dim,
+        wide ? styles.wide : styles.narrow,
+        { backgroundColor: fill.bg },
+        tone === 'foul' && { borderWidth: 1, borderColor: theme.chalkLine },
+        pressed && styles.pressed,
+        disabled && styles.dim,
       ]}>
-      <ThemedText style={[styles.outcomeText, primary && styles.primaryText]}>{label}</ThemedText>
+      <ThemedText style={[styles.outcomeText, { color: fill.ink }, tone === 'inPlay' && styles.inPlayText]}>
+        {label}
+      </ThemedText>
+      {tone === 'inPlay' ? <MaterialIcons name="arrow-forward" size={22} color={fill.ink} aria-hidden /> : null}
     </Pressable>
   );
 }
 
 function SmallButton({
   label,
+  accessibilityLabel,
   onPress,
   disabled,
 }: {
   label: string;
+  accessibilityLabel?: string;
   onPress: () => void;
   disabled: boolean;
 }) {
@@ -431,19 +502,18 @@ function SmallButton({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.small,
-        { borderColor: theme.primaryContainer },
-        (pressed || disabled) && styles.dim,
+        { borderColor: theme.outline, backgroundColor: theme.surfaceContainerLowest },
+        pressed && styles.pressed,
+        disabled && styles.dim,
       ]}>
-      {/* Two lines at most, centred: "Intentional walk" does not fit one line on a phone. */}
-      <ThemedText
-        numberOfLines={2}
-        style={{ color: theme.primaryContainer, fontWeight: '600', textAlign: 'center' }}>
+      {/* Two lines at most, centred, so every label fits a quarter of a phone. */}
+      <ThemedText type="labelMd" numberOfLines={2} style={styles.smallText}>
         {label}
       </ThemedText>
     </Pressable>
@@ -459,15 +529,34 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingTop: Spacing.sm,
   },
+  headerTitle: { maxWidth: 220 },
+  headerName: { fontWeight: '700', lineHeight: 22 },
+  undo: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    paddingHorizontal: 12,
+    borderRadius: Radius.default,
+    borderWidth: 1,
+    marginRight: Spacing.sm,
+  },
+  strip: {
+    height: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.md,
+    borderBottomWidth: 1,
+  },
+  stripScore: { fontWeight: '700', fontSize: 15, fontVariant: ['tabular-nums'] },
   column: {
     flex: 1,
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    paddingHorizontal: Spacing.md,
-    paddingTop: Spacing.sm,
-    paddingBottom: Spacing.sm,
-    gap: Spacing.sm,
+    padding: Spacing.md,
+    gap: 12,
   },
   message: {
     flex: 1,
@@ -477,37 +566,50 @@ const styles = StyleSheet.create({
     padding: Spacing.lg,
   },
   centered: { textAlign: 'center' },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-  },
-  batter: { flex: 1 },
-  batterName: { fontSize: 18, lineHeight: 24, fontWeight: '700' },
-  hintRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, minHeight: 28 },
-  clear: { minHeight: 28, justifyContent: 'center' },
-  banner: { borderRadius: Spacing.sm, padding: Spacing.sm, minHeight: 28, justifyContent: 'center' },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
-  gridCell: { flexBasis: '47%', flexGrow: 1 },
-  outcome: {
-    minHeight: OUTCOME_HEIGHT,
-    borderRadius: Spacing.sm,
+  zoneCard: {
+    flex: 1,
+    minHeight: 160,
+    borderRadius: Radius.lg,
+    paddingTop: Spacing.xs,
+    paddingBottom: 12,
     paddingHorizontal: Spacing.sm,
+  },
+  zoneHead: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingLeft: Spacing.sm },
+  clear: { minHeight: 40, paddingHorizontal: Spacing.sm, justifyContent: 'center' },
+  clearSpace: { width: 8, height: 40 },
+  banner: { borderRadius: Radius.default, padding: Spacing.sm, minHeight: 36, justifyContent: 'center' },
+  results: { gap: 12 },
+  resultRow: { flexDirection: 'row', gap: 12 },
+  secondaryRow: { flexDirection: 'row', gap: Spacing.sm },
+  outcome: {
+    height: OUTCOME_HEIGHT,
+    borderRadius: Radius.default,
+    paddingHorizontal: Spacing.xs,
+    flexDirection: 'row',
+    gap: Spacing.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  outcomeText: { fontSize: 17, fontWeight: '700' },
-  primaryText: { color: '#ffffff' },
-  bottomRow: { flexDirection: 'row', gap: Spacing.sm },
+  narrow: { flex: 1 },
+  wide: { flex: 2 },
+  outcomeText: {
+    fontFamily: FontFamily.display,
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  inPlayText: { fontSize: 20, lineHeight: 24 },
   small: {
     flex: 1,
     minHeight: MIN_TOUCH,
-    borderRadius: Spacing.sm,
-    borderWidth: 2,
+    borderRadius: Radius.default,
+    borderWidth: 1,
     paddingHorizontal: Spacing.xs,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  smallText: { fontWeight: '700', textAlign: 'center', textTransform: 'none', letterSpacing: 0 },
+  pressed: { transform: [{ translateY: 1 }], opacity: 0.92 },
   dim: { opacity: 0.5 },
 });

@@ -1,4 +1,5 @@
 import { Stack } from 'expo-router';
+import { Platform } from 'react-native';
 import { backHeaderLeft } from '@/components/BackButton';
 
 /**
@@ -14,8 +15,23 @@ export default function GameLayout() {
       <Stack.Screen name="lineup" options={{ headerLeft: backHeaderLeft, title: 'Lineup' }} />
       <Stack.Screen name="substitutions" options={{ headerLeft: backHeaderLeft, title: 'Substitution' }} />
       <Stack.Screen name="schedule" options={{ title: 'Edit game', presentation: 'modal' }} />
-      {/* The runner sheet: a steal, a wild pitch, a balk and the rest, between pitches. */}
-      <Stack.Screen name="runners" options={{ title: 'Runners', presentation: 'modal' }} />
+      {/* The runner sheet (D-85): a steal, a wild pitch, a balk and the rest, between pitches. A form
+          sheet over the pitch screen, so the count and batter stay in view; it draws its own title
+          and Close (Android form sheets have no header). Swipe down to dismiss. */}
+      <Stack.Screen
+        name="runners"
+        options={{
+          title: 'Runner event',
+          // The web build has no form sheet (expo-router keeps it behind an unstable flag), so there
+          // the screen is a transparent modal and draws the tray itself (`SheetFrame`).
+          presentation: Platform.OS === 'web' ? 'transparentModal' : 'formSheet',
+          headerShown: false,
+          sheetAllowedDetents: [0.7, 1],
+          sheetInitialDetentIndex: 0,
+          sheetGrabberVisible: true,
+          sheetCornerRadius: 24,
+        }}
+      />
       {/* The in-play screen draws its own header (batter and Back) to leave the room to the field. */}
       <Stack.Screen name="in-play" options={{ title: 'Ball in play', headerShown: false }} />
     </Stack>

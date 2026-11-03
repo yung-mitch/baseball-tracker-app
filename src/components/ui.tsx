@@ -33,6 +33,7 @@ export function PrimaryButton({
   disabled,
   loading,
   tone = 'primary',
+  large,
   accessibilityLabel,
 }: {
   label: string;
@@ -41,6 +42,8 @@ export function PrimaryButton({
   loading?: boolean;
   /** `alert` is the clay action fill (Record out, End inning). */
   tone?: 'primary' | 'alert';
+  /** 56 pt tall, with a 16 pt label: the main action of a pinned bar. */
+  large?: boolean;
   accessibilityLabel?: string;
 }) {
   const theme = useTheme();
@@ -57,6 +60,7 @@ export function PrimaryButton({
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
+        large && styles.large,
         { backgroundColor: fill, boxShadow: buttonShadow },
         disabled && !loading && { backgroundColor: theme.surfaceVariant, boxShadow: undefined },
         pressed && pressedStyle,
@@ -68,7 +72,7 @@ export function PrimaryButton({
       ) : (
         <ThemedText
           type="labelLg"
-          style={[styles.buttonText, { color: disabled ? theme.onSurfaceVariant : ink }]}>
+          style={[styles.buttonText, large && styles.largeText, { color: disabled ? theme.onSurfaceVariant : ink }]}>
           {label}
         </ThemedText>
       )}
@@ -554,6 +558,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   buttonText: { fontWeight: '700' },
+  large: { minHeight: 56 },
+  largeText: { fontSize: 16, lineHeight: 20 },
   dim: { opacity: 0.5 },
   header: {
     minHeight: MIN_TOUCH,

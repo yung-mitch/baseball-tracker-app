@@ -1,6 +1,14 @@
 import { fireEvent, render } from '@testing-library/react-native';
 
-import { StrikeZone, ZONE_LABEL, ZONE_RECT, ZONE_VIEW, describeZone } from '@/components/StrikeZone';
+import {
+  batterSide,
+  describeZone,
+  SIDE_WIDTH,
+  StrikeZone,
+  ZONE_LABEL,
+  ZONE_RECT,
+  ZONE_VIEW,
+} from '@/components/StrikeZone';
 
 describe('StrikeZone', () => {
   it('is labelled for assistive tech and reports when nothing is marked', async () => {
@@ -25,9 +33,11 @@ describe('StrikeZone', () => {
     const onChange = jest.fn();
     const { getByLabelText, getByTestId } = await render(<StrikeZone value={null} onChange={onChange} />);
 
-    // Twice the drawing size, so a tap at 2x the zone centre is still the zone centre.
+    // Twice the drawing size (the batter's room on each side included), so a tap at 2x the zone
+    // centre is still the zone centre.
+    const fullWidth = ZONE_VIEW.width + SIDE_WIDTH * 2;
     await fireEvent(getByTestId('strike-zone-area'), 'layout', {
-      nativeEvent: { layout: { x: 0, y: 0, width: ZONE_VIEW.width * 2, height: ZONE_VIEW.height * 2 } },
+      nativeEvent: { layout: { x: 0, y: 0, width: fullWidth * 2, height: ZONE_VIEW.height * 2 } },
     });
     await fireEvent.press(getByLabelText(ZONE_LABEL), {
       nativeEvent: { locationX: (ZONE_RECT.x + ZONE_RECT.width / 2) * 2, locationY: (ZONE_RECT.y + ZONE_RECT.height / 2) * 2 },
@@ -55,5 +65,25 @@ describe('describeZone', () => {
     expect(describeZone({ zone_x: 1.2, zone_y: 0.5 })).toBe('Marked outside the strike zone, right');
     expect(describeZone({ zone_x: -0.1, zone_y: 1.3 })).toBe('Marked outside the strike zone, low left');
     expect(describeZone({ zone_x: 0.5, zone_y: -0.2 })).toBe('Marked outside the strike zone, high');
+  });
+
+  it('draws the batter on their side of the plate, in the catcher’s view', async () => {
+    const right = await render(<StrikeZone value={null} onChange={jest.fn()} bats="R" />);
+    expect(right.getByLabelText('Right-handed batter, on the left of the plate')).toBeTruthy();
+    right.unmount();
+
+    const left = await render(<StrikeZone value={null} onChange={jest.fn()} bats="L" />);
+    expect(left.getByLabelText('Left-handed batter, on the right of the plate')).toBeTruthy();
+  });
+
+  it('draws no batter for a switch hitter or an unknown side', async () => {
+    for (const bats of ['S', null, undefined] as const) {
+      const ui = await render(<StrikeZone value={null} onChange={jest.fn()} bats={bats} />);
+      expect(ui.queryByLabelText(/batter, on the/)).toBeNull();
+      ui.unmount();
+    }
+    expect(batterSide('R')).toBe('left');
+    expect(batterSide('L')).toBe('right');
+    expect(batterSide('S')).toBeNull();
   });
 });

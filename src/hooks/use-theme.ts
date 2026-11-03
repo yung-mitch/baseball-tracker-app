@@ -5,7 +5,7 @@
  * https://docs.expo.dev/guides/color-schemes/
  */
 
-import { useEffect, useState } from 'react';
+import { createContext, createElement, useContext, useEffect, useState, type PropsWithChildren } from 'react';
 import { AccessibilityInfo, Platform } from 'react-native';
 
 import { Colors, Elevation, type ThemeColors, type ThemeName } from '@/constants/theme';
@@ -51,9 +51,22 @@ export function useHighContrast(): boolean {
   return high;
 }
 
+/** The system contrast setting, read once for the whole app by `AppThemeProvider`. */
+const HighContrastContext = createContext<boolean | null>(null);
+
+/**
+ * Subscribes to the system contrast setting once, at the root, so a screen of many texts does
+ * not add a listener per text.
+ */
+export function AppThemeProvider({ children }: PropsWithChildren) {
+  const high = useHighContrast();
+  return createElement(HighContrastContext.Provider, { value: high }, children);
+}
+
 export function useThemeName(): ThemeName {
   const scheme = useColorScheme();
-  const high = useHighContrast();
+  // Outside the provider (a component rendered on its own, as in tests) contrast is standard.
+  const high = useContext(HighContrastContext) ?? false;
   if (scheme === 'dark') return 'dark';
   return high ? 'highContrast' : 'standard';
 }

@@ -1,6 +1,7 @@
 import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
-import { useEffect, useRef } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import { useEffect, useRef, useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { BattingOrderList } from '@/components/BattingOrderList';
 import { CountBadge } from '@/components/CountBadge';
@@ -14,14 +15,20 @@ import { OTHER_LEAGUE_BODY, OTHER_LEAGUE_TITLE, ViewOnlyBadge } from '@/componen
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import {
+  BottomBar,
+  Card,
   ErrorText,
   ListError,
   LoadingState,
+  MIN_TOUCH,
   PrimaryButton,
   SecondaryButton,
+  SectionLabel,
+  Sheet,
   StaleDataBanner,
+  StatusPill,
 } from '@/components/ui';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useLiveGame } from '@/hooks/use-live-game';
 import { useTheme } from '@/hooks/use-theme';
 import {
@@ -132,6 +139,7 @@ function Overview({
   // standing, or one the scorer declined, gets the banner below instead. Only a scorer is asked, and only while the game is on. `asked` is undefined until
   // the first state is seen; the suggestion going away (an undo) lets it be asked again.
   const asked = useRef<boolean | undefined>(undefined);
+  const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => {
     if (state.end_reason === null) {
       asked.current = false;
@@ -182,132 +190,233 @@ function Overview({
     text: `Rest override: ${players.get(o.pitcherId)?.name ?? 'Unknown player'} — ${o.reason}`,
   }));
 
+  // The header menu (D-84) holds End game and, for league staff, the schedule and status actions
+  // of a live game. Everyone else keeps the when-and-where line in the page.
+  const canEndHere = live && canScore && !endText;
+  const menuHasActions = live && (canScore || (canManageLeague && !otherLeague));
+  const scorerBar = live && canScore;
+
+  const situation =
+    live && state.inning !== null && state.half !== null ? (
+      <>
+        <ThemedText
+          type="labelMd"
+          accessibilityLabel={`${state.half === 'top' ? 'Top' : 'Bottom'} of inning ${state.inning}`}
+          style={[styles.inning, { color: theme.primaryFixed }]}>
+          {state.half === 'top' ? '▲' : '▼'} {formatHalfInning(state.inning, state.half)}
+        </ThemedText>
+        <Diamond runners={state.runners} onPine />
+        <CountBadge balls={state.balls} strikes={state.strikes} fouls={state.fouls} outs={state.outs} />
+      </>
+    ) : null;
+
+  const limit = state.pitch_limit;
+  const pitcherName = state.pitcher ? (players.get(state.pitcher.player_id)?.name ?? 'Unknown player') : null;
+
   return (
-    <ScrollView
-      contentInsetAdjustmentBehavior="automatic"
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-      contentContainerStyle={styles.content}>
-      {!canScore ? <ViewOnlyBadge /> : null}
-      {otherLeague ? (
-        <View style={styles.otherLeague}>
-          <ThemedText type="smallBold" style={styles.centered}>
-            {OTHER_LEAGUE_TITLE}
-          </ThemedText>
-          <ThemedText type="small" themeColor="onSurfaceVariant" style={styles.centered}>
-            {OTHER_LEAGUE_BODY}
-          </ThemedText>
-        </View>
-      ) : null}
-
-      {!live ? (
-        <View
-          accessibilityRole="header"
-          style={[styles.banner, { backgroundColor: theme.surfaceContainerHighest }]}>
-          <ThemedText type="smallBold" style={styles.centered}>
-            {STATUS_LABELS[state.status] ?? state.status}
-          </ThemedText>
-        </View>
-      ) : null}
-
-      <Scoreboard
-        linescore={state.linescore}
-        state={state}
-        away={teams.awayTeam}
-        home={teams.homeTeam}
-      />
-
-      {endText ? (
-        <EndGameBanner
-          text={endText}
-          onEnd={onEndGame}
-          loading={endGame.isPending}
-          error={endGame.isError ? scoringErrorText(endGame.error) : null}
+    <View style={styles.flex}>
+      {menuHasActions ? (
+        <Stack.Screen
+          options={{
+            headerRight: () => (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Game menu"
+                accessibilityHint="Schedule, status and End game"
+                hitSlop={4}
+                onPress={() => setMenuOpen(true)}
+                style={styles.menuButton}>
+                <MaterialIcons name="more-vert" size={24} color={theme.onPrimaryFill} aria-hidden />
+              </Pressable>
+            ),
+          }}
         />
       ) : null}
-
-      {overrides.isError ? (
-        <ErrorText>{OVERRIDES_LOAD_ERROR}</ErrorText>
-      ) : overrideLines.length > 0 ? (
-        <View style={styles.section} testID="rest-overrides">
-          {overrideLines.map((line) => (
-            <ThemedText key={line.key} type="small" themeColor="onSurfaceVariant">
-              {line.text}
+      <ScrollView
+        style={styles.flex}
+        contentInsetAdjustmentBehavior="automatic"
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        contentContainerStyle={styles.content}>
+        {!canScore ? <ViewOnlyBadge /> : null}
+        {otherLeague ? (
+          <View style={styles.otherLeague}>
+            <ThemedText type="smallBold" style={styles.centered}>
+              {OTHER_LEAGUE_TITLE}
             </ThemedText>
-          ))}
-        </View>
-      ) : null}
-
-      {live && state.inning !== null && state.half !== null ? (
-        <>
-          <View style={[styles.panel, { backgroundColor: theme.surfaceContainer }]}>
-            <View style={styles.situation}>
-              <ThemedText
-                type="subtitle"
-                accessibilityLabel={`${state.half === 'top' ? 'Top' : 'Bottom'} of inning ${state.inning}`}>
-                {state.half === 'top' ? '▲' : '▼'} {formatHalfInning(state.inning, state.half)}
-              </ThemedText>
-              <ThemedText type="default" style={styles.outs}>
-                {state.outs} {state.outs === 1 ? 'out' : 'outs'}
-              </ThemedText>
-              <CountBadge balls={state.balls} strikes={state.strikes} fouls={state.fouls} />
-            </View>
-            <Diamond runners={state.runners} />
-          </View>
-
-          {state.pitcher ? (
-            <ThemedText type="small" themeColor="onSurfaceVariant">
-              {`Pitching: ${players.get(state.pitcher.player_id)?.name ?? 'Unknown player'} (${state.pitcher.pitches} pitches)`}
-            </ThemedText>
-          ) : null}
-
-          <View style={styles.section}>
-            <ThemedText type="smallBold" themeColor="onSurfaceVariant">
-              {battingName} batting
-            </ThemedText>
-            <BattingOrderList
-              batter={state.batter}
-              onDeck={state.on_deck}
-              inHole={state.in_hole}
-              players={players}
-            />
-          </View>
-
-          {canScore ? <PrimaryButton label="Score at-bat" onPress={() => open('pitch')} /> : null}
-        </>
-      ) : null}
-
-      <View style={styles.actions}>
-        <SecondaryButton label="Box score" onPress={() => open('box-score')} />
-        {live && canScore ? (
-          <SecondaryButton label="Substitutions" onPress={() => open('substitutions')} />
-        ) : null}
-      </View>
-
-      <PlayByPlay gameId={gameId} players={players} />
-
-      {/* A postponed game's lineups can still be cleared, so its teams can change. */}
-      {state.status === 'postponed' ? <ScheduledGameLineups gameId={gameId} game={teams} /> : null}
-
-      {schedule}
-
-      {live && canScore && !endText ? (
-        <View style={styles.endGame}>
-          <SecondaryButton
-            label="End game"
-            destructive
-            disabled={midAtBat}
-            loading={endGame.isPending}
-            onPress={onEndGame}
-          />
-          {midAtBat ? (
             <ThemedText type="small" themeColor="onSurfaceVariant" style={styles.centered}>
-              {END_GAME_BLOCKED}
+              {OTHER_LEAGUE_BODY}
             </ThemedText>
-          ) : null}
-          {endGame.isError ? <ErrorText>{scoringErrorText(endGame.error)}</ErrorText> : null}
+          </View>
+        ) : null}
+
+        {!live ? (
+          <View accessibilityRole="header" style={styles.statusRow}>
+            <StatusPill label={STATUS_LABELS[state.status] ?? state.status} tone="pine" />
+          </View>
+        ) : null}
+
+        <Scoreboard
+          linescore={state.linescore}
+          state={state}
+          away={teams.awayTeam}
+          home={teams.homeTeam}
+          situation={situation}
+        />
+
+        {endText ? (
+          <EndGameBanner
+            text={endText}
+            onEnd={onEndGame}
+            loading={endGame.isPending}
+            error={endGame.isError ? scoringErrorText(endGame.error) : null}
+          />
+        ) : null}
+
+        {overrides.isError ? (
+          <ErrorText>{OVERRIDES_LOAD_ERROR}</ErrorText>
+        ) : overrideLines.length > 0 ? (
+          <View style={styles.section} testID="rest-overrides">
+            {overrideLines.map((line) => (
+              <ThemedText key={line.key} type="small" themeColor="onSurfaceVariant">
+                {line.text}
+              </ThemedText>
+            ))}
+          </View>
+        ) : null}
+
+        {live && state.inning !== null && state.half !== null ? (
+          <>
+            <View style={styles.section}>
+              <SectionLabel>{`${battingName} batting`}</SectionLabel>
+              <BattingOrderList
+                batter={state.batter}
+                onDeck={state.on_deck}
+                inHole={state.in_hole}
+                players={players}
+              />
+            </View>
+
+            {state.pitcher ? (
+              <Card style={styles.pitcher}>
+                <View style={styles.pitcherLine}>
+                  <ThemedText type="smallBold" style={styles.flex} numberOfLines={1}>
+                    {`Pitching: ${pitcherName}`}
+                  </ThemedText>
+                  <ThemedText type="small" themeColor="onSurfaceVariant" style={styles.tabular}>
+                    {limit !== null
+                      ? `${state.pitcher.pitches} of ${limit} pitches`
+                      : `${state.pitcher.pitches} pitches`}
+                  </ThemedText>
+                </View>
+                {limit !== null && limit > 0 ? (
+                  <View
+                    accessibilityRole="progressbar"
+                    accessibilityLabel={`${state.pitcher.pitches} of ${limit} pitches`}
+                    style={[styles.meter, { backgroundColor: theme.surfaceVariant }]}>
+                    <View
+                      style={[
+                        styles.meterFill,
+                        {
+                          width: `${Math.min(100, (state.pitcher.pitches / limit) * 100)}%`,
+                          backgroundColor: theme.trophyGold,
+                        },
+                      ]}
+                    />
+                  </View>
+                ) : null}
+              </Card>
+            ) : null}
+          </>
+        ) : null}
+
+        <PlayByPlay gameId={gameId} players={players} recent={live ? 3 : undefined} />
+
+        {/* A postponed game's lineups can still be cleared, so its teams can change. */}
+        {state.status === 'postponed' ? <ScheduledGameLineups gameId={gameId} game={teams} /> : null}
+
+        {menuHasActions ? null : schedule}
+      </ScrollView>
+
+      <BottomBar>
+        <BarButton icon="table-chart" label="Box" accessibilityLabel="Box score" onPress={() => open('box-score')} />
+        {scorerBar ? (
+          <>
+            <BarButton
+              icon="swap-horiz"
+              label="Subs"
+              accessibilityLabel="Substitutions"
+              onPress={() => open('substitutions')}
+            />
+            <View style={styles.flex}>
+              <PrimaryButton label="Score at-bat" large onPress={() => open('pitch')} />
+            </View>
+          </>
+        ) : null}
+      </BottomBar>
+
+      <Sheet
+        visible={menuOpen}
+        title="Game"
+        subtitle={`${teams.awayName} at ${teams.homeName}`}
+        onClose={() => setMenuOpen(false)}>
+        {schedule}
+        {canEndHere ? (
+          <View style={styles.endGame}>
+            <SecondaryButton
+              label="End game"
+              destructive
+              disabled={midAtBat}
+              loading={endGame.isPending}
+              onPress={() => {
+                setMenuOpen(false);
+                onEndGame();
+              }}
+            />
+            {midAtBat ? (
+              <ThemedText type="small" themeColor="onSurfaceVariant" style={styles.centered}>
+                {END_GAME_BLOCKED}
+              </ThemedText>
+            ) : null}
+          </View>
+        ) : null}
+      </Sheet>
+      {endGame.isError && canEndHere ? (
+        <View style={styles.endError}>
+          <ErrorText>{scoringErrorText(endGame.error)}</ErrorText>
         </View>
       ) : null}
-    </ScrollView>
+    </View>
+  );
+}
+
+/** A square utility button of the bottom bar: an icon over a short uppercase label. */
+function BarButton({
+  icon,
+  label,
+  accessibilityLabel,
+  onPress,
+}: {
+  icon: 'table-chart' | 'swap-horiz';
+  label: string;
+  accessibilityLabel: string;
+  onPress: () => void;
+}) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.barButton,
+        { backgroundColor: theme.surfaceContainer, borderColor: theme.chalkLine },
+        pressed && { backgroundColor: theme.surfaceContainerHigh },
+      ]}>
+      <MaterialIcons name={icon} size={20} color={theme.onSurface} aria-hidden />
+      <ThemedText type="labelSm" style={styles.barLabel}>
+        {label}
+      </ThemedText>
+    </Pressable>
   );
 }
 
@@ -330,18 +439,25 @@ const styles = StyleSheet.create({
   notStarted: { paddingTop: Spacing.lg },
   centered: { textAlign: 'center' },
   otherLeague: { gap: Spacing.xs },
-  banner: { borderRadius: Spacing.sm, padding: Spacing.sm },
-  panel: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.md,
-    borderRadius: Spacing.sm,
-    padding: Spacing.md,
-  },
-  situation: { flex: 1, gap: Spacing.sm },
-  outs: { fontWeight: '600' },
+  statusRow: { alignItems: 'center' },
+  inning: { fontWeight: '700' },
   section: { gap: Spacing.sm },
-  actions: { gap: Spacing.sm },
-  endGame: { gap: Spacing.sm, marginTop: Spacing.md },
+  pitcher: { paddingHorizontal: Spacing.md, paddingVertical: 12, gap: Spacing.sm },
+  pitcherLine: { flexDirection: 'row', alignItems: 'baseline', gap: Spacing.sm },
+  tabular: { fontVariant: ['tabular-nums'] },
+  meter: { height: 6, borderRadius: Radius.full, overflow: 'hidden' },
+  meterFill: { height: 6 },
+  menuButton: { width: MIN_TOUCH, height: MIN_TOUCH, alignItems: 'center', justifyContent: 'center' },
+  barButton: {
+    width: 64,
+    height: 56,
+    borderRadius: Radius.default,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  barLabel: { fontSize: 10, letterSpacing: 0.4 },
+  endGame: { gap: Spacing.sm },
+  endError: { paddingHorizontal: Spacing.md, paddingBottom: Spacing.sm },
 });

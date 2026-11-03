@@ -20,7 +20,8 @@ export type Outs = 0 | 1 | 2 | 3;
 export type LineupSpot = { player_id: string; batting_order: number };
 export type LinescoreEntry = { inning: number; half: Half; runs: number };
 /** What the scoring screens show for a player id. */
-export type PlayerInfo = { name: string; jersey: string | null };
+/** A player as a game shows them. `bats` is the player's batting side when it is known. */
+export type PlayerInfo = { name: string; jersey: string | null; bats?: 'L' | 'R' | 'S' | null };
 export type Runners = { first: string | null; second: string | null; third: string | null };
 
 /** Why the game could be ended now: the mercy rule, or regulation play is complete. */

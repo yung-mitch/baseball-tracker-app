@@ -2,7 +2,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { SecondaryButton } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { PitchBannerKind } from '@/lib/pitch-rules';
 
@@ -24,13 +24,14 @@ export function PitchCountBanner({
   disabled?: boolean;
 }) {
   const theme = useTheme();
-  const color = kind === 'warning' ? theme.inverseSurface : theme.error;
+  // Gold as it nears the limit, error red at it; the text always says which.
+  const color = kind === 'warning' ? theme.trophyGold : theme.error;
   return (
     <View
       testID="pitch-count-banner"
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
-      style={[styles.box, { backgroundColor: theme.surfaceContainer, borderColor: color }]}>
+      style={[styles.box, { backgroundColor: theme.surfaceContainerLowest, borderColor: color }]}>
       <ThemedText type="smallBold" style={styles.text}>
         {text}
       </ThemedText>
@@ -42,6 +43,6 @@ export function PitchCountBanner({
 }
 
 const styles = StyleSheet.create({
-  box: { borderRadius: Spacing.sm, borderWidth: 2, padding: Spacing.sm, gap: Spacing.sm },
+  box: { borderRadius: Radius.default, borderWidth: 2, padding: Spacing.sm, gap: Spacing.sm },
   text: { textAlign: 'center' },
 });
