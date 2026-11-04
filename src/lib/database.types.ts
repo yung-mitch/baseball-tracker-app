@@ -669,14 +669,14 @@ isOneToOne: false
                   ]
                 },"players": {
                   Row: {
-                    "bats": string | null,"birthdate": string | null,"created_at": string,"deleted_at": string | null,"first_name": string,"id": string,"last_name": string,"league_id": string,"throws": string | null,"updated_at": string
+                    "bats": string | null,"birthdate": string | null,"created_at": string,"deleted_at": string | null,"first_name": string | null,"id": string,"last_name": string | null,"league_id": string,"light": boolean,"placeholder_slot": number | null,"placeholder_team_id": string | null,"throws": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "bats"?: string | null,"birthdate"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"first_name": string,"id"?: string,"last_name": string,"league_id": string,"throws"?: string | null,"updated_at"?: string
+                    "bats"?: string | null,"birthdate"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"first_name"?: string | null,"id"?: string,"last_name"?: string | null,"league_id": string,"light"?: boolean,"placeholder_slot"?: number | null,"placeholder_team_id"?: string | null,"throws"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "bats"?: string | null,"birthdate"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"first_name"?: string,"id"?: string,"last_name"?: string,"league_id"?: string,"throws"?: string | null,"updated_at"?: string
+                    "bats"?: string | null,"birthdate"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"first_name"?: string | null,"id"?: string,"last_name"?: string | null,"league_id"?: string,"light"?: boolean,"placeholder_slot"?: number | null,"placeholder_team_id"?: string | null,"throws"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -685,6 +685,18 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "leagues"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "players_placeholder_team_in_league"
+      columns: ["placeholder_team_id","league_id"]
+isOneToOne: false
+      referencedRelation: "teams"
+      referencedColumns: ["id","league_id"]
+    },{
+      foreignKeyName: "players_placeholder_team_in_league"
+      columns: ["placeholder_team_id","league_id"]
+isOneToOne: false
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id","league_id"]
     }
                   ]
                 },"plays": {
@@ -969,14 +981,14 @@ isOneToOne: false
                   ]
                 },"teams": {
                   Row: {
-                    "abbreviation": string | null,"created_at": string,"deleted_at": string | null,"id": string,"league_id": string,"name": string,"primary_color": string | null,"secondary_color": string | null,"short_name": string | null,"updated_at": string
+                    "abbreviation": string | null,"created_at": string,"deleted_at": string | null,"id": string,"kind": string,"league_id": string,"name": string,"primary_color": string | null,"secondary_color": string | null,"short_name": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "abbreviation"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"league_id": string,"name": string,"primary_color"?: string | null,"secondary_color"?: string | null,"short_name"?: string | null,"updated_at"?: string
+                    "abbreviation"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"kind"?: string,"league_id": string,"name": string,"primary_color"?: string | null,"secondary_color"?: string | null,"short_name"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "abbreviation"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"league_id"?: string,"name"?: string,"primary_color"?: string | null,"secondary_color"?: string | null,"short_name"?: string | null,"updated_at"?: string
+                    "abbreviation"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"kind"?: string,"league_id"?: string,"name"?: string,"primary_color"?: string | null,"secondary_color"?: string | null,"short_name"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -1734,6 +1746,9 @@ isOneToOne: false
                            },
 "archive_season":
 { Args: { "p_archived": boolean,"p_season": string }; Returns: undefined
+                           },
+"create_adhoc_game":
+{ Args: { "p_away_name"?: string,"p_away_team"?: string,"p_home_name"?: string,"p_home_team"?: string,"p_season": string,"p_venue"?: string }; Returns: string
                            },
 "create_invite":
 { Args: { "p_expires_in"?: string,"p_league": string,"p_max_uses"?: number,"p_role": string }; Returns: {

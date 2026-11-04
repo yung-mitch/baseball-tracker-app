@@ -1132,6 +1132,21 @@ Details a reader could question:
 **Trade-off:**
 - Any member can mint viewer codes, so a league's invite list can grow quickly. Owners see and can revoke all of them.
 
+### D-88 · Name-only teams, placeholder players and ad-hoc games for scorers
+*2026-11-04 · Active.*
+
+**Decision:** `20261104000300_name_only_teams.sql` adds `teams.kind` (`rostered` or `name_only`). A name-only side is just a name a scorer types. It is scored with placeholder players: `players.placeholder_team_id` and `placeholder_slot` (0 = pitcher, 1..n = batters), made on first use by `private.placeholder_player` (`Pitcher 0`, `Batter n`). `public.create_adhoc_game` is a security definer function that lets scorers and owners create a `scheduled` game (`scheduled_at = now()`) from existing teams or typed names; `private.find_or_create_name_only_team` reuses a live team whose trimmed name matches case insensitively.
+
+Details a reader could question:
+- **Live team names are unique per league** (case and trim insensitive, `23505`), so a typed name matches a team unambiguously. Soft-deleted teams do not count.
+- **`players.light`** (for `name_lineup_slot`, Task 5) lets `first_name` and `last_name` be null; the length checks still apply to any name that is present. Placeholders are never light and always named.
+- **Security definer, not a looser policy.** `games_insert` and `teams_insert` stay owner only; a scorer reaches them only through this function, which validates the season, the role and the teams' league.
+- **The default scorer-team trigger still fires**, setting `scorer_team_id` to the home team; nothing reads it.
+
+**Why:** Parents want to score a game against whoever turned up without first building a team and a roster.
+
+**Trade-off:** A slightly different spelling creates a second name-only team; an owner can delete it.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions
