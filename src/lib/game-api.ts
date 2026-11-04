@@ -17,6 +17,7 @@ import { newId } from '@/lib/ids';
 import type { PlayByPlayRow } from '@/lib/play-by-play';
 import { useLeague } from '@/lib/league-context';
 import { FriendlyError } from '@/lib/friendly-error';
+import { fullName } from '@/lib/format';
 import {
   createGameErrorMessage,
   saveLineupErrorMessage,
@@ -301,11 +302,11 @@ export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
   const positionOf = new Map<string, string>();
   const reEntered = new Set<string>();
   for (const slot of slots.data) {
-    names.set(slot.player.id, `${slot.player.first_name} ${slot.player.last_name}`);
+    names.set(slot.player.id, fullName(slot.player.first_name, slot.player.last_name));
     batsOf.set(slot.player.id, slot.player.bats ?? null);
     teamOf.set(slot.player.id, slot.team_id);
     orderOf.set(slot.player.id, slot.batting_order);
-    positionOf.set(slot.player.id, slot.fielding_position);
+    if (slot.fielding_position) positionOf.set(slot.player.id, slot.fielding_position);
   }
 
   const missingIds = [...new Set(subs.data.map((s) => s.player_in_id))].filter(
@@ -333,7 +334,7 @@ export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
       .in('id', missingIds);
     if (extra.error) throw new Error(`Could not load the players. ${messageOf(extra.error)}`);
     for (const p of extra.data) {
-      names.set(p.id, `${p.first_name} ${p.last_name}`);
+      names.set(p.id, fullName(p.first_name, p.last_name));
       batsOf.set(p.id, p.bats ?? null);
     }
   }

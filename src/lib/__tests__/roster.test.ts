@@ -1,6 +1,5 @@
 import { NOT_ALLOWED_MESSAGE, NOT_FOUND_MESSAGE } from '@/lib/league-settings';
-import type { LeagueMembership } from '@/lib/memberships';
-import { makeLeague } from '@/test/personas';
+import { PERSONAS, makeLeague } from '@/test/personas';
 import { computePermissions } from '@/lib/permissions';
 import { FriendlyError } from '@/lib/friendly-error';
 import {
@@ -14,32 +13,22 @@ import {
   currentTeamsLabel,
   filterPlayers,
   historyEntryLabel,
-  joinNames,
   playerFactsLabel,
   UNROSTERED_LABEL,
-  ALREADY_ON_TEAM_MESSAGE,
   FIRST_NAME_MESSAGE,
   historyBySeason,
   INVALID_DETAILS_MESSAGE,
   isUnrostered,
   JERSEY_MESSAGE,
   LAST_NAME_MESSAGE,
-  PAST_SEASON_MESSAGE,
-  POACH_MESSAGE,
   POSITION_MESSAGE,
   PlayerNotRosteredError,
   POSITIONS,
   rosterErrorMessage,
-  transferConfirmation,
-  transferErrorMessage,
-  transferTargets,
-  TRANSFER_NOT_ALLOWED_MESSAGE,
-  TRANSFER_SEASON_ARCHIVED_MESSAGE,
   validatePlayerInput,
   validateRosterEntry,
   type LeaguePlayer,
   type PlayerHistoryEntry,
-  type RosterEntryRef,
 } from '@/lib/roster';
 
 // computePermissions is pure; its module also exports the hook, which imports the league context.
@@ -50,26 +39,11 @@ const OTHER = 'team-other';
 const CURRENT = 'season-current';
 const PAST = 'season-past';
 
-const league = (role: LeagueMembership['role'], teams: LeagueMembership['teams'] = []) =>
-  computePermissions(makeLeague({ id: 'L', name: 'League', role, teams }), null, false);
-
-const PERMS = {
-  superAdmin: computePermissions(makeLeague({ id: 'L', name: 'League', role: null, teams: [] }), null, true),
-  commissioner: league('commissioner'),
-  leagueAdmin: league('league_admin'),
-  ownManager: league(null, [{ id: OWN, name: 'Own', role: 'manager' }]),
-  otherManager: league(null, [{ id: OTHER, name: 'Other', role: 'manager' }]),
-  ownTeamAdmin: league(null, [{ id: OWN, name: 'Own', role: 'team_admin' }]),
-  viewer: league('viewer'),
-};
-
-const entry = (patch: Partial<RosterEntryRef> = {}): RosterEntryRef => ({
-  teamId: OWN,
-  seasonId: CURRENT,
-  active: true,
-  activeElsewhere: false,
-  ...patch,
-});
+const perms = (name: keyof typeof PERSONAS) =>
+  computePermissions(
+    makeLeague({ id: 'L', role: PERSONAS[name].role, isOriginalOwner: PERSONAS[name].isOriginalOwner }),
+    PERSONAS[name].isSuperAdmin
+  );
 
 const NONE = { edit: false, activate: false, editPlayer: false };
 const ALL = { edit: true, activate: true, editPlayer: true };
@@ -152,86 +126,26 @@ describe('validateRosterEntry', () => {
   });
 });
 
-describe('canEditRosterEntry (mirrors roster_entries_update + roster_entries_no_poach + players_update)', () => {
-  it.each(['superAdmin', 'commissioner', 'leagueAdmin'] as const)(
-    'lets a %s do everything, in any season, on any team',
-    (persona) => {
-      const perms = PERMS[persona];
-      expect(canEditRosterEntry(perms, entry(), CURRENT)).toEqual(ALL);
-      expect(canEditRosterEntry(perms, entry({ teamId: OTHER, seasonId: PAST }), CURRENT)).toEqual(ALL);
-      // No poach check for staff, and can_edit_player covers every player of the league.
-      expect(canEditRosterEntry(perms, entry({ active: false, activeElsewhere: true }), CURRENT)).toEqual(ALL);
-      expect(canEditRosterEntry(perms, entry(), null)).toEqual(ALL);
-    }
-  );
-
-  describe("the team's own manager", () => {
-    const perms = PERMS.ownManager;
-
-    it('edits an active current-season entry and its player', () => {
-      expect(canEditRosterEntry(perms, entry(), CURRENT)).toEqual(ALL);
-    });
-
-    it('edits and reactivates an inactive entry, but not the player while it is inactive', () => {
-      expect(canEditRosterEntry(perms, entry({ active: false }), CURRENT)).toEqual({
-        edit: true,
-        activate: true,
-        editPlayer: false,
-      });
-    });
-
-    it('cannot reactivate a player who is active on another team this season (no poach)', () => {
-      expect(canEditRosterEntry(perms, entry({ active: false, activeElsewhere: true }), CURRENT)).toEqual({
-        edit: true,
-        activate: false,
-        editPlayer: false,
-      });
-    });
-
-    it('keeps an already-active entry editable: active to active is not re-checked', () => {
-      expect(canEditRosterEntry(perms, entry({ activeElsewhere: true }), CURRENT)).toEqual(ALL);
-    });
-
-    it('does nothing in a past or archived season', () => {
-      expect(canEditRosterEntry(perms, entry({ seasonId: PAST }), CURRENT)).toEqual(NONE);
-      expect(canEditRosterEntry(perms, entry({ seasonId: PAST, active: false }), CURRENT)).toEqual(NONE);
-    });
-
-    it('does nothing while the league has no current season', () => {
-      expect(canEditRosterEntry(perms, entry(), null)).toEqual(NONE);
-    });
-
-    it("does nothing on another team's entry", () => {
-      expect(canEditRosterEntry(perms, entry({ teamId: OTHER }), CURRENT)).toEqual(NONE);
-    });
+describe('canEditRosterEntry (mirrors roster_entries_update + players_update: owners only)', () => {
+  it.each(['superAdmin', 'originalOwner', 'owner'] as const)('gives %s every right', (persona) => {
+    expect(canEditRosterEntry(perms(persona))).toEqual(ALL);
   });
 
-  it.each(['otherManager', 'ownTeamAdmin', 'viewer'] as const)('gives a %s nothing', (persona) => {
-    expect(canEditRosterEntry(PERMS[persona], entry(), CURRENT)).toEqual(NONE);
-    expect(canEditRosterEntry(PERMS[persona], entry({ active: false }), CURRENT)).toEqual(NONE);
+  it.each(['scorer', 'viewer'] as const)('gives a %s nothing, even on their default team', (persona) => {
+    expect(canEditRosterEntry(perms(persona))).toEqual(NONE);
   });
 });
 
 describe('canEditPlayer (mirrors private.can_edit_player)', () => {
-  it('lets league staff edit any player, rostered or not', () => {
-    expect(canEditPlayer(PERMS.leagueAdmin, [], CURRENT)).toBe(true);
-    expect(canEditPlayer(PERMS.superAdmin, [], null)).toBe(true);
+  it('lets owners and super admins edit a player', () => {
+    for (const persona of ['superAdmin', 'originalOwner', 'owner'] as const) {
+      expect(canEditPlayer(perms(persona))).toBe(true);
+    }
   });
 
-  it('lets a manager edit a player active on their team in the current season only', () => {
-    expect(canEditPlayer(PERMS.ownManager, [entry()], CURRENT)).toBe(true);
-    // Only where the entry is and whether it is active matter (a history row has no activeElsewhere).
-    expect(canEditPlayer(PERMS.ownManager, [{ teamId: OWN, seasonId: CURRENT, active: true }], CURRENT)).toBe(true);
-    expect(canEditPlayer(PERMS.ownManager, [entry({ active: false })], CURRENT)).toBe(false);
-    expect(canEditPlayer(PERMS.ownManager, [entry({ seasonId: PAST })], CURRENT)).toBe(false);
-    expect(canEditPlayer(PERMS.ownManager, [entry({ teamId: OTHER })], CURRENT)).toBe(false);
-    expect(canEditPlayer(PERMS.ownManager, [entry({ seasonId: PAST }), entry()], CURRENT)).toBe(true);
-    expect(canEditPlayer(PERMS.ownManager, [], CURRENT)).toBe(false);
-  });
-
-  it('never lets a team admin or viewer edit a player', () => {
-    expect(canEditPlayer(PERMS.ownTeamAdmin, [entry()], CURRENT)).toBe(false);
-    expect(canEditPlayer(PERMS.viewer, [entry()], CURRENT)).toBe(false);
+  it('never lets a scorer or viewer edit a player', () => {
+    expect(canEditPlayer(perms('scorer'))).toBe(false);
+    expect(canEditPlayer(perms('viewer'))).toBe(false);
   });
 });
 
@@ -248,15 +162,6 @@ describe('rosterErrorMessage', () => {
   });
 
   it('explains the roster refusals in plain words', () => {
-    expect(
-      rosterErrorMessage(
-        pg('42501', 'player 123 is already active on another team this season; only league staff may roster them on a second team'),
-        'x'
-      )
-    ).toBe(POACH_MESSAGE);
-    expect(
-      rosterErrorMessage(pg('42501', 'only league staff may change rosters outside the current season'), 'x')
-    ).toBe(PAST_SEASON_MESSAGE);
     expect(rosterErrorMessage(pg('42501', 'new row violates row-level security policy'), 'x')).toBe(
       NOT_ALLOWED_MESSAGE
     );
@@ -374,127 +279,24 @@ describe('addToRosterCandidates', () => {
     player('left', 'Left', 'Theirs', [onTeam(OTHER, false)]),
   ];
 
-  it('offers a manager only players not active on another team, and not already on this one', () => {
-    expect(addToRosterCandidates(PLAYERS, OWN, false).map((p) => p.id)).toEqual(['free', 'left']);
-  });
-
-  it('offers league staff players active elsewhere too', () => {
-    expect(addToRosterCandidates(PLAYERS, OWN, true).map((p) => p.id)).toEqual(['free', 'theirs', 'left']);
+  it('offers every player not already on this team (an owner may roster a player on a second team)', () => {
+    expect(addToRosterCandidates(PLAYERS, OWN).map((p) => p.id)).toEqual(['free', 'theirs', 'left']);
   });
 });
 
-describe('transferTargets', () => {
-  const team = (id: string, deletedAt?: string | null) => ({ id, name: id, deletedAt });
-  const TEAMS = [team('a'), team('b'), team('gone', '2026-10-01T00:00:00Z'), team('c', null)];
-
-  it('lists the live teams other than the one the player leaves', () => {
-    expect(transferTargets(TEAMS, 'a').map((t) => t.id)).toEqual(['b', 'c']);
-  });
-
-  it('leaves out every team the player is active on, when there are several', () => {
-    expect(transferTargets(TEAMS, ['a', 'b']).map((t) => t.id)).toEqual(['c']);
-  });
-
-  it('keeps teams that carry no deletion mark (the app only loads live teams)', () => {
-    expect(transferTargets([{ id: 'a' }, { id: 'b' }], 'a')).toEqual([{ id: 'b' }]);
-  });
-});
-
-describe('transferConfirmation', () => {
-  it('asks the question the brief words', () => {
-    expect(
-      transferConfirmation({ playerName: 'Ann Ace', fromTeams: ['Hawk'], toTeam: 'Bears', seasonName: '2026 Season' })
-    ).toBe(
-      "Move Ann Ace from Hawk to Bears for 2026 Season? They leave Hawk's active roster now. Games already started are not changed."
-    );
-  });
-
-  it("puts the apostrophe after the s of a name that ends in s: Tigers'", () => {
-    expect(
-      transferConfirmation({ playerName: 'Ann Ace', fromTeams: ['Tigers'], toTeam: 'Bears', seasonName: '2026 Season' })
-    ).toBe(
-      "Move Ann Ace from Tigers to Bears for 2026 Season? They leave Tigers' active roster now. Games already started are not changed."
-    );
-    expect(
-      transferConfirmation({ playerName: 'Ann Ace', fromTeams: ['Chas'], toTeam: 'Bears', seasonName: 'S' })
-    ).toContain("They leave Chas' active roster now.");
-  });
-
-  it('names every roster the player leaves when they are active on several teams', () => {
-    expect(
-      transferConfirmation({
-        playerName: 'Ann Ace',
-        fromTeams: ['Tigers', 'Hawks'],
-        toTeam: 'Bears',
-        seasonName: '2026 Season',
-      })
-    ).toBe(
-      'Move Ann Ace from Tigers and Hawks to Bears for 2026 Season? They leave the active rosters of Tigers and Hawks now. Games already started are not changed.'
-    );
-  });
-});
-
-describe('joinNames', () => {
-  it('reads "A", "A and B" and "A, B and C"', () => {
-    expect(joinNames(['A'])).toBe('A');
-    expect(joinNames(['A', 'B'])).toBe('A and B');
-    expect(joinNames(['A', 'B', 'C'])).toBe('A, B and C');
-    expect(joinNames(['A', 'B', 'C', 'D'])).toBe('A, B, C and D');
-  });
-
-  it('is used for three or more source teams in the confirmation', () => {
-    expect(
-      transferConfirmation({ playerName: 'Ann', fromTeams: ['A', 'B', 'C'], toTeam: 'D', seasonName: 'S' })
-    ).toBe(
-      'Move Ann from A, B and C to D for S? They leave the active rosters of A, B and C now. Games already started are not changed.'
-    );
-  });
-});
-
-describe('transferErrorMessage', () => {
-  const pg = (code: string, message = '') => ({ code, message });
-
-  it('says "already on that team" only for that refusal', () => {
-    expect(transferErrorMessage(pg('22023', 'player 1 is already active on that team'), 'x')).toBe(
-      ALREADY_ON_TEAM_MESSAGE
-    );
-    expect(ALREADY_ON_TEAM_MESSAGE).toBe("They're already on that team.");
-  });
-
-  it('gives each other 22023 refusal its own plain text', () => {
-    const deletedTeam = transferErrorMessage(pg('22023', 'team 9 is deleted'), 'x');
-    const notPlayer = transferErrorMessage(pg('22023', 'player 1 is not a live player of this league'), 'x');
-    const foreignSeason = transferErrorMessage(pg('22023', 'season 2 is not in this league'), 'x');
-    expect(deletedTeam).toBe('That team has been deleted. Pick another team.');
-    expect(notPlayer).toBe('This player is no longer in the league.');
-    expect(foreignSeason).toBe("That season isn't in this league.");
-    expect(new Set([deletedTeam, notPlayer, foreignSeason, ALREADY_ON_TEAM_MESSAGE]).size).toBe(4);
-  });
-
-  it('does not call an unknown 22023 "already on that team"', () => {
-    expect(transferErrorMessage(pg('22023', 'invalid parameter value'), 'x')).toBe(INVALID_DETAILS_MESSAGE);
-  });
-
-  it('maps an archived season and a non-staff caller', () => {
-    expect(transferErrorMessage(pg('55000', 'season 1 is archived or deleted'), 'x')).toBe(
-      TRANSFER_SEASON_ARCHIVED_MESSAGE
-    );
-    expect(TRANSFER_SEASON_ARCHIVED_MESSAGE).toBe('That season is archived.');
-    expect(transferErrorMessage(pg('42501', 'only league staff may transfer players'), 'x')).toBe(
-      TRANSFER_NOT_ALLOWED_MESSAGE
-    );
-    expect(TRANSFER_NOT_ALLOWED_MESSAGE).toBe('Only league staff can transfer players.');
-  });
-
-  it('leaves everything else to rosterErrorMessage', () => {
-    expect(transferErrorMessage(pg('23514', 'violates check constraint "roster_entries_jersey_number_format"'), 'x')).toBe(
-      JERSEY_MESSAGE
-    );
-    expect(transferErrorMessage(pg('42P01', 'relation "x" does not exist'), 'Could not transfer.')).toBe(
-      'Could not transfer.'
-    );
-    expect(transferErrorMessage(new FriendlyError('Enter a first name.'), 'x')).toBe('Enter a first name.');
-    expect(transferErrorMessage(new Error('Network request failed'), 'Could not transfer.')).toBe('Could not transfer.');
+describe('light players', () => {
+  it('searches a player with no name without failing', () => {
+    const light: LeaguePlayer = {
+      id: 'l',
+      firstName: null,
+      lastName: null,
+      bats: null,
+      throws: null,
+      birthdate: null,
+      currentTeams: [],
+    };
+    expect(filterPlayers([light], 'ann', false)).toEqual([]);
+    expect(filterPlayers([light], '', false)).toEqual([light]);
   });
 });
 

@@ -47,7 +47,7 @@ function invalid(errors: Record<string, string | undefined>): Error {
 }
 
 /**
- * Saves a team's details and colours (the team's manager or league staff; RLS `teams_update`).
+ * Saves a team's details and colours (owners; RLS `teams_update`).
  * The input is checked with `validateTeamInput` first, the same rules as the database's CHECKs.
  * A team RLS hides from the caller matches no row, which is reported as `42501`. Afterwards the
  * teams list, the games list and every game's teams refetch, since all three show the badge.
@@ -78,29 +78,6 @@ export function useUpdateTeam() {
   });
 }
 
-/**
- * Turns a team's "Viewers can invite viewers" switch (`teams.viewer_invites_enabled`) on or off:
- * the team's manager and league staff (RLS `teams_update`). A team RLS hides matches no row,
- * which is reported as `42501`. Afterwards the teams list refetches.
- */
-export function useSetViewerInvites() {
-  const queryClient = useQueryClient();
-  const leagueId = useActiveLeagueId();
-  return useMutation({
-    mutationFn: async ({ teamId, enabled }: { teamId: string; enabled: boolean }) => {
-      const { data, error } = await supabase
-        .from('teams')
-        .update({ viewer_invites_enabled: enabled })
-        .eq('id', teamId)
-        .eq('league_id', requireLeague(leagueId))
-        .select('id');
-      if (error) throw error;
-      if (!data || data.length === 0) throw notAllowed('Not allowed to edit this team.');
-    },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: teamsKey(leagueId ?? '') }),
-  });
-}
-
 /** A team's live coaching staff, by name. Every member of the league reads it. Idle without a league. */
 export function useTeamStaff(teamId: string) {
   const leagueId = useActiveLeagueId();
@@ -124,8 +101,8 @@ export function useTeamStaff(teamId: string) {
 export type SaveStaffInput = StaffInput & { teamId: string; /** Absent for a new member. */ id?: string };
 
 /**
- * Adds a coaching staff member (with a client id, so a retry cannot duplicate) or edits one: the
- * team's manager or league staff (RLS `team_staff_insert/update`). Checked with
+ * Adds a coaching staff member (with a client id, so a retry cannot duplicate) or edits one: owners
+ * (RLS `team_staff_insert/update`). Checked with
  * `validateStaffInput` first; an edit RLS hides matches no row, reported as `42501`.
  */
 export function useSaveStaffMember() {

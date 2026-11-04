@@ -1,210 +1,143 @@
 import { useMemo } from 'react';
 
 import { useLeague } from '@/lib/league-context';
-import type {
-  LeagueMembership,
-  LeagueRole,
-  OrgRole,
-  OrganizationMembership,
-  TeamRole,
-} from '@/lib/memberships';
+import { LEAGUE_ROLES, leagueRoleRank, type LeagueMembership, type LeagueRole } from '@/lib/memberships';
 
 /**
- * Client-side mirror of the role matrix in docs/superpowers/specs/2026-10-23-mllb-platform-design.md
- * and of the database helpers that enforce it (`private.is_league_staff`, `is_commissioner`,
- * `is_team_manager`, `is_team_staff`, `can_score_game`, `can_edit_lineup`, `can_issue_invite`).
+ * Client-side mirror of the role matrix in docs/superpowers/specs/2026-11-04-simple-leagues-design.md
+ * and of the database helpers that enforce it (`private.is_league_owner` and its old names
+ * `is_league_staff`, `is_commissioner`, `is_team_manager`; `private.is_league_scorer` and its old
+ * names `is_team_staff`, `can_score_game`, `can_edit_lineup`; `private.can_issue_invite`).
  *
  * This only decides which controls to show. The database is the authority: RLS and the RPCs
  * still check every write, and some rules are not mirrored here (for example lineups are only
- * editable while the game is scheduled). The per-entry roster rules (current season only for
- * non-staff managers, no poaching, editing a player through an active entry) are mirrored by
- * `canEditRosterEntry` and `canEditPlayer` in `src/lib/roster.ts`, on top of `canManageRoster`.
+ * editable while the game is scheduled).
  *
- * Rights are per scope (G5, D-76): league rights come from the league's EFFECTIVE role (direct
- * role folded with the organization role, as the database computes it), organization rights from
- * the role in the one organization passed in. Nothing here looks across leagues or organizations
- * for a "highest role anywhere".
+ * Rights are per league (D-86): the role in the one league passed in, with a super admin counting
+ * as an owner of every league. Nothing here looks across leagues for a "highest role anywhere".
  */
 
 /**
- * The teams and scorer of a game, as the app's game types carry them. With `leagueId` (a game
- * opened by id, e.g. from a deep link), a game of another league than the active one grants
- * nothing: the roles are the active league's.
+ * The teams of a game, as the app's game types carry them. With `leagueId` (a game opened by id,
+ * e.g. from a deep link), a game of another league than the active one grants nothing.
+ * `scorerTeamId` is accepted so existing game objects pass, but it is ignored: any scorer or
+ * owner scores any game of the league (D-91).
  */
 export type GameRef = {
-  scorerTeamId: string;
   homeTeamId: string;
   awayTeamId: string;
+  scorerTeamId?: string;
   leagueId?: string;
 };
 
-/** What an invite would grant: an organization role, a league role, or a team role on one team. */
-export type InviteScope =
-  | { kind: 'organization'; role: OrgRole }
-  | { kind: 'league'; role: LeagueRole }
-  | { kind: 'team'; teamId: string; role: TeamRole };
-
 export type Permissions = {
-  /** League settings, rules, seasons, schedule, all teams and rosters, members and invites. */
+  /** The user's role in the active league; a super admin counts as `owner`. Null without a league. */
+  role: LeagueRole | null;
+  /** Owner of the league, or a super admin. */
+  isOwner: boolean;
+  /** The league's creator: cannot be demoted, removed or leave. Never true for a bare super admin. */
+  isOriginalOwner: boolean;
+  /** League settings, rules, seasons, schedule, all teams and rosters, members and invites. Owners. */
   canManageLeague: boolean;
-  /**
-   * Deleting the league and assigning commissioners: a commissioner by effective role (so an
-   * organization owner too). Billing is the organization's: see `canManageBilling`.
-   */
-  canManageAccount: boolean;
-  /** The user's role in the active organization (a super admin counts as owner), or null. */
-  organizationRole: OrgRole | null;
-  /** The Organization screen: its leagues, members and invites. Owners and admins. */
-  canManageOrganization: boolean;
-  /** Organization members, roles and organization invites. Owners and admins (see `canGrantOrgRole`). */
-  canManageOrgMembers: boolean;
-  /** Organization account and billing. Owners only. */
-  canManageBilling: boolean;
-  /** Add a league to the organization (`create_league`). Owners and admins. */
-  canAddLeague: boolean;
-  /**
-   * Grant, change or remove an organization role (G9): owners any role, admins only admin and
-   * viewer, never an owner (to grant it or to change an owner's role).
-   */
-  canGrantOrgRole(role: OrgRole): boolean;
-  /** Team details: name, colors, coaching staff. */
+  /** Team details and coaching staff. Owners (no team managers any more). */
   canManageTeam(teamId: string): boolean;
-  /** Team roster: players, jerseys, positions. */
+  /** A team's players, jerseys and positions. Owners. */
   canManageRoster(teamId: string): boolean;
-  /** Pitches, plays, undo and substitutions for both teams: league staff or staff of the scorer team. */
-  canScoreGame(game: Pick<GameRef, 'scorerTeamId' | 'leagueId'>): boolean;
-  /**
-   * A team's pre-game lineup in a game it plays in: that team's own manager or team admin, or
-   * league staff. Being the scorer team gives no right to the other team's lineup.
-   */
+  /** Pitches, plays, undo, substitutions, start and end of any game of the league. Scorers and owners. */
+  canScoreGame(game: Partial<GameRef>): boolean;
+  /** Either team's pre-game lineup, for a team that plays in the game. Scorers and owners. */
   canEditLineup(game: GameRef, teamId: string): boolean;
-  /**
-   * The invite ladder (D-75, `private.invite_issuer_tier`). Team viewer invites are also open to
-   * the team's admins and viewers; whether the team's `viewer_invites_enabled` switch is on is the
-   * team's data, not the membership's, so `inviteScopeChoices` checks it.
-   */
-  canInviteTo(scope: InviteScope): boolean;
-  /** In the league but can only read: no staff role in the league or on any team. */
+  /** Start a game with no schedule (`create_adhoc_game`). Scorers and owners. */
+  canStartAdHocGame: boolean;
+  /** Schedule, reschedule and change the status of games. Owners. */
+  canScheduleGames: boolean;
+  /** Override a pitcher's rest. Owners. */
+  canOverrideRest: boolean;
+  /** Delete or restore the league: the original owner or a super admin. */
+  canDeleteLeague: boolean;
+  /** Roles the user may put in an invite, highest first: their own level and below (D-87). */
+  issuableRoles: LeagueRole[];
+  /** In the league but can only read. */
   isViewerOnly: boolean;
+  /**
+   * The member's default team as stored. It can name a soft-deleted team: resolve it with
+   * `resolveMyTeamId(myTeamId, liveTeams)` before use.
+   */
+  myTeamId: string | null;
 };
 
 const NONE: Permissions = {
+  role: null,
+  isOwner: false,
+  isOriginalOwner: false,
   canManageLeague: false,
-  canManageAccount: false,
-  organizationRole: null,
-  canManageOrganization: false,
-  canManageOrgMembers: false,
-  canManageBilling: false,
-  canAddLeague: false,
-  canGrantOrgRole: () => false,
   canManageTeam: () => false,
   canManageRoster: () => false,
   canScoreGame: () => false,
   canEditLineup: () => false,
-  canInviteTo: () => false,
+  canStartAdHocGame: false,
+  canScheduleGames: false,
+  canOverrideRest: false,
+  canDeleteLeague: false,
+  issuableRoles: [],
   isViewerOnly: false,
+  myTeamId: null,
 };
 
-/** Organization rights of one organization role; a super admin counts as owner of every organization. */
-function organizationPermissions(
-  org: OrganizationMembership | null,
-  isSuperAdmin: boolean
-): Pick<
-  Permissions,
-  | 'organizationRole'
-  | 'canManageOrganization'
-  | 'canManageOrgMembers'
-  | 'canManageBilling'
-  | 'canAddLeague'
-  | 'canGrantOrgRole'
-> {
-  const role: OrgRole | null = !org ? null : isSuperAdmin ? 'owner' : org.role;
-  const isOwner = role === 'owner';
-  const isOwnerOrAdmin = isOwner || role === 'admin';
-  return {
-    organizationRole: role,
-    canManageOrganization: isOwnerOrAdmin,
-    canManageOrgMembers: isOwnerOrAdmin,
-    canManageBilling: isOwner,
-    canAddLeague: isOwnerOrAdmin,
-    canGrantOrgRole: (target) => (target === 'owner' ? isOwner : isOwnerOrAdmin),
-  };
-}
+type LeagueInput = Pick<LeagueMembership, 'role' | 'isOriginalOwner' | 'myTeamId'>;
 
 /**
- * Permissions of the user in one league of one organization. `league` is the user's membership
- * entry for the active league and `org` the membership entry for the active organization (both
- * from `my_memberships`; pass the league's own organization). With no league nothing league-
- * specific is allowed, and with no organization nothing organization-wide, as in the database,
- * where even a super admin has no rights in a league or organization that does not exist.
+ * Permissions of the user in one league. `league` is the user's entry for the active league from
+ * `my_memberships`. With no league nothing is allowed, as in the database, where even a super
+ * admin has no rights in a league that does not exist.
  *
  * Team ids are assumed to belong to `league`: the screens only show the active league's teams.
- * A game that carries its `leagueId` is checked against `league` (see GameRef).
+ * A game that carries its `leagueId` is checked against `leagueId` of the entry when the entry is
+ * a full `LeagueMembership` (see GameRef).
  */
 export function computePermissions(
-  league: LeagueMembership | null,
-  org: OrganizationMembership | null,
+  league: (LeagueInput & { id?: string }) | null,
   isSuperAdmin: boolean
 ): Permissions {
-  const orgPerms = organizationPermissions(org, isSuperAdmin);
-  // Organization invites follow the organization ladder (G9): owners any role, admins admin and viewer.
-  const canInviteOrg = (scope: InviteScope) =>
-    scope.kind === 'organization' && orgPerms.canGrantOrgRole(scope.role);
-  if (!league) return { ...NONE, ...orgPerms, canInviteTo: canInviteOrg };
+  if (!league) return NONE;
 
-  const teamRole = (teamId: string): TeamRole | null =>
-    league.teams.find((t) => t.id === teamId)?.role ?? null;
+  // private.is_league_owner: an owner, or a super admin in every existing league.
+  const isOwner = isSuperAdmin || league.role === 'owner';
+  // private.is_league_scorer: a scorer or owner.
+  const isScorerOrOwner = isOwner || league.role === 'scorer';
+  const role: LeagueRole | null = isOwner ? 'owner' : league.role;
+  const inThisLeague = (game: { leagueId?: string }) =>
+    game.leagueId === undefined || league.id === undefined || game.leagueId === league.id;
 
-  // private.is_league_staff / is_commissioner on the effective role: a super admin counts in every
-  // existing league.
-  const isLeagueStaff =
-    isSuperAdmin || league.effectiveRole === 'commissioner' || league.effectiveRole === 'league_admin';
-  const isCommissioner = isSuperAdmin || league.effectiveRole === 'commissioner';
-  // private.is_team_manager / is_team_staff: league staff count on every team of the league.
-  const isTeamManager = (teamId: string) => isLeagueStaff || teamRole(teamId) === 'manager';
-  const isTeamStaff = (teamId: string) => {
-    const role = teamRole(teamId);
-    return isLeagueStaff || role === 'manager' || role === 'team_admin';
-  };
-  const inThisLeague = (game: Pick<GameRef, 'leagueId'>) =>
-    game.leagueId === undefined || game.leagueId === league.id;
-  const canScoreGame = (game: Pick<GameRef, 'scorerTeamId' | 'leagueId'>) =>
-    inThisLeague(game) && (isLeagueStaff || isTeamStaff(game.scorerTeamId));
+  // private.can_issue_invite: at your own level or below; a super admin issues as an owner.
+  const issuableRoles = role ? LEAGUE_ROLES.filter((r) => leagueRoleRank(r) <= leagueRoleRank(role)) : [];
 
   return {
-    ...orgPerms,
-    canManageLeague: isLeagueStaff,
-    canManageAccount: isCommissioner,
-    canManageTeam: isTeamManager,
-    canManageRoster: isTeamManager,
-    canScoreGame,
-    // private.can_edit_lineup (20261025000900): the team plays in the game, and the caller is its
-    // staff (league staff count on every team).
+    role,
+    isOwner,
+    isOriginalOwner: league.isOriginalOwner,
+    canManageLeague: isOwner,
+    canManageTeam: () => isOwner,
+    canManageRoster: () => isOwner,
+    canScoreGame: (game) => isScorerOrOwner && inThisLeague(game),
+    // private.can_edit_lineup: the team plays in the game, and the caller is a scorer or owner.
     canEditLineup: (game, teamId) =>
+      isScorerOrOwner &&
       inThisLeague(game) &&
-      (teamId === game.homeTeamId || teamId === game.awayTeamId) &&
-      isTeamStaff(teamId),
-    // private.can_issue_invite
-    canInviteTo: (scope) => {
-      if (scope.kind === 'organization') return canInviteOrg(scope);
-      if (isSuperAdmin) return true;
-      if (scope.kind === 'league') {
-        return scope.role === 'commissioner' ? league.effectiveRole === 'commissioner' : isLeagueStaff;
-      }
-      if (scope.role === 'manager') return isLeagueStaff;
-      if (isTeamManager(scope.teamId)) return true;
-      // Team admins and team viewers may issue team viewer invites, within the caps.
-      return scope.role === 'viewer' && teamRole(scope.teamId) !== null;
-    },
-    isViewerOnly: !isLeagueStaff && !league.teams.some((t) => t.role !== 'viewer'),
+      (teamId === game.homeTeamId || teamId === game.awayTeamId),
+    canStartAdHocGame: isScorerOrOwner,
+    canScheduleGames: isOwner,
+    canOverrideRest: isOwner,
+    // leagues_soft_delete_guard: the original owner or a super admin.
+    canDeleteLeague: isSuperAdmin || league.isOriginalOwner,
+    issuableRoles,
+    isViewerOnly: !isOwner && league.role === 'viewer',
+    myTeamId: league.myTeamId,
   };
 }
 
-/** Permissions of the signed-in user in the active organization and league. */
+/** Permissions of the signed-in user in the active league. */
 export function usePermissions(): Permissions {
-  const { activeLeague, activeOrganization, isSuperAdmin } = useLeague();
-  return useMemo(
-    () => computePermissions(activeLeague, activeOrganization, isSuperAdmin),
-    [activeLeague, activeOrganization, isSuperAdmin]
-  );
+  const { activeLeague, isSuperAdmin } = useLeague();
+  return useMemo(() => computePermissions(activeLeague, isSuperAdmin), [activeLeague, isSuperAdmin]);
 }

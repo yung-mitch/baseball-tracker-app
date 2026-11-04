@@ -110,7 +110,7 @@ const FALLBACKS: Record<SeasonAction, string> = {
 export function seasonErrorMessage(error: unknown, action: SeasonAction): string {
   const e = error as { code?: unknown; message?: unknown } | null | undefined;
   if (e?.code === '55000') {
-    // adminErrorMessage reads 55000 as the last-commissioner refusal, which never applies here.
+    // adminErrorMessage reads "original owner" 55000s only, but this 55000 is a season in the wrong state.
     if (action === 'archive') return ARCHIVE_CURRENT_MESSAGE;
     if (action === 'make-current') return CURRENT_ARCHIVED_MESSAGE;
     return FALLBACKS[action];

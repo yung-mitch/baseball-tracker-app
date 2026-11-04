@@ -78,19 +78,17 @@ export type Team = {
   /** `#RRGGBB`, or null (badges then use the theme accent). */
   primaryColor: string | null;
   secondaryColor: string | null;
-  /** Whether team admins and viewers may invite viewers (`teams.viewer_invites_enabled`, G6). */
-  viewerInvitesEnabled: boolean;
 };
 
 /** The `teams` columns behind `Team`. */
-export const TEAM_COLUMNS =
-  'id, name, short_name, abbreviation, primary_color, secondary_color, viewer_invites_enabled';
+export const TEAM_COLUMNS = 'id, name, short_name, abbreviation, primary_color, secondary_color';
 
 export type RosterPlayer = {
   entryId: string;
   playerId: string;
-  firstName: string;
-  lastName: string;
+  /** Null for a light player (a name-only side's slot) until someone names them. */
+  firstName: string | null;
+  lastName: string | null;
   jerseyNumber: string | null;
   primaryPosition: string | null;
   bats: string | null;
@@ -121,7 +119,6 @@ export function useTeams() {
         abbreviation: t.abbreviation,
         primaryColor: t.primary_color,
         secondaryColor: t.secondary_color,
-        viewerInvitesEnabled: t.viewer_invites_enabled,
       }));
     },
   });
@@ -137,7 +134,10 @@ export function sortRoster<T extends RosterPlayer>(players: T[]): T[] {
     const ja = jersey(a);
     const jb = jersey(b);
     if (ja !== jb) return ja < jb ? -1 : 1;
-    return a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName);
+    return (
+      (a.lastName ?? '').localeCompare(b.lastName ?? '') ||
+      (a.firstName ?? '').localeCompare(b.firstName ?? '')
+    );
   });
 }
 
@@ -272,9 +272,7 @@ export function useTeamRoster(teamId: string, seasonId?: string): UseQueryResult
 /**
  * The live players of the active league, by last then first name, each with their live entries
  * in the current season (`currentTeams`). Every member reads it (RLS `players_select`). Entries
- * on a soft-deleted team count too, as they do for `roster_entries_no_poach` and for
- * `fetchRoster`'s `activeElsewhere`, so `addToRosterCandidates` never offers a player the
- * database would refuse as a poach.
+ * on a soft-deleted team count too, as they do for `fetchRoster`'s `activeElsewhere`.
  */
 export function useLeaguePlayers(): UseQueryResult<LeaguePlayer[]> {
   const leagueId = useActiveLeagueId();
@@ -399,9 +397,8 @@ export type CreatePlayerInput = {
 /**
  * Creates a player in the active league and puts them on a team's current-season roster. Two
  * inserts with no transaction: when the roster entry fails, the new player is soft deleted so a
- * retry does not leave a duplicate. That cleanup is checked: a manager can never do it
- * (`players_soft_delete_guard` is league staff only, and `can_edit_player` needs the entry that
- * just failed, so the update matches no row), and then it throws `PlayerNotRosteredError`: the
+ * retry does not leave a duplicate. That cleanup is checked: if the update matches no row
+ * (an owner always can do it, so this is a defensive check), it throws `PlayerNotRosteredError`: the
  * player was created but not rostered, and how to roster them, instead of "nothing was saved".
  * The form must then stop offering Save, which would create a second player.
  */
@@ -482,8 +479,7 @@ function useInvalidatePlayers() {
 export type UpdatePlayerInput = PlayerInput & { playerId: string };
 
 /**
- * Saves a player's details (league staff, or the manager of a team the player is active on this
- * season: RLS `players_update`). Checked with `validatePlayerInput` first; a player RLS hides
+ * Saves a player's details (owners: RLS `players_update`). Checked with `validatePlayerInput` first; a player RLS hides
  * matches no row, which is reported as `42501`.
  */
 export function useUpdatePlayer() {
@@ -510,8 +506,7 @@ export function useUpdatePlayer() {
 export type UpdateRosterEntryInput = RosterEntryInput & { entryId: string; active: boolean };
 
 /**
- * Saves a roster entry's jersey, position and active flag (the team's manager in the current
- * season, or league staff: RLS `roster_entries_update` and `roster_entries_no_poach`). Checked
+ * Saves a roster entry's jersey, position and active flag (owners: RLS `roster_entries_update`). Checked
  * with `validateRosterEntry` first; an entry RLS hides matches no row, reported as `42501`.
  */
 export function useUpdateRosterEntry() {
@@ -549,8 +544,7 @@ export type AddToRosterInput = {
  * has changed since the screen showed `seasonId`, nothing is written and the error says so
  * (`SEASON_CHANGED_MESSAGE`), rather than rostering into a season the user didn't pick. A second
  * live entry for the same player, team and season is refused (`23505`,
- * `roster_entries_unique_active`). The database decides who may: league staff, or the team's
- * manager for a player not active on another team this season (`roster_entries_no_poach`).
+ * `roster_entries_unique_active`). The database decides who may: owners.
  */
 export function useAddToRoster() {
   const queryClient = useQueryClient();
@@ -575,47 +569,3 @@ export function useAddToRoster() {
   });
 }
 
-export type TransferPlayerInput = {
-  playerId: string;
-  toTeamId: string;
-  /** The season to transfer in, as the screen was opened with it (not necessarily the current one). */
-  seasonId: string;
-  /** Blank or absent: the database keeps the jersey of the entry they leave. */
-  jerseyNumber?: string;
-  /** Absent: the database keeps the position of the entry they leave. */
-  primaryPosition?: Position | null;
-};
-
-/**
- * Moves a player to another team for a season with `transfer_player` (league staff only): their
- * active entries on other teams that season end, and one on `toTeamId` starts, in one
- * transaction. Games already started are never changed. The jersey and position are checked with
- * `validateRosterEntry` first, and a blank one is not sent, so the database keeps the old
- * entry's. Resolves to the new entry's id. The database decides everything else (`42501`,
- * `22023`, `55000`: see `transferErrorMessage`). Refreshes every roster, the directory, player
- * pages, game rosters and the teams list.
- */
-export function useTransferPlayer() {
-  const queryClient = useQueryClient();
-  const leagueId = useActiveLeagueId();
-  const invalidatePlayers = useInvalidatePlayers();
-  return useMutation({
-    mutationFn: async ({ playerId, toTeamId, seasonId, jerseyNumber, primaryPosition }: TransferPlayerInput) => {
-      requireLeague(leagueId);
-      const checked = validateRosterEntry({ jerseyNumber, primaryPosition });
-      if (checked.errors) throw invalid(checked.errors);
-      const { jersey_number, primary_position } = checked.values;
-      const { data, error } = await supabase.rpc('transfer_player', {
-        p_player: playerId,
-        p_to_team: toTeamId,
-        p_season: seasonId,
-        ...(jersey_number ? { p_jersey_number: jersey_number } : {}),
-        ...(primary_position ? { p_primary_position: primary_position } : {}),
-      });
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: () =>
-      Promise.all([invalidatePlayers(), queryClient.invalidateQueries({ queryKey: teamsKey(leagueId ?? '') })]),
-  });
-}

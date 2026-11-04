@@ -5,7 +5,7 @@ import { useLeague } from '@/lib/league-context';
 import { supabase } from '@/lib/supabase';
 
 export const NO_LEAGUE_MESSAGE =
-  "You're not in a league yet. Ask your commissioner for an invite.";
+  "You're not in a league yet. Create a league or ask an owner for an invite.";
 export const NO_SEASON_MESSAGE =
   'This league has no current season yet. Ask a league admin to set one up.';
 

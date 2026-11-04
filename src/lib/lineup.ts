@@ -9,7 +9,8 @@ import {
 export type LineupSlot = {
   batting_order: number;
   player_id: string;
-  fielding_position: string;
+  /** Null for a name-only side's slot until it has a position (lineup_slots.fielding_position is nullable). */
+  fielding_position: string | null;
 };
 
 export type LineupValidation = { ok: true } | { ok: false; errors: string[] };
@@ -39,7 +40,7 @@ export function validateLineup(slots: LineupSlot[]): LineupValidation {
   const seen = new Set<string>();
   const repeated: string[] = [];
   for (const { fielding_position: position } of slots) {
-    if (REPEATABLE_POSITIONS.has(position)) continue;
+    if (position === null || REPEATABLE_POSITIONS.has(position)) continue;
     if (seen.has(position) && !repeated.includes(position)) repeated.push(position);
     seen.add(position);
   }

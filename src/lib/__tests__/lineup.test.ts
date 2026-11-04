@@ -277,3 +277,18 @@ describe('createGameErrorMessage', () => {
     expect(createGameErrorMessage(new FriendlyError('No league.'))).toBe('No league.');
   });
 });
+
+describe('validateLineup with a null fielding position', () => {
+  it('does not count unset positions as a repeat, and still needs a pitcher', () => {
+    const slots = Array.from({ length: 9 }, (_, i) => ({
+      batting_order: i + 1,
+      player_id: `p${i}`,
+      fielding_position: null,
+    }));
+    const result = validateLineup(slots);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors).toEqual(['The lineup needs a pitcher (P).']);
+    }
+  });
+});

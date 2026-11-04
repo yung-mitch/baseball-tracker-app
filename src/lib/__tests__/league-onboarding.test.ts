@@ -4,7 +4,6 @@ import {
   OTHER_TIMEZONE,
   TIMEZONE_CHOICES,
   createLeagueErrorMessage,
-  createOrganizationErrorMessage,
   isKnownTimezone,
   normalizeInviteCode,
   parseRedeemResult,
@@ -14,8 +13,6 @@ import {
   UNKNOWN_TIMEZONE_MESSAGE,
   validateLeagueName,
   validateLeagueSettings,
-  validateOrganizationName,
-  VIEWER_INVITES_OFF_REDEEM_MESSAGE,
 } from '@/lib/league-onboarding';
 
 describe('timezoneLabel', () => {
@@ -142,10 +139,7 @@ describe('redeemErrorMessage', () => {
     );
   });
 
-  it('says when viewer invites were turned off (55000)', () => {
-    expect(
-      redeemErrorMessage({ code: '55000', message: 'viewer invites are turned off for this team' })
-    ).toBe(VIEWER_INVITES_OFF_REDEEM_MESSAGE);
+  it('has no special case for 55000 any more', () => {
     expect(redeemErrorMessage({ code: '55000', message: 'something else' })).toBe('Could not join the league.');
   });
 
@@ -175,54 +169,36 @@ describe('createLeagueErrorMessage', () => {
 });
 
 describe('parseRedeemResult', () => {
-  it('reads the league and organization ids', () => {
-    expect(
-      parseRedeemResult({ organization_id: 'O1', league_id: 'L1', team_id: null, role: 'viewer', changed: true })
-    ).toEqual({ organizationId: 'O1', leagueId: 'L1', teamId: null, role: 'viewer' });
-  });
-
-  it('reads an organization invite, which has no league', () => {
-    expect(parseRedeemResult({ organization_id: 'O1', league_id: null, team_id: null, role: 'admin' })).toEqual({
-      organizationId: 'O1',
-      leagueId: null,
-      teamId: null,
-      role: 'admin',
+  it('reads the league, the role and whether anything changed', () => {
+    expect(parseRedeemResult({ league_id: 'L1', role: 'scorer', changed: true })).toEqual({
+      leagueId: 'L1',
+      role: 'scorer',
+      changed: true,
     });
   });
 
-  it('throws on a malformed payload', () => {
+  it('reads a redemption that changed nothing (already held, never demotes)', () => {
+    expect(parseRedeemResult({ league_id: 'L1', role: 'owner', changed: false })).toEqual({
+      leagueId: 'L1',
+      role: 'owner',
+      changed: false,
+    });
+    expect(parseRedeemResult({ league_id: 'L1', role: 'viewer' }).changed).toBe(false);
+  });
+
+  it('throws on a malformed payload or an unknown role', () => {
     expect(() => parseRedeemResult(null)).toThrow();
     expect(() => parseRedeemResult({ role: 'viewer' })).toThrow();
-    expect(() => parseRedeemResult({ organization_id: null, league_id: null })).toThrow();
+    expect(() => parseRedeemResult({ league_id: null, role: 'viewer' })).toThrow();
+    expect(() => parseRedeemResult({ league_id: 'L1', role: 'admin' })).toThrow();
+    expect(() => parseRedeemResult({ league_id: 'L1' })).toThrow();
   });
 });
 
-describe('validateOrganizationName', () => {
-  it('needs 1 to 100 characters after trimming', () => {
-    expect(validateOrganizationName(' Sunday Org ')).toBeNull();
-    expect(validateOrganizationName('   ')).toBe('Enter an organization name.');
-    expect(validateOrganizationName('x'.repeat(101))).toBe('Organization names can be at most 100 characters.');
-  });
-});
-
-describe('createOrganizationErrorMessage', () => {
-  it('explains the database refusals', () => {
-    expect(createOrganizationErrorMessage({ code: '22023', message: 'unknown timezone: X' })).toBe(
-      UNKNOWN_TIMEZONE_MESSAGE
+describe('createLeagueErrorMessage names', () => {
+  it('explains a league name the server refuses', () => {
+    expect(createLeagueErrorMessage({ code: '22023', message: 'league name must be 1 to 100 characters' })).toBe(
+      'League names must be 1 to 100 characters.'
     );
-    expect(
-      createOrganizationErrorMessage({ code: '22023', message: 'organization name must be 1 to 100 characters' })
-    ).toBe('Organization names must be 1 to 100 characters.');
-    expect(
-      createOrganizationErrorMessage({ code: '22023', message: 'league name must be 1 to 100 characters' })
-    ).toBe('League names must be 1 to 100 characters.');
-  });
-
-  it('never shows raw error text', () => {
-    expect(createOrganizationErrorMessage(new FriendlyError('Sign in first.'))).toBe('Sign in first.');
-    expect(createOrganizationErrorMessage({ code: '42501', message: 'not signed in' })).toBe(
-      'Could not create the organization.'
-    );
-    expect(createOrganizationErrorMessage(null)).toBe('Could not create the organization.');
   });
 });

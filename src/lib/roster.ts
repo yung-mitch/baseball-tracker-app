@@ -7,6 +7,7 @@
 import { NOT_ALLOWED_MESSAGE, NOT_FOUND_MESSAGE } from '@/lib/league-settings';
 import type { Permissions } from '@/lib/permissions';
 import { FriendlyError } from '@/lib/friendly-error';
+import { fullName } from '@/lib/format';
 import { isIsoDate, sortSeasons, type SeasonRow } from '@/lib/seasons';
 
 /** The positions `roster_entries_primary_position_check` allows, in scorebook order. */
@@ -26,10 +27,7 @@ export const BIRTHDATE_MESSAGE = 'Enter the birthdate as YYYY-MM-DD, for example
 export const JERSEY_MESSAGE = `Use up to ${MAX_JERSEY_DIGITS} digits, or leave it blank.`;
 export const POSITION_MESSAGE = 'Pick a position from the list.';
 export const INVALID_DETAILS_MESSAGE = "Those details aren't valid.";
-export const POACH_MESSAGE =
-  'That player is already active on another team this season. Only league staff can roster them on a second team.';
-export const PAST_SEASON_MESSAGE = 'Only league staff can change rosters outside the current season.';
-export const ARCHIVED_SEASON_MESSAGE = 'This season is archived. A league admin must unarchive it first.';
+export const ARCHIVED_SEASON_MESSAGE = 'This season is archived. An owner must unarchive it first.';
 export const ALREADY_ON_ROSTER_MESSAGE = "That player is already on this team's roster for the season.";
 export const SEASON_CHANGED_MESSAGE =
   'The current season changed since this screen opened. Check the season shown and try again.';
@@ -38,7 +36,7 @@ export { FriendlyError };
 
 /**
  * `useCreatePlayer` saved the player but could not put them on the roster, and could not take the
- * player back out either (a manager never can). Saving again would create a second player, so the
+ * player back out either. Saving again would create a second player, so the
  * form must not offer it.
  */
 export class PlayerNotRosteredError extends FriendlyError {
@@ -129,86 +127,44 @@ export function validateRosterEntry(
   };
 }
 
-/** Where an entry is and whether it is active: what `canEditPlayer` needs. */
-export type RosterEntrySpot = { teamId: string; seasonId: string; active: boolean };
-
-/** What `canEditRosterEntry` needs to know about an entry. */
-export type RosterEntryRef = RosterEntrySpot & {
-  /** The player has a live, active entry on another team in the same season. */
+/** A live roster entry's team, season and state, and whether the player is active on another team that season. */
+export type RosterEntryRef = {
+  teamId: string;
+  seasonId: string;
+  active: boolean;
   activeElsewhere: boolean;
 };
+
+/** What `canEditRosterEntry` and `canEditPlayer` need from the permissions. */
+type RosterPerms = Pick<Permissions, 'canManageLeague'>;
 
 export type RosterEntryRights = {
   /** Change the jersey and position, or deactivate the entry. */
   edit: boolean;
-  /** Turn the entry active (for an entry that is already active, the same as `edit`). */
+  /** Turn the entry active. */
   activate: boolean;
   /** Edit the player's own details (names, bats, throws, birthdate). */
   editPlayer: boolean;
 };
 
-type RosterPerms = Pick<Permissions, 'canManageLeague' | 'canManageRoster'>;
-
 const NO_RIGHTS: RosterEntryRights = { edit: false, activate: false, editPlayer: false };
 const ALL_RIGHTS: RosterEntryRights = { edit: true, activate: true, editPlayer: true };
 
 /**
- * What the signed-in user may do with one roster entry. The client mirror of the database rules,
- * so the UI never offers what the database refuses:
- *
- * - `roster_entries_update` (20261023000200_role_based_access.sql):
- *   `using (private.is_team_manager(team_id)) with check (private.is_team_manager(team_id))`.
- *   `is_team_manager` is the team's `manager` role or league staff, which `canManageRoster`
- *   mirrors. A team admin or viewer gets 0 rows.
- * - `roster_entries_no_poach` (20261024000100_phase2_db.sql), for a team manager who is not
- *   league staff: "if not exists (... s.id = new.season_id and s.is_current) or (tg_op = 'UPDATE'
- *   and not exists (... s.id = old.season_id and s.is_current)) then raise ... 'only league staff
- *   may change rosters outside the current season'". So nothing outside the current season
- *   (archived seasons are never current). An UPDATE "where old.deleted_at is null and (old.active
- *   or not new.active)" with the same team, season and player returns early, so editing an entry
- *   and deactivating it are never re-checked; going from inactive to active is, and is refused
- *   when "r.team_id <> new.team_id ... and r.active" exists for the player that season.
- * - `players_update` (20261023000200_role_based_access.sql): `using (private.can_edit_player(id))`,
- *   where `can_edit_player` (20261024000100_phase2_db.sql) is league staff, or "exists (select 1
- *   from public.roster_entries r join public.seasons s on s.id = r.season_id and s.is_current
- *   where r.player_id = p_player and r.deleted_at is null and r.active and
- *   private.is_team_manager(r.team_id))".
- *
- * League staff are never checked by `roster_entries_no_poach`, and `archived_season_guard` fires
- * only on an insert or a season change, so staff may edit any entry, archived seasons included.
- * `currentSeasonId` is null when the league has no current season.
+ * What the signed-in user may do with one roster entry. Since the simple leagues rework (D-86)
+ * only owners (and super admins) write players and roster entries, in any season:
+ * `roster_entries_insert/update` and `players_update` test `private.is_team_manager` /
+ * `can_edit_player`, which now mean "league owner". There are no team managers, no
+ * current-season limit and no poaching rule for anyone who can write. `canManageLeague`
+ * mirrors it.
  */
-export function canEditRosterEntry(
-  perms: RosterPerms,
-  entry: RosterEntryRef,
-  currentSeasonId: string | null
-): RosterEntryRights {
-  if (perms.canManageLeague) return ALL_RIGHTS;
-  if (!managesInCurrentSeason(perms, entry, currentSeasonId)) return NO_RIGHTS;
-  return { edit: true, activate: entry.active || !entry.activeElsewhere, editPlayer: entry.active };
+export function canEditRosterEntry(perms: RosterPerms): RosterEntryRights {
+  return perms.canManageLeague ? ALL_RIGHTS : NO_RIGHTS;
 }
 
-/** A non-staff manager's rights: their own team (`is_team_manager`), current season only. */
-function managesInCurrentSeason(
-  perms: RosterPerms,
-  entry: RosterEntrySpot,
-  currentSeasonId: string | null
-): boolean {
-  return perms.canManageRoster(entry.teamId) && currentSeasonId !== null && entry.seasonId === currentSeasonId;
-}
-
-/**
- * Whether the signed-in user may edit a player's details: league staff, or the manager of a team
- * the player is active on in the current season (`private.can_edit_player`). `entries` are the
- * player's live roster entries.
- */
-export function canEditPlayer(
-  perms: RosterPerms,
-  entries: readonly RosterEntrySpot[],
-  currentSeasonId: string | null
-): boolean {
-  // The same rule as canEditRosterEntry's editPlayer: an active entry the user manages this season.
-  return perms.canManageLeague || entries.some((e) => e.active && managesInCurrentSeason(perms, e, currentSeasonId));
+/** Whether the signed-in user may edit a player's details (`private.can_edit_player`): owners. */
+export function canEditPlayer(perms: RosterPerms): boolean {
+  return perms.canManageLeague;
 }
 
 type ErrorLike = { code?: unknown; message?: unknown } | null | undefined;
@@ -240,8 +196,6 @@ export function rosterErrorMessage(error: unknown, fallback: string): string {
     case '23514':
       return CHECK_MESSAGES.find(([name]) => message.includes(name))?.[1] ?? INVALID_DETAILS_MESSAGE;
     case '42501':
-      if (message.includes('already active on another team')) return POACH_MESSAGE;
-      if (message.includes('outside the current season')) return PAST_SEASON_MESSAGE;
       return NOT_ALLOWED_MESSAGE;
     case '55000':
       return ARCHIVED_SEASON_MESSAGE;
@@ -259,80 +213,15 @@ export function rosterErrorMessage(error: unknown, fallback: string): string {
   }
 }
 
-export const ALREADY_ON_TEAM_MESSAGE = "They're already on that team.";
-export const TRANSFER_SEASON_ARCHIVED_MESSAGE = 'That season is archived.';
-export const TRANSFER_NOT_ALLOWED_MESSAGE = 'Only league staff can transfer players.';
-export const TRANSFER_TEAM_DELETED_MESSAGE = 'That team has been deleted. Pick another team.';
-export const TRANSFER_PLAYER_GONE_MESSAGE = 'This player is no longer in the league.';
-export const TRANSFER_FOREIGN_SEASON_MESSAGE = "That season isn't in this league.";
-
-/**
- * Friendly text for a failed `transfer_player`. The RPC raises `22023` for four different reasons,
- * told apart by its wording, each with its own line (only "already active on that team" says the
- * player is already there); `55000` is an archived season and `42501` a caller who is not league
- * staff. Anything else (the jersey and position CHECKs, a network failure) is `rosterErrorMessage`.
- */
-export function transferErrorMessage(error: unknown, fallback: string): string {
-  const e = error as ErrorLike;
-  const code = e && typeof e.code === 'string' ? e.code : null;
-  const message = e && typeof e.message === 'string' ? e.message : '';
-  if (code === '42501') return TRANSFER_NOT_ALLOWED_MESSAGE;
-  if (code === '55000') return TRANSFER_SEASON_ARCHIVED_MESSAGE;
-  if (code === '22023') {
-    if (message.includes('already active on that team')) return ALREADY_ON_TEAM_MESSAGE;
-    if (message.includes('is deleted')) return TRANSFER_TEAM_DELETED_MESSAGE;
-    if (message.includes('not a live player')) return TRANSFER_PLAYER_GONE_MESSAGE;
-    if (message.includes('is not in this league')) return TRANSFER_FOREIGN_SEASON_MESSAGE;
-  }
-  return rosterErrorMessage(error, fallback);
-}
-
-/**
- * The teams a player can be transferred to: the live ones other than the team(s) they leave. A
- * player staff rostered on two teams is active on both, and the transfer ends both entries.
- * `deletedAt` is optional because `useTeams` only loads live teams.
- */
-export function transferTargets<T extends { id: string; deletedAt?: string | null }>(
-  teams: readonly T[],
-  fromTeamId: string | readonly string[]
-): T[] {
-  const leaving = typeof fromTeamId === 'string' ? [fromTeamId] : fromTeamId;
-  return teams.filter((t) => !t.deletedAt && !leaving.includes(t.id));
-}
-
-/** "A", "A and B", "A, B and C". */
-export function joinNames(names: readonly string[]): string {
-  if (names.length <= 1) return names.join('');
-  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-}
-
-/** "Hawk's", but "Tigers'" for a name that ends in s. */
-const possessive = (name: string) => (/s$/i.test(name) ? `${name}'` : `${name}'s`);
-
-/** The question the transfer screen asks before it moves a player. */
-export function transferConfirmation(input: {
-  playerName: string;
-  /** The teams the player is active on in the season. */
-  fromTeams: readonly string[];
-  toTeam: string;
-  seasonName: string;
-}): string {
-  const { playerName, fromTeams, toTeam, seasonName } = input;
-  const leaves =
-    fromTeams.length === 1
-      ? `They leave ${possessive(fromTeams[0])} active roster now.`
-      : `They leave the active rosters of ${joinNames(fromTeams)} now.`;
-  return `Move ${playerName} from ${joinNames(fromTeams)} to ${toTeam} for ${seasonName}? ${leaves} Games already started are not changed.`;
-}
-
 /** A player's live entry in the league's current season. */
 export type CurrentTeam = { teamId: string; teamName: string; jerseyNumber: string | null; active: boolean };
 
 /** A live player of the league, with their live entries in the current season. */
 export type LeaguePlayer = {
   id: string;
-  firstName: string;
-  lastName: string;
+  /** Null for a light (name-only side) player until someone names them. */
+  firstName: string | null;
+  lastName: string | null;
   bats: Bats | null;
   throws: Throws | null;
   birthdate: string | null;
@@ -391,26 +280,18 @@ export function filterPlayers(
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   return players.filter((p) => {
     if (unrosteredOnly && !isUnrostered(p)) return false;
-    const name = `${p.firstName} ${p.lastName}`.toLowerCase();
+    const name = fullName(p.firstName, p.lastName).toLowerCase();
     return words.every((w) => name.includes(w));
   });
 }
 
 /**
  * The players who can be added to `teamId`'s current-season roster: not already on it (a live
- * entry, active or not, blocks a second one: `roster_entries_unique_active`), and, unless the
- * caller is league staff, not active on another team this season (`roster_entries_no_poach`).
+ * entry, active or not, blocks a second one: `roster_entries_unique_active`). Owners may roster a
+ * player on a second team, so active elsewhere does not matter.
  */
-export function addToRosterCandidates(
-  players: readonly LeaguePlayer[],
-  teamId: string,
-  isLeagueStaff: boolean
-): LeaguePlayer[] {
-  return players.filter(
-    (p) =>
-      !p.currentTeams.some((t) => t.teamId === teamId) &&
-      (isLeagueStaff || !p.currentTeams.some((t) => t.active))
-  );
+export function addToRosterCandidates(players: readonly LeaguePlayer[], teamId: string): LeaguePlayer[] {
+  return players.filter((p) => !p.currentTeams.some((t) => t.teamId === teamId));
 }
 
 /** One of a player's live roster entries, with its team and season. */

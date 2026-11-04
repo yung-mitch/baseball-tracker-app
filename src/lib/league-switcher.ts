@@ -1,13 +1,20 @@
-/** Pure labels for the league switcher and the organization picker. */
-import type { OrgRole } from '@/lib/memberships';
+/** Pure labels for the league switcher. */
+import type { LeagueMembership } from '@/lib/memberships';
 
-const ORG_ROLE_LABELS: Record<OrgRole, string> = {
-  owner: 'Owner',
-  admin: 'Admin',
-  viewer: 'Viewer',
-};
-
-/** An organization role's display name; "Through a league" when the user has none (they reach it only via a league). */
-export function organizationRoleLabel(role: OrgRole | null): string {
-  return role ? ORG_ROLE_LABELS[role] : 'Through a league';
+/**
+ * The line under a league's name in the switcher: "Original owner", "Owner", "Scorer" or
+ * "Viewer"; "Super admin" for a super admin with no membership row there.
+ */
+export function leagueRoleLabel(league: Pick<LeagueMembership, 'role' | 'isOriginalOwner'>): string {
+  if (league.isOriginalOwner) return 'Original owner';
+  switch (league.role) {
+    case 'owner':
+      return 'Owner';
+    case 'scorer':
+      return 'Scorer';
+    case 'viewer':
+      return 'Viewer';
+    default:
+      return 'Super admin';
+  }
 }

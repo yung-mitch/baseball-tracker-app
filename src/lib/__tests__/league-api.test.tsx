@@ -10,16 +10,18 @@ import {
   profileKey,
   useChangeMember,
   useCreateInvite,
+  useCreateLeague,
   useInvites,
   useLeagueDetails,
   useLeagueMembers,
   useMyProfile,
   useRevokeInvite,
+  useSetMyTeam,
   useUpdateLeague,
   useUpdateMyProfile,
 } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
-import { UNKNOWN_TIMEZONE_MESSAGE } from '@/lib/league-onboarding';
+import { LEAGUE_RELOAD_FAILED_MESSAGE, UNKNOWN_TIMEZONE_MESSAGE } from '@/lib/league-onboarding';
 import { supabase } from '@/lib/supabase';
 
 jest.mock('@/lib/supabase', () => ({ supabase: { from: jest.fn(), rpc: jest.fn() } }));
@@ -125,7 +127,9 @@ describe('profile', () => {
 
 describe('members', () => {
   it('calls league_members for the active league', async () => {
-    const rows = [{ user_id: 'u', display_name: null, email: null, league_role: 'viewer', team_roles: [] }];
+    const rows = [
+      { user_id: 'u', display_name: null, email: null, role: 'viewer', my_team_id: null, is_original_owner: false },
+    ];
     rpc.mockResolvedValue({ data: rows, error: null });
 
     const { result } = await renderHook(() => useLeagueMembers(), { wrapper: Wrapper });
@@ -137,8 +141,6 @@ describe('members', () => {
   it.each([
     [{ kind: 'league-role', userId: 'u', role: 'viewer' }, 'set_league_role', { p_league: 'L1', p_user: 'u', p_role: 'viewer' }],
     [{ kind: 'remove-league', userId: 'u' }, 'remove_league_member', { p_league: 'L1', p_user: 'u' }],
-    [{ kind: 'team-role', teamId: 't', userId: 'u', role: 'team_admin' }, 'set_team_role', { p_team: 't', p_user: 'u', p_role: 'team_admin' }],
-    [{ kind: 'remove-team', teamId: 't', userId: 'u' }, 'remove_team_member', { p_team: 't', p_user: 'u' }],
   ] as const)('applies %o with the right RPC', async (change, fn, args) => {
     rpc.mockResolvedValue({ data: null, error: null });
     const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
@@ -162,7 +164,7 @@ describe('members', () => {
   });
 
   it('rethrows the RPC error with its code', async () => {
-    rpc.mockResolvedValue({ data: null, error: { code: '55000', message: 'last' } });
+    rpc.mockResolvedValue({ data: null, error: { code: '55000', message: "original owner: the league's creator cannot be demoted, removed or leave" } });
     const { result } = await renderHook(() => useChangeMember(), { wrapper: Wrapper });
 
     expect(
@@ -208,33 +210,31 @@ describe('invites', () => {
     expect(c.order).toHaveBeenCalledWith('created_at', { ascending: false });
   });
 
-  it('creates a league invite without p_team, and a team invite with it', async () => {
+  it('creates an invite with the role, uses and expiry, and no team', async () => {
     rpc.mockResolvedValue({ data: [{ id: 'i1', code: 'ABCD2345' }], error: null });
     const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
     const { result } = await renderHook(() => useCreateInvite(), { wrapper: Wrapper });
 
     expect(
-      await run(() =>
-        result.current.mutateAsync({ teamId: null, role: 'viewer', maxUses: 3, expiresIn: '7 days' })
-      )
+      await run(() => result.current.mutateAsync({ role: 'scorer', maxUses: 3, expiresIn: '7 days' }))
     ).toEqual({ id: 'i1', code: 'ABCD2345' });
     expect(rpc).toHaveBeenLastCalledWith('create_invite', {
       p_league: 'L1',
-      p_role: 'viewer',
+      p_role: 'scorer',
       p_max_uses: 3,
       p_expires_in: '7 days',
     });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['invites', 'L1'] });
+  });
 
-    await run(() =>
-      result.current.mutateAsync({ teamId: 't1', role: 'manager', maxUses: 1, expiresIn: '1 days' })
-    );
-    expect(rpc).toHaveBeenLastCalledWith('create_invite', {
-      p_league: 'L1',
-      p_role: 'manager',
-      p_team: 't1',
-      p_max_uses: 1,
-      p_expires_in: '1 days',
-    });
+  it('refetches the list even when the invite is refused', async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: '42501', message: 'not allowed to create a owner invite here' } });
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+    const { result } = await renderHook(() => useCreateInvite(), { wrapper: Wrapper });
+
+    expect(
+      await runError(() => result.current.mutateAsync({ role: 'owner', maxUses: 1, expiresIn: '1 days' }))
+    ).toMatchObject({ code: '42501' });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['invites', 'L1'] });
   });
 
@@ -343,5 +343,76 @@ describe('league details', () => {
       await runError(() => result.current.mutateAsync({ name: 'X', timezone: 'America/Denver' }))
     ).toMatchObject({ code: '42501' });
     expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe('default team', () => {
+  it('sets it with set_my_team and refreshes the memberships', async () => {
+    rpc.mockResolvedValue({ data: null, error: null });
+    const { result } = await renderHook(() => useSetMyTeam(), { wrapper: Wrapper });
+
+    await run(() => result.current.mutateAsync('t1'));
+
+    expect(rpc).toHaveBeenCalledWith('set_my_team', { p_league: 'L1', p_team: 't1' });
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears it with null', async () => {
+    rpc.mockResolvedValue({ data: null, error: null });
+    const { result } = await renderHook(() => useSetMyTeam(), { wrapper: Wrapper });
+
+    await run(() => result.current.mutateAsync(null));
+
+    expect(rpc).toHaveBeenCalledWith('set_my_team', { p_league: 'L1', p_team: null });
+  });
+
+  it('rethrows a refusal (22023 for a team that is not live) and resyncs', async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: '22023', message: 'team x is not a team in league L1' } });
+    const { result } = await renderHook(() => useSetMyTeam(), { wrapper: Wrapper });
+
+    expect(await runError(() => result.current.mutateAsync('x'))).toMatchObject({ code: '22023' });
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('still succeeds when refreshing the memberships fails', async () => {
+    rpc.mockResolvedValue({ data: null, error: null });
+    refresh.mockRejectedValue(new Error('offline'));
+    const { result } = await renderHook(() => useSetMyTeam(), { wrapper: Wrapper });
+
+    await run(() => result.current.mutateAsync('t1'));
+
+    expect(result.current.isSuccess).toBe(true);
+  });
+});
+
+describe('create league', () => {
+  it('creates with create_league (trimmed name), refreshes, and resolves to the new id', async () => {
+    rpc.mockResolvedValue({ data: 'new-league', error: null });
+    const { result } = await renderHook(() => useCreateLeague(), { wrapper: Wrapper });
+
+    expect(
+      await run(() => result.current.mutateAsync({ name: '  Hawks  ', timezone: 'America/Chicago' }))
+    ).toBe('new-league');
+    expect(rpc).toHaveBeenCalledWith('create_league', { p_name: 'Hawks', p_timezone: 'America/Chicago' });
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks the name and zone before calling the server', async () => {
+    const { result } = await renderHook(() => useCreateLeague(), { wrapper: Wrapper });
+
+    const error = await runError(() => result.current.mutateAsync({ name: '  ', timezone: 'America/Chicago' }));
+
+    expect((error as Error).message).toBe('Enter a league name.');
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('says so when the league was made but the memberships could not be reloaded', async () => {
+    rpc.mockResolvedValue({ data: 'new-league', error: null });
+    refresh.mockRejectedValue(new Error('offline'));
+    const { result } = await renderHook(() => useCreateLeague(), { wrapper: Wrapper });
+
+    const error = await runError(() => result.current.mutateAsync({ name: 'Hawks', timezone: 'America/Chicago' }));
+
+    expect((error as Error).message).toBe(LEAGUE_RELOAD_FAILED_MESSAGE);
   });
 });

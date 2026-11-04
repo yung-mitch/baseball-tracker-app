@@ -1,6 +1,7 @@
 /** Pure helpers for creating and joining a league (onboarding and Settings). */
 
 import { FriendlyError } from '@/lib/friendly-error';
+import { isLeagueRole, type LeagueRole } from '@/lib/memberships';
 
 export const DEFAULT_TIMEZONE = 'America/New_York';
 
@@ -83,18 +84,6 @@ export function validateLeagueName(name: string): string | null {
   return null;
 }
 
-export const MAX_ORGANIZATION_NAME_LENGTH = 100;
-
-/** create_organization trims and needs 1 to 100 characters. */
-export function validateOrganizationName(name: string): string | null {
-  const trimmed = name.trim();
-  if (!trimmed) return 'Enter an organization name.';
-  if (trimmed.length > MAX_ORGANIZATION_NAME_LENGTH) {
-    return `Organization names can be at most ${MAX_ORGANIZATION_NAME_LENGTH} characters.`;
-  }
-  return null;
-}
-
 export function normalizeInviteCode(code: string): string {
   return code.trim().toUpperCase();
 }
@@ -112,18 +101,9 @@ function friendlyText(error: ErrorLike): string | null {
 
 export const INVALID_CODE_MESSAGE = 'That code is invalid, expired or used up';
 
-export const VIEWER_INVITES_OFF_REDEEM_MESSAGE = 'Viewer invites are turned off for this team, so that code can no longer be used.';
-
-/**
- * redeem_invite raises 22023 for every code that cannot be used, and 55000 "viewer invites are
- * turned off" for a viewer-issued code whose team has switched them off.
- */
+/** redeem_invite raises 22023 for every code that cannot be used. */
 export function redeemErrorMessage(error: ErrorLike): string {
   if (errorCode(error) === '22023') return INVALID_CODE_MESSAGE;
-  const message = error && typeof error.message === 'string' ? error.message : '';
-  if (errorCode(error) === '55000' && message.startsWith('viewer invites are turned off')) {
-    return VIEWER_INVITES_OFF_REDEEM_MESSAGE;
-  }
   return friendlyText(error) ?? 'Could not join the league.';
 }
 
@@ -135,23 +115,11 @@ export function createLeagueErrorMessage(error: ErrorLike): string {
   if (errorCode(error) === '22023' && message.startsWith('unknown timezone')) {
     return UNKNOWN_TIMEZONE_MESSAGE;
   }
+  if (errorCode(error) === '22023' && message.startsWith('league name must be')) {
+    return `League names must be 1 to ${MAX_LEAGUE_NAME_LENGTH} characters.`;
+  }
   if (errorCode(error) === '42501') return "You don't have permission to do that.";
   return friendlyText(error) ?? 'Could not create the league.';
-}
-
-/** Friendly text for a failed organization creation (`create_organization`, onboarding's `create_organization_with_league`). */
-export function createOrganizationErrorMessage(error: ErrorLike): string {
-  const message = error && typeof error.message === 'string' ? error.message : '';
-  if (errorCode(error) === '22023') {
-    if (message.startsWith('unknown timezone')) return UNKNOWN_TIMEZONE_MESSAGE;
-    if (message.startsWith('organization name')) {
-      return `Organization names must be 1 to ${MAX_ORGANIZATION_NAME_LENGTH} characters.`;
-    }
-    if (message.startsWith('league name')) {
-      return `League names must be 1 to ${MAX_LEAGUE_NAME_LENGTH} characters.`;
-    }
-  }
-  return friendlyText(error) ?? 'Could not create the organization.';
 }
 
 /**
@@ -161,34 +129,19 @@ export function createOrganizationErrorMessage(error: ErrorLike): string {
 export const LEAGUE_RELOAD_FAILED_MESSAGE =
   'You are in the league, but your leagues could not be reloaded. Check your connection and try again.';
 
-/**
- * What `redeem_invite` returns. An organization invite has no league (`leagueId` null); a league
- * or team invite carries its league and that league's organization.
- */
+/** What `redeem_invite` returns: the league, the role now held, and whether anything changed (it never demotes). */
 export type RedeemResult = {
-  organizationId: string | null;
-  leagueId: string | null;
-  teamId: string | null;
-  role: string | null;
+  leagueId: string;
+  role: LeagueRole;
+  /** False when the person already held that role or a higher one: nothing changed and no use was spent. */
+  changed: boolean;
 };
 
 /** Reads the jsonb returned by redeem_invite. */
 export function parseRedeemResult(json: unknown): RedeemResult {
-  const value = json as {
-    organization_id?: unknown;
-    league_id?: unknown;
-    team_id?: unknown;
-    role?: unknown;
-  } | null;
-  const leagueId = typeof value?.league_id === 'string' ? value.league_id : null;
-  const organizationId = typeof value?.organization_id === 'string' ? value.organization_id : null;
-  if (!value || (leagueId === null && organizationId === null)) {
+  const value = json as { league_id?: unknown; role?: unknown; changed?: unknown } | null;
+  if (!value || typeof value.league_id !== 'string' || !isLeagueRole(value.role)) {
     throw new Error('Unexpected response from the server.');
   }
-  return {
-    organizationId,
-    leagueId,
-    teamId: typeof value.team_id === 'string' ? value.team_id : null,
-    role: typeof value.role === 'string' ? value.role : null,
-  };
+  return { leagueId: value.league_id, role: value.role, changed: value.changed === true };
 }

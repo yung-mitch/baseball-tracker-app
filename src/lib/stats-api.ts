@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 
+import { fullName } from '@/lib/format';
 import { useLeague } from '@/lib/league-context';
 import { useCurrentSeason } from '@/lib/season';
 import { supabase } from '@/lib/supabase';
@@ -87,7 +88,7 @@ async function leaguePlayerNames(queryClient: QueryClient, leagueId: string): Pr
           .order('id', { ascending: true })
           .range(from, from + PAGE - 1);
         if (error) throw error;
-        for (const p of data) names.set(p.id, `${p.first_name} ${p.last_name}`.trim());
+        for (const p of data) names.set(p.id, fullName(p.first_name, p.last_name));
         if (data.length < PAGE) break;
       }
       return names;
@@ -167,7 +168,7 @@ export function useSearchPlayers({ enabled = true }: { enabled?: boolean } = {})
           const e = entries.get(p.id);
           players.push({
             id: p.id,
-            name: `${p.first_name} ${p.last_name}`.trim(),
+            name: fullName(p.first_name, p.last_name),
             teamId: e?.teamId ?? null,
             jersey: e?.jersey ?? null,
             position: e?.position ?? null,

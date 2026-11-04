@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-11-04 against 8cd739f (plus 20261104000600)
+Last verified: 2026-11-04 against f6e1cda (plus 20261104000600)
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -1245,6 +1245,24 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 **Why:** Owners can update `players` and `teams` directly. Without the guard an owner could turn a real player into a placeholder (hiding his stats), or turn a team with a history into a name-only team (whose rosters the views would then treat as placeholders).
 
 **Trade-off:** An owner cannot repair a mistaken `name_only` team that has games by flipping it; the way back is name_only to rostered only.
+
+### D-98 · The app exposes `myTeamId` raw and resolves it against live teams at the point of use
+*2026-11-04 · Active.*
+
+**Decision:** `my_memberships` reports a member's default team (`league_memberships.my_team_id`) and the app keeps it as stored: `LeagueMembership.myTeamId` and `Permissions.myTeamId` are the raw id. A screen that applies it (Task 11) passes it through `resolveMyTeamId(myTeamId, liveTeams)` (`src/lib/memberships.ts`), which returns null when the id is not one of the league's live teams.
+
+**Why:** The foreign key only clears `my_team_id` when a team is hard deleted, and teams are soft deleted, so an id can name a deleted team. `computePermissions` has no team list (the teams are a separate query), so it cannot tell. Resolving where the teams are known keeps the permission mirror pure and puts the check next to the data it needs.
+
+**Trade-off:** Every place that uses the default team must remember to resolve it. The helper is the one way to do it, and it is unit tested.
+
+### D-99 · A super admin with no membership row has a null role and owner rights
+*2026-11-04 · Active.*
+
+**Decision:** `my_memberships` lists every live league for a super admin, with a null `role` where they hold no membership. The app keeps that null (`LeagueMembership.role: LeagueRole | null`) and `computePermissions(league, isSuperAdmin)` treats a super admin as an owner of the league it is given: `role: 'owner'`, every owner right, the whole invite ladder, and `canDeleteLeague`. `isOriginalOwner` still comes from the membership (a super admin who created a league is its original owner; a bare one is not). With no league (`null`) nothing is allowed, even for a super admin.
+
+**Why:** It mirrors `private.is_league_owner`, which counts a super admin in every league that exists, and `leagues_soft_delete_guard`, which lets a super admin delete or restore. Reading the null role as "not a member" would hide controls the database allows.
+
+**Trade-off:** `Permissions.role` is `owner` for a super admin who is not in the league, so a screen that wants to show the person's own role must use the membership (`leagueRoleLabel` and `membershipRoleSummary` do: "Super admin").
 
 ## Sources
 

@@ -16,3 +16,16 @@ export function shortPlayerName(full: string | undefined): string {
   if (parts.length < 2) return parts[0];
   return `${parts[0]} ${parts[parts.length - 1][0]}.`;
 }
+
+/**
+ * "Sam Reed" from a player's two name parts. Light players (name-only sides) may have neither or
+ * only one; the missing part is left out, and a player with no name at all reads "Unnamed player".
+ */
+export function fullName(firstName: string | null, lastName: string | null): string {
+  return (
+    [firstName, lastName]
+      .map((part) => part?.trim() ?? '')
+      .filter(Boolean)
+      .join(' ') || 'Unnamed player'
+  );
+}

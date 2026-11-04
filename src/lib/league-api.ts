@@ -5,11 +5,12 @@ import { FriendlyError } from '@/lib/friendly-error';
 import type { InviteRow } from '@/lib/invites';
 import { useLeague } from '@/lib/league-context';
 import {
+  LEAGUE_RELOAD_FAILED_MESSAGE,
   parseRedeemResult,
   validateLeagueSettings,
   type RedeemResult,
 } from '@/lib/league-onboarding';
-import type { LeagueMember, LeagueRole, TeamRole } from '@/lib/memberships';
+import type { LeagueMember, LeagueRole } from '@/lib/memberships';
 import { NO_LEAGUE_MESSAGE } from '@/lib/season';
 import { supabase } from '@/lib/supabase';
 
@@ -21,8 +22,7 @@ export async function redeemInvite(code: string): Promise<RedeemResult> {
 }
 
 // ---------------------------------------------------------------------------
-// Settings: profile, members, invites, league details. (Billing and the organization's members
-// and invites live in organization-api.ts.)
+// Settings: profile, members, invites, league details, default team.
 // League data is keyed `[kind, leagueId]`, so switching league drops it (league-context).
 // ---------------------------------------------------------------------------
 
@@ -100,9 +100,7 @@ export function useLeagueMembers() {
 
 export type MemberChange =
   | { kind: 'league-role'; userId: string; role: LeagueRole }
-  | { kind: 'remove-league'; userId: string }
-  | { kind: 'team-role'; teamId: string; userId: string; role: TeamRole }
-  | { kind: 'remove-team'; teamId: string; userId: string };
+  | { kind: 'remove-league'; userId: string };
 
 async function applyMemberChange(leagueId: string, change: MemberChange): Promise<void> {
   const { error } =
@@ -112,24 +110,17 @@ async function applyMemberChange(leagueId: string, change: MemberChange): Promis
           p_user: change.userId,
           p_role: change.role,
         })
-      : change.kind === 'remove-league'
-        ? await supabase.rpc('remove_league_member', { p_league: leagueId, p_user: change.userId })
-        : change.kind === 'team-role'
-          ? await supabase.rpc('set_team_role', {
-              p_team: change.teamId,
-              p_user: change.userId,
-              p_role: change.role,
-            })
-          : await supabase.rpc('remove_team_member', { p_team: change.teamId, p_user: change.userId });
+      : await supabase.rpc('remove_league_member', { p_league: leagueId, p_user: change.userId });
   if (error) throw error;
 }
 
 /**
- * Changes or removes a member's league or team role in the active league. Whether it worked or
- * not, refetches the member and invite lists (which invites are visible follows the caller's
- * roles): a refused change (42501, P0002) usually means the lists were stale. The caller's own
- * memberships are refetched after a change to themselves, and after any failure, since a
- * refusal can mean someone else changed the caller's roles.
+ * Changes or removes a member's role in the active league (`set_league_role`,
+ * `remove_league_member`). Whether it worked or not, refetches the member and invite lists (which
+ * invites are visible follows the caller's role): a refused change (42501, P0002, 55000 for the
+ * original owner) usually means the lists were stale. The caller's own memberships are refetched
+ * after a change to themselves, and after any failure, since a refusal can mean someone else
+ * changed the caller's role.
  */
 export function useChangeMember() {
   const queryClient = useQueryClient();
@@ -152,9 +143,9 @@ export function useChangeMember() {
 }
 
 const INVITE_COLUMNS =
-  'id, league_id, organization_id, code, role, team_id, team_name, created_by, created_by_name, expires_at, max_uses, use_count, revoked_at, created_at';
+  'id, league_id, code, role, created_by, created_by_name, expires_at, max_uses, use_count, revoked_at, created_at';
 
-/** Invites in the active league the caller may see (their own, and ones they could issue). */
+/** Invites in the active league the caller may see (their own; an owner sees everyone's). */
 export function useInvites() {
   const leagueId = useActiveLeagueId();
   return useQuery({
@@ -173,15 +164,13 @@ export function useInvites() {
 }
 
 export type NewInvite = {
-  /** null for a league invite. */
-  teamId: string | null;
-  role: LeagueRole | TeamRole;
+  role: LeagueRole;
   maxUses: number;
   /** A Postgres interval, e.g. "7 days". */
   expiresIn: string;
 };
 
-/** Creates an invite in the active league and returns its id and code. */
+/** Creates an invite in the active league (at the caller's level or below) and returns its id and code. */
 export function useCreateInvite() {
   const queryClient = useQueryClient();
   const leagueId = useActiveLeagueId();
@@ -190,7 +179,6 @@ export function useCreateInvite() {
       const { data, error } = await supabase.rpc('create_invite', {
         p_league: requireLeague(leagueId),
         p_role: input.role,
-        ...(input.teamId ? { p_team: input.teamId } : {}),
         p_max_uses: input.maxUses,
         p_expires_in: input.expiresIn,
       });
@@ -275,6 +263,53 @@ export function useUpdateLeague() {
         // The save worked; a failed memberships refetch shows up as the memberships error.
         refresh().catch(() => undefined),
       ]);
+    },
+  });
+}
+
+/**
+ * Sets (or with `null` clears) the signed-in user's default team in the active league
+ * (`set_my_team`; the team must be a live team of the league, 22023). Afterwards the memberships
+ * are refetched, since `myTeamId` comes from them. A failed refetch must not fail the change.
+ */
+export function useSetMyTeam() {
+  const leagueId = useActiveLeagueId();
+  const { refresh } = useLeague();
+  return useMutation({
+    mutationFn: async (teamId: string | null) => {
+      const { error } = await supabase.rpc('set_my_team', {
+        p_league: requireLeague(leagueId),
+        // The generated type wants a string; the function treats null as "clear".
+        p_team: teamId as string,
+      });
+      if (error) throw error;
+    },
+    onSettled: () => refresh().catch(() => undefined),
+  });
+}
+
+/**
+ * Creates a league (`create_league`: any signed-in user becomes its original owner), refetches
+ * the memberships and resolves to the new league's id. The caller then makes it active with
+ * `setActiveLeague`. A failed refetch rejects with `LEAGUE_RELOAD_FAILED_MESSAGE`.
+ */
+export function useCreateLeague() {
+  const { refresh } = useLeague();
+  return useMutation({
+    mutationFn: async ({ name, timezone }: { name: string; timezone: string }): Promise<string> => {
+      const invalid = validateLeagueSettings({ name, timezone });
+      if (invalid) throw new FriendlyError(invalid);
+      const { data, error } = await supabase.rpc('create_league', {
+        p_name: name.trim(),
+        p_timezone: timezone,
+      });
+      if (error) throw error;
+      try {
+        await refresh();
+      } catch {
+        throw new FriendlyError(LEAGUE_RELOAD_FAILED_MESSAGE);
+      }
+      return data;
     },
   });
 }

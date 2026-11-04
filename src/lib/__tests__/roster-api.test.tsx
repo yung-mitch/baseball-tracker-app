@@ -18,7 +18,6 @@ import {
   usePlayers,
   useTeamRoster,
   useTeams,
-  useTransferPlayer,
   useUpdatePlayer,
   useUpdateRosterEntry,
 } from '@/lib/roster-api';
@@ -126,7 +125,6 @@ describe('useTeams', () => {
             abbreviation: 'TIG',
             primary_color: '#F28C28',
             secondary_color: null,
-            viewer_invites_enabled: false,
           },
         ],
         error: null,
@@ -144,11 +142,10 @@ describe('useTeams', () => {
         abbreviation: 'TIG',
         primaryColor: '#F28C28',
         secondaryColor: null,
-        viewerInvitesEnabled: false,
       },
     ]);
     expect(t.teams.select).toHaveBeenCalledWith(
-      'id, name, short_name, abbreviation, primary_color, secondary_color, viewer_invites_enabled'
+      'id, name, short_name, abbreviation, primary_color, secondary_color'
     );
     expect(t.teams.eq).toHaveBeenCalledWith('league_id', 'league-1');
     expect(t.teams.is).toHaveBeenCalledWith('deleted_at', null);
@@ -577,7 +574,7 @@ describe('useCreatePlayer', () => {
     expect(cleanup.update).toHaveBeenCalledWith({ deleted_at: expect.any(String) });
     expect(cleanup.select).toHaveBeenCalledWith('id');
     expect(error?.message).toMatch(/^Could not add Ann Lee to the roster, so nothing was saved\. /);
-    expect(error?.message).toMatch(/already active on another team this season\. Only league staff/);
+    expect(error?.message).toMatch(/You don't have permission to do that./);
     expect(error?.message).not.toContain(RAW);
   });
 
@@ -770,89 +767,6 @@ describe('useAddToRoster', () => {
       await expect(
         result.current.mutateAsync({ playerId: 'p1', teamId: 'team-1', seasonId: 's' })
       ).rejects.toMatchObject({ code: '55000' });
-      await flush();
-    });
-    expect(invalidate).not.toHaveBeenCalled();
-  });
-});
-
-describe('useTransferPlayer', () => {
-  it('calls transfer_player and refreshes rosters, the directory, teams and game rosters', async () => {
-    rpc.mockResolvedValue({ data: 'entry-9', error: null });
-    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
-
-    const { result } = await renderHook(() => useTransferPlayer(), { wrapper: Wrapper });
-    let entryId: string | undefined;
-    await act(async () => {
-      entryId = await result.current.mutateAsync({
-        playerId: 'p1',
-        toTeamId: 'team-2',
-        seasonId: 'season-1',
-        jerseyNumber: ' 00 ',
-        primaryPosition: 'SS',
-      });
-      await flush();
-    });
-
-    expect(rpc).toHaveBeenCalledWith('transfer_player', {
-      p_player: 'p1',
-      p_to_team: 'team-2',
-      p_season: 'season-1',
-      p_jersey_number: '00',
-      p_primary_position: 'SS',
-    });
-    expect(entryId).toBe('entry-9');
-    // ['players', L] covers every roster and the directory (['players', L, 'directory', …]).
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: playersPrefix('league-1') });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: teamsKey('league-1') });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['game-players'] });
-  });
-
-  it('leaves a blank jersey and position out, so the database keeps the old values', async () => {
-    rpc.mockResolvedValue({ data: 'entry-9', error: null });
-    const { result } = await renderHook(() => useTransferPlayer(), { wrapper: Wrapper });
-    await act(async () => {
-      await result.current.mutateAsync({ playerId: 'p1', toTeamId: 'team-2', seasonId: 'season-1', jerseyNumber: '  ' });
-      await flush();
-    });
-
-    const args = rpc.mock.calls[0][1];
-    expect(args).toEqual({ p_player: 'p1', p_to_team: 'team-2', p_season: 'season-1' });
-    expect(args).not.toHaveProperty('p_jersey_number');
-    expect(args).not.toHaveProperty('p_primary_position');
-  });
-
-  it('refuses a bad jersey before calling the database', async () => {
-    const { result } = await renderHook(() => useTransferPlayer(), { wrapper: Wrapper });
-    await act(async () => {
-      await expect(
-        result.current.mutateAsync({ playerId: 'p1', toTeamId: 'team-2', seasonId: 'season-1', jerseyNumber: '1234' })
-      ).rejects.toThrow(JERSEY_MESSAGE);
-      await flush();
-    });
-    expect(rpc).not.toHaveBeenCalled();
-  });
-
-  it('fails without an active league', async () => {
-    league.mockReturnValue({ activeLeague: null });
-    const { result } = await renderHook(() => useTransferPlayer(), { wrapper: Wrapper });
-    await act(async () => {
-      await expect(
-        result.current.mutateAsync({ playerId: 'p1', toTeamId: 'team-2', seasonId: 'season-1' })
-      ).rejects.toThrow(NO_LEAGUE_MESSAGE);
-      await flush();
-    });
-    expect(rpc).not.toHaveBeenCalled();
-  });
-
-  it('passes a database refusal on, without refreshing', async () => {
-    rpc.mockResolvedValue({ data: null, error: { code: '22023', message: 'player p1 is already active on that team' } });
-    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
-    const { result } = await renderHook(() => useTransferPlayer(), { wrapper: Wrapper });
-    await act(async () => {
-      await expect(
-        result.current.mutateAsync({ playerId: 'p1', toTeamId: 'team-2', seasonId: 'season-1' })
-      ).rejects.toMatchObject({ code: '22023' });
       await flush();
     });
     expect(invalidate).not.toHaveBeenCalled();

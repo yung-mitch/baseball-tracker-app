@@ -1,4 +1,4 @@
-import { formatInnings, shortPlayerName } from '@/lib/format';
+import { formatInnings, fullName, shortPlayerName } from '@/lib/format';
 
 describe('formatInnings', () => {
   it.each([
@@ -31,5 +31,18 @@ describe('shortPlayerName', () => {
     expect(shortPlayerName('Cher')).toBe('Cher');
     expect(shortPlayerName(undefined)).toBe('Unknown player');
     expect(shortPlayerName('')).toBe('Unknown player');
+  });
+});
+
+describe('fullName', () => {
+  it('joins the trimmed parts', () => {
+    expect(fullName(' Sam ', 'Reed')).toBe('Sam Reed');
+  });
+
+  it('leaves out a missing part and names a player with none (a light player)', () => {
+    expect(fullName('Sam', null)).toBe('Sam');
+    expect(fullName(null, 'Reed')).toBe('Reed');
+    expect(fullName(null, null)).toBe('Unnamed player');
+    expect(fullName(' ', '')).toBe('Unnamed player');
   });
 });
