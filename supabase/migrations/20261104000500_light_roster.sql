@@ -61,6 +61,30 @@ language sql stable set search_path = public, pg_temp as $$
     from orders o;
 $$;
 
+-- No opponent substitutions on a name-only side (spec, "Calls made after
+-- review"): its only lineup change is add_slot, and naming a slot swaps in a
+-- player. Every writer, substitute included (22023).
+create function public.substitutions_name_only_guard()
+returns trigger language plpgsql security definer
+set search_path = public, pg_temp as $$
+begin
+  if new.sub_type <> 'add_slot' and private.is_name_only(new.team_id) then
+    raise exception 'a name-only team has no substitutions; add a slot or name one instead'
+      using errcode = '22023';
+  end if;
+  if new.sub_type = 'add_slot' and not private.is_name_only(new.team_id) then
+    raise exception 'only a name-only team adds slots' using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger substitutions_name_only_guard
+  before insert or update of sub_type, team_id on public.substitutions
+  for each row execute function public.substitutions_name_only_guard();
+
+revoke all on function public.substitutions_name_only_guard() from public, anon, authenticated;
+
 -- ============================================================
 -- 2. The version bump that is not an event.
 --    A row here, for this game and this transaction, lets games_update_guard
@@ -299,8 +323,15 @@ begin
    where r.player_id = v_to and r.team_id = p_team_id and r.season_id = v_game.season_id
      and r.deleted_at is null;
   if v_entry is null then
+    -- A pick with no jersey keeps the one from his latest entry on the team.
     insert into public.roster_entries (team_id, season_id, player_id, jersey_number, active)
-    values (p_team_id, v_game.season_id, v_to, v_jersey, true);
+    values (p_team_id, v_game.season_id, v_to,
+            coalesce(v_jersey,
+                     (select r.jersey_number from public.roster_entries r
+                       where r.player_id = v_to and r.team_id = p_team_id and r.deleted_at is null
+                         and r.jersey_number is not null
+                       order by r.updated_at desc, r.created_at desc limit 1)),
+            true);
   else
     update public.roster_entries r
        set active = true, jersey_number = coalesce(v_jersey, r.jersey_number)
@@ -411,9 +442,10 @@ grant execute on function public.add_lineup_slot(uuid, uuid, bigint) to authenti
 -- ============================================================
 -- 5. public.light_roster: the quick picks for a name-only team's slots.
 --    Every live light player with a live roster entry on the team, in any
---    season. jersey_number: from the most recently changed of those
---    entries. last_seen: the latest game (date in the league's time zone)
---    in which he holds a slot of that team, null if none. Newest first.
+--    season, who holds a slot of the team in at least one live game (a
+--    player renamed away everywhere drops out, D-95). jersey_number: the
+--    most recently changed non-null jersey of those entries. last_seen: the
+--    latest such game (date in the league's time zone). Newest first.
 --    Security invoker: the reader's RLS on players, roster entries and
 --    games applies.
 -- ============================================================
@@ -433,7 +465,11 @@ language sql stable set search_path = public, pg_temp as $$
             union
             select s.game_id, s.player_in_id from public.substitutions s where s.team_id = p_team
             union
-            select a.game_id, a.pitcher_id from public.pitching_appearances a where a.team_id = p_team) x
+            select a.game_id, a.pitcher_id from public.pitching_appearances a where a.team_id = p_team
+            union
+            select pa.game_id, pa.batter_id from public.plate_appearances pa
+              join public.half_innings hi on hi.id = pa.half_inning_id
+             where hi.batting_team_id = p_team) x
       join public.games g on g.id = x.game_id and g.deleted_at is null
       join public.leagues l on l.id = g.league_id
      group by x.player_id
@@ -441,11 +477,12 @@ language sql stable set search_path = public, pg_temp as $$
   select lt.id, lt.first_name, lt.last_name,
          (select r.jersey_number from public.roster_entries r
            where r.player_id = lt.id and r.team_id = p_team and r.deleted_at is null
+             and r.jersey_number is not null
            order by r.updated_at desc, r.created_at desc limit 1),
          se.last_seen
     from lights lt
-    left join seen se on se.player_id = lt.id
-   order by se.last_seen desc nulls last, lt.last_name nulls last, lt.first_name nulls last, lt.id;
+    join seen se on se.player_id = lt.id
+   order by se.last_seen desc, lt.last_name nulls last, lt.first_name nulls last, lt.id;
 $$;
 
 revoke all on function public.light_roster(uuid) from public, anon;

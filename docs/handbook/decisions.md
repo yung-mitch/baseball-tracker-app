@@ -1215,7 +1215,18 @@ Details a reader could question:
 
 **Why:** Rec ball bats late arrivals at the end. As an event the addition is ordered among the plays and undoable like any substitution, with no new table.
 
-**Trade-off:** Like any substitution it can be undone only while it is the latest live event.
+It is the only substitution a name-only side has. Trigger `substitutions_name_only_guard` refuses any other `sub_type` for a `name_only` team, and `add_slot` for a rostered one (`22023`, every writer, so `substitute` refuses a name-only side). This follows the spec's "No opponent substitutions or re-entry. Naming a slot just swaps in a player.", and it keeps a slot's holder equal to its starting row or its `add_slot`, which is what `name_lineup_slot` rewrites.
+
+**Trade-off:** Like any substitution it can be undone only while it is the latest live event. A name-only side cannot record a pinch hitter or a relief pitcher; the scorer names the slot instead, which re-credits the whole game's at-bats in that slot.
+
+### D-95 · Quick picks are only light players who played for the team
+*2026-11-04 · Active.*
+
+**Decision:** `public.light_roster` lists a light player only when he holds a slot of the team in at least one live game (a lineup slot, a substitution, a pitching appearance or a plate appearance), not merely because he has a roster entry. Its jersey is the most recently changed **non-null** jersey of his entries on the team. A pick with no jersey copies that jersey onto his new season's entry (`name_lineup_slot`).
+
+**Why:** A rename (often a typo fix) leaves the replaced player with a roster entry but no game. Listing him would grow the quick picks with names nobody uses. A player carried into a new season without retyping his jersey should keep it.
+
+**Trade-off:** A light player an owner adds to the team by hand, who has never played, is not a quick pick until he has been named once by typing. His roster entries are kept, so nothing is lost.
 
 ## Sources
 

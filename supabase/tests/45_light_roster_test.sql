@@ -13,7 +13,7 @@
 --   G4 06-13, scheduled, N prepared with 3 slots.
 -- ============================================================
 begin;
-select plan(78);
+select plan(83);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
@@ -37,16 +37,23 @@ insert into public.teams (id, league_id, name, kind) values
 insert into public.players (id, league_id, first_name, last_name)
 select format('45c00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid,
        '45a00000-0000-0000-0000-000000000001', 'P', n::text
-from generate_series(1, 4) as n;
+from generate_series(1, 5) as n;
 insert into public.roster_entries (team_id, season_id, player_id)
 select '45d00000-0000-0000-0000-000000000001', '45b00000-0000-0000-0000-000000000001',
        format('45c00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid
-from generate_series(1, 4) as n;
+from generate_series(1, 5) as n;
 insert into public.players (id, league_id, first_name, last_name, light) values
-  ('45c00000-0000-0000-0000-000000000009', '45a00000-0000-0000-0000-000000000001', 'Old', 'Timer', true);
+  ('45c00000-0000-0000-0000-000000000009', '45a00000-0000-0000-0000-000000000001', 'Old', 'Timer', true),
+  ('45c00000-0000-0000-0000-000000000008', '45a00000-0000-0000-0000-000000000001', 'Vet', null, true),
+  ('45c00000-0000-0000-0000-000000000007', '45a00000-0000-0000-0000-000000000001', 'Ghost', null, true);
+-- Old Timer (#44) and Vet (#9) from S0; Ghost has an entry but never played.
 insert into public.roster_entries (team_id, season_id, player_id, jersey_number, created_at, updated_at) values
   ('45d00000-0000-0000-0000-000000000002', '45b00000-0000-0000-0000-000000000002',
-   '45c00000-0000-0000-0000-000000000009', '44', '2025-06-01', '2025-06-01');
+   '45c00000-0000-0000-0000-000000000009', '44', '2025-06-01', '2025-06-01'),
+  ('45d00000-0000-0000-0000-000000000002', '45b00000-0000-0000-0000-000000000002',
+   '45c00000-0000-0000-0000-000000000008', '9', '2025-06-01', '2025-06-01'),
+  ('45d00000-0000-0000-0000-000000000002', '45b00000-0000-0000-0000-000000000002',
+   '45c00000-0000-0000-0000-000000000007', null, '2025-06-01', '2025-06-01');
 
 create function pg_temp.p(n int) returns uuid language sql immutable as $$
   select format('45c00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid $$;
@@ -75,6 +82,10 @@ create function pg_temp.mound(p_g int) returns uuid language sql security define
   select pitcher_id from public.pitching_appearances where game_id = pg_temp.g(p_g) and team_id = pg_temp.t(2) $$;
 create function pg_temp.light_named(p_first text) returns uuid language sql security definer as $$
   select id from public.players where light and first_name = p_first $$;
+-- An owner clears a player's jersey on his current-season entry (as postgres).
+create function pg_temp.clear_jersey(p_player uuid) returns void language sql security definer as $$
+  update public.roster_entries set jersey_number = null
+   where player_id = p_player and season_id = '45b00000-0000-0000-0000-000000000001' $$;
 
 insert into public.games (id, league_id, season_id, home_team_id, away_team_id, scheduled_at)
 select pg_temp.g(x.n), '45a00000-0000-0000-0000-000000000001', '45b00000-0000-0000-0000-000000000001',
@@ -251,6 +262,17 @@ select is(format('%s|%s|%s', pg_temp.mound(1) = pg_temp.light_named('Jake'),
                  pg_temp.pas_against(1, pg_temp.light_named('Jake')), pg_temp.pas_by(1, pg_temp.light_named('Jake'))),
   't|6|3', 'PITCHER: Jake pitches (six PAs against him) and keeps his three at-bats');
 
+-- Fix 2: no substitutions on a name-only side.
+select throws_ok($$select public.substitute(pg_temp.g(1), pg_temp.t(2), pg_temp.light_named('Jake'),
+                     pg_temp.light_named('Jim'), 'pitching_change', 'P')$$,
+  '22023', 'a name-only team has no substitutions; add a slot or name one instead',
+  'NOSUB: a pitching change on the name-only side is refused');
+select throws_ok($$select public.substitute(pg_temp.g(1), pg_temp.t(2), pg_temp.light_named('Jim'),
+                     pg_temp.p(8), 'pinch_hit')$$,
+  '22023', null, 'NOSUB: so is a pinch hitter');
+select lives_ok($$select public.substitute(pg_temp.g(1), pg_temp.t(1), pg_temp.p(4), pg_temp.p(5), 'defensive', 'SS')$$,
+  'NOSUB: the rostered side still substitutes');
+
 -- A scheduled game: only lineup_slots, and no pitcher slot yet.
 select lives_ok($$select public.name_lineup_slot(pg_temp.g(4), pg_temp.t(2), 2, pg_temp.ver(4), null, null, null, '12')$$,
   'SCHED: a scheduled game''s slot 2 gets a jersey-only player');
@@ -293,6 +315,12 @@ select is((select count(*)::int from public._lineup(pg_temp.g(3), pg_temp.t(2)))
 select lives_ok($$select public.undo_last(pg_temp.g(3))$$, 'UNDO: undo the added slot');
 select is((select count(*)::int from public._lineup(pg_temp.g(3), pg_temp.t(2))), 9, 'UNDO: N''s lineup is back to 9');
 select is(public.add_lineup_slot(pg_temp.g(3), pg_temp.t(2), null), 10, 'ADD: adding again gives slot 10');
+-- Fix 1: a pick with no jersey keeps the one from his latest entry.
+select lives_ok($$select public.name_lineup_slot(pg_temp.g(3), pg_temp.t(2), 5, null, pg_temp.p(8))$$,
+  'JERSEY: Vet (season S0, #9) is picked for G3 slot 5 with no jersey');
+select is((select r.jersey_number from public.roster_entries r
+            where r.player_id = pg_temp.p(8) and r.season_id = '45b00000-0000-0000-0000-000000000001'),
+  '9', 'JERSEY: his new S entry carries #9 over');
 -- Slots 1-9 strike out over three innings (R's halves too).
 select pg_temp.ks(3, 3 + 3 + 3 + 3 + 3 + 3);
 select is(pg_temp.up(3), 10, 'CYCLE: slot 10 leads off the 4th');
@@ -309,9 +337,12 @@ select is(pg_temp.up(3), 1, 'CYCLE: after slot 10 the order wraps to slot 1');
 -- ============================================================
 -- light_roster: quick picks from every season, no placeholders.
 -- ============================================================
+-- Fix 1: a newer entry with no jersey does not hide the older #9.
+select pg_temp.clear_jersey(pg_temp.p(8));
 select is((select string_agg(coalesce(first_name, '-') || ':' || coalesce(jersey_number, '-'), ',' order by first_name nulls first)
              from public.light_roster(pg_temp.t(2))),
-  '-:12,Big:-,Jake:7,Jim:-,Late:-,Old:45', 'ROSTER: the light players of N, latest jersey');
+  '-:12,Jake:7,Jim:-,Late:-,Old:45,Vet:9',
+  'ROSTER: the light players of N with a game, latest non-null jersey (Big renamed away and Ghost never played are left out)');
 select is((select count(*)::int from public.light_roster(pg_temp.t(2)) lr
              join public.players p on p.id = lr.player_id where p.placeholder_team_id is not null),
   0, 'ROSTER: no placeholders');
