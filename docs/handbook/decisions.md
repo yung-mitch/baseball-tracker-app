@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-11-04 against bf4a05e (plus 20261104000100)
+Last verified: 2026-11-04 against bf4a05e (plus 20261104000100 and 20261104000200)
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -1111,6 +1111,26 @@ Details a reader could question:
 - The helper names now read oddly (`is_team_manager` means "owner of the team's league"). A later clean-up can rename them.
 - A scorer can do nothing to rosters, so a late arrival on a rostered team needs an owner first (the product owner's call).
 - `games.scorer_team_id` and `games_default_scorer_team` remain, unused by permissions, until Task 4.
+
+### D-87 · Invites follow a "same level or below" ladder
+*2026-11-04 · Active.*
+
+**Decision:** `20261104000200_simple_invites.sql` replaces the interim invites of D-86. An invite grants a league role (`owner`, `scorer` or `viewer`) in one league, and anyone may issue one at their own level or below: owner issues owner, scorer and viewer; scorer issues scorer and viewer; viewer issues viewer. `private.can_issue_invite(league, role)` encodes it over `private.league_role_rank`. Revoking is the creator or any owner; seeing is the creator plus owners.
+
+Details a reader could question:
+- **A viewer can invite other viewers.** This is the design spec's reading of "anyone can invite down the hierarchy" (marked "to confirm" there). It lets a parent share a read-only link without asking the owner. The open-invite cap (20 per creator), the use cap (500) and the 90-day expiry bound it; an owner revokes anything.
+- **Redeeming adds a membership and nothing else.** `my_team_id` is untouched (the v1 "team switch" and the viewer-invite caps are gone with team roles). It still never demotes.
+- **The creator is re-checked on redeem** with their current role, so demoting or removing someone kills the invites they made above their new level. A scorer demoted to viewer keeps a live viewer invite.
+- **A super admin issues as an owner**, as everywhere else (`private.is_league_owner`).
+- **Two helpers, not one.** `private.can_issue_invite(league, role)` is pinned to the caller and executable by clients; `private.invite_creator_can_grant(user, league, role)` takes a user (for the redeem check) and is not.
+- **Dropped:** `invites.organization_id`, `invites.team_id` and their foreign keys, indexes and scope check; `private.invite_issuer_tier`; `private.caller_can_manage_invite`; the old five-argument `create_invite`.
+
+**Why:**
+- The product is a parent running a team with co-parents and family, not an organization with an admin ladder.
+- A single rank comparison replaces a tier table that served four scopes.
+
+**Trade-off:**
+- Any member can mint viewer codes, so a league's invite list can grow quickly. Owners see and can revoke all of them.
 
 ## Sources
 

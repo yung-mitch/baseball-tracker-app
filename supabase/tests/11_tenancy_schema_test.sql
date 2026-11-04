@@ -230,17 +230,17 @@ select throws_ok(
 );
 
 select throws_ok(
-  $$insert into public.invites (code, league_id, team_id, role)
-    values ('bad-team-role','b0000000-0000-0000-0000-000000000001','d0000000-0000-0000-0000-000000000001','owner')$$,
+  $$insert into public.invites (code, league_id, role)
+    values ('bad-old-role','b0000000-0000-0000-0000-000000000001','commissioner')$$,
   '23514', null,
-  'a team-level invite cannot carry a league role'
+  'an invite cannot carry a retired league role (20261104000200)'
 );
 
 select throws_ok(
   $$insert into public.invites (code, league_id, team_id, role)
     values ('team-invite','b0000000-0000-0000-0000-000000000001','d0000000-0000-0000-0000-000000000001','viewer')$$,
-  '23514', null,
-  'a team-level invite is refused (team roles are gone, 20261104000100)'
+  '42703', null,
+  'invites has no team_id any more (20261104000200)'
 );
 
 select lives_ok(

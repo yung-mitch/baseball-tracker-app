@@ -166,7 +166,7 @@ select is(
   (select array_agg(a.attname::text order by a.attnum)
      from pg_attribute a
     where a.attrelid = to_regclass('public.v_invites') and a.attnum > 0 and not a.attisdropped),
-  array['id','organization_id','league_id','code','role','team_id','team_name','created_by','created_by_name',
+  array['id','league_id','code','role','created_by','created_by_name',
         'expires_at','max_uses','use_count','revoked_at','created_at'],
   'INV: v_invites columns');
 
@@ -239,8 +239,8 @@ select is((select array_agg(code order by created_at desc) from public.v_invites
   'INV comm: every L1 invite, newest first');
 select is((select count(*)::int from public.v_invites where league_id = '14a00000-0000-0000-0000-000000000002'), 0,
   'INV comm: no L2 invites');
-select is((select array[team_name, created_by_name, role] from public.v_invites where code = 'SCOR1401'),
-  array[null, 'Bob Admin', 'scorer'], 'INV comm: created_by_name is joined in; no team');
+select is((select array[created_by_name, role] from public.v_invites where code = 'SCOR1401'),
+  array['Bob Admin', 'scorer'], 'INV comm: created_by_name is joined in');
 
 set local request.jwt.claims = '{"sub":"14000000-0000-0000-0000-000000000008","role":"authenticated"}';
 select is((select array_agg(code order by created_at desc) from public.v_invites), array['VIEW1401'],

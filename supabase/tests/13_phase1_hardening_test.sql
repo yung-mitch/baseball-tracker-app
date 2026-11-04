@@ -145,8 +145,8 @@ insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fie
 insert into public.game_events (game_id, seq, event_type)
 values ('13f00000-0000-0000-0000-000000000004', 1, 'game_start');
 
--- League invites only since 20261104000100; owners issue them (interim,
--- until Task 2's ladder).
+-- League invites only; the creators are written directly here, so the rows
+-- test only invites_select (creator, or an owner).
 insert into public.invites (code, league_id, role, expires_at, created_by) values
   ('OWNR0001', '13a00000-0000-0000-0000-000000000001', 'owner',  now() + interval '1 day',
                '13000000-0000-0000-0000-000000000002'),
@@ -173,14 +173,14 @@ $$;
 -- assertion instead of aborting the file.
 -- ------------------------------------------------------------
 select ok(
-  not has_function_privilege('authenticated', 'private.can_issue_invite(uuid,uuid,uuid,uuid,text)', 'execute'),
-  'C1: private.can_issue_invite stays unexecutable by authenticated (no probing other users)');
+  not has_function_privilege('authenticated', 'private.invite_creator_can_grant(uuid,uuid,text)', 'execute'),
+  'C1: private.invite_creator_can_grant stays unexecutable by authenticated (no probing other users)');
 select ok(
-  coalesce(has_function_privilege('authenticated', to_regprocedure('private.caller_can_manage_invite(uuid,uuid,uuid,text)'), 'execute')
-           and not has_function_privilege('anon', to_regprocedure('private.caller_can_manage_invite(uuid,uuid,uuid,text)'), 'execute')
-           and (select p.prosecdef from pg_proc p where p.oid = to_regprocedure('private.caller_can_manage_invite(uuid,uuid,uuid,text)')),
+  coalesce(has_function_privilege('authenticated', to_regprocedure('private.can_issue_invite(uuid,text)'), 'execute')
+           and not has_function_privilege('anon', to_regprocedure('private.can_issue_invite(uuid,text)'), 'execute')
+           and (select p.prosecdef from pg_proc p where p.oid = to_regprocedure('private.can_issue_invite(uuid,text)')),
            false),
-  'C1: private.caller_can_manage_invite (caller-scoped, no user argument; D-75) is security definer and executable by authenticated only');
+  'C1: private.can_issue_invite (caller-scoped, no user argument; D-75) is security definer and executable by authenticated only');
 select is(
   (select count(*)::int
      from unnest(array['public.games_update_guard()',

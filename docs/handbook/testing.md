@@ -1,6 +1,6 @@
 # Testing
 
-Last verified: 2026-11-04 against bf4a05e (plus 20261104000100)
+Last verified: 2026-11-04 against bf4a05e (plus 20261104000100 and 20261104000200)
 
 This page covers how to run the app locally, how to run every test suite, how to write new tests, and what still has to be checked by hand.
 
@@ -53,7 +53,7 @@ The manual checks below that name other logins (`commish@`, `manager.tigers@` an
 | `01`–`05` | Identity and rules, game setup, the event spine, play resolution, stats views |
 | `06_permission_matrix_test.sql` | Who can read and write what (since `20261104000100`, D-86): six personas (super admin, original owner, owner, scorer, viewer, outsider) over the capability rows (read, settings and rules and seasons, schedule, teams and rosters, both lineups, scoring, rest override, deleting the league), each persona's whole row checked as one assertion against the spec; plus a scorer's game-row limits and the RPC-only memberships |
 | `07`–`10` | Scoring RPCs: pitches, plays, undo, substitutions, ending a game |
-| `11`–`13` | League tenancy schema and the helper matrix; league and interim invite RPCs (attributes, not signed in, `create_league`'s checks, owner-issued league invites, never-demote, dead invites, revoke); Phase 1 hardening |
+| `11`–`13` | League tenancy schema and the helper matrix; league RPCs (attributes, not signed in, `create_league`'s checks); Phase 1 hardening |
 | `14_phase2_db_test.sql` | Member directory, invite list, profile rename, roster rules across seasons |
 | `15_phase3_carryovers_test.sql` | `league_id` pinned on rulesets and seasons, legacy function hygiene, same-league lineup and substitution players, team-in-game for substitutions and pitching appearances |
 | `16_phase3_league_ops_test.sql` | `set_current_season` and `archive_season` per persona, the archived-season guard, every row of the game status transition table, forfeit winners, the lineup lock for postponed, cancelled and forfeited games, the ruleset snapshot on insert, `transfer_player`, `save_lineup` |
@@ -75,6 +75,7 @@ The manual checks below that name other logins (`commish@`, `manager.tigers@` an
 | `39_seed_shape_test.sql` | The seed itself. Unlike the other files it reads the seeded data instead of making fixtures, so it needs a fresh `npx supabase db reset`. Interim until Task 6: the seven logins, the super admin, `owner@` as Springfield Majors' original owner, its owner, scorer and viewer, and the scorer's team. (`36_organizations_test.sql`, `37_org_rpcs_test.sql` and `38_invite_ladder_test.sql` were deleted with the features they tested, `20261104000100`.) |
 | `40_set_based_read_policies_test.sql` | The set-based read policies (`20261028000700`, D-80): `member_league_ids()` and `member_game_ids()` match `is_league_member` for every seeded user (plus a league of its own); none when not signed in; every league for a super admin; reads through the policies for a viewer and an owner of two leagues; no SELECT policy calls `is_league_member` per row |
 | `41_simple_roles_test.sql` | Owner, scorer and viewer (`20261104000100`, D-86): organizations, team roles and their RPCs gone; the role CHECK and the `my_team_id` FK; `create_league` makes the caller owner and `created_by`; an owner grants each role; a scorer is refused (`42501`); demoting, removing or the self-leave of the original owner refused with `55000` "original owner: …" as another owner, a super admin and themselves, and `created_by` cannot be taken over; a second owner may leave; `set_my_team` (another league's team `22023`, null clears, a non-member `42501`); `my_memberships` (`is_original_owner` only for the creator) |
+| `42_simple_invites_test.sql` | The invite ladder (`20261104000200`, D-87): the old shape gone (`create_invite` overload, `invite_issuer_tier`, `team_id`, `organization_id`, `v_invites` columns); owner issues all three roles, scorer scorer and viewer (owner refused, `42501`), viewer viewer only, a non-member nothing, a super admin as owner; argument limits; the 21st open invite (`22023`) and a revoke freeing a place; visibility (creator plus owners, `invites` and `v_invites`); redeem adds a membership and leaves `my_team_id`, never demotes, promotes, and refuses an invite whose creator was demoted or removed (`22023`); expired, used up, revoked and deleted-league codes; revoke by creator, owner and super admin, refused for a scorer on an owner's invite; not-signed-in refusals |
 
 Database tests are the main protection for permissions, because the database is the authority (see [Permissions](permissions.md)).
 
