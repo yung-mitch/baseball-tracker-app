@@ -18,7 +18,10 @@ import {
   fetchGameState,
   fetchGameTeams,
   fetchLineup,
+  fetchLightRoster,
   fetchLineupSlots,
+  addLineupSlot,
+  nameLineupSlot,
   lineupSlotsKey,
   SEASON_CHANGED_MESSAGE,
   fetchPlayerMap,
@@ -604,8 +607,8 @@ describe('fetchGameTeams', () => {
           venue: 'Memorial Field',
           forfeit_winner_team_id: 'a',
           season: { archived_at: '2026-06-01T00:00:00+00:00' },
-          home: { name: 'Home', abbreviation: 'HOM', primary_color: '#8B1E3F', secondary_color: '#F2C14E' },
-          away: { name: 'Away', abbreviation: null, primary_color: null, secondary_color: null },
+          home: { name: 'Home', kind: 'rostered', abbreviation: 'HOM', primary_color: '#8B1E3F', secondary_color: '#F2C14E' },
+          away: { name: 'Away', kind: 'name_only', abbreviation: null, primary_color: null, secondary_color: null },
         },
         error: null,
       })),
@@ -618,6 +621,8 @@ describe('fetchGameTeams', () => {
       awayTeamId: 'a',
       homeName: 'Home',
       awayName: 'Away',
+      homeNameOnly: false,
+      awayNameOnly: true,
       homeTeam: { name: 'Home', abbreviation: 'HOM', primaryColor: '#8B1E3F', secondaryColor: '#F2C14E' },
       awayTeam: { name: 'Away', abbreviation: null, primaryColor: null, secondaryColor: null },
       seasonId: 's1',
@@ -631,7 +636,7 @@ describe('fetchGameTeams', () => {
       expect.stringContaining('away_team_id, season_id, status, scheduled_at, venue, forfeit_winner_team_id')
     );
     expect(c.select).toHaveBeenCalledWith(
-      expect.stringContaining('away:teams!games_away_team_id_fkey(name, abbreviation, primary_color, secondary_color)')
+      expect.stringContaining('away:teams!games_away_team_id_fkey(name, kind, abbreviation, primary_color, secondary_color)')
     );
     expect(c.select).toHaveBeenCalledWith(expect.stringContaining('league_id'));
   });
@@ -798,6 +803,38 @@ describe('fetchPlayerMap', () => {
     );
 
     await expect(fetchPlayerMap('g1')).rejects.toThrow('slots boom');
+  });
+});
+
+describe('fetchPlayerMap, light players', () => {
+  it('names placeholders and light players with the display name, jersey included', async () => {
+    const tables: Record<string, unknown> = {
+      lineup_slots: chain({
+        data: [
+          { team_id: 't-o', batting_order: 1, fielding_position: null, player: { id: 'o-1', first_name: 'Batter', last_name: '1', light: false, placeholder_slot: 1 } },
+          { team_id: 't-o', batting_order: 2, fielding_position: null, player: { id: 'o-2', first_name: 'Jake', last_name: null, light: true, placeholder_slot: null } },
+          { team_id: 't-o', batting_order: 3, fielding_position: null, player: { id: 'o-3', first_name: null, last_name: null, light: true, placeholder_slot: null } },
+        ],
+        error: null,
+      }),
+      substitutions: chain({ data: [], error: null }),
+      players: chain({ data: [], error: null }),
+      games: chain({ data: { season_id: 's1' }, error: null }),
+      roster_entries: chain({
+        data: [
+          { player_id: 'o-2', team_id: 't-o', jersey_number: '7' },
+          { player_id: 'o-3', team_id: 't-o', jersey_number: '12' },
+        ],
+        error: null,
+      }),
+    };
+    client.from.mockImplementation((table: string) => tables[table]);
+
+    const map = await fetchPlayerMap('g1');
+
+    expect(map.get('o-1')).toEqual({ name: 'Batter 1', jersey: null, light: true });
+    expect(map.get('o-2')).toEqual({ name: 'Jake #7', jersey: '7', light: true });
+    expect(map.get('o-3')).toEqual({ name: '#12', jersey: '12', light: true });
   });
 });
 
@@ -1719,5 +1756,55 @@ describe('scoring mutations', () => {
       ])
     );
     expect(queryClient.getQueryData(gameStateKey('g1'))).toEqual(FRESH_STATE);
+  });
+});
+
+describe('naming slots of a name-only side', () => {
+  beforeEach(() => client.rpc.mockReset());
+
+  it('sends the slot, the version and only what was given', async () => {
+    client.rpc.mockReturnValue(rpcBuilder({ data: 'p1', error: null }));
+    await expect(
+      nameLineupSlot('g1', { teamId: 't1', slot: 3, expectedVersion: 9, jersey: '7' })
+    ).resolves.toBe('p1');
+    expect(client.rpc).toHaveBeenCalledWith(
+      'name_lineup_slot',
+      expect.objectContaining({
+        p_game_id: 'g1',
+        p_team_id: 't1',
+        p_slot: 3,
+        p_expected_version: 9,
+        p_jersey: '7',
+        p_player_id: undefined,
+        p_first_name: undefined,
+      })
+    );
+  });
+
+  it('reads a stale version (40001) as the shared out-of-date message', async () => {
+    client.rpc.mockReturnValue(rpcBuilder({ data: null, error: { code: '40001', message: 'stale' } }));
+    await expect(
+      nameLineupSlot('g1', { teamId: 't1', slot: 3, expectedVersion: 1, playerId: 'p1' })
+    ).rejects.toThrow(STALE_STATE_MESSAGE);
+  });
+
+  it('adds a batter with the version', async () => {
+    client.rpc.mockReturnValue(rpcBuilder({ data: 10, error: null }));
+    await expect(addLineupSlot('g1', { teamId: 't1', expectedVersion: 9 })).resolves.toBe(10);
+    expect(client.rpc).toHaveBeenCalledWith('add_lineup_slot', {
+      p_game_id: 'g1',
+      p_team_id: 't1',
+      p_expected_version: 9,
+    });
+  });
+
+  it('maps the light roster rows', async () => {
+    client.rpc.mockResolvedValue({
+      data: [{ player_id: 'p1', first_name: 'Jake', last_name: null, jersey_number: '7', last_seen: '2026-10-01' }],
+      error: null,
+    });
+    await expect(fetchLightRoster('t1')).resolves.toEqual([
+      { playerId: 'p1', firstName: 'Jake', lastName: null, jersey: '7', lastSeen: '2026-10-01' },
+    ]);
   });
 });

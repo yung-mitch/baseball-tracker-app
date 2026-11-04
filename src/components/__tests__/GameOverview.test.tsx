@@ -8,6 +8,7 @@ import {
   useGameTeams,
   usePlayerMap,
   usePlayByPlay,
+  useAddSlot,
   useRestOverrides,
 } from '@/lib/game-api';
 import { useLiveGame } from '@/hooks/use-live-game';
@@ -46,6 +47,10 @@ jest.mock('@/lib/game-api', () => ({
   // A scheduled game's lineups (ScheduledGameScreen.test.tsx covers them): none saved here.
   useLineupSlots: () => ({ isPending: false, isError: false, data: {} }),
   useStartScheduledGame: () => ({ mutate: jest.fn(), isPending: false, isError: false, error: null }),
+  // Naming an opponent's slots and adding a batter (SlotNameSheet.test.tsx covers the sheet).
+  useLightRoster: () => ({ isPending: false, isError: false, data: [] }),
+  useNameSlot: () => ({ mutate: jest.fn(), isPending: false, isError: false, error: null, reset: jest.fn() }),
+  useAddSlot: jest.fn(),
 }));
 jest.mock('@/hooks/use-live-game', () => ({ useLiveGame: jest.fn() }));
 jest.mock('@/lib/roster-api', () => ({
@@ -110,6 +115,7 @@ const FEED = [
 ];
 
 const mutate = jest.fn();
+const addSlot = jest.fn();
 const setStatus = jest.fn();
 
 function setup(
@@ -148,6 +154,7 @@ function setup(
     ]),
   });
   (usePlayByPlay as jest.Mock).mockReturnValue({ isPending: false, isError: false, data: FEED, refetch: jest.fn() });
+  (useAddSlot as jest.Mock).mockReturnValue({ mutate: addSlot, isPending: false, isError: false, error: null, reset: jest.fn() });
   mocked.endGame.mockReturnValue({ mutate, isPending: false, isError: false, error: null });
   mocked.overrides.mockReturnValue({ isPending: false, isError: false, data: [] });
   mocked.setStatus.mockReturnValue({ mutate: setStatus, isPending: false, isError: false, error: null });
@@ -848,4 +855,44 @@ describe('GameOverviewScreen forfeiting a started game', () => {
       expect(ui.queryByLabelText('Forfeit')).toBeNull();
     }
   );
+
+  describe('name-only opponents', () => {
+    it('gives a scorer Name on each batting-order row and the pitcher, and Add batter, for a name-only team', async () => {
+      setup({}, 'scorer', 'L', { homeNameOnly: true, awayNameOnly: true });
+      const { getByLabelText } = await render(<GameOverviewScreen />);
+      expect(getByLabelText('Name batter 4')).toBeTruthy();
+      expect(getByLabelText('Name batter 5')).toBeTruthy();
+      expect(getByLabelText('Name pitcher')).toBeTruthy();
+      await fireEvent.press(getByLabelText('Add batter'));
+      expect(addSlot).toHaveBeenCalledWith({ teamId: 'home', expectedVersion: 3 });
+    });
+
+    it('opens the naming sheet for the tapped slot', async () => {
+      setup({}, 'scorer', 'L', { homeNameOnly: true });
+      const { getByLabelText, getByText } = await render(<GameOverviewScreen />);
+      await fireEvent.press(getByLabelText('Name batter 5'));
+      expect(getByText('Name batter 5')).toBeTruthy();
+    });
+
+    it('shows a viewer names only: no Name, no Add batter', async () => {
+      setup({}, 'viewer', 'L', { homeNameOnly: true, awayNameOnly: true });
+      const { queryByLabelText } = await render(<GameOverviewScreen />);
+      expect(queryByLabelText('Name batter 4')).toBeNull();
+      expect(queryByLabelText('Name pitcher')).toBeNull();
+      expect(queryByLabelText('Add batter')).toBeNull();
+    });
+
+    it('shows no naming controls for rostered teams', async () => {
+      setup({}, 'scorer');
+      const { queryByLabelText } = await render(<GameOverviewScreen />);
+      expect(queryByLabelText('Name batter 4')).toBeNull();
+      expect(queryByLabelText('Add batter')).toBeNull();
+    });
+
+    it('hides Subs when both sides are name-only', async () => {
+      setup({}, 'scorer', 'L', { homeNameOnly: true, awayNameOnly: true });
+      const { queryByLabelText } = await render(<GameOverviewScreen />);
+      expect(queryByLabelText('Substitutions')).toBeNull();
+    });
+  });
 });

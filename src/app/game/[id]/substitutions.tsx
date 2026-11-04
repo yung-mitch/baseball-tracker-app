@@ -259,8 +259,12 @@ function SubstitutionForm({
         allowClear={false}
         onChange={chooseTeam}
       />
-      {/* Keyed by team, so changing team starts the picks over. */}
-      {teamId ? (
+      {/* Keyed by team, so changing team starts the picks over. A name-only side has no roster to substitute from. */}
+      {teamId && (teamId === teams.homeTeamId ? teams.homeNameOnly : teams.awayNameOnly) ? (
+        <ThemedText themeColor="onSurfaceVariant">
+          This team is names only, so it has no substitutions. Name its players from the game page.
+        </ThemedText>
+      ) : teamId ? (
         <TeamSubstitution
           key={teamId}
           gameId={gameId}

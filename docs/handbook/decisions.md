@@ -1291,6 +1291,15 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** A dead column keeps a trigger and a CHECK alive. Dropping it would also need `game-api`/`games-api` and older policies cleaned up; that is left for later.
 
+### D-103 · Naming an opponent is an optional "Name" on the overview, never on the pitch screen
+*2026-11-04 · Active.*
+
+**Decision:** A scorer on a name-only side gets a small "Name" text button on each batting-order row and the pitcher line of the game overview, and "Add batter" at the end of the batting team's order list. The button opens a sheet (quick picks, then first name, last name, jersey). The pitch screen has no such control: it only shows the batter's display name. Nothing ever prompts for a name. Viewers see display names only. Hiding the substitution entry points for name-only sides follows from `substitute` refusing them.
+
+**Why:** Opponent naming is a nicety (spec: Light roster); the scoring screens exist to be fast. Placing it on the overview keeps it off the path of a pitch, and a quiet text button costs one row of height.
+
+**Trade-off:** To name the batter now up, the scorer leaves the pitch screen for the overview. Only the batting team's rows and the fielding pitcher are reachable there; a team's other batters are named as they come up. Live viewers do not see a rename until their next refresh (D-93).
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

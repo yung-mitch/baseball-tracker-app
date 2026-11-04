@@ -334,7 +334,13 @@ function PitchEntry({
           <PitchCountBanner
             kind={count.kind}
             text={count.text}
-            onChangePitcher={onChangePitcher}
+            // A name-only side has no substitutions: nobody to bring in.
+            onChangePitcher={
+              teams && state.fielding_team_id !== null &&
+              (state.fielding_team_id === teams.homeTeamId ? teams.homeNameOnly : teams.awayNameOnly)
+                ? undefined
+                : onChangePitcher
+            }
             disabled={locked}
           />
         ) : null}

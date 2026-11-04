@@ -17,6 +17,7 @@ import type { PlayByPlayRow } from '@/lib/play-by-play';
 import { useLeague } from '@/lib/league-context';
 import { FriendlyError } from '@/lib/friendly-error';
 import { fullName } from '@/lib/format';
+import { displayPlayerName, slotWriteErrorMessage, type LightRosterPick } from '@/lib/light-roster';
 import {
   createGameErrorMessage,
   SAME_TEAM_MESSAGE,
@@ -27,7 +28,7 @@ import {
 } from '@/lib/lineup';
 import type { RunnerEventKind, RunnerMove } from '@/lib/runner-events';
 import { requireSeasonScope, type SeasonScope } from '@/lib/season';
-import { SCORING_TIMEOUT_MS, ScoringTimeoutError, scoringErrorMessage } from '@/lib/scoring-errors';
+import { SCORING_TIMEOUT_MS, ScoringTimeoutError, scoringErrorMessage, STALE_STATE_MESSAGE } from '@/lib/scoring-errors';
 import { substitutionErrorMessage, type SubType } from '@/lib/substitution';
 import { supabase } from '@/lib/supabase';
 import { teamLook, type TeamLook } from '@/lib/team';
@@ -244,6 +245,9 @@ export type GameTeams = {
   awayTeamId: string;
   homeName: string;
   awayName: string;
+  /** A name-only side: names its players slot by slot instead of keeping a roster. */
+  homeNameOnly: boolean;
+  awayNameOnly: boolean;
   /** Names, abbreviations and colours, for the scoreboard badges. */
   homeTeam: TeamLook;
   awayTeam: TeamLook;
@@ -262,7 +266,7 @@ export async function fetchGameTeams(gameId: string): Promise<GameTeams> {
   const { data, error } = await supabase
     .from('games')
     .select(
-      'league_id, home_team_id, away_team_id, season_id, status, scheduled_at, venue, forfeit_winner_team_id, season:seasons!games_season_id_fkey(archived_at), home:teams!games_home_team_id_fkey(name, abbreviation, primary_color, secondary_color), away:teams!games_away_team_id_fkey(name, abbreviation, primary_color, secondary_color)'
+      'league_id, home_team_id, away_team_id, season_id, status, scheduled_at, venue, forfeit_winner_team_id, season:seasons!games_season_id_fkey(archived_at), home:teams!games_home_team_id_fkey(name, kind, abbreviation, primary_color, secondary_color), away:teams!games_away_team_id_fkey(name, kind, abbreviation, primary_color, secondary_color)'
     )
     .eq('id', gameId)
     .is('deleted_at', null)
@@ -275,6 +279,8 @@ export async function fetchGameTeams(gameId: string): Promise<GameTeams> {
     awayTeamId: data.away_team_id,
     homeName: data.home.name,
     awayName: data.away.name,
+    homeNameOnly: data.home.kind === 'name_only',
+    awayNameOnly: data.away.kind === 'name_only',
     homeTeam: teamLook(data.home),
     awayTeam: teamLook(data.away),
     seasonId: data.season_id,
@@ -317,7 +323,7 @@ export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
     supabase
       .from('lineup_slots')
       .select(
-        'team_id, batting_order, fielding_position, player:players!lineup_slots_player_id_fkey(id, first_name, last_name, bats)'
+        'team_id, batting_order, fielding_position, player:players!lineup_slots_player_id_fkey(id, first_name, last_name, bats, light, placeholder_slot)'
       )
       .eq('game_id', gameId),
     // Only live substitutions: an undone one changes nobody's slot, position or team.
@@ -337,6 +343,14 @@ export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
   const seasonId = game.data?.season_id ?? null;
 
   const names = new Map<string, string>();
+  // Light players (name-only sides) are named at the end, when their jersey is known.
+  const lightOf = new Map<string, { firstName: string | null; lastName: string | null; placeholderSlot: number | null }>();
+  const noteLight = (p: { id: string; first_name: string | null; last_name: string | null; light?: boolean; placeholder_slot?: number | null }) => {
+    const placeholderSlot = p.placeholder_slot ?? null;
+    if (p.light || placeholderSlot !== null) {
+      lightOf.set(p.id, { firstName: p.first_name, lastName: p.last_name, placeholderSlot });
+    }
+  };
   const batsOf = new Map<string, string | null>();
   const teamOf = new Map<string, string>();
   const orderOf = new Map<string, number>();
@@ -344,6 +358,7 @@ export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
   const reEntered = new Set<string>();
   for (const slot of slots.data) {
     names.set(slot.player.id, fullName(slot.player.first_name, slot.player.last_name));
+    noteLight(slot.player);
     batsOf.set(slot.player.id, slot.player.bats ?? null);
     teamOf.set(slot.player.id, slot.team_id);
     orderOf.set(slot.player.id, slot.batting_order);
@@ -371,11 +386,12 @@ export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
   if (missingIds.length > 0) {
     const extra = await supabase
       .from('players')
-      .select('id, first_name, last_name, bats')
+      .select('id, first_name, last_name, bats, light, placeholder_slot')
       .in('id', missingIds);
     if (extra.error) throw new Error(`Could not load the players. ${messageOf(extra.error)}`);
     for (const p of extra.data) {
       names.set(p.id, fullName(p.first_name, p.last_name));
+      noteLight(p);
       batsOf.set(p.id, p.bats ?? null);
     }
   }
@@ -402,7 +418,11 @@ export async function fetchGameRoster(gameId: string): Promise<GameRoster> {
   const players: PlayerMap = new Map(
     [...names].map(([id, name]) => {
       const bats = batsOf.get(id);
-      const info: PlayerInfo = { name, jersey: jerseys.get(id) ?? null };
+      const jersey = jerseys.get(id) ?? null;
+      const light = lightOf.get(id);
+      const info: PlayerInfo = light
+        ? { name: displayPlayerName({ ...light, jersey }), jersey, light: true }
+        : { name, jersey };
       // Only a known side is kept, so a player with none reads as before.
       if (bats === 'L' || bats === 'R' || bats === 'S') info.bats = bats;
       return [id, info] as const;
@@ -1038,4 +1058,116 @@ export function useStartScheduledGame(gameId: string) {
         queryClient.invalidateQueries({ queryKey: restOverridesKey(gameId) }),
       ]),
   });
+}
+
+// ---------------------------------------------------------------------------
+// Name-only sides: naming a slot, adding a batter
+// ---------------------------------------------------------------------------
+
+export const lightRosterKey = (teamId: string) => ['light-roster', teamId] as const;
+
+export async function fetchLightRoster(teamId: string): Promise<LightRosterPick[]> {
+  const { data, error } = await supabase.rpc('light_roster', { p_team: teamId });
+  if (error) throw new Error(`Could not load the players. ${messageOf(error)}`);
+  return (data ?? []).map((row) => ({
+    playerId: row.player_id,
+    firstName: row.first_name,
+    lastName: row.last_name,
+    jersey: row.jersey_number,
+    lastSeen: row.last_seen,
+  }));
+}
+
+/** Players a name-only team has used before, newest first: the naming sheet's quick picks. */
+export function useLightRoster(teamId: string | null): UseQueryResult<LightRosterPick[]> {
+  return useQuery({
+    queryKey: lightRosterKey(teamId ?? ''),
+    queryFn: () => fetchLightRoster(teamId ?? ''),
+    enabled: teamId !== null,
+  });
+}
+
+export type NameSlotVars = {
+  teamId: string;
+  /** 1 and up bat; 0 is the pitcher, allowed once the game has started. */
+  slot: number;
+  expectedVersion: number;
+  /** A player the team has used before (a quick pick). Typing instead always makes a new player. */
+  playerId?: string;
+  firstName?: string;
+  lastName?: string;
+  jersey?: string;
+};
+
+const NAME_SLOT_FALLBACK = "Couldn't save that name. Check the connection and try again.";
+const ADD_SLOT_FALLBACK = "Couldn't add a batter. Check the connection and try again.";
+
+export async function nameLineupSlot(gameId: string, vars: NameSlotVars): Promise<string> {
+  const { data, error } = await withTimeout(
+    supabase.rpc('name_lineup_slot', {
+      p_game_id: gameId,
+      p_team_id: vars.teamId,
+      p_slot: vars.slot,
+      p_expected_version: vars.expectedVersion,
+      p_player_id: vars.playerId,
+      p_first_name: vars.firstName,
+      p_last_name: vars.lastName,
+      p_jersey: vars.jersey,
+    })
+  );
+  if (error) throw new FriendlyError(slotWriteErrorMessage(error, STALE_STATE_MESSAGE, NAME_SLOT_FALLBACK));
+  return data;
+}
+
+export async function addLineupSlot(
+  gameId: string,
+  vars: { teamId: string; expectedVersion: number }
+): Promise<number> {
+  const { data, error } = await withTimeout(
+    supabase.rpc('add_lineup_slot', {
+      p_game_id: gameId,
+      p_team_id: vars.teamId,
+      p_expected_version: vars.expectedVersion,
+    })
+  );
+  if (error) throw new FriendlyError(slotWriteErrorMessage(error, STALE_STATE_MESSAGE, ADD_SLOT_FALLBACK));
+  return data;
+}
+
+/**
+ * A rename writes no game event, so Realtime does not announce it (D-93): after either write the
+ * game state, the names and the feeds are refetched here. A stale write (40001) wrote nothing, and
+ * the game state is refetched so the screen shows what the server has.
+ */
+function useSlotMutation<TVars>(gameId: string, mutationFn: (vars: TVars) => Promise<unknown>) {
+  const queryClient = useQueryClient();
+  const refresh = () => {
+    for (const queryKey of [
+      gameStateKey(gameId),
+      gamePlayersKey(gameId),
+      lineupsKey(gameId),
+      boxScoreKey(gameId),
+      playByPlayKey(gameId),
+      ['light-roster'],
+    ]) {
+      void queryClient.invalidateQueries({ queryKey });
+    }
+  };
+  return useMutation({
+    mutationFn,
+    onSuccess: refresh,
+    onError: (error) => {
+      if (error instanceof FriendlyError && error.message === STALE_STATE_MESSAGE) refresh();
+    },
+  });
+}
+
+export function useNameSlot(gameId: string) {
+  return useSlotMutation(gameId, (vars: NameSlotVars) => nameLineupSlot(gameId, vars));
+}
+
+export function useAddSlot(gameId: string) {
+  return useSlotMutation(gameId, (vars: { teamId: string; expectedVersion: number }) =>
+    addLineupSlot(gameId, vars)
+  );
 }

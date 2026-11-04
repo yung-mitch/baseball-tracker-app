@@ -21,7 +21,14 @@ export type LineupSpot = { player_id: string; batting_order: number };
 export type LinescoreEntry = { inning: number; half: Half; runs: number };
 /** What the scoring screens show for a player id. */
 /** A player as a game shows them. `bats` is the player's batting side when it is known. */
-export type PlayerInfo = { name: string; jersey: string | null; bats?: 'L' | 'R' | 'S' | null };
+export type PlayerInfo = {
+  /** For a light player (name-only side) already the display name, jersey included. */
+  name: string;
+  jersey: string | null;
+  bats?: 'L' | 'R' | 'S' | null;
+  /** A light player or placeholder of a name-only side: `name` already carries the jersey. */
+  light?: boolean;
+};
 export type Runners = { first: string | null; second: string | null; third: string | null };
 
 /** Why the game could be ended now: the mercy rule, or regulation play is complete. */

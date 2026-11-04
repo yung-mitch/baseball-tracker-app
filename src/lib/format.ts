@@ -1,3 +1,5 @@
+import { displayPlayerName } from '@/lib/light-roster';
+
 /**
  * Innings pitched in baseball notation from outs recorded: 19 outs is "6.1"
  * (six innings and one out), never the decimal 6.333.
@@ -20,12 +22,8 @@ export function shortPlayerName(full: string | undefined): string {
 /**
  * "Sam Reed" from a player's two name parts. Light players (name-only sides) may have neither or
  * only one; the missing part is left out, and a player with no name at all reads "Unnamed player".
+ * Delegates to `displayPlayerName`, the one name formatter.
  */
 export function fullName(firstName: string | null, lastName: string | null): string {
-  return (
-    [firstName, lastName]
-      .map((part) => part?.trim() ?? '')
-      .filter(Boolean)
-      .join(' ') || 'Unnamed player'
-  );
+  return displayPlayerName({ firstName, lastName, jersey: null, placeholderSlot: null });
 }

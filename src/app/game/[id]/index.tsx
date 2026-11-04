@@ -3,13 +3,14 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
-import { BattingOrderList } from '@/components/BattingOrderList';
+import { BattingOrderList, TextAction } from '@/components/BattingOrderList';
 import { CountBadge } from '@/components/CountBadge';
 import { Diamond } from '@/components/Diamond';
 import { EndGameBanner, END_GAME_BLOCKED, useEndGameFlow } from '@/components/EndGameBanner';
 import { GameScheduleActions } from '@/components/GameScheduleActions';
 import { ScheduledGameLineups } from '@/components/ScheduledGameLineups';
 import { Scoreboard } from '@/components/Scoreboard';
+import { SlotNameSheet } from '@/components/SlotNameSheet';
 import { PlayByPlay } from '@/components/PlayByPlay';
 import { OTHER_LEAGUE_BODY, OTHER_LEAGUE_TITLE, ViewOnlyBadge } from '@/components/role-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -32,6 +33,7 @@ import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useLiveGame } from '@/hooks/use-live-game';
 import { useTheme } from '@/hooks/use-theme';
 import {
+  useAddSlot,
   useGameState,
   usePlayByPlay,
   useGameTeams,
@@ -140,6 +142,8 @@ function Overview({
   // the first state is seen; the suggestion going away (an undo) lets it be asked again.
   const asked = useRef<boolean | undefined>(undefined);
   const [menuOpen, setMenuOpen] = useState(false);
+  // Naming a name-only side's slot (0 is the pitcher); optional and never prompted.
+  const [naming, setNaming] = useState<{ teamId: string; slot: number } | null>(null);
   useEffect(() => {
     if (state.end_reason === null) {
       asked.current = false;
@@ -179,6 +183,14 @@ function Overview({
   const open = (path: string) => router.push(`/game/${gameId}/${path}` as Href);
   const midAtBat = isMidAtBat(state);
   const battingName = state.batting_team_id === teams.homeTeamId ? teams.homeName : teams.awayName;
+  // The naming controls are a scorer's, for a name-only side.
+  const nameOnlyTeam = (teamId: string | null): string | null =>
+    canScore && teamId !== null && (teamId === teams.homeTeamId ? teams.homeNameOnly : teams.awayNameOnly)
+      ? teamId
+      : null;
+  const nameBattingId = nameOnlyTeam(state.batting_team_id);
+  const nameFieldingId = nameOnlyTeam(state.fielding_team_id);
+  const namingName = naming && (naming.teamId === teams.homeTeamId ? teams.homeName : teams.awayName);
 
   const onEndGame = () => confirmEnd(state);
   const endText =
@@ -288,11 +300,12 @@ function Overview({
           <>
             <View style={styles.section}>
               <SectionLabel>{`${battingName} batting`}</SectionLabel>
-              <BattingOrderList
-                batter={state.batter}
-                onDeck={state.on_deck}
-                inHole={state.in_hole}
+              <BattingOrder
+                gameId={gameId}
+                state={state}
                 players={players}
+                nameTeamId={nameBattingId}
+                onName={(slot) => nameBattingId && setNaming({ teamId: nameBattingId, slot })}
               />
             </View>
 
@@ -302,6 +315,13 @@ function Overview({
                   <ThemedText type="smallBold" style={styles.flex} numberOfLines={1}>
                     {`Pitching: ${pitcherName}`}
                   </ThemedText>
+                  {nameFieldingId ? (
+                    <TextAction
+                      label="Name"
+                      accessibilityLabel="Name pitcher"
+                      onPress={() => setNaming({ teamId: nameFieldingId, slot: 0 })}
+                    />
+                  ) : null}
                   <ThemedText type="small" themeColor="onSurfaceVariant" style={styles.tabular}>
                     {limit !== null
                       ? `${state.pitcher.pitches} of ${limit} pitches`
@@ -341,18 +361,33 @@ function Overview({
         <BarButton icon="table-chart" label="Box" accessibilityLabel="Box score" onPress={() => open('box-score')} />
         {scorerBar ? (
           <>
-            <BarButton
-              icon="swap-horiz"
-              label="Subs"
-              accessibilityLabel="Substitutions"
-              onPress={() => open('substitutions')}
-            />
+            {/* A name-only side has no substitutions (the database refuses them); two such sides leave none to make. */}
+            {teams.homeNameOnly && teams.awayNameOnly ? null : (
+              <BarButton
+                icon="swap-horiz"
+                label="Subs"
+                accessibilityLabel="Substitutions"
+                onPress={() => open('substitutions')}
+              />
+            )}
             <View style={styles.flex}>
               <PrimaryButton label="Score at-bat" large onPress={() => open('pitch')} />
             </View>
           </>
         ) : null}
       </BottomBar>
+
+      {naming ? (
+        <SlotNameSheet
+          visible
+          gameId={gameId}
+          teamId={naming.teamId}
+          teamName={namingName ?? ''}
+          slot={naming.slot}
+          version={state.version}
+          onClose={() => setNaming(null)}
+        />
+      ) : null}
 
       <Sheet
         visible={menuOpen}
@@ -386,6 +421,43 @@ function Overview({
         </View>
       ) : null}
     </View>
+  );
+}
+
+/**
+ * The batting order. For a scorer on a name-only team it also carries the optional "Name" and
+ * "Add batter" controls (`nameTeamId` is that team); anyone else sees names only.
+ */
+function BattingOrder({
+  gameId,
+  state,
+  players,
+  nameTeamId,
+  onName,
+}: {
+  gameId: string;
+  state: GameState;
+  players: PlayerMap;
+  nameTeamId: string | null;
+  onName: (slot: number) => void;
+}) {
+  const addSlot = useAddSlot(gameId);
+  return (
+    <>
+      <BattingOrderList
+        batter={state.batter}
+        onDeck={state.on_deck}
+        inHole={state.in_hole}
+        players={players}
+        onName={nameTeamId ? onName : undefined}
+        onAddBatter={
+          nameTeamId
+            ? () => addSlot.mutate({ teamId: nameTeamId, expectedVersion: state.version })
+            : undefined
+        }
+      />
+      {addSlot.isError ? <ErrorText>{addSlot.error.message}</ErrorText> : null}
+    </>
   );
 }
 

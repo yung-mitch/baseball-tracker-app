@@ -952,4 +952,23 @@ describe('PitchScreen end of game banner', () => {
     const { queryByTestId } = await render(<PitchScreen />);
     expect(queryByTestId('end-game-banner')).toBeNull();
   });
+
+  it('renders no naming control, even for a name-only team with a placeholder batter', async () => {
+    setup();
+    mocked.teams.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: { leagueId: 'L', homeTeamId: 'home', awayTeamId: 'away', homeName: 'Bears', awayName: 'Tigers', homeNameOnly: true, awayNameOnly: true },
+    });
+    mocked.players.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: new Map([['a-4', { name: 'Batter 4', jersey: null, light: true }]]),
+    });
+    const { getByText, queryByLabelText, queryByText } = await render(<PitchScreen />);
+    expect(getByText('Batter 4')).toBeTruthy();
+    expect(queryByLabelText(/^Name /)).toBeNull();
+    expect(queryByText('Name')).toBeNull();
+    expect(queryByLabelText('Add batter')).toBeNull();
+  });
 });
