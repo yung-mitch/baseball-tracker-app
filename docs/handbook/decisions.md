@@ -1147,6 +1147,40 @@ Details a reader could question:
 
 **Trade-off:** A slightly different spelling creates a second name-only team; an owner can delete it.
 
+### D-89 · A name-only side bats placeholders and pitches its slot-0 placeholder, with no pitch rules
+*2026-11-04 · Active.*
+
+**Decision:** `20261104000400_name_only_scoring.sql`. A `name_only` side's lineup is placeholders 1..n in `lineup_slots` with a null `fielding_position` (`public.prepare_name_only_lineup`, 1 to 30 slots, or `start_game` with 9 when the side has none). Its pitcher is its slot-0 placeholder, who is not in the batting order. `start_game` and `games_start_guard` skip the pitcher-in-lineup and eligibility checks for that side. `pitching_appearances_rules_guard` and `private.pitcher_change_required` skip any appearance or fielding team that is `name_only`, so neither the pitch limit nor rest applies to it.
+
+Details a reader could question:
+- **Keyed on the team, not the player.** The rule is "the team in this game is name-only", so the light players Task 5 adds to a name-only side are exempt too, and a rostered side is checked exactly as before.
+- **One slot-0 placeholder per team across games.** It pitches every game the team plays; counting its rest would block the team's next game, which is why the exemption is needed at all.
+- **Placeholders are eligible for their own team** (`private.roster_player_problem`), without roster entries. A placeholder of another team is still `not_on_roster`.
+- **`prepare_name_only_lineup` is security definer** because placeholders are players and only owners insert players. It checks `private.can_edit_lineup` itself. `start_game` stays security invoker and opens the pitching appearance through `private.name_only_pitcher`, a definer helper executable by authenticated (the `private` schema is not exposed by the API, and it makes at most one row per team).
+- **`p_slots` out of range, a rostered team and a game that is not scheduled are all `22023`**, as the brief specified; an archived season is `55000` as in `save_lineup`.
+
+**Why:** The product owner's answer: games where one or both sides are just names are supported, and nobody keeps a name-only team's pitch count.
+
+**Trade-off:** A league that wants pitch rules for a visiting team has to roster it.
+
+### D-90 · A name-only defence's fielding credits are team-level
+*2026-11-04 · Active.*
+
+**Decision:** `fielding_credits.player_id` is nullable. `private.fielder_at` returns null for a `name_only` team, and `private.fielding_players` accepts that for such a team only (its shape checks still apply), so every credit by a name-only defence has a null player. Trigger `fielding_credits_team_level_guard` refuses a null player unless the play's half inning is fielded by a `name_only` team (`23514`). `v_fielding_stats` leaves out player-less rows; `v_linescore.errors`, and so `v_game_totals` and the standings, still count them.
+
+**Why:** Nobody fields by position on a team that is only a name, but errors decide earned runs and the box score's E column.
+
+**Trade-off:** A name-only side has no per-player fielding line, even after Task 5 names a slot.
+
+### D-91 · `games.scorer_team_id` is kept but ignored
+*2026-11-04 · Active.*
+
+**Decision:** `private.can_score_game` stopped reading `scorer_team_id` in `20261104000100`; `20261104000400` records that on the column. The column, its CHECK and the `games_default_scorer_team` trigger stay.
+
+**Why:** Dropping a column the app's generated types and old tests reference is churn for no gain while v2 is built; a later cleanup can drop it.
+
+**Trade-off:** A column that looks meaningful but is not; its comment says so.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

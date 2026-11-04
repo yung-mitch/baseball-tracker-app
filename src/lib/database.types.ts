@@ -25,14 +25,14 @@ export type Database = {
           Tables: {
             "fielding_credits": {
                   Row: {
-                    "created_at": string,"credit_type": string,"error_type": string | null,"id": string,"play_id": string,"player_id": string,"position": string,"sequence": number
+                    "created_at": string,"credit_type": string,"error_type": string | null,"id": string,"play_id": string,"player_id": string | null,"position": string,"sequence": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"credit_type": string,"error_type"?: string | null,"id"?: string,"play_id": string,"player_id": string,"position": string,"sequence": number
+                    "created_at"?: string,"credit_type": string,"error_type"?: string | null,"id"?: string,"play_id": string,"player_id"?: string | null,"position": string,"sequence": number
                   }
                   Update: {
-                    "created_at"?: string,"credit_type"?: string,"error_type"?: string | null,"id"?: string,"play_id"?: string,"player_id"?: string,"position"?: string,"sequence"?: number
+                    "created_at"?: string,"credit_type"?: string,"error_type"?: string | null,"id"?: string,"play_id"?: string,"player_id"?: string | null,"position"?: string,"sequence"?: number
                   }
                   Relationships: [
                     {
@@ -383,14 +383,14 @@ isOneToOne: false
                   ]
                 },"lineup_slots": {
                   Row: {
-                    "batting_order": number,"created_at": string,"fielding_position": string,"game_id": string,"id": string,"player_id": string,"team_id": string,"updated_at": string
+                    "batting_order": number,"created_at": string,"fielding_position": string | null,"game_id": string,"id": string,"player_id": string,"team_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "batting_order": number,"created_at"?: string,"fielding_position": string,"game_id": string,"id"?: string,"player_id": string,"team_id": string,"updated_at"?: string
+                    "batting_order": number,"created_at"?: string,"fielding_position"?: string | null,"game_id": string,"id"?: string,"player_id": string,"team_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "batting_order"?: number,"created_at"?: string,"fielding_position"?: string,"game_id"?: string,"id"?: string,"player_id"?: string,"team_id"?: string,"updated_at"?: string
+                    "batting_order"?: number,"created_at"?: string,"fielding_position"?: string | null,"game_id"?: string,"id"?: string,"player_id"?: string,"team_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -1040,7 +1040,7 @@ isOneToOne: false
                   ]
                 },"v_fielding_stats": {
                   Row: {
-                    "a": number | null,"e": number | null,"fielding_pct": number | null,"game_id": string,"player_id": string,"po": number | null,"position": string
+                    "a": number | null,"e": number | null,"fielding_pct": number | null,"game_id": string,"player_id": string | null,"po": number | null,"position": string
                   }
                   ComputedFields: never
                   Relationships: [
@@ -1562,7 +1562,7 @@ isOneToOne: false
                   ]
                 },"v_season_fielding": {
                   Row: {
-                    "a": number | null,"e": number | null,"fielding_pct": number | null,"league_id": string,"player_id": string,"po": number | null,"season_id": string,"team_id": string | null
+                    "a": number | null,"e": number | null,"fielding_pct": number | null,"league_id": string,"player_id": string | null,"po": number | null,"season_id": string,"team_id": string | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -1776,6 +1776,9 @@ isOneToOne: false
                            },
 "my_memberships":
 { Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"prepare_name_only_lineup":
+{ Args: { "p_game_id": string,"p_slots"?: number,"p_team_id": string }; Returns: undefined
                            },
 "record_ball_in_play":
 { Args: { "p_advances": Json,"p_batted_ball_type": string,"p_expected_version"?: number,"p_fielding"?: Json,"p_game_id": string,"p_landing_x": number,"p_landing_y": number,"p_rbi"?: number,"p_result": string,"p_zone_x": number,"p_zone_y": number }; Returns: Json
