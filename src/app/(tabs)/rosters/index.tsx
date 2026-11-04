@@ -128,7 +128,7 @@ const styles = StyleSheet.create({
   name: { fontSize: 16, lineHeight: 20 },
 });
 
-/** The rosters tab: its screen, or the empty-organization state when no league is active. */
+/** The rosters tab: its screen. */
 export default function RostersScreen() {
   return (
     <RostersContent />

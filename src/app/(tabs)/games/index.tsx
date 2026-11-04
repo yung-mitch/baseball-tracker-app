@@ -399,7 +399,7 @@ const styles = StyleSheet.create({
   teamLine: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
 });
 
-/** The games tab: its screen, or the empty-organization state when no league is active. */
+/** The games tab: its screen. */
 export default function GamesScreen() {
   return (
     <GamesContent />

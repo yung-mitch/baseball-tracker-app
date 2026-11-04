@@ -5,6 +5,7 @@ import Index from '@/app/index';
 import OnboardingCreateLeague from '@/app/onboarding/create-league';
 import OnboardingScreen from '@/app/onboarding/index';
 import OnboardingJoin from '@/app/onboarding/join';
+import CreateLeagueScreen from '@/app/league/create';
 import JoinLeagueScreen from '@/app/league/join';
 import { useSession } from '@/lib/auth';
 import { redeemInvite, useCreateLeague } from '@/lib/league-api';
@@ -229,6 +230,20 @@ describe('join with a code', () => {
     await fireEvent.press(ui.getByLabelText('Join league'));
 
     await waitFor(() => expect(setActiveLeague).toHaveBeenCalledWith('other-league'));
+  });
+});
+
+describe('create another league (from Settings)', () => {
+  it('creates the league, switches to it and goes Home', async () => {
+    const ui = await render(<CreateLeagueScreen />);
+    await fireEvent.changeText(ui.getByLabelText('League name'), 'Second League');
+    await fireEvent.press(ui.getByLabelText('Create league'));
+
+    await waitFor(() =>
+      expect(createLeagueMutate).toHaveBeenCalledWith({ name: 'Second League', timezone: 'America/New_York' })
+    );
+    await waitFor(() => expect(setActiveLeague).toHaveBeenCalledWith('new-league'));
+    await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/home'));
   });
 });
 

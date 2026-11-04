@@ -149,6 +149,7 @@ export default function SettingsScreen() {
       ) : null}
 
       <SecondaryButton label="Join another league" onPress={() => push('/league/join')} />
+      <SecondaryButton label="Create a league" onPress={() => push('/league/create')} />
 
       <SectionTitle>Account</SectionTitle>
       {signOutError ? <ErrorText>{signOutError}</ErrorText> : null}

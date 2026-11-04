@@ -574,7 +574,7 @@ const styles = StyleSheet.create({
   leaderValue: { marginLeft: 'auto', fontWeight: '800' },
 });
 
-/** The stats tab: its screen, or the empty-organization state when no league is active. */
+/** The stats tab: its screen. */
 export default function StatsScreen() {
   return (
     <StatsContent />

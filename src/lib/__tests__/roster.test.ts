@@ -125,6 +125,10 @@ describe('validateRosterEntry', () => {
   });
 });
 
+it('lets an owner edit an entry of any season, archived ones included (no season argument)', () => {
+  expect(canEditRosterEntry(perms('owner')).edit).toBe(true);
+});
+
 describe('canEditRosterEntry (mirrors roster_entries_update + players_update: owners only)', () => {
   it.each(['superAdmin', 'originalOwner', 'owner'] as const)('gives %s every right', (persona) => {
     expect(canEditRosterEntry(perms(persona))).toEqual(ALL);

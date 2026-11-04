@@ -161,6 +161,8 @@ describe('SettingsScreen', () => {
     expect(mockPush).toHaveBeenLastCalledWith('/settings/invites');
     await fireEvent.press(ui.getByLabelText('Join another league'));
     expect(mockPush).toHaveBeenLastCalledWith('/league/join');
+    await fireEvent.press(ui.getByLabelText('Create a league'));
+    expect(mockPush).toHaveBeenLastCalledWith('/league/create');
   });
 
   it('shows the active league with the caller role', async () => {

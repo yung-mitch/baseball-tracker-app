@@ -45,10 +45,9 @@ function Section({
 }
 
 /**
- * The first tab. Anyone with a team in the active league sees "My team" first (D-72): the team's
- * record, live or next game, upcoming games, results and leaders; with two or more teams a chip row
- * picks one, and the pick is remembered on this device. League staff, and anyone with no team, also
- * get what is on in the league: "Live now" (in progress, then suspended), "Today", "Coming up" (the
+ * The first tab. A member with a default team ("My team" in Settings; D-72, D-100) sees it first: the
+ * team's record, live or next game, upcoming games, results and leaders (no chip row; one team).
+ * Owners, and anyone with no default team, also get what is on in the league: "Live now" (in progress, then suspended), "Today", "Coming up" (the
  * next 7 days) and "Recent results" (the last 7 days), by the league's local days, for the current
  * season (every season when the league has no current one). When this device can't use the league's
  * zone it lists the same games without days or times, under a banner that says why. League staff get
@@ -261,7 +260,7 @@ const styles = StyleSheet.create({
   banner: { borderRadius: Radius.default, borderWidth: 1, padding: Spacing.md, gap: Spacing.xs },
 });
 
-/** The home tab: its screen, or the empty-organization state when no league is active. */
+/** The home tab: its screen. */
 export default function HomeScreen() {
   return (
     <HomeContent />
