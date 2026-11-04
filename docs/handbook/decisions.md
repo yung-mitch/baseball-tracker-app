@@ -1282,6 +1282,15 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** The steps are separate calls, not one transaction. A failure after `create_adhoc_game` is not rolled back: a scorer cannot delete the game (`games_update` is owner only), so a rollback would fail silently while claiming the game was not created, and a retry would add a duplicate. Instead the game is kept, the user sees "The game was set up but couldn't be started." with Retry, and the retry resumes the same game id from the lineup step. If the user abandons it, an owner can cancel the leftover `scheduled` game. `team-pick.ts` also still holds the stored-pick code for the old Home chip row (D-100) beside the new name helpers.
 
+### D-102 · `games.scorer_team_id` follows the teams, in the database
+*2026-11-04 · Active.*
+
+**Decision:** `20261104000700` makes `games.scorer_team_id` nullable and lets `games_default_scorer_team` fire on an update of `home_team_id` or `away_team_id` too: a scorer team that is no longer in the pair becomes the new home team. The app stopped writing the column (the scoring-team picker is gone, D-91, D-101).
+
+**Why:** The column is ignored but `games_scorer_team_in_game` is still a CHECK. With the trigger on insert only, an owner changing a scheduled game's teams so the old scorer team left the pair failed with `23514`. Fixing it in the database keeps every client safe, not only this app.
+
+**Trade-off:** A dead column keeps a trigger and a CHECK alive. Dropping it would also need `game-api`/`games-api` and older policies cleaned up; that is left for later.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions
