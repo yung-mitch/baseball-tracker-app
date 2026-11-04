@@ -28,7 +28,6 @@ jest.mock('@/lib/supabase', () => ({ supabase: { from: jest.fn(), rpc: jest.fn()
 jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
 
 const from = supabase.from as jest.Mock;
-const rpc = supabase.rpc as jest.Mock;
 const league = useLeague as jest.Mock;
 
 type Result = { data: unknown; error: { message: string; code?: string } | null };

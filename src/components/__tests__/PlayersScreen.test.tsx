@@ -4,7 +4,7 @@ import AddToRosterScreen from '@/app/(tabs)/rosters/add-to-roster';
 import PlayerScreen from '@/app/(tabs)/rosters/player/[id]';
 import PlayersScreen from '@/app/(tabs)/rosters/players';
 import { useLeague } from '@/lib/league-context';
-import { BIRTHDATE_MESSAGE, POACH_MESSAGE, type LeaguePlayer } from '@/lib/roster';
+import { BIRTHDATE_MESSAGE, type LeaguePlayer } from '@/lib/roster';
 import {
   useAddToRoster,
   useLeaguePlayers,
@@ -76,7 +76,7 @@ beforeEach(() => {
 });
 
 describe('Players directory', () => {
-  it.each(['viewer', 'awayManager', 'leagueAdmin'] as const)('lists every player for a %s', async (persona) => {
+  it.each(['viewer', 'owner'] as const)('lists every player for a %s', async (persona) => {
     as(persona);
     const ui = await render(<PlayersScreen />);
 
@@ -162,7 +162,7 @@ describe('Player details', () => {
     details();
   });
 
-  it.each(['viewer', 'awayTeamAdmin'] as const)('shows a %s the details and history read-only', async (persona) => {
+  it.each(['viewer', 'scorer'] as const)('shows a %s the details and history read-only', async (persona) => {
     as(persona);
     const ui = await render(<PlayerScreen />);
 
@@ -176,45 +176,7 @@ describe('Player details', () => {
     expect(ui.queryByLabelText('Edit player')).toBeNull();
   });
 
-  it('lets the manager of the team the player is active on edit them', async () => {
-    as('awayManager');
-    const ui = await render(<PlayerScreen />);
-
-    await fireEvent.press(ui.getByLabelText('Edit player'));
-    await fireEvent.changeText(ui.getByLabelText('First name'), ' Annie ');
-    await fireEvent.changeText(ui.getByLabelText('Birthdate (optional)'), '');
-    await fireEvent.press(ui.getByLabelText('Save'));
-
-    await waitFor(() =>
-      expect(updatePlayer).toHaveBeenCalledWith({
-        playerId: 'p1',
-        firstName: ' Annie ',
-        lastName: 'Ace',
-        birthdate: '',
-        bats: 'R',
-        throws: 'L',
-      })
-    );
-  });
-
-  it('does not let the manager edit a player who is inactive on their team', async () => {
-    as('awayManager');
-    details({ history: [{ ...DETAILS.history[0], active: false }] });
-    const ui = await render(<PlayerScreen />);
-
-    expect(ui.getByText('Tigers · #7 · SS · Inactive')).toBeTruthy();
-    expect(ui.queryByLabelText('Edit player')).toBeNull();
-  });
-
-  it("does not let a manager edit another team's player", async () => {
-    as('awayManager');
-    details({ history: [{ ...DETAILS.history[0], teamId: 'home', teamName: 'Bears' }] });
-    const ui = await render(<PlayerScreen />);
-
-    expect(ui.queryByLabelText('Edit player')).toBeNull();
-  });
-
-  it.each(['leagueAdmin', 'commissioner'] as const)('lets a %s edit any player, checking the birthdate', async (persona) => {
+  it.each(['originalOwner', 'owner'] as const)('lets a %s edit any player, checking the birthdate', async (persona) => {
     as(persona);
     details({ history: [] });
     const ui = await render(<PlayerScreen />);
@@ -229,7 +191,7 @@ describe('Player details', () => {
   });
 
   it('shows a refused save as plain text', async () => {
-    as('leagueAdmin');
+    as('owner');
     updatePlayer.mockRejectedValue({ code: '23514', message: 'violates check constraint "players_last_name_length"' });
     const ui = await render(<PlayerScreen />);
 
@@ -248,70 +210,11 @@ describe('Player details', () => {
     expect(ui.getByText('Player not found')).toBeTruthy();
   });
 
-  describe('Transfer', () => {
-    it.each(['viewer', 'awayTeamAdmin', 'awayManager'] as const)('is not offered to a %s', async (persona) => {
-      as(persona);
-      const ui = await render(<PlayerScreen />);
+  it.each(['originalOwner', 'owner', 'scorer', 'viewer'] as const)('has no Transfer for a %s', async (persona) => {
+    as(persona);
+    const ui = await render(<PlayerScreen />);
 
-      expect(ui.queryByLabelText(/^Transfer/)).toBeNull();
-    });
-
-    it.each(['leagueAdmin', 'commissioner'] as const)(
-      'opens for a %s on a season where the player is active, and not on an archived one',
-      async (persona) => {
-        as(persona);
-        const ui = await render(<PlayerScreen />);
-
-        // DETAILS: active in the current season, active in an archived one.
-        expect(ui.getAllByLabelText(/^Transfer/)).toHaveLength(1);
-        await fireEvent.press(ui.getByLabelText('Transfer Ann Ace for 2026 Season'));
-        expect(mockPush).toHaveBeenCalledWith({
-          pathname: '/rosters/transfer',
-          params: { playerId: 'p1', seasonId: 'cur' },
-        });
-      }
-    );
-
-    it('tells the buttons apart by season when more than one season qualifies', async () => {
-      as('leagueAdmin');
-      details({
-        history: [
-          DETAILS.history[0],
-          {
-            ...DETAILS.history[0],
-            entryId: 'e2',
-            seasonId: 'next',
-            seasonName: '2027 Season',
-            isCurrent: false,
-            seasonStartsOn: '2027-04-01',
-          },
-        ],
-      });
-      const ui = await render(<PlayerScreen />);
-
-      expect(ui.getByLabelText('Transfer Ann Ace for 2026 Season')).toBeTruthy();
-      await fireEvent.press(ui.getByLabelText('Transfer Ann Ace for 2027 Season'));
-      expect(mockPush).toHaveBeenCalledWith({
-        pathname: '/rosters/transfer',
-        params: { playerId: 'p1', seasonId: 'next' },
-      });
-    });
-
-    it('is not offered for a season where the player has no active entry', async () => {
-      as('leagueAdmin');
-      details({ history: [{ ...DETAILS.history[0], active: false }, DETAILS.history[1]] });
-      const ui = await render(<PlayerScreen />);
-
-      expect(ui.queryByLabelText(/^Transfer/)).toBeNull();
-    });
-
-    it('is not offered to staff for a player who was never rostered', async () => {
-      as('leagueAdmin');
-      details({ history: [] });
-      const ui = await render(<PlayerScreen />);
-
-      expect(ui.queryByLabelText(/^Transfer/)).toBeNull();
-    });
+    expect(ui.queryByLabelText(/^Transfer/)).toBeNull();
   });
 });
 
@@ -320,7 +223,7 @@ describe('Add to roster', () => {
     mockParams = { teamId: 'away' };
   });
 
-  it.each(['viewer', 'awayTeamAdmin'] as const)('blocks a %s', async (persona) => {
+  it.each(['viewer', 'scorer'] as const)('blocks a %s', async (persona) => {
     as(persona);
     const ui = await render(<AddToRosterScreen />);
 
@@ -328,22 +231,11 @@ describe('Add to roster', () => {
     expect(ui.queryByLabelText('Search players')).toBeNull();
   });
 
-  it("blocks another team's manager", async () => {
-    as('awayManager');
-    mockParams = { teamId: 'home' };
+  it('adds a player to the roster', async () => {
+    as('owner');
     const ui = await render(<AddToRosterScreen />);
 
-    expect(ui.getByText("You can't add players")).toBeTruthy();
-  });
-
-  it("offers the team's manager only players not active on another team, and adds one", async () => {
-    as('awayManager');
-    const ui = await render(<AddToRosterScreen />);
-
-    expect(ui.queryByLabelText('Ann Ace')).toBeNull(); // already on the Tigers
-    expect(ui.queryByLabelText('Bo Bear')).toBeNull(); // active on the Bears
     expect(ui.getByLabelText('Cy Free')).toBeTruthy();
-    expect(ui.getByLabelText('Di Gone')).toBeTruthy(); // inactive elsewhere
 
     await fireEvent.press(ui.getByLabelText('Cy Free'));
     await fireEvent.changeText(ui.getByLabelText('Jersey number'), '00');
@@ -362,7 +254,7 @@ describe('Add to roster', () => {
     expect(mockBack).toHaveBeenCalled();
   });
 
-  it.each(['leagueAdmin', 'commissioner'] as const)('offers a %s players active on another team too', async (persona) => {
+  it.each(['originalOwner', 'owner'] as const)('offers a %s players active on another team too', async (persona) => {
     as(persona);
     const ui = await render(<AddToRosterScreen />);
 
@@ -372,30 +264,19 @@ describe('Add to roster', () => {
   });
 
   it('shows a refusal as plain text and stays open', async () => {
-    as('awayManager');
-    addToRoster.mockRejectedValue({
-      code: '42501',
-      message: 'player p3 is already active on another team this season; only league staff may roster them on a second team',
-    });
+    as('owner');
+    addToRoster.mockRejectedValue({ code: '42501', message: 'new row violates row-level security policy' });
     const ui = await render(<AddToRosterScreen />);
 
     await fireEvent.press(ui.getByLabelText('Cy Free'));
     await fireEvent.press(ui.getByLabelText('Add to roster'));
 
-    expect(await ui.findByText(POACH_MESSAGE)).toBeTruthy();
+    expect(await ui.findByText("You don't have permission to do that.")).toBeTruthy();
     expect(mockBack).not.toHaveBeenCalled();
   });
 
-  it("tells the team's manager when every player is on a team", async () => {
-    as('awayManager');
-    (useLeaguePlayers as jest.Mock).mockReturnValue(ok([PLAYERS[0], PLAYERS[1]]));
-    const ui = await render(<AddToRosterScreen />);
-
-    expect(ui.getByText('Every league player is already on a team this season. Use Add player to create a new one.')).toBeTruthy();
-  });
-
   it('tells league staff when every player is on this roster already', async () => {
-    as('leagueAdmin');
+    as('owner');
     (useLeaguePlayers as jest.Mock).mockReturnValue(ok([PLAYERS[0]]));
     const ui = await render(<AddToRosterScreen />);
 
@@ -404,7 +285,7 @@ describe('Add to roster', () => {
     ).toBeTruthy();
   });
 
-  it.each(['awayManager', 'leagueAdmin'] as const)('tells a %s when the league has no players yet', async (persona) => {
+  it.each(['originalOwner', 'owner'] as const)('tells a %s when the league has no players yet', async (persona) => {
     as(persona);
     (useLeaguePlayers as jest.Mock).mockReturnValue(ok([]));
     const ui = await render(<AddToRosterScreen />);
@@ -413,7 +294,7 @@ describe('Add to roster', () => {
   });
 
   it('needs a current season', async () => {
-    as('awayManager');
+    as('owner');
     (useCurrentSeason as jest.Mock).mockReturnValue(ok(null));
     const ui = await render(<AddToRosterScreen />);
 

@@ -114,7 +114,7 @@ const setStatus = jest.fn();
 
 function setup(
   state: Partial<GameState>,
-  persona: PersonaName = 'commissioner',
+  persona: PersonaName = 'owner',
   gameLeagueId = 'L',
   game: Record<string, unknown> = {}
 ) {
@@ -191,7 +191,7 @@ describe('GameOverviewScreen', () => {
   });
 
   it('shows a scorer the play-by-play and the controls', async () => {
-    setup({}, 'commissioner');
+    setup({}, 'owner');
     const { getByText, getByLabelText } = await render(<GameOverviewScreen />);
     expect(getByText('Hal Hitter homered, 1 run scores')).toBeTruthy();
     expect(getByLabelText('Score at-bat')).toBeTruthy();
@@ -378,7 +378,7 @@ describe('GameOverviewScreen', () => {
 });
 
 describe('GameOverviewScreen role gate', () => {
-  it.each(['viewer', 'awayTeamAdmin', 'awayManager'] as const)(
+  it.each(['viewer'] as const)(
     'is read-only for a %s: a View only badge, the box score, and no scoring controls',
     async (persona) => {
       setup({}, persona);
@@ -397,7 +397,7 @@ describe('GameOverviewScreen role gate', () => {
     }
   );
 
-  it.each(['commissioner', 'leagueAdmin', 'homeTeamAdmin'] as const)(
+  it.each(['owner', 'originalOwner', 'scorer'] as const)(
     'gives a %s the scoring controls and no badge',
     async (persona) => {
       setup({}, persona);
@@ -424,7 +424,7 @@ describe('GameOverviewScreen role gate', () => {
   it('shows no controls while there is no active league yet', async () => {
     setup({});
     (useLeague as jest.Mock).mockReturnValue({
-      ...leagueContext('commissioner'),
+      ...leagueContext('owner'),
       activeLeague: null,
       memberships: [],
     });
@@ -435,7 +435,7 @@ describe('GameOverviewScreen role gate', () => {
     expect(queryByLabelText('End game')).toBeNull();
   });
 
-  it.each(['commissioner', 'leagueAdmin', 'homeTeamAdmin'] as const)(
+  it.each(['owner', 'originalOwner', 'scorer'] as const)(
     'gives a %s of the active league no controls on a game of another league',
     async (persona) => {
       setup({}, persona, 'other-league');
@@ -503,7 +503,7 @@ describe('GameOverviewScreen schedule and status actions', () => {
   ])('offers league staff the actions for a %s game', async (status, labels) => {
     setup(
       status === 'in_progress' ? {} : { ...NOT_STARTED, status: status as GameState['status'] },
-      'leagueAdmin',
+      'owner',
       'L',
       status === 'forfeited' ? { forfeitWinnerTeamId: 'away' } : {}
     );
@@ -513,7 +513,7 @@ describe('GameOverviewScreen schedule and status actions', () => {
     expect(shown(ui)).toEqual(labels);
   });
 
-  const NON_STAFF_CASES = (['viewer', 'homeTeamAdmin', 'awayManager'] as const).flatMap((persona) =>
+  const NON_STAFF_CASES = (['viewer', 'scorer'] as const).flatMap((persona) =>
     (['scheduled', 'postponed', 'cancelled', 'final', 'in_progress', 'suspended'] as const).map((status) => [persona, status] as const)
   );
   it.each(NON_STAFF_CASES)('offers a %s no status actions on a %s game', async (persona, status) => {
@@ -523,7 +523,7 @@ describe('GameOverviewScreen schedule and status actions', () => {
   });
 
   it('offers no actions on a game of another league', async () => {
-    setup(NOT_STARTED, 'commissioner', 'other-league');
+    setup(NOT_STARTED, 'owner', 'other-league');
     const ui = await render(<GameOverviewScreen />);
     expect(shown(ui)).toEqual([]);
   });
@@ -625,7 +625,7 @@ describe('GameOverviewScreen schedule and status actions', () => {
 });
 
 it("leaves out the time, not the actions, when this device can't use the league's zone", async () => {
-  setup({ status: 'final' }, 'commissioner');
+  setup({ status: 'final' }, 'owner');
   (useLeagueDetails as jest.Mock).mockReturnValue({
     isPending: false,
     isError: false,
@@ -705,7 +705,7 @@ describe('GameOverviewScreen end of game', () => {
     expect(ui.getByText('Regulation complete: Tigers wins 5–3. End the game?')).toBeTruthy();
   });
 
-  it.each(['viewer', 'awayTeamAdmin', 'awayManager'] as const)(
+  it.each(['viewer'] as const)(
     'gives a %s no prompt and no banner',
     async (persona) => {
       setup({}, persona);
@@ -718,7 +718,7 @@ describe('GameOverviewScreen end of game', () => {
     }
   );
 
-  it.each(['commissioner', 'leagueAdmin', 'homeTeamAdmin'] as const)(
+  it.each(['owner', 'originalOwner', 'scorer'] as const)(
     'asks a %s who may score, once',
     async (persona) => {
       setup({}, persona);
@@ -782,7 +782,7 @@ describe('GameOverviewScreen rest overrides', () => {
     { pitcherId: 'unknown', reason: 'Tournament rules', createdAt: '2026-03-08T23:30:00Z' },
   ];
 
-  it.each(['viewer', 'awayTeamAdmin', 'homeTeamAdmin', 'commissioner'] as const)(
+  it.each(['viewer', 'scorer', 'owner'] as const)(
     'lists them for a %s',
     async (persona) => {
       setup({}, persona);
@@ -841,7 +841,7 @@ describe('GameOverviewScreen forfeiting a started game', () => {
     }
   );
 
-  it.each(['viewer', 'homeTeamAdmin', 'awayManager'] as const)(
+  it.each(['viewer', 'scorer'] as const)(
     'offers a %s no Forfeit on a live game',
     async (persona) => {
       setup({}, persona);

@@ -1,4 +1,3 @@
-import { WithActiveLeague } from '@/components/EmptyOrganization';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Stack, useRouter } from 'expo-router';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
@@ -132,8 +131,6 @@ const styles = StyleSheet.create({
 /** The rosters tab: its screen, or the empty-organization state when no league is active. */
 export default function RostersScreen() {
   return (
-    <WithActiveLeague>
-      <RostersContent />
-    </WithActiveLeague>
+    <RostersContent />
   );
 }

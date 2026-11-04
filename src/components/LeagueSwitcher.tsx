@@ -12,17 +12,16 @@ import { membershipRoleSummary } from '@/lib/league-settings';
 
 /**
  * The header title of Home, Games and Stats: the active league's name with a ▾. It opens a
- * sheet of the active organization's leagues the user can reach, each with their role in it.
- * With one league it is plain text. Leagues of other organizations are never listed: switch
- * organization in Settings first.
+ * sheet of the leagues the user can reach, each with their role in it. With one league it is
+ * plain text.
  */
 export function LeagueSwitcher({ fallbackTitle = '' }: { fallbackTitle?: string }) {
   const theme = useTheme();
-  const { activeLeague, leaguesInActiveOrg, isSuperAdmin, setActiveLeague } = useLeague();
+  const { activeLeague, memberships, isSuperAdmin, setActiveLeague } = useLeague();
   const [open, setOpen] = useState(false);
 
   const title = activeLeague?.name ?? fallbackTitle;
-  if (leaguesInActiveOrg.length < 2) {
+  if (memberships.length < 2) {
     return (
       <ThemedText type="headlineSm" numberOfLines={1} accessibilityRole="header" style={[styles.headerTitle, { color: theme.onPrimaryFill }]}>
         {title}
@@ -35,7 +34,7 @@ export function LeagueSwitcher({ fallbackTitle = '' }: { fallbackTitle?: string 
     try {
       await setActiveLeague(leagueId);
     } catch {
-      // Only a league of another organization is refused, and this sheet never lists one.
+      // Switching is local and best effort; the sheet stays closed either way.
     }
   }
 
@@ -67,7 +66,7 @@ export function LeagueSwitcher({ fallbackTitle = '' }: { fallbackTitle?: string 
             Switch league
           </ThemedText>
           <View style={styles.list} accessibilityRole="radiogroup">
-            {leaguesInActiveOrg.map((league) => {
+            {memberships.map((league) => {
               const selected = league.id === activeLeague?.id;
               const roles = membershipRoleSummary(league, isSuperAdmin);
               return (

@@ -7,7 +7,6 @@ import { useResetTabsOnLeagueSwitch } from '@/hooks/use-reset-tabs-on-league-swi
 
 // A tiny external store stands in for the league context, so a switch re-renders the layout.
 let mockLeagueId: string | null = 'A';
-let mockOrgId = 'O1';
 const mockListeners = new Set<() => void>();
 jest.mock('@/lib/league-context', () => {
   const { useSyncExternalStore } = jest.requireActual('react');
@@ -18,8 +17,7 @@ jest.mock('@/lib/league-context', () => {
   return {
     useLeague: () => {
       const leagueId = useSyncExternalStore(subscribe, () => mockLeagueId);
-      const orgId = useSyncExternalStore(subscribe, () => mockOrgId);
-      return { activeLeague: leagueId ? { id: leagueId } : null, activeOrganization: { id: orgId } };
+      return { activeLeague: leagueId ? { id: leagueId } : null };
     },
   };
 });
@@ -40,14 +38,6 @@ const switchLeague = (id: string) =>
     mockLeagueId = id;
     mockListeners.forEach((listener) => listener());
   });
-/** An organization switch: another organization, landing on a league of it or on none. */
-const switchOrganization = (orgId: string, leagueId: string | null) =>
-  settle(() => {
-    mockOrgId = orgId;
-    mockLeagueId = leagueId;
-    mockListeners.forEach((listener) => listener());
-  });
-
 /** The app's shape: a root stack holding tabs, each tab with its own stack. */
 function TabsLayout() {
   useResetTabsOnLeagueSwitch();
@@ -70,7 +60,6 @@ const routes = {
 
 beforeEach(() => {
   mockLeagueId = 'A';
-  mockOrgId = 'O1';
   mockListeners.clear();
 });
 
@@ -137,26 +126,16 @@ it('lands on the Settings root when the active league is left from a Settings sc
   expect(screen.queryByText('settings-members')).toBeNull();
 });
 
-it('sends every tab back to its root screen on an organization switch', async () => {
+it('resets when the active league drops out (no league left)', async () => {
   const app = renderRouter(routes, { initialUrl: '/rosters/team/t1' });
   await app;
 
   await go('/settings');
-  await switchOrganization('O2', 'C');
-  await back();
-
-  expect(app.getPathname()).toBe('/rosters');
-  expect(screen.queryByText('team-screen')).toBeNull();
-});
-
-it('resets on a switch to an organization with no league, and between two empty ones', async () => {
-  const app = renderRouter(routes, { initialUrl: '/rosters/team/t1' });
-  await app;
-
-  await go('/settings');
-  await switchOrganization('O2', null);
+  await switchLeague(null as unknown as string);
   await go('/settings/members');
-  await switchOrganization('O3', null);
+
+  expect(app.getPathname()).toBe('/settings/members');
+  await switchLeague('B');
 
   expect(app.getPathname()).toBe('/settings');
   expect(screen.queryByText('settings-members')).toBeNull();

@@ -37,7 +37,6 @@ jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
 const OWN = 'team-own';
 const OTHER = 'team-other';
 const CURRENT = 'season-current';
-const PAST = 'season-past';
 
 const perms = (name: keyof typeof PERSONAS) =>
   computePermissions(

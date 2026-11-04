@@ -54,10 +54,9 @@ export function LineupEditor({ side, nextHref }: { side: Side; nextHref: Href })
       />
     );
   }
-  // There is no game row yet, so describe the draft game: home is the default scorer. League
-  // staff create games, so this normally holds; the database checks it again when the game starts.
+  // There is no game row yet, so describe the draft game. Owners and scorers may edit either
+  // lineup; the database checks it again when the game starts.
   const draft = {
-    scorerTeamId: homeTeamId ?? teamId,
     homeTeamId: homeTeamId ?? teamId,
     awayTeamId: awayTeamId ?? teamId,
   };

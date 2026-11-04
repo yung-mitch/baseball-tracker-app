@@ -1,5 +1,4 @@
 /** Pure helpers for the Settings stack: labels, which sections to show, errors, validation. */
-import { EMAIL_PATTERN } from '@/lib/auth-validation';
 import { FriendlyError } from '@/lib/friendly-error';
 import { MAX_LEAGUE_NAME_LENGTH, UNKNOWN_TIMEZONE_MESSAGE } from '@/lib/league-onboarding';
 import type { LeagueMembership, LeagueRole } from '@/lib/memberships';

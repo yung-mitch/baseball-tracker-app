@@ -18,11 +18,11 @@ export default function OnboardingScreen() {
         <View style={styles.body}>
           <ThemedText type="title">Welcome to MLLB</ThemedText>
           <ThemedText themeColor="onSurfaceVariant">
-            You are not in a league yet. Start your own organization with its first league, or join one
-            with an invite code from an organization, league or team admin.
+            You are not in a league yet. Create your own, or join one with an invite code from its
+            owner or a scorer.
           </ThemedText>
           <PrimaryButton
-            label="Create your organization"
+            label="Create a league"
             onPress={() => router.push('/onboarding/create-league' as Href)}
           />
           <SecondaryButton

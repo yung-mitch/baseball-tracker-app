@@ -1,4 +1,3 @@
-import { WithActiveLeague } from '@/components/EmptyOrganization';
 import { Stack, useRouter, type Href } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
@@ -17,6 +16,8 @@ import { useLeagueDetails } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
 import { usePermissions } from '@/lib/permissions';
 import { useCurrentSeason } from '@/lib/season';
+import { resolveMyTeamId } from '@/lib/memberships';
+import { useTeams } from '@/lib/roster-api';
 import { isUsableTimeZone, unusableTimeZoneMessage } from '@/lib/schedule';
 import { useSeasonBatting, useSeasonPitching, useStandings } from '@/lib/stats-api';
 import { loadTeamPick, saveTeamPick } from '@/lib/team-pick';
@@ -59,11 +60,14 @@ function HomeContent() {
   const theme = useTheme();
   const league = useLeagueDetails();
   const { activeLeague } = useLeague();
-  const { canManageLeague, isViewerOnly } = usePermissions();
+  const { canManageLeague, isViewerOnly, myTeamId } = usePermissions();
   const currentSeason = useCurrentSeason();
   const seasonId = currentSeason.data?.id ?? null;
   const leagueId = activeLeague?.id ?? null;
-  const teams = activeLeague?.teams ?? [];
+  // The user's own team: their default team ("My team" in Settings) when it is a live team.
+  const leagueTeams = useTeams().data;
+  const mine = leagueTeams ? resolveMyTeamId(myTeamId, leagueTeams) : null;
+  const teams = leagueTeams && mine ? leagueTeams.filter((t) => t.id === mine) : [];
   const hasTeam = teams.length > 0;
   // Wait for the current season, so the lists never show every season first.
   const games = useGames(seasonId, { enabled: currentSeason.isSuccess });
@@ -260,8 +264,6 @@ const styles = StyleSheet.create({
 /** The home tab: its screen, or the empty-organization state when no league is active. */
 export default function HomeScreen() {
   return (
-    <WithActiveLeague>
-      <HomeContent />
-    </WithActiveLeague>
+    <HomeContent />
   );
 }

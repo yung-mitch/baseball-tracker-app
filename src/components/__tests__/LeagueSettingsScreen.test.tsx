@@ -32,10 +32,10 @@ beforeEach(() => {
   save.mockResolvedValue(undefined);
   (useUpdateLeague as jest.Mock).mockReturnValue({ mutateAsync: save, isPending: false });
   details();
-  as('commissioner');
+  as('owner');
 });
 
-describe.each(['viewer', 'awayManager', 'homeTeamAdmin'] as const)('as %s', (persona) => {
+describe.each(['viewer', 'scorer'] as const)('as %s', (persona) => {
   it('shows the name and time zone read-only', async () => {
     as(persona);
     const ui = await render(<LeagueSettingsScreen />);
@@ -48,7 +48,7 @@ describe.each(['viewer', 'awayManager', 'homeTeamAdmin'] as const)('as %s', (per
   });
 });
 
-describe.each(['leagueAdmin', 'commissioner'] as const)('as %s', (persona) => {
+describe.each(['owner', 'originalOwner'] as const)('as %s', (persona) => {
   it('saves a new name and time zone', async () => {
     as(persona);
     const ui = await render(<LeagueSettingsScreen />);

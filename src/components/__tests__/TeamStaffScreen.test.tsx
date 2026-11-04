@@ -52,10 +52,10 @@ beforeEach(() => {
   (useTeams as jest.Mock).mockReturnValue({ isPending: false, isError: false, data: TEAMS, refetch: jest.fn() });
   (confirmDestructive as jest.Mock).mockImplementation((_options: unknown, onConfirm: () => void) => onConfirm());
   staff(STAFF);
-  as('commissioner');
+  as('owner');
 });
 
-describe.each(['viewer', 'homeTeamAdmin'] as const)('as %s', (persona) => {
+describe.each(['viewer', 'scorer'] as const)('as %s', (persona) => {
   it('lists the staff read-only', async () => {
     as(persona);
     const ui = await render(<TeamStaffScreen />);
@@ -71,18 +71,9 @@ describe.each(['viewer', 'homeTeamAdmin'] as const)('as %s', (persona) => {
   });
 });
 
-it('is read-only for the manager of another team', async () => {
-  as('awayManager');
-  const ui = await render(<TeamStaffScreen />);
-
-  expect(ui.getByText('Coach Ruiz')).toBeTruthy();
-  expect(ui.queryByLabelText('Add staff member')).toBeNull();
-  expect(ui.queryByLabelText('Remove Coach Ruiz')).toBeNull();
-});
-
-describe("as the team's manager", () => {
+describe('as an owner of the team', () => {
   beforeEach(() => {
-    as('awayManager');
+    as('owner');
     mockParams = { id: 'away' };
   });
 
@@ -140,7 +131,7 @@ describe("as the team's manager", () => {
   });
 });
 
-describe.each(['leagueAdmin', 'commissioner'] as const)('as %s', (persona) => {
+describe.each(['originalOwner', 'owner'] as const)('as %s', (persona) => {
   it('edits a member', async () => {
     as(persona);
     const ui = await render(<TeamStaffScreen />);

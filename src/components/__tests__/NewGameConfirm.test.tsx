@@ -44,7 +44,7 @@ const roster = (team: string, prefix: string, seasonId = 'cur') =>
 const mutateAsync = jest.fn(async () => 'g1');
 
 function setup(awayRoster = roster('away', 'a')) {
-  (useLeague as jest.Mock).mockReturnValue(leagueContext('commissioner'));
+  (useLeague as jest.Mock).mockReturnValue(leagueContext('owner'));
   (useNewGame as jest.Mock).mockReturnValue({
     homeTeamId: 'home',
     awayTeamId: 'away',

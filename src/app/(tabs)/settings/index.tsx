@@ -1,10 +1,10 @@
 import { useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 
-import { OrganizationPicker } from '@/components/OrganizationPicker';
 import { Card, SectionTitle } from '@/components/league/settings-ui';
 import { ThemedText } from '@/components/themed-text';
 import {
+  ChipGroup,
   ErrorText,
   FormScreen,
   ListError,
@@ -13,7 +13,7 @@ import {
   TextField,
 } from '@/components/ui';
 import { useSignOut } from '@/hooks/use-sign-out';
-import { useMyProfile, useUpdateMyProfile } from '@/lib/league-api';
+import { useMyProfile, useSetMyTeam, useUpdateMyProfile } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
 import {
   adminErrorMessage,
@@ -23,12 +23,16 @@ import {
   settingsSections,
   validateDisplayName,
 } from '@/lib/league-settings';
-import { organizationRoleLabel } from '@/lib/league-switcher';
+import { resolveMyTeamId } from '@/lib/memberships';
 import { usePermissions } from '@/lib/permissions';
+import { useTeams } from '@/lib/roster-api';
+
+/** The "My team" chip that clears the default team. */
+const NO_TEAM = 'none';
 
 export default function SettingsScreen() {
   const router = useRouter();
-  const { activeLeague, activeOrganization, isSuperAdmin } = useLeague();
+  const { activeLeague, isSuperAdmin } = useLeague();
   const perms = usePermissions();
   const { signOut, signingOut, error: signOutError } = useSignOut();
 
@@ -40,7 +44,12 @@ export default function SettingsScreen() {
   const [nameSaved, setNameSaved] = useState(false);
   const displayName = draftName ?? profile.data?.displayName ?? '';
 
-  const sections = activeLeague ? settingsSections(perms, activeLeague) : NO_SETTINGS_SECTIONS;
+  const sections = activeLeague ? settingsSections(perms) : NO_SETTINGS_SECTIONS;
+
+  const teams = useTeams();
+  const setMyTeam = useSetMyTeam();
+  // A soft-deleted default team resolves to none.
+  const myTeamId = teams.data ? resolveMyTeamId(perms.myTeamId, teams.data) : null;
 
   async function onSaveName() {
     const invalid = validateDisplayName(displayName);
@@ -93,26 +102,6 @@ export default function SettingsScreen() {
         </ThemedText>
       ) : null}
 
-      {activeOrganization ? (
-        <>
-          <SectionTitle>Organization</SectionTitle>
-          <Card>
-            <ThemedText type="headlineMd">{activeOrganization.name}</ThemedText>
-            <ThemedText type="labelSm" themeColor="onSurfaceVariant">
-              {organizationRoleLabel(activeOrganization.role)}
-            </ThemedText>
-          </Card>
-          <OrganizationPicker />
-          {perms.organizationRole ? (
-            <SecondaryButton label="Organization" onPress={() => push('/settings/organization')} />
-          ) : null}
-        </>
-      ) : null}
-      <SecondaryButton
-        label="Create an organization"
-        onPress={() => push('/settings/organization/create')}
-      />
-
       <SectionTitle>League</SectionTitle>
       {activeLeague ? (
         <Card>
@@ -121,6 +110,26 @@ export default function SettingsScreen() {
             {membershipRoleSummary(activeLeague, isSuperAdmin)}
           </ThemedText>
         </Card>
+      ) : null}
+
+      {activeLeague ? (
+        <>
+          <ChipGroup
+            label="My team"
+            options={[NO_TEAM, ...(teams.data ?? []).map((t) => t.id)]}
+            formatLabel={(id) => (id === NO_TEAM ? 'None' : (teams.data ?? []).find((t) => t.id === id)?.name ?? id)}
+            value={myTeamId ?? NO_TEAM}
+            allowClear={false}
+            onChange={(id) => setMyTeam.mutate(id === null || id === NO_TEAM ? null : id)}
+          />
+          <ThemedText type="small" themeColor="onSurfaceVariant">
+            Your team is the default when you start a game or open the rosters.
+          </ThemedText>
+          {teams.isError ? <ErrorText>Could not load the teams.</ErrorText> : null}
+          {setMyTeam.isError ? (
+            <ErrorText>{adminErrorMessage(setMyTeam.error, 'Could not save your team.')}</ErrorText>
+          ) : null}
+        </>
       ) : null}
 
       {sections.league ? (

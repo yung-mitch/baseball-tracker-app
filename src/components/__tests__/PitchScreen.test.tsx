@@ -105,7 +105,7 @@ const endMutate = jest.fn();
 function setup(
   state: Partial<GameState> = {},
   pending: Partial<Record<'pitch' | 'freeBase' | 'undo', boolean>> = {},
-  persona: PersonaName = 'commissioner'
+  persona: PersonaName = 'owner'
 ) {
   (useLeague as jest.Mock).mockReturnValue(leagueContext(persona));
   mocked.teams.mockReturnValue({
@@ -628,7 +628,7 @@ describe('PitchScreen', () => {
 });
 
 describe('PitchScreen role gate', () => {
-  it.each(['viewer', 'awayTeamAdmin', 'awayManager'] as const)(
+  it.each(['viewer'] as const)(
     'shows a read-only message and a back button, not the controls, to a %s',
     async (persona) => {
       setup({}, {}, persona);
@@ -656,7 +656,7 @@ describe('PitchScreen role gate', () => {
     expect(mockReplace).toHaveBeenCalledWith('/game/g1');
   });
 
-  it.each(['commissioner', 'leagueAdmin', 'homeTeamAdmin'] as const)(
+  it.each(['owner', 'originalOwner', 'scorer'] as const)(
     'shows the controls to a %s',
     async (persona) => {
       setup({}, {}, persona);
@@ -678,7 +678,7 @@ describe('PitchScreen role gate', () => {
   });
 
   it('offers a retry when the game cannot be loaded', async () => {
-    setup({}, {}, 'commissioner');
+    setup({}, {}, 'owner');
     const refetch = jest.fn();
     mocked.teams.mockReturnValue({
       isPending: false,
@@ -696,7 +696,7 @@ describe('PitchScreen role gate', () => {
   });
 
   it('keeps the controls when a background refetch of the game fails', async () => {
-    setup({}, {}, 'commissioner');
+    setup({}, {}, 'owner');
     mocked.teams.mockReturnValue({
       isPending: false,
       isError: true,
@@ -740,9 +740,9 @@ describe('PitchScreen role gate', () => {
   });
 
   it('hides the controls while there is no active league yet', async () => {
-    setup({}, {}, 'commissioner');
+    setup({}, {}, 'owner');
     (useLeague as jest.Mock).mockReturnValue({
-      ...leagueContext('commissioner'),
+      ...leagueContext('owner'),
       activeLeague: null,
       memberships: [],
     });
@@ -752,7 +752,7 @@ describe('PitchScreen role gate', () => {
     expect(queryByLabelText('Ball')).toBeNull();
   });
 
-  it.each(['commissioner', 'leagueAdmin', 'homeTeamAdmin'] as const)(
+  it.each(['owner', 'originalOwner', 'scorer'] as const)(
     'gives a %s of the active league no controls on a game of another league',
     async (persona) => {
       setup({}, {}, persona);
@@ -890,7 +890,7 @@ describe('PitchScreen pitch counts', () => {
     );
   });
 
-  it.each(['commissioner', 'leagueAdmin', 'homeTeamAdmin'] as const)(
+  it.each(['owner', 'originalOwner', 'scorer'] as const)(
     'shows the forced change to a %s who may score',
     async (persona) => {
       setup(CHANGE, {}, persona);

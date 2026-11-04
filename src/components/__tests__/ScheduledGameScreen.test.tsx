@@ -181,7 +181,7 @@ const disabled = (el: { props: { accessibilityState?: { disabled?: boolean } } }
 beforeEach(() => jest.clearAllMocks());
 
 describe('a scheduled game', () => {
-  it.each(['homeManager', 'leagueAdmin', 'commissioner'] as const)(
+  it.each(['scorer', 'owner', 'originalOwner'] as const)(
     'in an archived season shows neither Edit lineup nor Start game to a %s',
     async (persona) => {
       setup(persona, { seasonArchived: true, slots: { home: ready('h'), away: ready('a') } });
@@ -205,28 +205,13 @@ describe('a scheduled game', () => {
     expect(empty.getByText('Bears (home): No lineup yet')).toBeTruthy();
   });
 
-  it('gives the away team admin "Edit lineup" for the away team only, and no Start game', async () => {
-    setup('awayTeamAdmin');
-    const ui = await render(<GameOverviewScreen />);
-    expect(ui.getByLabelText(EDIT_AWAY)).toBeTruthy();
-    expect(ui.queryByLabelText(EDIT_HOME)).toBeNull();
-    expect(ui.queryByLabelText('Start game')).toBeNull();
-
-    await fireEvent.press(ui.getByLabelText(EDIT_AWAY));
-    expect(mockPush).toHaveBeenCalledWith('/game/g1/lineup?teamId=away');
-  });
-
-  it.each(['homeManager', 'homeTeamAdmin', 'leagueAdmin', 'commissioner'] as const)(
+  it.each(['scorer', 'owner', 'originalOwner'] as const)(
     'gives a %s (who can score) Start game, disabled until both lineups are ready, and the edits save_lineup allows',
     async (persona) => {
       setup(persona, { slots: { home: ready('h') } });
       const ui = await render(<GameOverviewScreen />);
-      // League staff edit both lineups; the scorer team's own staff only their own (D-43).
-      if (persona === 'leagueAdmin' || persona === 'commissioner') {
-        expect(ui.getByLabelText(EDIT_AWAY)).toBeTruthy();
-      } else {
-        expect(ui.queryByLabelText(EDIT_AWAY)).toBeNull();
-      }
+      // Owners and scorers edit both lineups.
+      expect(ui.getByLabelText(EDIT_AWAY)).toBeTruthy();
       expect(ui.getByLabelText(EDIT_HOME)).toBeTruthy();
       expect(disabled(ui.getByLabelText('Start game'))).toBe(true);
       expect(ui.getByText('Both lineups need to be set before the game can start.')).toBeTruthy();
@@ -236,7 +221,7 @@ describe('a scheduled game', () => {
   );
 
   it('starts the game once both lineups are ready, after a confirmation', async () => {
-    setup('homeManager', { slots: { home: ready('h'), away: ready('a') } });
+    setup('scorer', { slots: { home: ready('h'), away: ready('a') } });
     const ui = await render(<GameOverviewScreen />);
     // Both rosters are read in the game's own season.
     expect(usePlayers).toHaveBeenCalledWith('home', 's1');
@@ -256,7 +241,7 @@ describe('a scheduled game', () => {
   });
 
   it('does nothing when the confirmation is dismissed', async () => {
-    setup('commissioner', { slots: { home: ready('h'), away: ready('a') } });
+    setup('owner', { slots: { home: ready('h'), away: ready('a') } });
     const ui = await render(<GameOverviewScreen />);
     await fireEvent.press(ui.getByLabelText('Start game'));
     expect(confirmAction).toHaveBeenCalledTimes(1);
@@ -266,7 +251,7 @@ describe('a scheduled game', () => {
   it('reads a lineup saved before a transfer as needing changes, and keeps Start disabled', async () => {
     // h-4 was saved in the home lineup, then transferred to the away team, whose lineup uses him too.
     const away = ready('a').map((s) => (s.batting_order === 4 ? { ...s, player_id: 'h-4' } : s));
-    setup('homeManager', {
+    setup('scorer', {
       slots: { home: ready('h'), away },
       rosters: {
         home: roster('h').filter((p) => p.playerId !== 'h-4'),
@@ -299,7 +284,7 @@ describe('a scheduled game', () => {
   });
 
   it('shows a start refused for a stale lineup as plain text', async () => {
-    setup('homeManager', {
+    setup('scorer', {
       slots: { home: ready('h'), away: ready('a') },
       startResult: {
         isError: true,
@@ -316,7 +301,7 @@ describe('a scheduled game', () => {
   });
 
   it('shows a refused start as plain text', async () => {
-    setup('homeManager', {
+    setup('scorer', {
       slots: { home: ready('h'), away: ready('a') },
       startResult: { isError: true, error: { code: '22023', message: 'team x has no pitcher in the lineup' } },
     });
@@ -325,7 +310,7 @@ describe('a scheduled game', () => {
     expect(ui.queryByText(/no pitcher in the lineup/)).toBeNull();
   });
 
-  it.each(['viewer', 'awayManager'] as const)('shows a %s statuses only, or their own edit', async (persona) => {
+  it.each(['viewer'] as const)('shows a %s statuses only, or their own edit', async (persona) => {
     setup(persona, { slots: { home: ready('h'), away: ready('a') } });
     const ui = await render(<GameOverviewScreen />);
     expect(ui.getByText('Bears (home): Lineup set')).toBeTruthy();
@@ -336,7 +321,7 @@ describe('a scheduled game', () => {
   });
 
   it("shows a postponed game's lineups, with View lineup (to clear one) but no Start game", async () => {
-    setup('commissioner', { status: 'postponed', slots: { home: ready('h') } });
+    setup('owner', { status: 'postponed', slots: { home: ready('h') } });
     const ui = await render(<GameOverviewScreen />);
     expect(ui.getByText('Bears (home): Lineup set')).toBeTruthy();
     expect(ui.getByText('Tigers (away): No lineup yet')).toBeTruthy();
@@ -358,7 +343,7 @@ describe('a scheduled game', () => {
   });
 
   it('explains a failed lineup load with a retry, never the raw error', async () => {
-    setup('commissioner');
+    setup('owner');
     const refetch = jest.fn();
     (useLineupSlots as jest.Mock).mockReturnValue({
       isPending: false,
@@ -375,7 +360,7 @@ describe('a scheduled game', () => {
   });
 
   it('explains a failed roster load the same way, and offers no Start game', async () => {
-    setup('commissioner', { slots: { home: ready('h'), away: ready('a') } });
+    setup('owner', { slots: { home: ready('h'), away: ready('a') } });
     const refetch = jest.fn();
     (usePlayers as jest.Mock).mockImplementation((teamId: string) =>
       teamId === 'home'
@@ -403,7 +388,7 @@ describe('a scheduled game whose starting pitcher must rest', () => {
   const BLOCKED =
     "Pat a1 can't pitch until Fri, Oct 30, 2026. Change the pitcher, or ask league staff to override.";
 
-  it.each(['homeManager', 'homeTeamAdmin'] as const)(
+  it.each(['scorer'] as const)(
     'a resting starter blocks the scorer\'s Start: a %s sees it disabled, with why',
     async (persona) => {
       setup(persona, { slots: BOTH, resting: RESTING });
@@ -420,7 +405,7 @@ describe('a scheduled game whose starting pitcher must rest', () => {
   );
 
   it('names a home starter the same way', async () => {
-    setup('homeManager', { slots: BOTH, resting: { 'h-1': '2026-11-02' } });
+    setup('scorer', { slots: BOTH, resting: { 'h-1': '2026-11-02' } });
     const ui = await render(<GameOverviewScreen />);
 
     expect(
@@ -432,14 +417,14 @@ describe('a scheduled game whose starting pitcher must rest', () => {
   });
 
   it('ignores a resting player who is not a starting pitcher', async () => {
-    setup('homeManager', { slots: BOTH, resting: { 'a-2': '2026-10-30' } });
+    setup('scorer', { slots: BOTH, resting: { 'a-2': '2026-10-30' } });
     const ui = await render(<GameOverviewScreen />);
 
     expect(disabled(ui.getByLabelText('Start game'))).toBe(false);
     expect(ui.queryByText(/can't pitch until/)).toBeNull();
   });
 
-  it.each(['leagueAdmin', 'commissioner'] as const)(
+  it.each(['owner', 'originalOwner'] as const)(
     'lets a %s start with a reason, which is sent and kept',
     async (persona) => {
       setup(persona, { slots: BOTH, resting: RESTING });
@@ -470,7 +455,7 @@ describe('a scheduled game whose starting pitcher must rest', () => {
   );
 
   it('sends no reason when no starter is resting, even from staff', async () => {
-    setup('commissioner', { slots: BOTH });
+    setup('owner', { slots: BOTH });
     const ui = await render(<GameOverviewScreen />);
 
     expect(ui.queryByLabelText('Rest override reason')).toBeNull();
@@ -480,7 +465,7 @@ describe('a scheduled game whose starting pitcher must rest', () => {
   });
 
   it('waits for the rest list before Start can be pressed, and starts without it if it fails', async () => {
-    setup('homeManager', { slots: BOTH });
+    setup('scorer', { slots: BOTH });
     (useGamePitcherRest as jest.Mock).mockReturnValue({ isPending: true, isError: false, data: undefined });
     const ui = await render(<GameOverviewScreen />);
     expect(disabled(ui.getByLabelText('Start game'))).toBe(true);
@@ -491,7 +476,7 @@ describe('a scheduled game whose starting pitcher must rest', () => {
   });
 
   it('shows a refusal for a resting starter in plain words', async () => {
-    setup('homeManager', {
+    setup('scorer', {
       slots: BOTH,
       startResult: {
         isError: true,

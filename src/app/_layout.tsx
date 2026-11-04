@@ -78,7 +78,7 @@ function ThemedRoot() {
 
 function RootNavigator() {
   const { session, loading: authLoading, passwordRecovery } = useSession();
-  const { activeLeague, activeOrganization, loading: membershipsLoading, error } = useLeague();
+  const { activeLeague, loading: membershipsLoading, error } = useLeague();
   // Outfit and Public Sans. A font that fails to load falls back to the system font, never a hang.
   const [fontsLoaded, fontError] = useFonts(APP_FONTS);
   const fontsReady = fontsLoaded || !!fontError;
@@ -90,7 +90,6 @@ function RootNavigator() {
     membershipsLoading,
     membershipsError: !!error,
     hasActiveLeague: !!activeLeague,
-    hasActiveOrganization: !!activeOrganization,
   });
 
   // Once something other than 'loading' has shown, the splash screen is gone for good.
@@ -119,8 +118,8 @@ function RootNavigator() {
 
   return (
     <Stack screenOptions={{ headerShown: false }}>
-      {/* index first: it sends the user to Home, or to the empty-organization screen. */}
-      <Stack.Protected guard={gate === 'app' || gate === 'empty-organization'}>
+      {/* index first: it sends the user to Home. */}
+      <Stack.Protected guard={gate === 'app'}>
         <Stack.Screen name="index" />
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="league" />
@@ -128,9 +127,6 @@ function RootNavigator() {
       <Stack.Protected guard={gate === 'app'}>
         <Stack.Screen name="game/[id]" />
         <Stack.Screen name="new-game" options={{ presentation: 'modal' }} />
-      </Stack.Protected>
-      <Stack.Protected guard={gate === 'empty-organization'}>
-        <Stack.Screen name="empty-organization" options={{ headerShown: true, title: 'Organization' }} />
       </Stack.Protected>
       <Stack.Protected guard={gate === 'onboarding'}>
         <Stack.Screen name="onboarding" />

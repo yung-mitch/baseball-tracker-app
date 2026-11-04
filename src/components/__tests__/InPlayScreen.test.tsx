@@ -76,7 +76,7 @@ const mutate = jest.fn();
 function setup(
   state: Partial<GameState> = {},
   pending = false,
-  persona: PersonaName = 'commissioner'
+  persona: PersonaName = 'owner'
 ) {
   (useLeague as jest.Mock).mockReturnValue(leagueContext(persona));
   mocked.teams.mockReturnValue({
@@ -807,7 +807,7 @@ describe('InPlayScreen', () => {
 });
 
 describe('InPlayScreen role gate', () => {
-  it.each(['viewer', 'awayTeamAdmin', 'awayManager'] as const)(
+  it.each(['viewer'] as const)(
     'shows a read-only message and a back button, not the form, to a %s',
     async (persona) => {
       setup({}, false, persona);
@@ -833,7 +833,7 @@ describe('InPlayScreen role gate', () => {
     expect(mockReplace).toHaveBeenCalledWith('/game/g1');
   });
 
-  it.each(['commissioner', 'leagueAdmin', 'homeTeamAdmin'] as const)(
+  it.each(['owner', 'originalOwner', 'scorer'] as const)(
     'shows the form to a %s',
     async (persona) => {
       setup({}, false, persona);

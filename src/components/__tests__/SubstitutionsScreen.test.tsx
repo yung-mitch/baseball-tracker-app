@@ -81,7 +81,7 @@ function rosterPlayer(
   };
 }
 
-function setup(sub: Record<string, unknown> = {}, persona: PersonaName = 'commissioner') {
+function setup(sub: Record<string, unknown> = {}, persona: PersonaName = 'owner') {
   (useLeague as jest.Mock).mockReturnValue(leagueContext(persona));
   mocked.teams.mockReturnValue({
     isPending: false,
@@ -683,7 +683,7 @@ describe('SubstitutionsScreen after a stale write', () => {
 });
 
 describe('SubstitutionsScreen role gate', () => {
-  it.each(['viewer', 'awayTeamAdmin', 'awayManager'] as const)(
+  it.each(['viewer'] as const)(
     'shows a read-only message and a back button, not the form, to a %s',
     async (persona) => {
       setup({}, persona);
@@ -699,7 +699,7 @@ describe('SubstitutionsScreen role gate', () => {
     }
   );
 
-  it.each(['commissioner', 'leagueAdmin', 'homeTeamAdmin'] as const)(
+  it.each(['owner', 'originalOwner', 'scorer'] as const)(
     'shows the form to a %s',
     async (persona) => {
       setup({}, persona);
@@ -724,7 +724,7 @@ describe('SubstitutionsScreen rest overrides', () => {
   }
 
   it('marks a resting pitcher with the date he can pitch, and an ordinary one without', async () => {
-    const ui = await openPitchingChange('homeTeamAdmin');
+    const ui = await openPitchingChange('scorer');
 
     expect(ui.getByText('Can pitch on Fri, Oct 30, 2026')).toBeTruthy();
     expect(ui.queryAllByText(/Can pitch on/)).toHaveLength(1);
@@ -732,7 +732,7 @@ describe('SubstitutionsScreen rest overrides', () => {
 
   it('staff override sends the reason: a team admin cannot pick a resting pitcher, the commissioner can, and only with a reason', async () => {
     // A team admin of the scoring team may make the change, but not the override.
-    const admin = await openPitchingChange('homeTeamAdmin');
+    const admin = await openPitchingChange('scorer');
     expect(disabled(admin.getByLabelText('Player coming in Cy Player'))).toBe(true);
     await fireEvent.press(admin.getByLabelText('Player coming in Cy Player'));
     expect(admin.getByLabelText('Player coming in Cy Player').props.accessibilityState).toEqual(
@@ -750,7 +750,7 @@ describe('SubstitutionsScreen rest overrides', () => {
     // The same screen for the commissioner, who picks him but cannot send without a reason.
     (mutate.mock.calls[0][1] as { onSettled: () => void }).onSettled();
     mutate.mockClear();
-    (useLeague as jest.Mock).mockReturnValue(leagueContext('commissioner'));
+    (useLeague as jest.Mock).mockReturnValue(leagueContext('owner'));
     await admin.rerender(<SubstitutionsScreen />);
     const staff = admin;
     await fireEvent.press(staff.getByLabelText('Player coming in Cy Player'));
@@ -784,7 +784,7 @@ describe('SubstitutionsScreen rest overrides', () => {
     });
   });
 
-  it.each(['commissioner', 'leagueAdmin'] as const)(
+  it.each(['owner', 'originalOwner'] as const)(
     'lets a %s pick a resting pitcher',
     async (persona) => {
       const ui = await openPitchingChange(persona);
@@ -795,7 +795,7 @@ describe('SubstitutionsScreen rest overrides', () => {
   );
 
   it('sends no reason for a rested pitcher, even from staff', async () => {
-    const ui = await openPitchingChange('commissioner');
+    const ui = await openPitchingChange('owner');
     await fireEvent.press(ui.getByLabelText('Player coming in Di Player'));
 
     expect(ui.queryByLabelText('Rest override reason')).toBeNull();
@@ -804,7 +804,7 @@ describe('SubstitutionsScreen rest overrides', () => {
   });
 
   it('does not look at rest for any other kind of substitution', async () => {
-    setup({}, 'homeTeamAdmin');
+    setup({}, 'scorer');
     mocked.rest.mockReturnValue({ isPending: false, isError: false, data: RESTING });
     const ui = await render(<SubstitutionsScreen />);
     await fireEvent.press(ui.getByLabelText('Team Tigers (away)'));
@@ -815,7 +815,7 @@ describe('SubstitutionsScreen rest overrides', () => {
   });
 
   it('waits for the rest list before a pitching change can be sent', async () => {
-    setup({}, 'commissioner');
+    setup({}, 'owner');
     mocked.rest.mockReturnValue({ isPending: true, isError: false, data: undefined });
     const ui = await render(<SubstitutionsScreen />);
     await fireEvent.press(ui.getByLabelText('Team Tigers (away)'));
@@ -826,7 +826,7 @@ describe('SubstitutionsScreen rest overrides', () => {
   });
 
   it('says so when the rest list cannot be loaded, and leaves the decision to the server', async () => {
-    setup({}, 'commissioner');
+    setup({}, 'owner');
     mocked.rest.mockReturnValue({ isPending: false, isError: true, data: undefined });
     const ui = await render(<SubstitutionsScreen />);
     await fireEvent.press(ui.getByLabelText('Team Tigers (away)'));
@@ -838,7 +838,7 @@ describe('SubstitutionsScreen rest overrides', () => {
   });
 
   it('shows a refused override in plain words', async () => {
-    const ui = await openPitchingChange('commissioner');
+    const ui = await openPitchingChange('owner');
     mocked.sub.mockReturnValue({
       mutate,
       reset,

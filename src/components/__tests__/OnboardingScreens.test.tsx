@@ -1,58 +1,58 @@
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 
 import { MembershipsError } from '@/components/league/MembershipsError';
+import Index from '@/app/index';
 import OnboardingCreateLeague from '@/app/onboarding/create-league';
 import OnboardingScreen from '@/app/onboarding/index';
 import OnboardingJoin from '@/app/onboarding/join';
 import JoinLeagueScreen from '@/app/league/join';
 import { useSession } from '@/lib/auth';
-import { redeemInvite } from '@/lib/league-api';
+import { redeemInvite, useCreateLeague } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
-import { createOrganizationWithLeague } from '@/lib/organization-api';
+import { FriendlyError } from '@/lib/friendly-error';
+import { LEAGUE_RELOAD_FAILED_MESSAGE } from '@/lib/league-onboarding';
 
 const mockPush = jest.fn();
 const mockDismissTo = jest.fn();
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, dismissTo: mockDismissTo }),
+  Redirect: ({ href }: { href: string }) => {
+    const { Text } = jest.requireActual<typeof import('react-native')>('react-native');
+    return <Text>{`redirect:${href}`}</Text>;
+  },
 }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 jest.mock('@/lib/auth', () => ({ useSession: jest.fn() }));
 jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
-jest.mock('@/lib/league-api', () => ({ redeemInvite: jest.fn() }));
-jest.mock('@/lib/organization-api', () => ({ createOrganizationWithLeague: jest.fn() }));
+jest.mock('@/lib/league-api', () => ({ redeemInvite: jest.fn(), useCreateLeague: jest.fn() }));
 
 const signOut = jest.fn();
 const refresh = jest.fn();
 const setActiveLeague = jest.fn();
-const setActiveOrganization = jest.fn();
+const createLeagueMutate = jest.fn();
 
 beforeEach(() => {
   jest.clearAllMocks();
   signOut.mockResolvedValue(undefined);
   refresh.mockResolvedValue(undefined);
   setActiveLeague.mockResolvedValue(undefined);
-  setActiveOrganization.mockResolvedValue(undefined);
+  createLeagueMutate.mockResolvedValue('new-league');
+  (useCreateLeague as jest.Mock).mockReturnValue({ mutateAsync: createLeagueMutate, isPending: false });
   (useSession as jest.Mock).mockReturnValue({ signOut });
   (useLeague as jest.Mock).mockReturnValue({
     refresh,
     setActiveLeague,
-    setActiveOrganization,
-    activeOrganization: { id: 'O', name: 'Sunday Org', role: 'owner' },
     error: null,
   });
-  (createOrganizationWithLeague as jest.Mock).mockResolvedValue({
-    organizationId: 'new-org',
-    leagueId: 'new-league',
-  });
-  (redeemInvite as jest.Mock).mockResolvedValue({ leagueId: 'joined-league', teamId: null, role: 'viewer' });
+  (redeemInvite as jest.Mock).mockResolvedValue({ leagueId: 'joined-league', role: 'viewer', changed: true });
 });
 
 describe('OnboardingScreen', () => {
   it('offers create, join and sign out', async () => {
     const ui = await render(<OnboardingScreen />);
 
-    await fireEvent.press(ui.getByLabelText('Create your organization'));
+    await fireEvent.press(ui.getByLabelText('Create a league'));
     expect(mockPush).toHaveBeenLastCalledWith('/onboarding/create-league');
 
     await fireEvent.press(ui.getByLabelText('Join with an invite code'));
@@ -71,101 +71,90 @@ describe('OnboardingScreen', () => {
   });
 });
 
-describe('create your organization (onboarding)', () => {
-  const fill = async (ui: Awaited<ReturnType<typeof render>>, org = 'Sunday Org', league = 'Sunday League') => {
-    await fireEvent.changeText(ui.getByLabelText('Organization name'), org);
-    await fireEvent.changeText(ui.getByLabelText('First league name'), league);
+describe('create a league (onboarding)', () => {
+  const fill = async (ui: Awaited<ReturnType<typeof render>>, name = 'Sunday League') => {
+    await fireEvent.changeText(ui.getByLabelText('League name'), name);
   };
 
-  it('asks for the organization, its first league and a timezone', async () => {
+  it('asks for the league name and a timezone, and nothing about an organization', async () => {
     const ui = await render(<OnboardingCreateLeague />);
-    expect(ui.getByLabelText('Organization name')).toBeTruthy();
-    expect(ui.getByLabelText('First league name')).toBeTruthy();
+    expect(ui.getByLabelText('League name')).toBeTruthy();
     expect(ui.getByLabelText('Timezone Eastern')).toBeTruthy();
+    expect(ui.queryByLabelText('Organization name')).toBeNull();
   });
 
-  it('rejects a blank organization or league name without calling the server', async () => {
+  it('rejects a blank league name without calling the server', async () => {
     const ui = await render(<OnboardingCreateLeague />);
 
-    await fireEvent.press(ui.getByLabelText('Create organization'));
-    expect(ui.getByText('Enter an organization name.')).toBeTruthy();
-
-    await fireEvent.changeText(ui.getByLabelText('Organization name'), 'Sunday Org');
-    await fireEvent.press(ui.getByLabelText('Create organization'));
+    await fireEvent.press(ui.getByLabelText('Create league'));
     expect(ui.getByText('Enter a league name.')).toBeTruthy();
-    expect(createOrganizationWithLeague).not.toHaveBeenCalled();
+    expect(createLeagueMutate).not.toHaveBeenCalled();
   });
 
-  it('creates the organization and its league together, with the default Eastern timezone, then reloads', async () => {
+  it('creates the league with the default Eastern timezone and makes it the active one (landing on Home)', async () => {
     const ui = await render(<OnboardingCreateLeague />);
     await fill(ui);
-    await fireEvent.press(ui.getByLabelText('Create organization'));
+    await fireEvent.press(ui.getByLabelText('Create league'));
 
     await waitFor(() =>
-      expect(createOrganizationWithLeague).toHaveBeenCalledWith({
-        organizationName: 'Sunday Org',
-        leagueName: 'Sunday League',
+      expect(createLeagueMutate).toHaveBeenCalledWith({
+        name: 'Sunday League',
         timezone: 'America/New_York',
       })
     );
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
-    // The new organization and league are the user's only ones: they activate by themselves, so
-    // nothing else is switched here.
-    expect(setActiveLeague).not.toHaveBeenCalled();
-    expect(setActiveOrganization).not.toHaveBeenCalled();
+    // Active league set: the root layout's gate then swaps onboarding for the app, whose index
+    // route redirects to Home.
+    await waitFor(() => expect(setActiveLeague).toHaveBeenCalledWith('new-league'));
   });
 
   it('uses the chosen zone, and the typed name for Other', async () => {
     const ui = await render(<OnboardingCreateLeague />);
-    await fill(ui, 'West Org', 'West');
+    await fill(ui, 'West');
 
     await fireEvent.press(ui.getByLabelText('Timezone Pacific'));
-    await fireEvent.press(ui.getByLabelText('Create organization'));
+    await fireEvent.press(ui.getByLabelText('Create league'));
     await waitFor(() =>
-      expect(createOrganizationWithLeague).toHaveBeenLastCalledWith(
+      expect(createLeagueMutate).toHaveBeenLastCalledWith(
         expect.objectContaining({ timezone: 'America/Los_Angeles' })
       )
     );
 
     await fireEvent.press(ui.getByLabelText('Timezone Other'));
-    await fireEvent.press(ui.getByLabelText('Create organization'));
+    await fireEvent.press(ui.getByLabelText('Create league'));
     expect(ui.getByText('Enter a timezone, for example America/Chicago.')).toBeTruthy();
 
     await fireEvent.changeText(ui.getByLabelText('Timezone name'), ' Europe/London ');
-    await fireEvent.press(ui.getByLabelText('Create organization'));
+    await fireEvent.press(ui.getByLabelText('Create league'));
     await waitFor(() =>
-      expect(createOrganizationWithLeague).toHaveBeenLastCalledWith(
+      expect(createLeagueMutate).toHaveBeenLastCalledWith(
         expect.objectContaining({ timezone: 'Europe/London' })
       )
     );
   });
 
-  it('shows the server error in plain words and does not reload', async () => {
-    (createOrganizationWithLeague as jest.Mock).mockRejectedValue({
-      code: '22023',
-      message: 'unknown timezone: Mars/Base',
-    });
+  it('shows the server error in plain words and activates nothing', async () => {
+    createLeagueMutate.mockRejectedValue({ code: '22023', message: 'unknown timezone: Mars/Base' });
     const ui = await render(<OnboardingCreateLeague />);
-    await fill(ui, 'X', 'X');
+    await fill(ui, 'X');
     await fireEvent.press(ui.getByLabelText('Timezone Other'));
     await fireEvent.changeText(ui.getByLabelText('Timezone name'), 'Mars/Base');
-    await fireEvent.press(ui.getByLabelText('Create organization'));
+    await fireEvent.press(ui.getByLabelText('Create league'));
 
     expect(await ui.findByText(/timezone was not recognised/i)).toBeTruthy();
-    expect(refresh).not.toHaveBeenCalled();
+    expect(setActiveLeague).not.toHaveBeenCalled();
   });
 
-  it('stops when the leagues cannot be reloaded, and a retry only reloads', async () => {
-    refresh.mockRejectedValueOnce(new Error('offline'));
+  it('stops when the leagues cannot be reloaded, and a retry only reloads (never creates twice)', async () => {
+    createLeagueMutate.mockRejectedValueOnce(new FriendlyError(LEAGUE_RELOAD_FAILED_MESSAGE));
     const ui = await render(<OnboardingCreateLeague />);
     await fill(ui);
-    await fireEvent.press(ui.getByLabelText('Create organization'));
+    await fireEvent.press(ui.getByLabelText('Create league'));
 
     expect(await ui.findByText(/your leagues could not be reloaded/)).toBeTruthy();
 
     await fireEvent.press(ui.getByLabelText('Try again'));
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
-    expect(createOrganizationWithLeague).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(createLeagueMutate).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -232,63 +221,21 @@ describe('join league form', () => {
   });
 });
 
-describe('join with an organization-aware code', () => {
-  it('opens the organization an organization invite granted (it has no league)', async () => {
-    (redeemInvite as jest.Mock).mockResolvedValue({
-      organizationId: 'O2',
-      leagueId: null,
-      teamId: null,
-      role: 'admin',
-    });
-    const ui = await render(<JoinLeagueScreen />);
-    await fireEvent.changeText(ui.getByLabelText('Invite code'), 'orgcode');
-    await fireEvent.press(ui.getByLabelText('Join league'));
-
-    await waitFor(() => expect(setActiveOrganization).toHaveBeenCalledWith('O2', undefined));
-    expect(setActiveLeague).not.toHaveBeenCalled();
-    await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/games'));
-  });
-
-  it('switches to the other organization and lands on the joined league', async () => {
-    (redeemInvite as jest.Mock).mockResolvedValue({
-      organizationId: 'O2',
-      leagueId: 'other-league',
-      teamId: null,
-      role: 'viewer',
-    });
+describe('join with a code', () => {
+  it('opens the league the code granted', async () => {
+    (redeemInvite as jest.Mock).mockResolvedValue({ leagueId: 'other-league', role: 'scorer', changed: true });
     const ui = await render(<JoinLeagueScreen />);
     await fireEvent.changeText(ui.getByLabelText('Invite code'), 'abc');
     await fireEvent.press(ui.getByLabelText('Join league'));
 
-    await waitFor(() => expect(setActiveOrganization).toHaveBeenCalledWith('O2', 'other-league'));
-    expect(setActiveLeague).not.toHaveBeenCalled();
+    await waitFor(() => expect(setActiveLeague).toHaveBeenCalledWith('other-league'));
   });
+});
 
-  it('activates the league directly when it is in the active organization', async () => {
-    (redeemInvite as jest.Mock).mockResolvedValue({
-      organizationId: 'O',
-      leagueId: 'same-org-league',
-      teamId: null,
-      role: 'viewer',
-    });
-    const ui = await render(<JoinLeagueScreen />);
-    await fireEvent.changeText(ui.getByLabelText('Invite code'), 'abc');
-    await fireEvent.press(ui.getByLabelText('Join league'));
-
-    await waitFor(() => expect(setActiveLeague).toHaveBeenCalledWith('same-org-league'));
-    expect(setActiveOrganization).not.toHaveBeenCalled();
-  });
-
-  it('says when viewer invites were turned off for the code', async () => {
-    (redeemInvite as jest.Mock).mockRejectedValue({
-      code: '55000',
-      message: 'viewer invites are turned off for this team',
-    });
-    const ui = await render(<JoinLeagueScreen />);
-    await fireEvent.changeText(ui.getByLabelText('Invite code'), 'abc');
-    await fireEvent.press(ui.getByLabelText('Join league'));
-
-    expect(await ui.findByText(/Viewer invites are turned off for this team/)).toBeTruthy();
+describe('the app entry point', () => {
+  it('opens on Home', async () => {
+    const ui = await render(<Index />);
+    expect(ui.getByText('redirect:/home')).toBeTruthy();
   });
 });
 

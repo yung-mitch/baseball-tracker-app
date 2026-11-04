@@ -4,7 +4,7 @@ import NewPlayerScreen from '@/app/(tabs)/rosters/new-player';
 import TeamScreen from '@/app/(tabs)/rosters/team/[id]';
 import { useLeague } from '@/lib/league-context';
 import { NOT_ALLOWED_MESSAGE } from '@/lib/league-settings';
-import { JERSEY_MESSAGE, PlayerNotRosteredError, POACH_MESSAGE } from '@/lib/roster';
+import { JERSEY_MESSAGE, PlayerNotRosteredError } from '@/lib/roster';
 import {
   useCreatePlayer,
   useTeamRoster,
@@ -97,7 +97,7 @@ beforeEach(() => {
   roster([entry('Ace'), entry('Bench', { jerseyNumber: '9', active: false })]);
 });
 
-describe.each(['viewer', 'awayTeamAdmin'] as const)('as %s', (persona) => {
+describe.each(['viewer', 'scorer'] as const)('as %s', (persona) => {
   it('shows the roster, inactive players marked, with no edit controls', async () => {
     as(persona);
     const ui = await render(<TeamScreen />);
@@ -123,8 +123,8 @@ describe.each(['viewer', 'awayTeamAdmin'] as const)('as %s', (persona) => {
   });
 });
 
-describe("as the team's manager", () => {
-  beforeEach(() => as('awayManager'));
+describe('as an owner', () => {
+  beforeEach(() => as('owner'));
 
   it('edits the jersey and the active flag in the current season', async () => {
     const ui = await render(<TeamScreen />);
@@ -151,15 +151,6 @@ describe("as the team's manager", () => {
     expect(updateEntry).not.toHaveBeenCalled();
   });
 
-  it('cannot reactivate a player who is active on another team this season', async () => {
-    roster([entry('Bench', { active: false, activeElsewhere: true })]);
-    const ui = await render(<TeamScreen />);
-
-    await fireEvent.press(ui.getByLabelText('Edit #7 Ann Bench · SS · Inactive'));
-    expect(ui.getByLabelText('Active').props.accessibilityState).toMatchObject({ disabled: true });
-    expect(ui.getByText(POACH_MESSAGE)).toBeTruthy();
-  });
-
   it('shows a refused save as plain text', async () => {
     updateEntry.mockRejectedValue({ code: '42501', message: 'new row violates row-level security policy' });
     const ui = await render(<TeamScreen />);
@@ -171,14 +162,6 @@ describe("as the team's manager", () => {
     expect(ui.queryByText(/row-level security/)).toBeNull();
   });
 
-  it('cannot edit entries outside the current season (an archived one)', async () => {
-    roster([entry('Old', { seasonId: 'old' })]);
-    const ui = await render(<TeamScreen />);
-
-    expect(ui.getByText('#7 Ann Old · SS')).toBeTruthy();
-    expect(ui.queryByLabelText('Edit #7 Ann Old · SS')).toBeNull();
-  });
-
   it('adds a new or an existing player', async () => {
     const ui = await render(<TeamScreen />);
 
@@ -187,18 +170,9 @@ describe("as the team's manager", () => {
     await fireEvent.press(ui.getByLabelText('Add existing player'));
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/rosters/add-to-roster', params: { teamId: 'away' } });
   });
-
-  it("cannot edit another team's roster", async () => {
-    mockParams = { id: 'home' };
-    roster([entry('Ace', { teamId: 'home' })]);
-    const ui = await render(<TeamScreen />);
-
-    expect(ui.queryByLabelText('Edit #7 Ann Ace · SS')).toBeNull();
-    expect(ui.queryByLabelText('Add existing player')).toBeNull();
-  });
 });
 
-describe.each(['leagueAdmin', 'commissioner'] as const)('as %s', (persona) => {
+describe.each(['originalOwner', 'owner'] as const)('as %s', (persona) => {
   beforeEach(() => as(persona));
 
   it('picks the season, archived ones included, and reads that roster', async () => {
@@ -236,7 +210,7 @@ describe.each(['leagueAdmin', 'commissioner'] as const)('as %s', (persona) => {
 
 describe('roster errors', () => {
   it('shows a roster load failure as plain text under the team header', async () => {
-    as('awayManager');
+    as('owner');
     (useTeamRoster as jest.Mock).mockReturnValue({
       isPending: false,
       isError: true,
@@ -254,7 +228,7 @@ describe('roster errors', () => {
 
 describe('New player form', () => {
   beforeEach(() => {
-    as('awayManager');
+    as('owner');
     mockParams = { teamId: 'away' };
   });
 

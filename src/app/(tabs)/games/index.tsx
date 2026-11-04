@@ -1,4 +1,3 @@
-import { WithActiveLeague } from '@/components/EmptyOrganization';
 import { Stack, useRouter, type Href } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, SectionList, StyleSheet, View } from 'react-native';
@@ -403,8 +402,6 @@ const styles = StyleSheet.create({
 /** The games tab: its screen, or the empty-organization state when no league is active. */
 export default function GamesScreen() {
   return (
-    <WithActiveLeague>
-      <GamesContent />
-    </WithActiveLeague>
+    <GamesContent />
   );
 }

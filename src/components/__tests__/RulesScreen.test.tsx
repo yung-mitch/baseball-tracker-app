@@ -63,10 +63,10 @@ beforeEach(() => {
   save.mockResolvedValue(undefined);
   (useUpdateRuleset as jest.Mock).mockReturnValue({ mutateAsync: save, isPending: false });
   rules(ruleset);
-  as('commissioner');
+  as('owner');
 });
 
-describe.each(['viewer', 'awayManager', 'homeTeamAdmin'] as const)('as %s', (persona) => {
+describe.each(['viewer', 'scorer'] as const)('as %s', (persona) => {
   it('shows the rules read-only, marked View only', async () => {
     as(persona);
     const ui = await render(<RulesScreen />);
@@ -85,7 +85,7 @@ describe.each(['viewer', 'awayManager', 'homeTeamAdmin'] as const)('as %s', (per
   });
 });
 
-describe.each(['leagueAdmin', 'commissioner'] as const)('as %s', (persona) => {
+describe.each(['owner', 'originalOwner'] as const)('as %s', (persona) => {
   it('edits and saves the rules', async () => {
     as(persona);
     const ui = await render(<RulesScreen />);

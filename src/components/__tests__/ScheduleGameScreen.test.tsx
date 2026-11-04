@@ -95,7 +95,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false, gcTime: Infinity } } });
   mockParams = {};
-  as('commissioner');
+  as('owner');
   (useLeagueDetails as jest.Mock).mockReturnValue(ok({ id: 'L', name: 'Sunday League', timezone: 'America/Chicago' }));
   (useTeams as jest.Mock).mockReturnValue(ok(TEAMS));
   (useSeasons as jest.Mock).mockReturnValue(ok(SEASONS));
@@ -115,7 +115,7 @@ it('runs with the device in another zone than the league', () => {
   expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe('Asia/Tokyo');
 });
 
-describe.each(['viewer', 'homeTeamAdmin', 'awayManager'] as const)('as %s', (persona) => {
+describe.each(['viewer', 'scorer'] as const)('as %s', (persona) => {
   it('shows a notice instead of the form', async () => {
     as(persona);
     const ui = await show(<ScheduleGameRoute />);
@@ -124,7 +124,7 @@ describe.each(['viewer', 'homeTeamAdmin', 'awayManager'] as const)('as %s', (per
   });
 });
 
-describe.each(['leagueAdmin', 'commissioner'] as const)('as %s', (persona) => {
+describe.each(['owner', 'originalOwner'] as const)('as %s', (persona) => {
   it("schedules a game at the UTC instant of the league's local time", async () => {
     as(persona);
     const insert = chain({ data: null, error: null });

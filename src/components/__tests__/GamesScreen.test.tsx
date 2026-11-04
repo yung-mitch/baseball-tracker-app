@@ -145,7 +145,7 @@ it('opens a game', async () => {
   expect(mockPush).toHaveBeenCalledWith('/game/g1');
 });
 
-describe.each(['viewer', 'homeTeamAdmin', 'awayManager'] as const)('as %s', (persona) => {
+describe.each(['viewer', 'scorer'] as const)('as %s', (persona) => {
   it('has no "+"', async () => {
     as(persona);
     const ui = await render(<GamesScreen />);
@@ -161,7 +161,7 @@ describe('the View only badge', () => {
     expect(ui.getByLabelText('View only')).toBeTruthy();
   });
 
-  it.each(['commissioner', 'leagueAdmin', 'homeTeamAdmin', 'awayManager'] as const)(
+  it.each(['originalOwner', 'owner', 'scorer'] as const)(
     'does not show for %s',
     async (persona) => {
       as(persona);
@@ -171,7 +171,7 @@ describe('the View only badge', () => {
   );
 });
 
-describe.each(['leagueAdmin', 'commissioner'] as const)('as %s', (persona) => {
+describe.each(['originalOwner', 'owner'] as const)('as %s', (persona) => {
   it('offers "Schedule a game" and "Start an ad-hoc game" from "+"', async () => {
     as(persona);
     const ui = await render(<GamesScreen />);
@@ -188,7 +188,7 @@ describe.each(['leagueAdmin', 'commissioner'] as const)('as %s', (persona) => {
 });
 
 it('closes the "+" menu without going anywhere', async () => {
-  as('commissioner');
+  as('owner');
   const ui = await render(<GamesScreen />);
   await fireEvent.press(ui.getByLabelText('New game'));
   await fireEvent.press(ui.getByLabelText('Close'));
@@ -286,7 +286,7 @@ describe('where the list opens', () => {
   });
 
   it('opens at the first upcoming section again when the season changes', async () => {
-    as('commissioner');
+    as('owner');
     (useGames as jest.Mock).mockReturnValue(ok(NOT_LIVE));
     const ui = await render(<GamesScreen />);
     expect(scroll).toHaveBeenCalledTimes(1);
@@ -304,7 +304,7 @@ describe('where the list opens', () => {
 });
 
 describe('the season', () => {
-  it.each(['viewer', 'awayManager', 'homeTeamAdmin'] as const)(
+  it.each(['viewer', 'scorer'] as const)(
     'shows a %s the current season only, with no season picker',
     async (persona) => {
       as(persona);
@@ -315,7 +315,7 @@ describe('the season', () => {
     }
   );
 
-  it.each(['leagueAdmin', 'commissioner'] as const)(
+  it.each(['owner', 'originalOwner'] as const)(
     'lets a %s pick any season, the current one first',
     async (persona) => {
       as(persona);
@@ -331,7 +331,7 @@ describe('the season', () => {
   );
 
   it('says so when a past season has no games, and keeps the picker', async () => {
-    as('commissioner');
+    as('owner');
     const ui = await render(<GamesScreen />);
     (useGames as jest.Mock).mockReturnValue(ok([]));
     await fireEvent.press(ui.getByLabelText('2025 (archived)'));

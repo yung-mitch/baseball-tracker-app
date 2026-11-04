@@ -33,7 +33,7 @@ beforeEach(() => {
 });
 
 describe('New game flow gate', () => {
-  it.each(['viewer', 'awayTeamAdmin', 'homeTeamAdmin', 'awayManager'] as const)(
+  it.each(['viewer', 'scorer'] as const)(
     'blocks a %s from the whole flow',
     async (persona) => {
       as(persona);
@@ -55,7 +55,7 @@ describe('New game flow gate', () => {
     expect(mockReplace).toHaveBeenCalledWith('/games');
   });
 
-  it.each(['commissioner', 'leagueAdmin'] as const)('lets a %s into the flow', async (persona) => {
+  it.each(['owner', 'originalOwner'] as const)('lets a %s into the flow', async (persona) => {
     as(persona);
     const { getByText, queryByText } = await render(<NewGameLayout />);
 
@@ -65,7 +65,7 @@ describe('New game flow gate', () => {
 
   it('blocks everyone while there is no active league yet', async () => {
     (useLeague as jest.Mock).mockReturnValue({
-      ...leagueContext('commissioner'),
+      ...leagueContext('owner'),
       activeLeague: null,
       memberships: [],
     });

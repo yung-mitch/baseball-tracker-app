@@ -55,10 +55,10 @@ beforeEach(() => {
   (useArchiveSeason as jest.Mock).mockReturnValue({ mutateAsync: archive, isPending: false });
   // Confirm whatever is asked, unless a test says otherwise.
   (confirmAction as jest.Mock).mockImplementation((_options: unknown, onConfirm: () => void) => onConfirm());
-  as('leagueAdmin');
+  as('owner');
 });
 
-describe.each(['viewer', 'awayManager', 'homeTeamAdmin'] as const)('as %s', (persona) => {
+describe.each(['viewer', 'scorer'] as const)('as %s', (persona) => {
   it('shows the list with status chips and no actions', async () => {
     as(persona);
     const ui = await render(<SeasonsScreen />);
@@ -77,7 +77,7 @@ describe.each(['viewer', 'awayManager', 'homeTeamAdmin'] as const)('as %s', (per
   });
 });
 
-describe.each(['leagueAdmin', 'commissioner'] as const)('as %s', (persona) => {
+describe.each(['owner', 'originalOwner'] as const)('as %s', (persona) => {
   it('offers New season, and Make current / Archive / Unarchive where they apply', async () => {
     as(persona);
     const ui = await render(<SeasonsScreen />);

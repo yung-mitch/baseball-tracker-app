@@ -8,14 +8,11 @@ import { ErrorText, SecondaryButton } from '@/components/ui';
 import { Fonts, Spacing } from '@/constants/theme';
 import {
   inviteExpiryText,
-  inviteScopeLabel,
   inviteStatus,
   inviteUsesText,
   type InviteRow,
 } from '@/lib/invites';
 import { roleLabel } from '@/lib/league-settings';
-import { organizationRoleLabel } from '@/lib/league-switcher';
-import type { OrgRole } from '@/lib/memberships';
 
 export const COPY_FAILED_TEXT = "Couldn't copy. Long-press the code to select it.";
 
@@ -74,7 +71,7 @@ export function NewInviteCodeCard({
   );
 }
 
-/** One row of an invite list: code, status, scope, role, uses, expiry, creator and Revoke. */
+/** One row of an invite list: code, status, role, uses, expiry, creator and Revoke. */
 export function InviteCard({
   invite,
   now,
@@ -97,14 +94,7 @@ export function InviteCard({
       </ThemedText>
       <PillRow>
         <Pill label={status} tone={status === 'active' ? 'good' : 'muted'} />
-        <Pill label={inviteScopeLabel(invite)} />
-        <Pill
-          label={
-            invite.organization_id
-              ? organizationRoleLabel(invite.role as OrgRole)
-              : roleLabel(invite.role)
-          }
-        />
+        <Pill label={roleLabel(invite.role)} />
       </PillRow>
       <ThemedText type="small" themeColor="onSurfaceVariant">
         {[

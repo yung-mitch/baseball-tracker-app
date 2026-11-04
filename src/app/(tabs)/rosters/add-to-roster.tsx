@@ -45,7 +45,6 @@ function candidateNote(player: LeaguePlayer): string {
 function AddToRosterForm({ teamId }: { teamId: string }) {
   const goBack = useGoBackOr(`/rosters/team/${teamId}` as Href);
   const theme = useTheme();
-  const { canManageLeague } = usePermissions();
   const teams = useTeams();
   const currentSeason = useCurrentSeason();
   const players = useLeaguePlayers();
@@ -161,7 +160,7 @@ function AddToRosterForm({ teamId }: { teamId: string }) {
 
   // League staff may roster a player on a second team; a manager only someone not active
   // elsewhere this season (roster_entries_no_poach refuses the rest anyway).
-  const candidates = addToRosterCandidates(players.data, teamId, canManageLeague);
+  const candidates = addToRosterCandidates(players.data, teamId);
   const shown = filterPlayers(candidates, query, false);
 
   return (
@@ -182,9 +181,7 @@ function AddToRosterForm({ teamId }: { teamId: string }) {
         <ThemedText themeColor="onSurfaceVariant">
           {players.data.length === 0
             ? 'The league has no players yet. Use Add player to create one.'
-            : canManageLeague
-              ? `Every league player is already on the ${team.name} roster this season. Use Add player to create a new one.`
-              : 'Every league player is already on a team this season. Use Add player to create a new one.'}
+            : `Every league player is already on the ${team.name} roster this season. Use Add player to create a new one.`}
         </ThemedText>
       ) : shown.length === 0 ? (
         <ThemedText themeColor="onSurfaceVariant">No matching players.</ThemedText>

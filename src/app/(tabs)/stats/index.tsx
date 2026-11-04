@@ -1,4 +1,3 @@
-import { WithActiveLeague } from '@/components/EmptyOrganization';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Stack, useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
@@ -578,8 +577,6 @@ const styles = StyleSheet.create({
 /** The stats tab: its screen, or the empty-organization state when no league is active. */
 export default function StatsScreen() {
   return (
-    <WithActiveLeague>
-      <StatsContent />
-    </WithActiveLeague>
+    <StatsContent />
   );
 }

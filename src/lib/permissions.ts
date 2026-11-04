@@ -20,13 +20,11 @@ import { LEAGUE_ROLES, leagueRoleRank, type LeagueMembership, type LeagueRole } 
 /**
  * The teams of a game, as the app's game types carry them. With `leagueId` (a game opened by id,
  * e.g. from a deep link), a game of another league than the active one grants nothing.
- * `scorerTeamId` is accepted so existing game objects pass, but it is ignored: any scorer or
- * owner scores any game of the league (D-91).
+ * Any scorer or owner scores any game of the league (D-91), so there is no scoring team.
  */
 export type GameRef = {
   homeTeamId: string;
   awayTeamId: string;
-  scorerTeamId?: string;
   leagueId?: string;
 };
 

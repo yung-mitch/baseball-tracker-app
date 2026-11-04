@@ -7,9 +7,9 @@ import {
   zoneOf,
   type TimezoneChoice,
 } from '@/components/league/TimezoneField';
-import { NoAccess } from '@/components/role-ui';
 import { ThemedText } from '@/components/themed-text';
 import { ErrorText, FormScreen, PrimaryButton, TextField } from '@/components/ui';
+import { useCreateLeague } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
 import {
   createLeagueErrorMessage,
@@ -17,37 +17,53 @@ import {
   MAX_LEAGUE_NAME_LENGTH,
   validateLeagueName,
 } from '@/lib/league-onboarding';
-import { createLeagueInOrganization } from '@/lib/organization-api';
-import { usePermissions } from '@/lib/permissions';
 
 /**
- * Adds a league to the active organization (owners and admins; `create_league`), makes it the
- * active league, then calls `onDone`.
+ * Onboarding: creates a league (`create_league`; the creator becomes its original owner),
+ * makes it the active league and calls `onDone`. The root layout's guard then swaps onboarding
+ * for the app, which opens on Home.
  */
-export function AddLeagueForm({ onDone }: { onDone: () => void }) {
-  const { activeOrganization, refresh, setActiveLeague } = useLeague();
-  const { canAddLeague } = usePermissions();
+export function CreateLeagueForm({ onDone }: { onDone: () => void }) {
+  const { setActiveLeague, refresh } = useLeague();
+  const createLeague = useCreateLeague();
   const [name, setName] = useState('');
   const [zone, setZone] = useState<TimezoneChoice>({ label: DEFAULT_TIMEZONE_LABEL, other: '' });
   const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
   // The league already created when reloading the memberships afterwards failed.
   const [createdId, setCreatedId] = useState<string | null>(null);
+  // The league exists but reloading the memberships failed: a retry only reloads.
+  const [reloadOnly, setReloadOnly] = useState(false);
+  const [activating, setActivating] = useState(false);
+  const submitting = createLeague.isPending || activating;
 
-  if (!activeOrganization || !canAddLeague) {
-    return (
-      <NoAccess
-        title="You can't add a league"
-        body="Only an organization's owners and admins can add leagues."
-        backLabel="Back to settings"
-        fallbackHref="/settings"
-      />
-    );
+  async function activate(leagueId: string) {
+    setActivating(true);
+    try {
+      await setActiveLeague(leagueId);
+    } finally {
+      setActivating(false);
+    }
+    setCreatedId(null);
+    onDone();
   }
-  const organizationId = activeOrganization.id;
 
   async function onSubmit() {
     if (submitting) return;
+    setError(null);
+    if (reloadOnly) {
+      setActivating(true);
+      try {
+        await refresh();
+      } catch {
+        setError(LEAGUE_RELOAD_FAILED_MESSAGE);
+        return;
+      } finally {
+        setActivating(false);
+      }
+      setReloadOnly(false);
+      onDone();
+      return;
+    }
     if (createdId) {
       await activate(createdId);
       return;
@@ -58,42 +74,23 @@ export function AddLeagueForm({ onDone }: { onDone: () => void }) {
       setError(problem ?? TIMEZONE_PROBLEM);
       return;
     }
-    setError(null);
-    setSubmitting(true);
     let leagueId: string;
     try {
-      leagueId = await createLeagueInOrganization({ organizationId, name, timezone });
+      leagueId = await createLeague.mutateAsync({ name, timezone });
     } catch (e) {
+      if (e instanceof Error && e.message === LEAGUE_RELOAD_FAILED_MESSAGE) setReloadOnly(true);
       setError(createLeagueErrorMessage(e as { code?: unknown; message?: unknown }));
-      setSubmitting(false);
       return;
     }
     setCreatedId(leagueId);
     await activate(leagueId);
   }
 
-  // Opens the new league once the memberships list it. A failed reload stops here and a retry
-  // only reloads, so a league is never created twice.
-  async function activate(leagueId: string) {
-    setError(null);
-    setSubmitting(true);
-    try {
-      await refresh();
-    } catch {
-      setError(LEAGUE_RELOAD_FAILED_MESSAGE);
-      setSubmitting(false);
-      return;
-    }
-    await setActiveLeague(leagueId);
-    setCreatedId(null);
-    setSubmitting(false);
-    onDone();
-  }
-
   return (
     <FormScreen>
       <ThemedText themeColor="onSurfaceVariant">
-        {`The league is added to ${activeOrganization.name}. You will be its commissioner, and the organization's owners and admins run it with you.`}
+        You will be the league&apos;s owner. Add teams and players afterwards, and invite other
+        people as owners, scorers or viewers.
       </ThemedText>
       <TextField
         label="League name"
@@ -105,7 +102,7 @@ export function AddLeagueForm({ onDone }: { onDone: () => void }) {
       <TimezoneField value={zone} onChange={setZone} onSubmit={onSubmit} />
       {error ? <ErrorText>{error}</ErrorText> : null}
       <PrimaryButton
-        label={createdId ? 'Try again' : 'Add league'}
+        label={createdId || reloadOnly ? 'Try again' : 'Create league'}
         onPress={onSubmit}
         loading={submitting}
       />

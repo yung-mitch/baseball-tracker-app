@@ -24,7 +24,6 @@ import { usePermissions } from '@/lib/permissions';
 import {
   canEditRosterEntry,
   MAX_JERSEY_DIGITS,
-  POACH_MESSAGE,
   POSITIONS,
   rosterErrorMessage,
   validateRosterEntry,
@@ -111,7 +110,7 @@ function RosterEntrySheet({
         value={active}
         onValueChange={setActive}
         disabled={activeLocked || update.isPending}
-        hint={activeLocked ? POACH_MESSAGE : 'Inactive players stay on the roster but are left out of lineups.'}
+        hint="Inactive players stay on the roster but are left out of lineups."
       />
       {saveError ? <ErrorText>{saveError}</ErrorText> : null}
       <View style={styles.actions}>
@@ -148,7 +147,7 @@ export default function TeamScreen() {
   const canAddHere = canAddPlayers && shownSeasonId !== null && shownSeasonId === currentSeasonId;
 
   const [editing, setEditing] = useState<RosterEntry | null>(null);
-  const rightsOf = (entry: RosterEntry) => canEditRosterEntry(permissions, entry, currentSeasonId);
+  const rightsOf = (entry: RosterEntry) => canEditRosterEntry(permissions);
 
   // Only a team of the active league is shown: a link to another league's team, or a screen
   // left open across a league switch, reads as not found rather than as an empty roster.

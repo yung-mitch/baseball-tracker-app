@@ -32,13 +32,12 @@ import {
   type Throws,
 } from '@/lib/roster';
 import { usePlayer, useUpdatePlayer, type PlayerDetails } from '@/lib/roster-api';
-import { useCurrentSeason } from '@/lib/season';
 
 /** Edits a player's names, birthdate, bats and throws (`useUpdatePlayer`). */
 function PlayerEditor({ player, onDone }: { player: PlayerDetails; onDone: () => void }) {
   const update = useUpdatePlayer();
-  const [firstName, setFirstName] = useState(player.firstName);
-  const [lastName, setLastName] = useState(player.lastName);
+  const [firstName, setFirstName] = useState(player.firstName ?? '');
+  const [lastName, setLastName] = useState(player.lastName ?? '');
   const [birthdate, setBirthdate] = useState(player.birthdate ?? '');
   const [bats, setBats] = useState<Bats | null>(player.bats);
   const [throws, setThrows] = useState<Throws | null>(player.throws);
@@ -97,17 +96,14 @@ function PlayerEditor({ player, onDone }: { player: PlayerDetails; onDone: () =>
 }
 
 /**
- * A player's details and roster history by season. Every member reads it; league staff, and the
- * manager of a team the player is active on this season, edit the details (`canEditPlayer`, the
- * mirror of `private.can_edit_player`). Roster entries are edited from the team screen. League
- * staff also get "Transfer" on each season where the player is active and which is not archived
- * (`transfer_player` refuses archived seasons and non-staff).
+ * A player's details and roster history by season. Every member reads it; owners edit the
+ * details (`canEditPlayer`, the mirror of `private.can_edit_player`). Roster entries are edited
+ * from the team screen.
  */
 export default function PlayerScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const player = usePlayer(id);
-  const currentSeason = useCurrentSeason();
   const permissions = usePermissions();
   const [editing, setEditing] = useState(false);
 
@@ -130,11 +126,7 @@ export default function PlayerScreen() {
   }
 
   const data = player.data;
-  const canEdit = canEditPlayer(
-    permissions,
-    data.history,
-    currentSeason.data?.id ?? null
-  );
+  const canEdit = canEditPlayer(permissions);
   const facts = playerFactsLabel(data);
   const seasons = historyBySeason(data.history);
 
@@ -172,18 +164,6 @@ export default function PlayerScreen() {
                 {historyEntryLabel(entry)}
               </ThemedText>
             ))}
-            {permissions.canManageLeague && !season.archived && season.entries.some((e) => e.active) ? (
-              <SecondaryButton
-                label="Transfer"
-                accessibilityLabel={`Transfer ${data.firstName} ${data.lastName} for ${season.seasonName}`}
-                onPress={() =>
-                  router.push({
-                    pathname: '/rosters/transfer',
-                    params: { playerId: data.id, seasonId: season.seasonId },
-                  })
-                }
-              />
-            ) : null}
           </Card>
         ))
       )}

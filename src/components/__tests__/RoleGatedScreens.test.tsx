@@ -94,9 +94,9 @@ const ok = (data: unknown) => ({
 });
 
 /** A viewer, and the team_admin of the team that does not score. */
-const NON_STAFF = ['viewer', 'awayTeamAdmin'] as const;
+const NON_STAFF = ['viewer'] as const;
 /** League staff. */
-const STAFF = ['commissioner', 'leagueAdmin'] as const;
+const STAFF = ['owner', 'originalOwner'] as const;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -175,7 +175,7 @@ describe('Games tab', () => {
   });
 
   it('invites a commissioner to schedule or start the first game', async () => {
-    as('commissioner');
+    as('owner');
     (useGames as jest.Mock).mockReturnValue(ok([]));
     const { getByText, getByLabelText } = await show(<GamesScreen />);
 
@@ -201,7 +201,7 @@ describe('a failed teams load', () => {
     ['Rosters tab', RostersScreen],
     ['team picker of a new game', NewGameTeamsScreen],
   ])('on the %s shows friendly text, never the raw message', async (_name, Screen) => {
-    as('commissioner');
+    as('owner');
     (useNewGame as jest.Mock).mockReturnValue({
       homeTeamId: null,
       awayTeamId: null,
@@ -252,7 +252,7 @@ describe('Rosters tab', () => {
   });
 
   it('invites a commissioner to add the first team', async () => {
-    as('commissioner');
+    as('owner');
     (useTeams as jest.Mock).mockReturnValue(ok([]));
     const { getByText } = await show(<RostersScreen />);
 
@@ -271,23 +271,11 @@ describe('Team screen', () => {
   });
 
   it('hides Add player from the manager of a different team', async () => {
-    as('awayManager');
+    as('viewer');
     mockParams = { id: 'home' };
     const { queryByLabelText } = await show(<TeamScreen />);
 
     expect(queryByLabelText('Add player')).toBeNull();
-  });
-
-  it('shows Add player to the manager of that team', async () => {
-    as('awayManager');
-    mockParams = { id: 'away' };
-    const { getByLabelText } = await show(<TeamScreen />);
-
-    await fireEvent.press(getByLabelText('Add player'));
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: '/rosters/new-player',
-      params: { teamId: 'away' },
-    });
   });
 
   it.each(STAFF)('shows Add player to a %s', async (persona) => {
@@ -311,7 +299,7 @@ describe('Team screen', () => {
   });
 
   it('invites a commissioner to add the first player', async () => {
-    as('commissioner');
+    as('owner');
     (useTeamRoster as jest.Mock).mockReturnValue(ok([]));
     const { getByText } = await show(<TeamScreen />);
 
@@ -337,7 +325,7 @@ describe('Team screen', () => {
   );
 
   it('waits for the teams before showing the roster', async () => {
-    as('commissioner');
+    as('owner');
     (useTeams as jest.Mock).mockReturnValue({ isPending: true, isError: false, data: undefined });
     const { getByLabelText, queryByLabelText } = await show(<TeamScreen />);
 
@@ -346,7 +334,7 @@ describe('Team screen', () => {
   });
 
   it('offers a retry when the teams cannot be loaded', async () => {
-    as('commissioner');
+    as('owner');
     const refetch = jest.fn();
     (useTeams as jest.Mock).mockReturnValue({
       isPending: false,
@@ -364,7 +352,7 @@ describe('Team screen', () => {
     expect(refetch).toHaveBeenCalled();
   });
 
-  it.each(['viewer', 'homeTeamAdmin'] as const)(
+  it.each(['viewer', 'scorer'] as const)(
     'shows a %s the team and its staff link, without Edit or Edit staff',
     async (persona) => {
       as(persona);
@@ -381,28 +369,6 @@ describe('Team screen', () => {
     }
   );
 
-  it('shows Edit and Edit staff to the manager of that team', async () => {
-    as('awayManager');
-    mockParams = { id: 'away' };
-    const { getByLabelText, queryByLabelText } = await show(<TeamScreen />);
-
-    expect(queryByLabelText('Coaching staff')).toBeNull();
-    await fireEvent.press(getByLabelText('Edit'));
-    expect(mockPush).toHaveBeenCalledWith({ pathname: '/rosters/team/[id]/edit', params: { id: 'away' } });
-    await fireEvent.press(getByLabelText('Edit staff'));
-    expect(mockPush).toHaveBeenCalledWith({ pathname: '/rosters/team/[id]/staff', params: { id: 'away' } });
-  });
-
-  it('hides Edit and Edit staff from the manager of a different team', async () => {
-    as('awayManager');
-    mockParams = { id: 'home' };
-    const { getByLabelText, queryByLabelText } = await show(<TeamScreen />);
-
-    expect(queryByLabelText('Edit')).toBeNull();
-    expect(queryByLabelText('Edit staff')).toBeNull();
-    expect(getByLabelText('Coaching staff')).toBeTruthy();
-  });
-
   it.each(STAFF)('shows Edit and Edit staff to a %s, on an empty roster too', async (persona) => {
     as(persona);
     (useTeamRoster as jest.Mock).mockReturnValue(ok([]));
@@ -413,7 +379,7 @@ describe('Team screen', () => {
   });
 
   it('keeps the team header above the error when the roster cannot be loaded', async () => {
-    as('awayManager');
+    as('owner');
     mockParams = { id: 'away' };
     const refetch = jest.fn();
     (useTeamRoster as jest.Mock).mockReturnValue({
@@ -487,16 +453,16 @@ describe('New team and new player forms (deep links)', () => {
     expect(getByLabelText('First name')).toBeTruthy();
   });
 
-  it('shows the new player form to the manager of that team only', async () => {
-    as('awayManager');
+  it('shows the new player form to an owner only', async () => {
+    as('owner');
     mockParams = { teamId: 'away' };
-    const mine = await show(<NewPlayerScreen />);
-    expect(mine.getByLabelText('First name')).toBeTruthy();
-    await mine.unmount();
+    const owner = await show(<NewPlayerScreen />);
+    expect(owner.getByLabelText('First name')).toBeTruthy();
+    await owner.unmount();
 
-    mockParams = { teamId: 'home' };
-    const other = await show(<NewPlayerScreen />);
-    expect(other.getByText("You can't add players")).toBeTruthy();
+    as('scorer');
+    const scorer = await show(<NewPlayerScreen />);
+    expect(scorer.getByText("You can't add players")).toBeTruthy();
   });
 });
 
@@ -524,15 +490,14 @@ describe('New-game lineup step', () => {
     expect(queryByLabelText('Add player')).toBeNull();
   });
 
-  it('lets the team_admin of the away team edit only the away lineup, without adding players', async () => {
-    as('awayTeamAdmin');
-    const away = await show(<LineupEditor side="away" nextHref="/new-game/lineup-home" />);
-    expect(away.getByLabelText('Batting slot 1')).toBeTruthy();
-    expect(away.queryByLabelText('Add player')).toBeNull();
-    await away.unmount();
-
-    const home = await show(<LineupEditor side="home" nextHref="/new-game/confirm" />);
-    expect(home.getByText("You can't edit this lineup")).toBeTruthy();
+  it('lets a scorer edit both lineups, without adding players', async () => {
+    as('scorer');
+    for (const side of ['home', 'away'] as const) {
+      const utils = await show(<LineupEditor side={side} nextHref="/new-game/confirm" />);
+      expect(utils.getByLabelText('Batting slot 1')).toBeTruthy();
+      expect(utils.queryByLabelText('Add player')).toBeNull();
+      await utils.unmount();
+    }
   });
 
   it.each(STAFF)('lets a %s edit both lineups and add players', async (persona) => {
@@ -550,7 +515,7 @@ describe('New-game lineup step', () => {
   });
 
   it('keeps Add player in the slot actions row, beside Add slot and Remove last slot', async () => {
-    as('commissioner');
+    as('owner');
     const { getByLabelText } = await show(<LineupEditor side="home" nextHref="/new-game/confirm" />);
 
     const row = getByLabelText('Add slot').parent;

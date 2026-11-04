@@ -56,7 +56,6 @@ function setState(
   session: { session: unknown; loading: boolean; passwordRecovery?: unknown },
   leagueState: {
     activeLeague?: unknown;
-    activeOrganization?: unknown;
     loading?: boolean;
     error?: Error | null;
   }
@@ -118,17 +117,6 @@ describe('root layout gate', () => {
       'screen:league',
       'screen:game/[id]',
       'screen:new-game',
-    ]);
-  });
-
-  it('an organization with no reachable league: the empty-organization screen and tabs (for Settings), no games', async () => {
-    setState(signedIn, { activeOrganization: { id: 'O', name: 'Org', role: 'owner' } });
-    const ui = await render(<RootLayout />);
-    expect(texts(ui)).toEqual([
-      'screen:index',
-      'screen:(tabs)',
-      'screen:league',
-      'screen:empty-organization',
     ]);
   });
 

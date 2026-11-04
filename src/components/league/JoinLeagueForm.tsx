@@ -13,12 +13,11 @@ import {
 
 /**
  * Redeems an invite code, makes what it granted active, then calls `onDone`. Shared by the
- * onboarding route and the signed-in route reachable from Settings. A league or team invite opens
- * that league (switching organization first when it is another one); an organization invite opens
- * the organization (its remembered or first league).
+ * onboarding route and the signed-in route reachable from Settings. An invite always names a
+ * league, which becomes the active one.
  */
 export function JoinLeagueForm({ onDone }: { onDone: () => void }) {
-  const { refresh, setActiveLeague, setActiveOrganization, activeOrganization } = useLeague();
+  const { refresh, setActiveLeague } = useLeague();
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -62,14 +61,7 @@ export function JoinLeagueForm({ onDone }: { onDone: () => void }) {
       setSubmitting(false);
       return;
     }
-    const { organizationId, leagueId } = result;
-    if (organizationId && organizationId !== activeOrganization?.id) {
-      // Another organization: it opens on the joined league, or (an organization invite) on its
-      // remembered or first league.
-      await setActiveOrganization(organizationId, leagueId ?? undefined);
-    } else if (leagueId) {
-      await setActiveLeague(leagueId);
-    }
+    await setActiveLeague(result.leagueId);
     setJoined(null);
     setSubmitting(false);
     onDone();
@@ -78,7 +70,7 @@ export function JoinLeagueForm({ onDone }: { onDone: () => void }) {
   return (
     <FormScreen>
       <ThemedText themeColor="onSurfaceVariant">
-        Ask an organization, league or team admin for an invite code, then enter it below.
+        Ask a league owner or scorer for an invite code, then enter it below.
       </ThemedText>
       <TextField
         label="Invite code"

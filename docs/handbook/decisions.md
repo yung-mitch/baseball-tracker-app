@@ -1264,6 +1264,15 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** `Permissions.role` is `owner` for a super admin who is not in the league, so a screen that wants to show the person's own role must use the membership (`leagueRoleLabel` and `membershipRoleSummary` do: "Super admin").
 
+### D-100 · Home shows only the default team; there is no team chip row, no organization screens and no in-app second league
+*2026-11-04 · Active.*
+
+**Decision:** With teams no longer a membership scope, the Home tab's "My team" section shows the single team a member picked under Settings, "My team" (`myTeamId` resolved with `resolveMyTeamId`, D-98), and nothing for a member with no default team. The multi-team chip row is gone from the screen. Onboarding offers "Create a league" or "Join with a code"; a user who already has a league can join another but cannot create one from the app yet. The organization screens, the empty-organization state, the transfer screen and the team "viewers can invite viewers" switch are deleted.
+
+**Why:** A member now has at most one default team per league, so a chip row has nothing to switch between, and every removed screen edited a concept (organizations, team roles, transfers, team invites) that the database dropped in `20261104000100` and `20261104000200`. A user with no league always lands on onboarding, so the empty-organization state cannot occur.
+
+**Trade-off:** Someone who wants to follow several teams must change their default team in Settings. A person who already has a league has no in-app way to start another; adding "Create a league" to Settings is a small follow-up if it is wanted. Home still holds the stored-pick code for the old chip row (`team-pick.ts`); Task 11 removes it when it reworks Home.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions
