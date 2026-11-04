@@ -34,6 +34,7 @@ import { useLiveGame } from '@/hooks/use-live-game';
 import { useTheme } from '@/hooks/use-theme';
 import {
   useAddSlot,
+  useGameRoster,
   useGameState,
   usePlayByPlay,
   useGameTeams,
@@ -349,6 +350,24 @@ function Overview({
           </>
         ) : null}
 
+        {live
+          ? [
+              { id: teams.homeTeamId, name: teams.homeName },
+              { id: teams.awayTeamId, name: teams.awayName },
+            ].map((team) =>
+              nameOnlyTeam(team.id) ? (
+                <TeamLineup
+                  key={team.id}
+                  gameId={gameId}
+                  teamId={team.id}
+                  teamName={team.name}
+                  version={state.version}
+                  onName={(slot) => setNaming({ teamId: team.id, slot })}
+                />
+              ) : null
+            )
+          : null}
+
         <PlayByPlay gameId={gameId} players={players} recent={live ? 3 : undefined} />
 
         {/* A postponed game's lineups can still be cleared, so its teams can change. */}
@@ -445,6 +464,7 @@ function BattingOrder({
   return (
     <>
       <BattingOrderList
+        addDisabled={addSlot.isPending}
         batter={state.batter}
         onDeck={state.on_deck}
         inHole={state.in_hole}
@@ -458,6 +478,71 @@ function BattingOrder({
       />
       {addSlot.isError ? <ErrorText>{addSlot.error.message}</ErrorText> : null}
     </>
+  );
+}
+
+/**
+ * A name-only team's whole order, collapsed by default so the scoring screen stays uncrowded: every
+ * slot with its display name and a quiet "Name", so a batter who already hit can be named without
+ * waiting for the order to come round, and "Add batter" at the end. Slots come from the game
+ * roster (the starting slots plus live add_slot substitutions): the team's players by order.
+ */
+function TeamLineup({
+  gameId,
+  teamId,
+  teamName,
+  version,
+  onName,
+}: {
+  gameId: string;
+  teamId: string;
+  teamName: string;
+  version: number;
+  onName: (slot: number) => void;
+}) {
+  const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  const roster = useGameRoster(gameId);
+  const addSlot = useAddSlot(gameId);
+  const slots = roster.data
+    ? [...roster.data.orderOf]
+        .filter(([id, order]) => order >= 1 && roster.data.teamOf.get(id) === teamId)
+        .sort((a, b) => a[1] - b[1])
+    : [];
+  return (
+    <View style={styles.section}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${teamName} lineup`}
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen((v) => !v)}
+        style={styles.lineupToggle}>
+        <ThemedText type="labelLg" themeColor="onSurfaceVariant">
+          {`${teamName} lineup`}
+        </ThemedText>
+        <MaterialIcons name={open ? 'expand-less' : 'expand-more'} size={20} color={theme.onSurfaceVariant} aria-hidden />
+      </Pressable>
+      {open ? (
+        <Card style={styles.lineupCard}>
+          {roster.isPending ? <LoadingState /> : null}
+          {slots.map(([id, order]) => (
+            <View key={id} style={styles.pitcherLine}>
+              <ThemedText type="small" style={styles.flex} numberOfLines={1}>
+                {`${order}. ${roster.data?.players.get(id)?.name ?? 'Unknown player'}`}
+              </ThemedText>
+              <TextAction label="Name" accessibilityLabel={`Name ${teamName} batter ${order}`} onPress={() => onName(order)} />
+            </View>
+          ))}
+          <TextAction
+            label="Add batter"
+            accessibilityLabel={`Add batter to ${teamName}`}
+            disabled={addSlot.isPending}
+            onPress={() => addSlot.mutate({ teamId, expectedVersion: version })}
+          />
+          {addSlot.isError ? <ErrorText>{addSlot.error.message}</ErrorText> : null}
+        </Card>
+      ) : null}
+    </View>
   );
 }
 
@@ -519,6 +604,8 @@ const styles = StyleSheet.create({
   tabular: { fontVariant: ['tabular-nums'] },
   meter: { height: 6, borderRadius: Radius.full, overflow: 'hidden' },
   meterFill: { height: 6 },
+  lineupToggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: MIN_TOUCH },
+  lineupCard: { paddingHorizontal: Spacing.md, paddingVertical: 12, gap: Spacing.sm },
   menuButton: { width: MIN_TOUCH, height: MIN_TOUCH, alignItems: 'center', justifyContent: 'center' },
   barButton: {
     width: 64,

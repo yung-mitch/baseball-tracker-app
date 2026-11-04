@@ -9,6 +9,7 @@ import {
   usePlayerMap,
   usePlayByPlay,
   useAddSlot,
+  useGameRoster,
   useRestOverrides,
 } from '@/lib/game-api';
 import { useLiveGame } from '@/hooks/use-live-game';
@@ -51,6 +52,7 @@ jest.mock('@/lib/game-api', () => ({
   useLightRoster: () => ({ isPending: false, isError: false, data: [] }),
   useNameSlot: () => ({ mutate: jest.fn(), isPending: false, isError: false, error: null, reset: jest.fn() }),
   useAddSlot: jest.fn(),
+  useGameRoster: jest.fn(),
 }));
 jest.mock('@/hooks/use-live-game', () => ({ useLiveGame: jest.fn() }));
 jest.mock('@/lib/roster-api', () => ({
@@ -154,6 +156,19 @@ function setup(
     ]),
   });
   (usePlayByPlay as jest.Mock).mockReturnValue({ isPending: false, isError: false, data: FEED, refetch: jest.fn() });
+  (useGameRoster as jest.Mock).mockReturnValue({
+    isPending: false,
+    isError: false,
+    data: {
+      players: new Map([
+        ['h-1', { name: 'Batter 1', jersey: null, light: true }],
+        ['h-2', { name: 'Jake #7', jersey: '7', light: true }],
+        ['h-4', { name: 'Batter 4', jersey: null, light: true }],
+      ]),
+      teamOf: new Map([['h-1', 'home'], ['h-2', 'home'], ['h-4', 'home'], ['a-1', 'away']]),
+      orderOf: new Map([['h-1', 1], ['h-2', 2], ['h-4', 4], ['a-1', 1]]),
+    },
+  });
   (useAddSlot as jest.Mock).mockReturnValue({ mutate: addSlot, isPending: false, isError: false, error: null, reset: jest.fn() });
   mocked.endGame.mockReturnValue({ mutate, isPending: false, isError: false, error: null });
   mocked.overrides.mockReturnValue({ isPending: false, isError: false, data: [] });
@@ -865,6 +880,24 @@ describe('GameOverviewScreen forfeiting a started game', () => {
       expect(getByLabelText('Name pitcher')).toBeTruthy();
       await fireEvent.press(getByLabelText('Add batter'));
       expect(addSlot).toHaveBeenCalledWith({ teamId: 'home', expectedVersion: 3 });
+    });
+
+    it('names slot 2 from the collapsed-by-default lineup while slot 4 is batting', async () => {
+      setup({}, 'scorer', 'L', { homeNameOnly: true });
+      const { getByLabelText, queryByLabelText, getByText } = await render(<GameOverviewScreen />);
+      expect(queryByLabelText('Name Bears batter 2')).toBeNull();
+      await fireEvent.press(getByLabelText('Bears lineup'));
+      expect(getByText('2. Jake #7')).toBeTruthy();
+      await fireEvent.press(getByLabelText('Name Bears batter 2'));
+      expect(getByText('Name batter 2')).toBeTruthy();
+      await fireEvent.press(getByLabelText('Add batter to Bears'));
+      expect(addSlot).toHaveBeenCalledWith({ teamId: 'home', expectedVersion: 3 });
+    });
+
+    it('shows a viewer no lineup section', async () => {
+      setup({}, 'viewer', 'L', { homeNameOnly: true });
+      const { queryByLabelText } = await render(<GameOverviewScreen />);
+      expect(queryByLabelText('Bears lineup')).toBeNull();
     });
 
     it('opens the naming sheet for the tapped slot', async () => {

@@ -19,16 +19,20 @@ export function TextAction({
   label,
   accessibilityLabel,
   onPress,
+  disabled,
 }: {
   label: string;
   accessibilityLabel: string;
   onPress: () => void;
+  disabled?: boolean;
 }) {
   const theme = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled: !!disabled }}
+      disabled={disabled}
       hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
       onPress={onPress}
       style={styles.action}>
@@ -50,6 +54,7 @@ export function BattingOrderList({
   players,
   onName,
   onAddBatter,
+  addDisabled,
 }: {
   batter: LineupSpot | null;
   onDeck: LineupSpot | null;
@@ -59,6 +64,8 @@ export function BattingOrderList({
   onName?: (slot: number) => void;
   /** Set for a scorer on a name-only team: "Add batter" at the end of the order. */
   onAddBatter?: () => void;
+  /** An add is in flight: no second tap. */
+  addDisabled?: boolean;
 }) {
   const theme = useTheme();
   const { cardBorderWidth } = useElevation();
@@ -121,7 +128,7 @@ export function BattingOrderList({
       ) : null}
       {onAddBatter ? (
         <View style={[styles.add, { borderTopColor: theme.chalkLine }]}>
-          <TextAction label="Add batter" accessibilityLabel="Add batter" onPress={onAddBatter} />
+          <TextAction label="Add batter" accessibilityLabel="Add batter" disabled={addDisabled} onPress={onAddBatter} />
         </View>
       ) : null}
     </View>

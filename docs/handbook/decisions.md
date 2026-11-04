@@ -1294,11 +1294,11 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 ### D-103 · Naming an opponent is an optional "Name" on the overview, never on the pitch screen
 *2026-11-04 · Active.*
 
-**Decision:** A scorer on a name-only side gets a small "Name" text button on each batting-order row and the pitcher line of the game overview, and "Add batter" at the end of the batting team's order list. The button opens a sheet (quick picks, then first name, last name, jersey). The pitch screen has no such control: it only shows the batter's display name. Nothing ever prompts for a name. Viewers see display names only. Hiding the substitution entry points for name-only sides follows from `substitute` refusing them.
+**Decision:** A scorer on a name-only side gets a small "Name" text button on each batting-order row and the pitcher line of the game overview, and "Add batter" at the end of the batting team's order list. The button opens a sheet (quick picks, then first name, last name, jersey). The pitch screen has no such control: it only shows the batter's display name. Nothing ever prompts for a name. Viewers see display names only. A collapsed-by-default "<Team> lineup" section per name-only team lists every slot with "Name", so earlier batters can be named later (re-credit, D-92). Hiding the substitution entry points for name-only sides follows from `substitute` refusing them.
 
 **Why:** Opponent naming is a nicety (spec: Light roster); the scoring screens exist to be fast. Placing it on the overview keeps it off the path of a pitch, and a quiet text button costs one row of height.
 
-**Trade-off:** To name the batter now up, the scorer leaves the pitch screen for the overview. Only the batting team's rows and the fielding pitcher are reachable there; a team's other batters are named as they come up. Live viewers do not see a rename until their next refresh (D-93).
+**Trade-off:** To name the batter now up, the scorer leaves the pitch screen for the overview. The batting rows and the pitcher are always one tap away; any other slot is in the collapsed lineup section, which adds one quiet row per name-only team. Live viewers do not see a rename until their next refresh (D-93).
 
 ## Sources
 
