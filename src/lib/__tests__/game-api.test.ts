@@ -7,6 +7,9 @@ import {
   boxScoreKey,
   playByPlayKey,
   createGameAndStart,
+  GAME_NOT_STARTED_MESSAGE,
+  GameSetupError,
+  MISSING_SIDE_MESSAGE,
   currentPitcherKey,
   endGame,
   fetchBoxScoreStats,
@@ -275,41 +278,62 @@ describe('createGameAndStart', () => {
     await expect(failure).rejects.not.toThrow('Network request');
   });
 
-  it('rolls the game back when a lineup save fails', async () => {
+  it('keeps the game when a lineup save fails, and says it was set up but not started', async () => {
     const t = setup({ rpc: { save_lineup: { error: { code: '23514', message: 'save boom' } } } });
 
     const failure = createGameAndStart(DRAFT, SCOPE);
-    await expect(failure).rejects.toThrow('Could not save the lineups, so the game was not created.');
+    await expect(failure).rejects.toThrow(`${GAME_NOT_STARTED_MESSAGE} That lineup doesn't fit this game.`);
     await expect(failure).rejects.not.toThrow('boom');
+    await expect(failure).rejects.toMatchObject({ gameId: 'new-game-id' });
     await expect(failure).rejects.toBeInstanceOf(FriendlyError);
-    expect(t.calls).toEqual(['rpc.create_adhoc_game', 'rpc.save_lineup', 'lineup_slots.delete', 'games.update']);
-    expect(rpcArgs('start_game')).toEqual([]);
+    // No rollback: nothing is deleted or soft-deleted, and start_game is never reached.
+    expect(t.calls).toEqual(['rpc.create_adhoc_game', 'rpc.save_lineup']);
   });
 
-  it('rolls the game back when start_game fails, in plain text', async () => {
+  it('keeps the game when start_game fails, in plain text', async () => {
     const t = setup({
       rpc: { start_game: { error: { code: '22023', message: 'team t has no pitcher in the lineup' } } },
     });
 
     await expect(createGameAndStart(DRAFT, SCOPE)).rejects.toThrow(
-      'Could not start the game, so it was not created. Both lineups need a pitcher (P) before the game can start.'
+      `${GAME_NOT_STARTED_MESSAGE} Both lineups need a pitcher (P) before the game can start.`
     );
-    expect(t.calls.slice(-2)).toEqual(['lineup_slots.delete', 'games.update']);
-    expect(t.slotsDeleteEq).toHaveBeenCalledWith('game_id', 'new-game-id');
-    expect(t.gamesUpdate).toHaveBeenCalledWith({ deleted_at: expect.any(String) });
-    expect(t.gamesUpdateEq).toHaveBeenCalledWith('id', 'new-game-id');
+    expect(t.calls).toEqual([
+      'rpc.create_adhoc_game',
+      'rpc.save_lineup',
+      'rpc.save_lineup',
+      'rpc.start_game',
+    ]);
+    expect(t.gamesUpdate).not.toHaveBeenCalled();
   });
 
-  it('surfaces the original error even when the rollback also fails', async () => {
-    setup({
-      rpc: { start_game: { error: { code: '55000', message: 'game g is postponed and cannot be started' } } },
-      slotsDelete: { error: { message: 'delete boom' } },
-      gamesUpdate: { error: { message: 'update boom' } },
-    });
+  it('resumes a kept game on retry without creating a second one', async () => {
+    const t = setup({ rpc: { save_lineup: { error: { code: '40001', message: 'x' } } } });
+    const first = await createGameAndStart(DRAFT, SCOPE).catch((e: unknown) => e);
+    expect(first).toBeInstanceOf(GameSetupError);
+    const gameId = (first as GameSetupError).gameId;
 
-    const failure = createGameAndStart(DRAFT, SCOPE);
-    await expect(failure).rejects.toThrow("This game can't be started");
-    await expect(failure).rejects.not.toThrow('delete boom');
+    // The same draft goes through once the failing step works again.
+    client.rpc.mockImplementation(async (name: string) => {
+      t.calls.push(`rpc.${name}`);
+      return { data: {}, error: null };
+    });
+    t.calls.length = 0;
+    await expect(createGameAndStart({ ...DRAFT, resumeGameId: gameId }, SCOPE)).resolves.toBe(gameId);
+
+    expect(t.calls).toEqual(['rpc.save_lineup', 'rpc.save_lineup', 'rpc.start_game']);
+    expect(rpcArgs('create_adhoc_game')).toHaveLength(1);
+    expect(rpcArgs('start_game')).toEqual([{ p_game_id: gameId }]);
+  });
+
+  it('refuses an empty or blank typed name before calling the database', async () => {
+    const t = setup();
+    for (const name of ['', '   ']) {
+      await expect(
+        createGameAndStart({ ...DRAFT, away: { name, nameOnly: true, lineup: [], slots: 9 } }, SCOPE)
+      ).rejects.toThrow(MISSING_SIDE_MESSAGE);
+    }
+    expect(t.calls).toEqual([]);
   });
 
   it('refuses, before writing, lineups picked from another season than the one the game goes in', async () => {
@@ -574,7 +598,6 @@ describe('fetchGameTeams', () => {
           league_id: 'L',
           home_team_id: 'h',
           away_team_id: 'a',
-          scorer_team_id: 'h',
           season_id: 's1',
           status: 'forfeited',
           scheduled_at: '2026-03-09T00:00:00+00:00',
@@ -593,7 +616,6 @@ describe('fetchGameTeams', () => {
       leagueId: 'L',
       homeTeamId: 'h',
       awayTeamId: 'a',
-      scorerTeamId: 'h',
       homeName: 'Home',
       awayName: 'Away',
       homeTeam: { name: 'Home', abbreviation: 'HOM', primaryColor: '#8B1E3F', secondaryColor: '#F2C14E' },
@@ -606,7 +628,7 @@ describe('fetchGameTeams', () => {
       forfeitWinnerTeamId: 'a',
     });
     expect(c.select).toHaveBeenCalledWith(
-      expect.stringContaining('scorer_team_id, season_id, status, scheduled_at, venue, forfeit_winner_team_id')
+      expect.stringContaining('away_team_id, season_id, status, scheduled_at, venue, forfeit_winner_team_id')
     );
     expect(c.select).toHaveBeenCalledWith(
       expect.stringContaining('away:teams!games_away_team_id_fkey(name, abbreviation, primary_color, secondary_color)')

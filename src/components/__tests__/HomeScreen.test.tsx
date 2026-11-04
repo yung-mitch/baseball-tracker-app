@@ -61,7 +61,7 @@ function noon(days: number): string {
 function game(id: string, scheduledAt: string | null, status: string, extra: Partial<GameListItem> = {}): GameListItem {
   return {
     id, status, scheduledAt, createdAt: '2026-01-01T00:00:00Z',
-    homeTeamId: 'bears', awayTeamId: 'tigers', scorerTeamId: 'bears',
+    homeTeamId: 'bears', awayTeamId: 'tigers',
     homeName: 'Bears', awayName: 'Tigers', homeTeam: LOOK.bears, awayTeam: LOOK.tigers,
     venue: null, forfeitWinnerTeamId: null, seasonId: 's1', ...extra,
   };

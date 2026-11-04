@@ -75,7 +75,6 @@ const GAME = {
   createdAt: '2026-10-01T12:00:00Z',
   homeTeamId: 'home',
   awayTeamId: 'away',
-  scorerTeamId: 'home',
   venue: null,
   forfeitWinnerTeamId: null,
   seasonId: 'cur',

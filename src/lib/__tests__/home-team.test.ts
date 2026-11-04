@@ -12,7 +12,7 @@ const LOOK = { name: 'T', abbreviation: null, primaryColor: null, secondaryColor
 function game(id: string, scheduledAt: string | null, status = 'scheduled', extra: Partial<GameListItem> = {}): GameListItem {
   return {
     id, status, scheduledAt, createdAt: '2026-01-01T00:00:00Z',
-    homeTeamId: 'me', awayTeamId: 'other', scorerTeamId: 'me',
+    homeTeamId: 'me', awayTeamId: 'other',
     homeName: 'Bears', awayName: 'Tigers', homeTeam: LOOK, awayTeam: LOOK,
     venue: null, forfeitWinnerTeamId: null, seasonId: 's1', ...extra,
   };

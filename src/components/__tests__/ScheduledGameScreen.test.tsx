@@ -142,7 +142,6 @@ function setup(
       leagueId: 'L',
       homeTeamId: 'home',
       awayTeamId: 'away',
-      scorerTeamId: 'home',
       homeName: 'Bears',
       awayName: 'Tigers',
       homeTeam: { name: 'Bears', abbreviation: 'BEA', primaryColor: null, secondaryColor: null },

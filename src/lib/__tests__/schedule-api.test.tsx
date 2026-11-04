@@ -62,7 +62,6 @@ const FORM = {
   time: '19:00',
   homeTeamId: 'bears',
   awayTeamId: 'tigers',
-  scorerTeamId: '',
   venue: ' Memorial Field ',
   timeZone: 'America/Chicago',
 };
@@ -85,7 +84,6 @@ describe('useScheduleGame', () => {
       season_id: 'current',
       home_team_id: 'bears',
       away_team_id: 'tigers',
-      scorer_team_id: 'bears',
       // 19:00 CDT on the spring-forward Sunday.
       scheduled_at: '2026-03-09T00:00:00.000Z',
       venue: 'Memorial Field',
@@ -101,12 +99,12 @@ describe('useScheduleGame', () => {
     from.mockReturnValueOnce(c);
     const { result } = await renderHook(() => useScheduleGame(), { wrapper: Wrapper });
     await run(() =>
-      result.current.mutateAsync({ id: 'g2', ...FORM, venue: '  ', seasonId: 'past', scorerTeamId: 'tigers' })
+      result.current.mutateAsync({ id: 'g2', ...FORM, venue: '  ', seasonId: 'past' })
     );
 
     expect(scope).not.toHaveBeenCalled();
     expect(c.insert).toHaveBeenCalledWith(
-      expect.objectContaining({ season_id: 'past', venue: null, scorer_team_id: 'tigers' })
+      expect.objectContaining({ season_id: 'past', venue: null })
     );
   });
 
@@ -166,7 +164,6 @@ describe('useUpdateScheduledGame', () => {
       venue: 'Memorial Field',
       home_team_id: 'bears',
       away_team_id: 'tigers',
-      scorer_team_id: 'bears',
       season_id: 's1',
     });
     expect(c.eq).toHaveBeenCalledWith('id', 'g1');

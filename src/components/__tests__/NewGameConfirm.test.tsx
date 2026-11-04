@@ -1,7 +1,7 @@
 import { fireEvent, render } from '@testing-library/react-native';
 
 import ConfirmScreen from '@/app/new-game/confirm';
-import { useStartGame } from '@/lib/game-api';
+import { GameSetupError, useStartGame } from '@/lib/game-api';
 import { FriendlyError } from '@/lib/friendly-error';
 import { START_GAME_FALLBACK, type DraftSlot } from '@/lib/lineup';
 import { useLeague } from '@/lib/league-context';
@@ -13,7 +13,7 @@ import { leagueContext } from '@/test/personas';
 jest.mock('expo-router', () => ({ useRouter: () => ({ replace: jest.fn() }) }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
-jest.mock('@/lib/game-api', () => ({ useStartGame: jest.fn() }));
+jest.mock('@/lib/game-api', () => ({ ...jest.requireActual('@/lib/game-api'), useStartGame: jest.fn() }));
 jest.mock('@/lib/new-game-store', () => ({ ...jest.requireActual('@/lib/new-game-store'), useNewGame: jest.fn() }));
 jest.mock('@/lib/season', () => ({ ...jest.requireActual('@/lib/season'), useCurrentSeason: jest.fn() }));
 jest.mock('@/lib/roster-api', () => ({
@@ -41,7 +41,8 @@ const roster = (team: string, prefix: string, seasonId = 'cur') =>
     activeElsewhere: false,
   }));
 
-const mutateAsync = jest.fn(async () => 'g1');
+const mutateAsync = jest.fn(async (..._args: unknown[]) => 'g1');
+const setGameId = jest.fn();
 
 type StoreOverrides = Record<string, unknown>;
 
@@ -57,6 +58,8 @@ function setup(awayRoster = roster('away', 'a'), store: StoreOverrides = {}, tea
     homeLineup: draft('h'),
     awayLineup: draft('a'),
     reset: jest.fn(),
+    gameId: null,
+    setGameId,
     ...store,
   });
   (useStartGame as jest.Mock).mockReturnValue({ mutateAsync, isPending: false });
@@ -146,4 +149,21 @@ it('shows a friendly start failure as it is', async () => {
   expect(
     await ui.findByText("Could not save the lineups, so the game was not created. You can't edit this lineup.")
   ).toBeTruthy();
+});
+
+it('keeps the created game when a later step fails, then retries it without creating another', async () => {
+  setup();
+  mutateAsync.mockRejectedValueOnce(new GameSetupError('g9', 'Both lineups need a pitcher (P) before the game can start.'));
+  const ui = await render(<ConfirmScreen />);
+  await fireEvent.press(ui.getByLabelText('Start game'));
+
+  expect(await ui.findByText(/^The game was set up but couldn't be started./)).toBeTruthy();
+  expect(setGameId).toHaveBeenCalledWith('g9');
+  expect(mutateAsync.mock.calls[0][0]).not.toHaveProperty('resumeGameId', 'g9');
+
+  // The store now holds the id: the button says Retry and resumes that game.
+  setup(undefined, { gameId: 'g9' });
+  const retry = await render(<ConfirmScreen />);
+  await fireEvent.press(retry.getByLabelText('Retry'));
+  expect(mutateAsync).toHaveBeenLastCalledWith(expect.objectContaining({ resumeGameId: 'g9' }));
 });

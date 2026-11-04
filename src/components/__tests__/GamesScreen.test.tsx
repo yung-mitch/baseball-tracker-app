@@ -55,7 +55,6 @@ function game(
     createdAt: '2026-01-01T00:00:00Z',
     homeTeamId: home,
     awayTeamId: away,
-    scorerTeamId: home,
     homeName: LOOK[home].name,
     awayName: LOOK[away].name,
     homeTeam: LOOK[home],

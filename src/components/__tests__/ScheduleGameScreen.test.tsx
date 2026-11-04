@@ -76,7 +76,6 @@ const GAME = {
   leagueId: 'L',
   homeTeamId: 'home',
   awayTeamId: 'away',
-  scorerTeamId: 'home',
   homeName: 'Bears',
   awayName: 'Tigers',
   homeTeam: { name: 'Bears', abbreviation: 'BEA', primaryColor: '#6B4423', secondaryColor: null },
@@ -147,7 +146,6 @@ describe.each(['owner', 'originalOwner'] as const)('as %s', (persona) => {
       season_id: 'cur',
       home_team_id: 'home',
       away_team_id: 'away',
-      scorer_team_id: 'home',
       scheduled_at: '2026-03-09T00:00:00.000Z',
       venue: 'Memorial Field',
       status: 'scheduled',
@@ -202,7 +200,6 @@ it('defaults to the current season, offers the other unarchived ones, and sends 
   await fill(ui, { date: '2026-11-01', time: '19:00' });
   await fireEvent.press(ui.getByLabelText('Home team: Hawks'));
   await fireEvent.press(ui.getByLabelText('Away team: Bears'));
-  await fireEvent.press(ui.getByLabelText('Scoring team: Bears'));
   await fireEvent.press(ui.getByLabelText('Schedule game'));
 
   await waitFor(() => expect(insert.insert).toHaveBeenCalled());
@@ -212,7 +209,6 @@ it('defaults to the current season, offers the other unarchived ones, and sends 
       season_id: 'fall',
       home_team_id: 'hawks',
       away_team_id: 'home',
-      scorer_team_id: 'home',
       // The fall-back Sunday: 19:00 is CST, UTC-6.
       scheduled_at: '2026-11-02T01:00:00.000Z',
       venue: null,
@@ -278,7 +274,6 @@ describe('editing (?gameId=)', () => {
       venue: 'Memorial Field',
       home_team_id: 'home',
       away_team_id: 'away',
-      scorer_team_id: 'home',
       season_id: 'cur',
     });
     expect(update.eq).toHaveBeenCalledWith('status', 'scheduled');

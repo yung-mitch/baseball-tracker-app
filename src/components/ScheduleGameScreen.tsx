@@ -176,7 +176,6 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
     time: local?.time ?? '',
     homeTeamId: game?.homeTeamId ?? '',
     awayTeamId: game?.awayTeamId ?? '',
-    scorerTeamId: game?.scorerTeamId ?? null,
     venue: game?.venue ?? '',
   }));
   /** null: the game's season (an edit) or the league's current season (a new game). */
@@ -187,14 +186,7 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
   const errors: ScheduleInputErrors = checked ? (validateScheduleInput(form, { allowUnscheduled }).errors ?? {}) : {};
   const edit = (patch: Partial<ScheduleInput>) => {
     setSaveError(null);
-    setForm((f) => {
-      const next = { ...f, ...patch };
-      // The scorer must stay one of the two teams; otherwise it falls back to home.
-      if (next.scorerTeamId && next.scorerTeamId !== next.homeTeamId && next.scorerTeamId !== next.awayTeamId) {
-        next.scorerTeamId = null;
-      }
-      return next;
-    });
+    setForm((f) => ({ ...f, ...patch }));
   };
 
   const liveSeasons = (seasons.data ?? []).filter((s) => !s.archivedAt);
@@ -208,7 +200,6 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
   // is allowed; moving a game into an archived season is not).
   if (game && !seasonOptions.includes(game.seasonId)) seasonOptions.push(game.seasonId);
 
-  const scorerTeams = teams.filter((t) => t.id === form.homeTeamId || t.id === form.awayTeamId);
   const pending = schedule.isPending || update.isPending;
 
   async function onSave() {
@@ -273,15 +264,6 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
             error={errors.awayTeamId}
             allowNewTeam
           />
-          {scorerTeams.length === 2 ? (
-            <TeamPicker
-              label="Scoring team"
-              teams={scorerTeams}
-              value={form.scorerTeamId || form.homeTeamId}
-              onChange={(scorerTeamId) => edit({ scorerTeamId })}
-              error={errors.scorerTeamId}
-            />
-          ) : null}
         </>
       ) : game ? (
         <View style={styles.field}>

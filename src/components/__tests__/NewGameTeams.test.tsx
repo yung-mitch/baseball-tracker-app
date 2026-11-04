@@ -155,3 +155,25 @@ describe('the lineup step', () => {
     expect(ui.getByLabelText('Add player')).toBeTruthy();
   });
 });
+
+describe('a game created by an earlier attempt', () => {
+  it('is forgotten when a team or name changes, but kept when only a lineup changes', async () => {
+    type Store = ReturnType<typeof useNewGame>;
+    const stores: Store[] = [];
+    const latest = () => stores[stores.length - 1];
+    function Probe() {
+      stores.push(useNewGame());
+      return null;
+    }
+    await render(
+      <NewGameProvider initial={{ gameId: 'g9', awayTeamId: 'bears' }}>
+        <Probe />
+      </NewGameProvider>
+    );
+    const { act } = jest.requireActual('@testing-library/react-native');
+    await act(async () => latest().setLineup('away', []));
+    expect(latest().gameId).toBe('g9');
+    await act(async () => latest().setName('away', 'Hawks'));
+    expect(latest().gameId).toBeNull();
+  });
+});

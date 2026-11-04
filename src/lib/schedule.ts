@@ -379,8 +379,6 @@ export type ScheduleInput = {
   time: string;
   homeTeamId: string;
   awayTeamId: string;
-  /** Blank or absent: the home team scores. */
-  scorerTeamId?: string | null;
   venue: string;
 };
 
@@ -391,7 +389,6 @@ export type ScheduleValues = {
   time: string | null;
   homeTeamId: string;
   awayTeamId: string;
-  scorerTeamId: string;
   /** Trimmed; null when blank. */
   venue: string | null;
 };
@@ -401,14 +398,12 @@ export type ScheduleInputErrors = Partial<Record<keyof ScheduleInput, string>>;
 export const DATE_MESSAGE = 'Enter the date as YYYY-MM-DD, for example 2027-04-01.';
 export const TIME_MESSAGE = 'Enter the time as HH:MM on a 24-hour clock, for example 19:00.';
 export const SAME_TEAMS_MESSAGE = 'Pick two different teams.';
-export const SCORER_MESSAGE = 'The scoring team must be the home or away team.';
 export const VENUE_MESSAGE = `Use ${MAX_VENUE_LENGTH} characters or fewer.`;
 
 /**
  * The schedule form's checks, the same rules the database enforces (`games_check`: two different
- * teams; `scorer_team_id` home or away; `games_venue_length`: a venue of at most 80 characters
- * after trimming, counted in characters). A blank venue is stored as null and a blank scorer
- * means the home team. With `allowUnscheduled` (editing a game), a blank date and a blank time
+ * teams; `games_venue_length`: a venue of at most 80 characters
+ * after trimming, counted in characters). A blank venue is stored as null. With `allowUnscheduled` (editing a game), a blank date and a blank time
  * together mean "no time": the game stays, or becomes, unscheduled.
  */
 export function validateScheduleInput(
@@ -424,10 +419,6 @@ export function validateScheduleInput(
   if (!input.homeTeamId) errors.homeTeamId = 'Pick the home team.';
   if (!input.awayTeamId) errors.awayTeamId = 'Pick the away team.';
   else if (input.awayTeamId === input.homeTeamId) errors.awayTeamId = SAME_TEAMS_MESSAGE;
-  const scorerTeamId = input.scorerTeamId || input.homeTeamId;
-  if (input.homeTeamId && scorerTeamId !== input.homeTeamId && scorerTeamId !== input.awayTeamId) {
-    errors.scorerTeamId = SCORER_MESSAGE;
-  }
   const venue = input.venue.trim();
   if ([...venue].length > MAX_VENUE_LENGTH) errors.venue = VENUE_MESSAGE;
   if (Object.keys(errors).length > 0) return { errors };
@@ -437,7 +428,6 @@ export function validateScheduleInput(
       time,
       homeTeamId: input.homeTeamId,
       awayTeamId: input.awayTeamId,
-      scorerTeamId,
       venue: venue || null,
     },
   };

@@ -52,12 +52,19 @@ export type NewGameDraft = {
   away: NewGameSide;
   venue?: string;
   /**
+   * A game an earlier attempt already created (see `GameSetupError`): setup resumes from the
+   * lineups on it instead of creating a second game.
+   */
+  resumeGameId?: string;
+  /**
    * The season whose rosters the lineups were picked from. When given, the game is created only
    * if that is still the current season, so a season change mid-flow cannot start a game whose
    * lineups come from another season's rosters.
    */
   seasonId?: string;
 };
+
+export const MISSING_SIDE_MESSAGE = 'Pick a team or type a name for each side.';
 
 export const SEASON_CHANGED_MESSAGE =
   'The current season changed while you were setting up this game. Check both lineups and try again.';
@@ -69,27 +76,20 @@ function messageOf(e: unknown): string {
 }
 
 /**
- * Best-effort undo for a half-created game: the API has no multi-statement
- * transaction, so remove the lineup slots (deletes are allowed there) and
- * soft-delete the game. Failures here are swallowed; the caller reports the
- * original error. (`games_update` is owner only, so for a scorer the soft delete is refused and
- * the game stays as a scheduled one that an owner can cancel.)
+ * A step after `create_adhoc_game` failed. The game exists (scheduled, with whatever lineups were
+ * saved), so it is kept and `gameId` handed back: retry with `resumeGameId` instead of creating
+ * another. A scorer cannot delete the game anyway (`games_update` is owner only).
  */
-async function rollbackGame(gameId: string): Promise<void> {
-  try {
-    await supabase.from('lineup_slots').delete().eq('game_id', gameId);
-  } catch {
-    // ignore
-  }
-  try {
-    await supabase
-      .from('games')
-      .update({ deleted_at: new Date().toISOString() })
-      .eq('id', gameId);
-  } catch {
-    // ignore
+export class GameSetupError extends FriendlyError {
+  readonly gameId: string;
+  constructor(gameId: string, reason: string) {
+    super(`${GAME_NOT_STARTED_MESSAGE} ${reason}`);
+    this.name = 'GameSetupError';
+    this.gameId = gameId;
   }
 }
+
+export const GAME_NOT_STARTED_MESSAGE = "The game was set up but couldn't be started.";
 
 /** The side as `create_adhoc_game` takes it: an existing team id, or a trimmed name. */
 const sideArgs = (side: NewGameSide) =>
@@ -103,13 +103,17 @@ const sameSide = (a: NewGameSide, b: NewGameSide): boolean =>
 /**
  * Creates an ad-hoc game in the given season with `create_adhoc_game` (scorers and owners), puts
  * each side's lineup in (`save_lineup` for a rostered side, `prepare_name_only_lineup` with the
- * Batters count for a name-only one) and starts it. Returns the new game id. A failure after the
- * game exists undoes it as far as the caller's rights allow.
+ * Batters count for a name-only one) and starts it. Returns the game id. A failure after the
+ * game exists throws a `GameSetupError` carrying its id; the game is kept and a retry passes it as
+ * `resumeGameId`, so `create_adhoc_game` runs once.
  */
 export async function createGameAndStart(
   draft: NewGameDraft,
   { seasonId }: SeasonScope
 ): Promise<string> {
+  for (const side of [draft.home, draft.away]) {
+    if (!side.teamId && !(side.name ?? '').trim()) throw new FriendlyError(MISSING_SIDE_MESSAGE);
+  }
   if (sameSide(draft.home, draft.away)) throw new FriendlyError(SAME_TEAM_MESSAGE);
   const problems: string[] = [];
   for (const [label, side] of [
@@ -121,27 +125,29 @@ export async function createGameAndStart(
     if (!result.ok) problems.push(...result.errors.map((e) => `${label}: ${e}`));
   }
   if (problems.length > 0) throw new FriendlyError(problems.join(' '));
-  if (draft.seasonId !== undefined && draft.seasonId !== seasonId) {
+  if (!draft.resumeGameId && draft.seasonId !== undefined && draft.seasonId !== seasonId) {
     throw new FriendlyError(SEASON_CHANGED_MESSAGE);
   }
 
-  const home = sideArgs(draft.home);
-  const away = sideArgs(draft.away);
-  const venue = draft.venue?.trim();
-  const { data: created, error: gameError } = await supabase.rpc('create_adhoc_game', {
-    p_season: seasonId,
-    ...('team' in home ? { p_home_team: home.team } : { p_home_name: home.name }),
-    ...('team' in away ? { p_away_team: away.team } : { p_away_name: away.name }),
-    ...(venue ? { p_venue: venue } : {}),
-  });
-  if (gameError || typeof created !== 'string') {
-    throw new FriendlyError(createGameErrorMessage(gameError));
+  let gameId = draft.resumeGameId ?? null;
+  if (!gameId) {
+    const home = sideArgs(draft.home);
+    const away = sideArgs(draft.away);
+    const venue = draft.venue?.trim();
+    const { data: created, error: gameError } = await supabase.rpc('create_adhoc_game', {
+      p_season: seasonId,
+      ...('team' in home ? { p_home_team: home.team } : { p_home_name: home.name }),
+      ...('team' in away ? { p_away_team: away.team } : { p_away_name: away.name }),
+      ...(venue ? { p_venue: venue } : {}),
+    });
+    if (gameError || typeof created !== 'string') {
+      throw new FriendlyError(createGameErrorMessage(gameError));
+    }
+    gameId = created;
   }
-  const gameId = created;
-
-  const fail = async (prefix: string, reason: string): Promise<never> => {
-    await rollbackGame(gameId);
-    throw new FriendlyError(`${prefix} ${reason}`);
+  const id = gameId;
+  const fail = (reason: string): never => {
+    throw new GameSetupError(id, reason);
   };
 
   // A typed name has no id until the database has made (or found) the team.
@@ -151,10 +157,10 @@ export async function createGameAndStart(
     const { data, error } = await supabase
       .from('games')
       .select('home_team_id, away_team_id')
-      .eq('id', gameId)
+      .eq('id', id)
       .single();
     if (error || !data) {
-      return fail('Could not set up the lineups, so the game was not created.', saveLineupErrorMessage(error));
+      return fail(saveLineupErrorMessage(error));
     }
     homeId = data.home_team_id;
     awayId = data.away_team_id;
@@ -166,22 +172,22 @@ export async function createGameAndStart(
   ] as const) {
     const { error } = side.nameOnly
       ? await supabase.rpc('prepare_name_only_lineup', {
-          p_game_id: gameId,
+          p_game_id: id,
           p_team_id: teamId,
           p_slots: side.slots,
         })
-      : await supabase.rpc('save_lineup', { p_game_id: gameId, p_team_id: teamId, p_slots: side.lineup });
+      : await supabase.rpc('save_lineup', { p_game_id: id, p_team_id: teamId, p_slots: side.lineup });
     if (error) {
-      return fail('Could not save the lineups, so the game was not created.', saveLineupErrorMessage(error));
+      return fail(saveLineupErrorMessage(error));
     }
   }
 
-  const { error: startError } = await supabase.rpc('start_game', { p_game_id: gameId });
+  const { error: startError } = await supabase.rpc('start_game', { p_game_id: id });
   if (startError) {
-    return fail('Could not start the game, so it was not created.', startGameErrorMessage(startError));
+    return fail(startGameErrorMessage(startError));
   }
 
-  return gameId;
+  return id;
 }
 
 /**
@@ -236,8 +242,6 @@ export type GameTeams = {
   leagueId: string;
   homeTeamId: string;
   awayTeamId: string;
-  /** The team whose staff may score the game (see `canScoreGame` in src/lib/permissions.ts). */
-  scorerTeamId: string;
   homeName: string;
   awayName: string;
   /** Names, abbreviations and colours, for the scoreboard badges. */
@@ -258,7 +262,7 @@ export async function fetchGameTeams(gameId: string): Promise<GameTeams> {
   const { data, error } = await supabase
     .from('games')
     .select(
-      'league_id, home_team_id, away_team_id, scorer_team_id, season_id, status, scheduled_at, venue, forfeit_winner_team_id, season:seasons!games_season_id_fkey(archived_at), home:teams!games_home_team_id_fkey(name, abbreviation, primary_color, secondary_color), away:teams!games_away_team_id_fkey(name, abbreviation, primary_color, secondary_color)'
+      'league_id, home_team_id, away_team_id, season_id, status, scheduled_at, venue, forfeit_winner_team_id, season:seasons!games_season_id_fkey(archived_at), home:teams!games_home_team_id_fkey(name, abbreviation, primary_color, secondary_color), away:teams!games_away_team_id_fkey(name, abbreviation, primary_color, secondary_color)'
     )
     .eq('id', gameId)
     .is('deleted_at', null)
@@ -269,7 +273,6 @@ export async function fetchGameTeams(gameId: string): Promise<GameTeams> {
     leagueId: data.league_id,
     homeTeamId: data.home_team_id,
     awayTeamId: data.away_team_id,
-    scorerTeamId: data.scorer_team_id,
     homeName: data.home.name,
     awayName: data.away.name,
     homeTeam: teamLook(data.home),

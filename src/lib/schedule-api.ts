@@ -99,7 +99,6 @@ export function useScheduleGame() {
         season_id: season,
         home_team_id: values.homeTeamId,
         away_team_id: values.awayTeamId,
-        scorer_team_id: values.scorerTeamId,
         scheduled_at: values.scheduledAt,
         venue: values.venue,
         status: 'scheduled',
@@ -168,7 +167,6 @@ export function useUpdateScheduledGame() {
             ? {
                 home_team_id: values.homeTeamId,
                 away_team_id: values.awayTeamId,
-                scorer_team_id: values.scorerTeamId,
                 season_id: seasonId,
               }
             : {}),

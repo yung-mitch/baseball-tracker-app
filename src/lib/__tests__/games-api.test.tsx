@@ -77,7 +77,6 @@ describe('useGames', () => {
         created_at: '2026-10-01T00:00:00Z',
         home_team_id: 'h',
         away_team_id: 'a',
-        scorer_team_id: 'h',
         venue: 'Memorial Field',
         forfeit_winner_team_id: null,
         season_id: 's1',
@@ -97,7 +96,6 @@ describe('useGames', () => {
         createdAt: '2026-10-01T00:00:00Z',
         homeTeamId: 'h',
         awayTeamId: 'a',
-        scorerTeamId: 'h',
         homeName: 'Home',
         awayName: 'Away',
         homeTeam: { name: 'Home', abbreviation: 'HOM', primaryColor: '#8B1E3F', secondaryColor: null },
@@ -107,7 +105,7 @@ describe('useGames', () => {
         seasonId: 's1',
       },
     ]);
-    expect(c.select).toHaveBeenCalledWith(expect.stringContaining('scorer_team_id, venue, forfeit_winner_team_id, season_id'));
+    expect(c.select).toHaveBeenCalledWith(expect.stringContaining('away_team_id, venue, forfeit_winner_team_id, season_id'));
     expect(c.select).toHaveBeenCalledWith(
       expect.stringContaining('home:teams!games_home_team_id_fkey(name, abbreviation, primary_color, secondary_color)')
     );

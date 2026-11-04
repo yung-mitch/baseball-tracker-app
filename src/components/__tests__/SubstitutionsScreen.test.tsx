@@ -90,7 +90,6 @@ function setup(sub: Record<string, unknown> = {}, persona: PersonaName = 'owner'
       leagueId: 'L',
       homeTeamId: 'home',
       awayTeamId: 'away',
-      scorerTeamId: 'home',
       homeName: 'Bears',
       awayName: 'Tigers',
       seasonId: 's-game',

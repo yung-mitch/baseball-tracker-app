@@ -30,6 +30,8 @@ type NewGameDraft = {
   /** The batting order of a rostered side. */
   homeLineup: DraftSlot[];
   awayLineup: DraftSlot[];
+  /** The game an attempt already created and could not finish; a retry resumes it. */
+  gameId: string | null;
 };
 
 type NewGameStore = NewGameDraft & {
@@ -39,6 +41,7 @@ type NewGameStore = NewGameDraft & {
   setName: (side: Side, name: string) => void;
   setSlots: (side: Side, slots: number) => void;
   setLineup: (side: Side, slots: DraftSlot[]) => void;
+  setGameId: (id: string | null) => void;
   reset: () => void;
 };
 
@@ -52,6 +55,7 @@ function initialDraft(): NewGameDraft {
     awaySlots: DEFAULT_BATTERS,
     homeLineup: emptyDraft(),
     awayLineup: emptyDraft(),
+    gameId: null,
   };
 }
 
@@ -79,15 +83,15 @@ export function NewGameProvider({ children, initial }: PropsWithChildren<{ initi
       const named = (side === 'home' ? d.homeName : d.awayName) !== '';
       if (same && !named) return d;
       return side === 'home'
-        ? { ...d, homeTeamId: id, homeName: '', homeLineup: emptyDraft(), homeSlots: DEFAULT_BATTERS }
-        : { ...d, awayTeamId: id, awayName: '', awayLineup: emptyDraft(), awaySlots: DEFAULT_BATTERS };
+        ? { ...d, gameId: null, homeTeamId: id, homeName: '', homeLineup: emptyDraft(), homeSlots: DEFAULT_BATTERS }
+        : { ...d, gameId: null, awayTeamId: id, awayName: '', awayLineup: emptyDraft(), awaySlots: DEFAULT_BATTERS };
     });
   }, []);
   const setName = useCallback((side: Side, name: string) => {
     setDraft((d) =>
       side === 'home'
-        ? { ...d, homeTeamId: null, homeName: name, homeLineup: emptyDraft() }
-        : { ...d, awayTeamId: null, awayName: name, awayLineup: emptyDraft() }
+        ? { ...d, gameId: null, homeTeamId: null, homeName: name, homeLineup: emptyDraft() }
+        : { ...d, gameId: null, awayTeamId: null, awayName: name, awayLineup: emptyDraft() }
     );
   }, []);
   const setSlots = useCallback((side: Side, slots: number) => {
@@ -97,11 +101,12 @@ export function NewGameProvider({ children, initial }: PropsWithChildren<{ initi
   const setLineup = useCallback((side: Side, slots: DraftSlot[]) => {
     setDraft((d) => (side === 'home' ? { ...d, homeLineup: slots } : { ...d, awayLineup: slots }));
   }, []);
+  const setGameId = useCallback((gameId: string | null) => setDraft((d) => ({ ...d, gameId })), []);
   const reset = useCallback(() => setDraft(initialDraft()), []);
 
   const value = useMemo(
-    () => ({ ...draft, setTeamId, setName, setSlots, setLineup, reset }),
-    [draft, setTeamId, setName, setSlots, setLineup, reset]
+    () => ({ ...draft, setTeamId, setName, setSlots, setLineup, setGameId, reset }),
+    [draft, setTeamId, setName, setSlots, setLineup, setGameId, reset]
   );
 
   return <NewGameContext.Provider value={value}>{children}</NewGameContext.Provider>;

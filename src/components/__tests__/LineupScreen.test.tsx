@@ -74,7 +74,6 @@ function setup(
       leagueId: 'L',
       homeTeamId: 'home',
       awayTeamId: 'away',
-      scorerTeamId: 'home',
       homeName: 'Bears',
       awayName: 'Tigers',
       seasonId: 's-game',

@@ -11,7 +11,6 @@ function game(id: string, status: string, scheduledAt: string | null, createdAt 
     createdAt,
     homeTeamId: 'h',
     awayTeamId: 'a',
-    scorerTeamId: 'h',
     homeName: 'Home',
     awayName: 'Away',
     homeTeam: { name: 'Home', abbreviation: null, primaryColor: null, secondaryColor: null },

@@ -15,7 +15,7 @@ import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useStartGame } from '@/lib/game-api';
 import { startGameErrorMessage, validateDraft, type DraftSlot, type LineupSlot } from '@/lib/lineup';
-import type { NewGameDraft, NewGameSide } from '@/lib/game-api';
+import { GameSetupError, type NewGameDraft, type NewGameSide } from '@/lib/game-api';
 import { lineupCandidates } from '@/lib/lineup-candidates';
 import { choiceOf, useNewGame, type Side } from '@/lib/new-game-store';
 import { usePlayers, useTeams } from '@/lib/roster-api';
@@ -124,16 +124,19 @@ export default function ConfirmScreen() {
       home={summarize('home', 'Home', home)}
       startError={startError}
       pending={startGame.isPending}
+      retry={Boolean(store.gameId)}
       onStart={async (draft) => {
         if (inFlight.current) return;
         inFlight.current = true;
         setStartError(null);
         try {
-          const gameId = await startGame.mutateAsync(draft);
+          const gameId = await startGame.mutateAsync({ ...draft, resumeGameId: store.gameId ?? undefined });
           // `/game/[id]` arrives with the scoring screen; replace closes the modal.
           router.replace(`/game/${gameId}` as Href);
           store.reset();
         } catch (e) {
+          // The game exists: keep its id so Retry resumes it instead of creating a second game.
+          if (e instanceof GameSetupError) store.setGameId(e.gameId);
           setStartError(startGameErrorMessage(e));
         } finally {
           inFlight.current = false;
@@ -148,12 +151,15 @@ function ConfirmBody({
   home,
   startError,
   pending,
+  retry,
   onStart,
 }: {
   away: SideSummary;
   home: SideSummary;
   startError: string | null;
   pending: boolean;
+  /** A game was created by an earlier attempt: the button retries it. */
+  retry: boolean;
   onStart: (draft: NewGameDraft) => Promise<void>;
 }) {
   // An ad-hoc game goes in the current season, so its lineups are checked against that season's
@@ -235,7 +241,7 @@ function ConfirmBody({
       ) : null}
       {startError ? <ErrorText>{startError}</ErrorText> : null}
       <PrimaryButton
-        label="Start game"
+        label={retry ? 'Retry' : 'Start game'}
         disabled={!valid}
         loading={pending}
         onPress={() =>

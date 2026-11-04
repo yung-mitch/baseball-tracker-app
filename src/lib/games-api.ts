@@ -19,8 +19,6 @@ export type GameListItem = {
   createdAt: string;
   homeTeamId: string;
   awayTeamId: string;
-  /** The team whose staff may score the game (see `canScoreGame` in src/lib/permissions.ts). */
-  scorerTeamId: string;
   homeName: string;
   awayName: string;
   /** Names, abbreviations and colours, for the team badges. */
@@ -70,7 +68,7 @@ export function useGames(seasonId: string | null, { enabled = true }: { enabled?
       let query = supabase
         .from('games')
         .select(
-          'id, status, scheduled_at, created_at, home_team_id, away_team_id, scorer_team_id, venue, forfeit_winner_team_id, season_id, home:teams!games_home_team_id_fkey(name, abbreviation, primary_color, secondary_color), away:teams!games_away_team_id_fkey(name, abbreviation, primary_color, secondary_color)'
+          'id, status, scheduled_at, created_at, home_team_id, away_team_id, venue, forfeit_winner_team_id, season_id, home:teams!games_home_team_id_fkey(name, abbreviation, primary_color, secondary_color), away:teams!games_away_team_id_fkey(name, abbreviation, primary_color, secondary_color)'
         )
         .eq('league_id', leagueId ?? '')
         .is('deleted_at', null);
@@ -85,7 +83,6 @@ export function useGames(seasonId: string | null, { enabled = true }: { enabled?
           createdAt: g.created_at,
           homeTeamId: g.home_team_id,
           awayTeamId: g.away_team_id,
-          scorerTeamId: g.scorer_team_id,
           homeName: g.home.name,
           awayName: g.away.name,
           homeTeam: teamLook(g.home),

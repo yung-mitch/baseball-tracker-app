@@ -184,7 +184,6 @@ function game(id: string, scheduledAt: string | null, homeTeamId = 'bears', away
     createdAt: '2026-01-01T00:00:00Z',
     homeTeamId,
     awayTeamId,
-    scorerTeamId: homeTeamId,
     homeName: names[homeTeamId],
     awayName: names[awayTeamId],
     homeTeam: look(names[homeTeamId]),
@@ -362,26 +361,23 @@ describe('validateScheduleInput', () => {
     time: '19:00',
     homeTeamId: 'bears',
     awayTeamId: 'tigers',
-    scorerTeamId: '',
     venue: '  Memorial Field ',
   };
 
-  it('accepts a full game, trimming the venue and defaulting the scorer to home', () => {
+  it('accepts a full game, trimming the venue', () => {
     expect(validateScheduleInput(OK)).toEqual({
       values: {
         date: '2026-03-08',
         time: '19:00',
         homeTeamId: 'bears',
         awayTeamId: 'tigers',
-        scorerTeamId: 'bears',
         venue: 'Memorial Field',
       },
     });
   });
 
-  it('accepts the away team as scorer, and pads a one-digit hour', () => {
-    expect(validateScheduleInput({ ...OK, scorerTeamId: 'tigers', time: '7:05' }).values).toMatchObject({
-      scorerTeamId: 'tigers',
+  it('pads a one-digit hour', () => {
+    expect(validateScheduleInput({ ...OK, time: '7:05' }).values).toMatchObject({
       time: '07:05',
     });
   });
@@ -407,12 +403,6 @@ describe('validateScheduleInput', () => {
     expect(validateScheduleInput({ ...OK, awayTeamId: '' }).errors?.awayTeamId).toBe('Pick the away team.');
     expect(validateScheduleInput({ ...OK, awayTeamId: 'bears' }).errors?.awayTeamId).toBe(
       'Pick two different teams.'
-    );
-  });
-
-  it('needs the scorer to be one of the two teams', () => {
-    expect(validateScheduleInput({ ...OK, scorerTeamId: 'hawks' }).errors?.scorerTeamId).toBe(
-      'The scoring team must be the home or away team.'
     );
   });
 
