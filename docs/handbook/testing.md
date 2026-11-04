@@ -1,6 +1,6 @@
 # Testing
 
-Last verified: 2026-11-04 against bf4a05e (plus 20261104000100 and 20261104000200)
+Last verified: 2026-11-04 against 8cd739f (plus 20261104000600)
 
 This page covers how to run the app locally, how to run every test suite, how to write new tests, and what still has to be checked by hand.
 
@@ -31,17 +31,19 @@ This page covers how to run the app locally, how to run every test suite, how to
 
 ## Seed logins
 
-`supabase/seed.sql` is an **interim stub** since `20261104000100` (simple leagues v2): the full v2 seed, with a single-team and a multi-team league and scored games, comes with Task 6. It creates **Springfield Majors** through `create_league` (two teams, Tigers and Hawks, no players and no games) and these logins. The password for every account is `devtest123`, and all of them are `@example.test` addresses:
+`supabase/seed.sql` (rebuilt for simple leagues v2 in Task 6, D-96) creates two leagues and these logins; see "Seed data" in [data-model.md](data-model.md) for the games. The password for every account is `devtest123`, and all of them are `@example.test` addresses:
 
 | Account | Persona |
 |---|---|
 | `super@` | Super admin |
-| `owner@` | Original owner of Springfield Majors |
-| `scorer@` | Scorer of Springfield Majors (my team: Tigers) |
-| `viewer@` | Viewer of Springfield Majors |
+| `owner@` | Original owner of Riverside Rec 10U (the Riverside Rockets and four name-only opponents; two finals, two scheduled games) |
+| `owner2@` | Second owner of Riverside Rec 10U |
+| `scorer@` | Scorer of Riverside Rec 10U (my team: Riverside Rockets) |
+| `viewer@` | Viewer of Riverside Rec 10U (my team: Riverside Rockets) |
+| `solo@` | Original owner of Hawks Spring 2026 (a single-team league), and a viewer of Riverside Rec 10U |
 | `dev-test1@`, `dev-test2@`, `dev-test3@` | No league, so they see onboarding |
 
-The manual checks below that name other logins (`commish@`, `manager.tigers@` and so on) describe the v1 seed; they come back with Task 6 and the app tasks.
+The manual checks below that name other logins (`commish@`, `manager.tigers@`, `scorer.sharks@` and so on) or Springfield Majors describe the v1 seed and are stale until the app tasks rewrite them.
 
 ## What each suite covers
 
@@ -72,10 +74,11 @@ The manual checks below that name other logins (`commish@`, `manager.tigers@` an
 | `33_season_stats_test.sql` | Player season and career stats, 9.16(h) walks and pitcher eligibility (D-60 to D-63), on games built with the scoring RPCs: the "9.16(h) attribution table" (changes at 2-0 then a single, 2-1 then a walk, 1-1 then a walk, 3-2 then a strikeout, with `bf`, `h`, `bb`, `k` and `pitches` for both pitchers); "game logs carry opponent and is_home", every status; "season batting sums two final games", "in-progress game not in season batting", "forfeited game plays count", "qualified threshold edge" (exactly 2 × gp qualifies, one PA fewer doesn't), "transfer gives two season rows", "season fielding from credits" (an undone credit adds nothing), season pitching with `gs` and `qualified`; "career sums two seasons"; "eligibility today" (a game yesterday with a 1-day rest tier: not available today, eligible tomorrow), "never pitched is available", a 0-pitch starter, no rows for an archived season; security invoker and select-only grants, and anon reading any of the views (or `v_pitching_stats`) is `42501`; `v_pitching_stats` orders the pitcher at the result before its `limit 1` (`20261028000200`); a viewer reads the views, another league sees no rows in each |
 | `34_live_feed_test.sql` | The play-by-play view and Realtime (D-66), on a game built with the scoring RPCs: `v_play_by_play`'s columns in order, security invoker and select-only, anon refused (`42501`); "play-by-play order and score" (the live events in `seq` order with their results, outs, `runs_scored` and running `score_home`/`score_away`; halves, batters and the fielding team's pitcher); "undone event absent" (an undone home run is no row and adds no run); "fielding text 6-4-3 and E6", null with no credits; "substitution row" and a baserunning row; "game_events in supabase_realtime publication"; a viewer and the commissioner see every row, "another league sees no rows" |
 | `35_game_state_before_start_test.sql` | `get_game_state` on a scheduled and a postponed game (`20261028000300`): it returns a state with status, no batter, on-deck or in-the-hole, no open at-bat, 0 outs and a 0-0 score, as a viewer. |
-| `39_seed_shape_test.sql` | The seed itself. Unlike the other files it reads the seeded data instead of making fixtures, so it needs a fresh `npx supabase db reset`. Interim until Task 6: the seven logins, the super admin, `owner@` as Springfield Majors' original owner, its owner, scorer and viewer, and the scorer's team. (`36_organizations_test.sql`, `37_org_rpcs_test.sql` and `38_invite_ladder_test.sql` were deleted with the features they tested, `20261104000100`.) |
+| `39_seed_shape_test.sql` | The seed itself (v2, Task 6). Unlike the other files it reads the seeded data instead of making fixtures, so it needs a fresh `npx supabase db reset`. The nine logins, the super admin, both original owners (`owner@`, `solo@`), the roles in each league, `my_team_id` for the scorer and viewer, the team kinds (one rostered team and four name-only opponents; the Hawks and Lakeside), the two finals (5-1 and 1-2) and three future scheduled games, the Cubs game's two named light players with their re-credited at-bats, anonymous placeholder at-bats, the team-level error, no placeholder in `v_season_batting`, the Cubs' team at-bats and standings row. (`36_organizations_test.sql`, `37_org_rpcs_test.sql` and `38_invite_ladder_test.sql` were deleted with the features they tested, `20261104000100`.) |
 | `40_set_based_read_policies_test.sql` | The set-based read policies (`20261028000700`, D-80): `member_league_ids()` and `member_game_ids()` match `is_league_member` for every seeded user (plus a league of its own); none when not signed in; every league for a super admin; reads through the policies for a viewer and an owner of two leagues; no SELECT policy calls `is_league_member` per row |
 | `41_simple_roles_test.sql` | Owner, scorer and viewer (`20261104000100`, D-86): organizations, team roles and their RPCs gone; the role CHECK and the `my_team_id` FK; `create_league` makes the caller owner and `created_by`; an owner grants each role; a scorer is refused (`42501`); demoting, removing or the self-leave of the original owner refused with `55000` "original owner: …" as another owner, a super admin and themselves, and `created_by` cannot be taken over; a second owner may leave; `set_my_team` (another league's team `22023`, null clears, a non-member `42501`); `my_memberships` (`is_original_owner` only for the creator) |
 | `42_simple_invites_test.sql` | The invite ladder (`20261104000200`, D-87): the old shape gone (`create_invite` overload, `invite_issuer_tier`, `team_id`, `organization_id`, `v_invites` columns); owner issues all three roles, scorer scorer and viewer (owner refused, `42501`), viewer viewer only, a non-member nothing, a super admin as owner; argument limits; the 21st open invite (`22023`) and a revoke freeing a place; visibility (creator plus owners, `invites` and `v_invites`); redeem adds a membership and leaves `my_team_id`, never demotes, promotes, and refuses an invite whose creator was demoted or removed (`22023`); expired, used up, revoked and deleted-league codes; revoke by creator, owner and super admin, refused for a scorer on an owner's invite; not-signed-in refusals |
+| `46_placeholder_stats_test.sql` | Placeholder-aware stats and guards (`20261104000600`, D-96, D-97): a scored game of a rostered team against a name-only team (one slot named). The player-level views (game logs, season and career batting and pitching, season fielding, pitcher eligibility, even with a roster entry for a placeholder) have no placeholder row, and Lefty keeps his re-credited single; the team views keep the name-only team's at-bats and hits, its error, its standings row and the game totals. `players_placeholder_guard` (`42501`: set `light`, change a slot or team, make or unmake a placeholder, insert a placeholder or a light player, soft-delete a placeholder; an ordinary edit passes) and `teams_kind_guard` (`55000` with a roster or a game; an empty team and name_only to rostered pass); SQL with no user is not bound. |
 
 Database tests are the main protection for permissions, because the database is the authority (see [Permissions](permissions.md)).
 

@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-11-04 against bf4a05e (plus 20261104000100 and 20261104000200)
+Last verified: 2026-11-04 against 8cd739f (plus 20261104000600)
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -1227,6 +1227,24 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 **Why:** A rename (often a typo fix) leaves the replaced player with a roster entry but no game. Listing him would grow the quick picks with names nobody uses. A player carried into a new season without retyping his jersey should keep it.
 
 **Trade-off:** A light player an owner adds to the team by hand, who has never played, is not a quick pick until he has been named once by typing. His roster entries are kept, so nothing is lost.
+
+### D-96 · Player-level views leave placeholders out; team-level views keep them
+*2026-11-04 · Active.*
+
+**Decision:** The placeholder players that stand in for anonymous name-only batters and pitchers (`players.placeholder_team_id` set) are filtered out of every player-level view: the batting and pitching game logs (so the season and career views), `v_season_fielding` and `v_pitcher_eligibility`. The team-level views (`v_game_totals`, `v_linescore`, `v_standings`, `v_team_season_stats`) keep their at-bats and pitching, because they read the unfiltered `v_batting_stats` and `v_pitching_stats`. A name-only team therefore has a standings row and team totals but no individual lines, until a slot is named; a named light player is a real player everywhere.
+
+**Why:** "Batter 3" is not a person, so a leaderboard of placeholders would be noise, and the team's runs, hits and ERA must still add up to the scoreboard.
+
+**Trade-off:** The filter is a join on `players` in four views. A team's player lines no longer sum to its team totals when slots are anonymous; that is intended.
+
+### D-97 · The placeholder columns and a team's kind are guarded, not just checked
+*2026-11-04 · Active.*
+
+**Decision:** `players_placeholder_guard` refuses (`42501`) any change by a signed-in client to `players.light`, `placeholder_team_id` or `placeholder_slot`, any client insert that sets them, and setting `deleted_at` on a placeholder. `teams_kind_guard` refuses (`55000`) turning a `rostered` team into `name_only` once it has a roster entry or a game; `name_only` to `rostered` stays allowed. Both follow the "guards bind signed-in clients, not admin tooling" convention (`auth.uid()` set and `current_user = 'authenticated'`), so the definer functions that write these columns (`name_lineup_slot`, `private.placeholder_player`), the seed and the service role pass.
+
+**Why:** Owners can update `players` and `teams` directly. Without the guard an owner could turn a real player into a placeholder (hiding his stats), or turn a team with a history into a name-only team (whose rosters the views would then treat as placeholders).
+
+**Trade-off:** An owner cannot repair a mistaken `name_only` team that has games by flipping it; the way back is name_only to rostered only.
 
 ## Sources
 

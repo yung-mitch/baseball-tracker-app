@@ -1,6 +1,6 @@
 # Data model
 
-Last verified: 2026-11-04 against bf4a05e (plus 20261104000100 to 20261104000500)
+Last verified: 2026-11-04 against 8cd739f (plus 20261104000600)
 
 This page explains the MLLB database as it is **now**, after every migration in `supabase/migrations/` has run. Later migrations often redefine objects from earlier ones (for example, Phase 1 removed the `owner_id` column everywhere and recreated the stats views). This page describes the end result, not the history. For the history, see [Migration history](#migration-history).
 
@@ -215,6 +215,8 @@ All views are `security_invoker = true`, so the reader's row-level security appl
 | `v_play_by_play` | Live event of type `pa_end`, `baserunning`, `substitution`, `inning_end`, `game_start` or `game_end`, every game status (since `20261027000400`): `game_id`, `seq`, `event_id`, `event_type`, `inning_number`, `half`, `batting_team_id` (the event's half; null for `game_start` and `game_end`), `batter_id` (the play's plate appearance's batter; null for baserunning and events with no play), `pitcher_id` (the fielding team's pitcher at the play, from `v_play_pitcher`; null with no play), `result` (the plate appearance's result for `pa_end`, the `play_type` for `baserunning`, the `sub_type` for `substitution`, else null), `outs_recorded` (0 with no play), `runs_scored` (the play's runner advances home, not out), `fielding`, `player_in_id`, `player_out_id`, `new_position` (substitutions), `score_home`, `score_away` (running totals after this event). | The live feed. Undone events are no rows, so an undone play's credits (left in `fielding_credits`) never show and its runs never reach the score. `fielding` is the play's credits in `sequence` order, a putout or assist as its scorebook number (1 P … 9 RF) and an error as `E<number>`, joined with `-` (`6-3`, `E6`); a non-error credit at the same position as the one before it is dropped, so a 6-4-3 double play's 2B putout and assist read once (D-66). Null with no credits. Order by `seq`. Select for `authenticated` only. |
 | `v_invites` | Invite: `id`, `league_id`, `code`, `role`, `created_by`, `created_by_name`, `expires_at`, `max_uses`, `use_count`, `revoked_at`, `created_at` (no organization or team columns since `20261104000200`). | Shows only invites the caller created or, as an owner, can see (the `invites` policy). Filter by `league_id` for a league's invites. Ordered newest first, but clients should still order by `created_at` descending. Select only. |
 
+**Placeholders in the views (since `20261104000600`, D-96).** A name-only team is scored with placeholder players (`players.placeholder_team_id` set). The player-level views leave them out: `v_game_batting_log` and `v_game_pitching_log` (so `v_season_batting`, `v_season_pitching`, `v_career_batting` and `v_career_pitching`, which read the logs), `v_season_fielding` and `v_pitcher_eligibility`. The team-level views keep their at-bats and pitching, because they read `v_batting_stats` and `v_pitching_stats`, which are unchanged: `v_team_season_stats`, `v_standings`, `v_game_totals`, `v_linescore`. A name-only team has a `v_standings` row once it has a counted game. A named light player (`name_lineup_slot`) is a real player in every view; naming re-credits that game's rows, so the name-only team's totals do not change.
+
 ## Functions (RPCs)
 
 "RPC" here means a function in the `public` schema that the app calls through Supabase (`supabase.rpc(...)`). Error codes are Postgres SQLSTATE codes; the main ones are:
@@ -353,6 +355,8 @@ These run automatically; no one calls them directly.
 | `pitching_appearances_team_in_game` | Before insert or update on `pitching_appearances` | The team must be the game's home or away team (`23514`). |
 | `pitching_appearances_rules_guard` | Before insert on `pitching_appearances`, every writer (security definer) | The pitch rules (D-50, D-51). A pitcher with `private.pitcher_rest_until` set and no `pitcher_rest_overrides` row for this game is refused (`55000` "pitcher … must rest: eligible on YYYY-MM-DD"); one who has already thrown the game's pitch limit is refused (`55000` "pitch limit reached: pitcher … has thrown N pitches in this game (limit L)"). Insert only: Undo reopens an appearance by update, so it is never blocked. Skips an appearance whose team is `name_only` (since `20261104000400`). |
 | `lineup_slots_position_required` | Before insert or update on `lineup_slots` | A null `fielding_position` only for a `name_only` team (`23514`). Since `20261104000400`. |
+| `players_placeholder_guard` | Before insert or update on `players` | A signed-in client (`auth.uid()` set and `current_user = 'authenticated'`, so the security definer functions pass) cannot insert a player with `light`, `placeholder_team_id` or `placeholder_slot` set, change any of the three, or set `deleted_at` on a placeholder (`42501`). SQL, the seed and the service role are not bound. Since `20261104000600`, D-97. |
+| `teams_kind_guard` | Before update of `kind` on `teams` | A signed-in client cannot change a team from `rostered` to `name_only` once it has a roster entry (deleted or not) or a game (`55000`). `name_only` to `rostered` is allowed. Since `20261104000600`, D-97. |
 | `fielding_credits_team_level_guard` | Before insert, or update of `play_id` or `player_id`, on `fielding_credits` | A null `player_id` only when the play's half inning is fielded by a `name_only` team (`23514`). Since `20261104000400`. |
 | `pitcher_rest_overrides_team_in_game` | Before insert or update on `pitcher_rest_overrides` | The team must be the game's home or away team (`23514`). |
 | `pitcher_rest_overrides_player_same_league` | Before insert or update on `pitcher_rest_overrides` | The pitcher must be in the game's league (`23514`). |
@@ -416,18 +420,29 @@ Every table has row-level security (RLS) turned on, and every policy applies to 
 
 ## Seed data
 
-`supabase/seed.sql` runs on every `npx supabase db reset` (local development only). Since `20261104000100` it is an **interim stub**: the full v2 seed (a single-team league and a multi-team league with scored games) comes with Task 6 of the simple leagues plan. The stub is a fixed script with no `random()`.
+`supabase/seed.sql` runs on every `npx supabase db reset` (local development only). It is a fixed script with no `random()` (D-79); dates are relative to the day of the reset. It creates the logins below (the sign-up trigger makes their profiles), then builds the leagues through the real RPCs (`create_league`, `set_league_role`, `set_my_team`, `create_adhoc_game`, `start_game`, `record_pitch`, `record_ball_in_play`, `name_lineup_slot`, `end_game`), acting as a persona by setting `request.jwt.claims`; the script itself runs as postgres. No placeholder is written by hand: `start_game` makes the name-only lineups. `supabase/tests/39_seed_shape_test.sql` checks the result.
 
-It creates the logins below (the sign-up trigger makes their profiles), then acts as `owner@` (it sets `request.jwt.claims`) to call `create_league('Springfield Majors')` and `set_league_role` for the scorer and the viewer, inserts two teams (Tigers, Hawks; no players, no games) as postgres, and calls `set_my_team` as `scorer@`. `supabase/tests/39_seed_shape_test.sql` checks the result.
+**Riverside Rec 10U** (original owner `owner@`; four-inning games). One rostered team, the Riverside Rockets (11 players, jerseys 1 to 11), and four name-only opponents made by name through `create_adhoc_game`:
+
+| Game | When | Result |
+|---|---|---|
+| Rockets v Cedar Park Cubs | Final, 9 days ago | Rockets 5, Cubs 1. Cubs slots 1 and 7 are named after their first at-bats (Lefty Lopez #7, Sam Cho #12: light players, earlier at-bats re-credited); the other slots are anonymous placeholders. The Cubs' defence makes an error (a team-level credit). |
+| Rockets v Maple Mavericks | Final, 4 days ago | Mavericks 2, Rockets 1; every opponent slot anonymous. |
+| Rockets v Oak Street Owls | Scheduled, tomorrow | Rockets at home. |
+| Pine Hill Panthers v Rockets | Scheduled, in 9 days | Panthers at home. |
+
+**Hawks Spring 2026** (original owner `solo@`): a single-team league, the Hawks (11 players) and a scheduled game in 2 days against the name-only Lakeside.
 
 **Seed logins.** Every account uses the password `devtest123` and an `@example.test` address. These are local test accounts only.
 
 | Login | Role |
 |---|---|
 | `super@example.test` | Super admin |
-| `owner@example.test` | Original owner of Springfield Majors |
-| `scorer@example.test` | Scorer of Springfield Majors; my team: Tigers |
-| `viewer@example.test` | Viewer of Springfield Majors |
+| `owner@example.test` | Original owner of Riverside Rec 10U |
+| `owner2@example.test` | Owner of Riverside Rec 10U (not the original owner) |
+| `scorer@example.test` | Scorer of Riverside Rec 10U; my team: Riverside Rockets |
+| `viewer@example.test` | Viewer of Riverside Rec 10U; my team: Riverside Rockets |
+| `solo@example.test` | Original owner of Hawks Spring 2026; viewer of Riverside Rec 10U |
 | `dev-test1@example.test`, `dev-test2@example.test`, `dev-test3@example.test` | No memberships (for onboarding tests) |
 
 ## Known gaps and approximations
@@ -522,6 +537,7 @@ Migrations run in file-name order. Each file is applied once; later files change
 | `20261104000300_name_only_teams.sql` | Simple leagues v2, Task 3 (D-88): `teams.kind` (`rostered` or `name_only`) and the unique live team name per league (`teams_league_name_unique`); `players.light`, `placeholder_team_id`, `placeholder_slot`, with null names allowed only when light; `private.placeholder_player`, `private.find_or_create_name_only_team`; `public.create_adhoc_game`. |
 | `20261104000400_name_only_scoring.sql` | Simple leagues v2, Task 4 (D-89 to D-91): starting and scoring with name-only sides. `lineup_slots.fielding_position` and `fielding_credits.player_id` nullable, held to name-only teams by triggers `lineup_slots_position_required` and `fielding_credits_team_level_guard`; `private.is_name_only`, `private.name_only_pitcher`; `public.prepare_name_only_lineup`; `start_game` and `games_start_guard` exempt a name-only side from the pitcher and eligibility checks; `pitching_appearances_rules_guard` and `private.pitcher_change_required` skip a name-only team; `private.fielder_at` returns null for one and `private.fielding_players` accepts that; `private.roster_player_problem` admits a team's own placeholders; `v_fielding_stats` leaves out player-less credits; comments on `games.scorer_team_id` (ignored). |
 | `20261104000500_light_roster.sql` | Simple leagues v2, Task 5 (D-92 to D-94): light roster. `substitutions.sub_type` gains `add_slot` and `_lineup` counts a live one's batting order; trigger `substitutions_name_only_guard` (a name-only team's only substitution is `add_slot`, so `substitute` refuses it); `public.add_lineup_slot`; `public.name_lineup_slot` (names a name-only slot with a light player, re-crediting that game's rows, no event); table `private.pending_version_bumps`, helper `private.version_bump_pending` and `games_update_guard`'s one non-event version step; `public.light_roster`. |
+| `20261104000600_placeholder_stats.sql` | Simple leagues v2, Task 6 (D-96, D-97): the player-level views leave placeholder players out (`v_game_batting_log`, `v_game_pitching_log`, `v_season_fielding`, `v_pitcher_eligibility`, and through them the season and career views); team-level views keep them. `players_placeholder_guard` (a signed-in client can't set `light` or the placeholder columns, or soft-delete a placeholder) and `teams_kind_guard` (a team with a roster or games can't become `name_only`). The v2 seed arrives with it (`supabase/seed.sql`). |
 
 ## How to change the schema
 

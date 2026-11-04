@@ -2,8 +2,8 @@
 -- and private.member_game_ids() give exactly the leagues and games that
 -- private.is_league_member allows, for every user, so the SELECT policies
 -- built on them read the same rows as before. Since 20261104000100 both read
--- league_memberships only. Reads the seeded users (the interim stub seed until
--- Task 6), so it needs a fresh `supabase db reset`; adds one league of its own.
+-- league_memberships only. Reads the seeded users (the v2 seed, Task 6), so it
+-- needs a fresh `supabase db reset`; adds one league of its own.
 begin;
 select plan(8);
 
@@ -55,7 +55,7 @@ select is((select count(*) from private.member_league_ids()), 0::bigint,
 select set_config('request.jwt.claims', json_build_object('sub',
   (select id from auth.users where email = 'viewer@example.test'), 'role', 'authenticated')::text, true);
 set local role authenticated;
-select is(array(select name from public.leagues order by name), array['Springfield Majors'],
+select is(array(select name from public.leagues order by name), array['Riverside Rec 10U'],
   'viewer@ reads their league, never the other one');
 select is((select count(*) from public.games where league_id = '40a00000-0000-0000-0000-000000000001'), 0::bigint,
   'viewer@ reads no game of the other league');
@@ -64,7 +64,7 @@ reset role;
 select set_config('request.jwt.claims', json_build_object('sub',
   (select id from auth.users where email = 'owner@example.test'), 'role', 'authenticated')::text, true);
 set local role authenticated;
-select is(array(select name from public.leagues order by name), array['Other League', 'Springfield Majors'],
+select is(array(select name from public.leagues order by name), array['Other League', 'Riverside Rec 10U'],
   'owner@ reads both of their leagues');
 reset role;
 
