@@ -2,6 +2,7 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, View } from 'react-native';
 
+import { NameOnlyBadge } from '@/components/role-ui';
 import { TeamBadge } from '@/components/TeamBadge';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -20,6 +21,8 @@ import {
 } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useLightRoster } from '@/lib/game-api';
+import { pickName } from '@/lib/light-roster';
 import { usePermissions } from '@/lib/permissions';
 import {
   canEditRosterEntry,
@@ -133,7 +136,11 @@ export default function TeamScreen() {
   // League staff and the team's manager edit the roster and the team; everyone else reads them.
   // A team admin is read-only here (private.is_team_manager).
   const permissions = usePermissions();
-  const canAddPlayers = permissions.canManageRoster(id);
+  // A name-only team has no roster to manage (D-90): only its named players, read-only.
+  const team = teams.data?.find((t) => t.id === id);
+  const nameOnly = team?.kind === 'name_only';
+  const light = useLightRoster(nameOnly ? id : null);
+  const canAddPlayers = !nameOnly && permissions.canManageRoster(id);
   const canEditTeam = permissions.canManageTeam(id);
   const isStaff = permissions.canManageLeague;
 
@@ -151,7 +158,6 @@ export default function TeamScreen() {
 
   // Only a team of the active league is shown: a link to another league's team, or a screen
   // left open across a league switch, reads as not found rather than as an empty roster.
-  const team = teams.data?.find((t) => t.id === id);
   const teamName = team?.name ?? 'Team';
   const addPlayer = () =>
     router.push({ pathname: '/rosters/new-player', params: { teamId: id } });
@@ -175,6 +181,7 @@ export default function TeamScreen() {
           <ThemedText type="subtitle" numberOfLines={2}>
             {team.name}
           </ThemedText>
+          {nameOnly ? <NameOnlyBadge /> : null}
           {team.shortName ? (
             <ThemedText type="small" themeColor="onSurfaceVariant">
               {team.shortName}
@@ -230,7 +237,39 @@ export default function TeamScreen() {
   ) : null;
 
   let body;
-  if (teams.isPending || isPending) {
+  if (nameOnly && !teams.isPending) {
+    body = (
+      <FlatList
+        data={light.data ?? []}
+        keyExtractor={(player) => player.playerId}
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={styles.list}
+        onRefresh={() => void light.refetch()}
+        refreshing={light.isRefetching}
+        ListHeaderComponent={header}
+        ListEmptyComponent={
+          light.isPending ? (
+            <LoadingState />
+          ) : light.isError ? (
+            <ListError
+              message={rosterErrorMessage(light.error, 'Could not load the players.')}
+              onRetry={() => void light.refetch()}
+            />
+          ) : (
+            <EmptyState
+              title="No players named yet"
+              body={`Players show up here once a scorer names them in a ${teamName} lineup.`}
+            />
+          )
+        }
+        renderItem={({ item }) => (
+          <View style={[styles.row, { backgroundColor: theme.surfaceContainer }]}>
+            <ThemedText>{pickName(item)}</ThemedText>
+          </View>
+        )}
+      />
+    );
+  } else if (teams.isPending || isPending) {
     body = <LoadingState />;
   } else if (!teams.data) {
     body = (

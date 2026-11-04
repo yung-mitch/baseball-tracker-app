@@ -72,6 +72,13 @@ beforeEach(() => {
   as('viewer');
 });
 
+it('lists a jersey-only light player among the leaders as "#7"', async () => {
+  (useSeasonBatting as jest.Mock).mockReturnValue(ok([hitter('l1', '#7', 0.5), hitter('p1', 'Ann Lee', 0.4)]));
+  const ui = await render(<StatsScreen />);
+
+  expect(ui.getAllByText('#7').length).toBeGreaterThan(0);
+});
+
 it('shows standings, home/away and leaders to a viewer, on the current season', async () => {
   const ui = await render(<StatsScreen />);
 

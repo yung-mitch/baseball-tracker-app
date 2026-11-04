@@ -79,3 +79,24 @@ it('is under the roster prefix, so a roster write that invalidates it refreshes 
   });
   await waitFor(() => expect(result.current.data).toHaveLength(2));
 });
+
+it('leaves placeholder players out of search', async () => {
+  fakeTables({ roster_entries: [[]], players: [[]] });
+  const { result } = await renderHook(() => useSearchPlayers(), { wrapper: Wrapper });
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  const playerCalls = from.mock.results[from.mock.calls.findIndex((c) => c[0] === 'players')].value;
+  expect(playerCalls.is).toHaveBeenCalledWith('placeholder_team_id', null);
+});
+
+it('names a light player by jersey when no name is set', async () => {
+  fakeTables({
+    roster_entries: [[{ player_id: 'l1', team_id: 't9', jersey_number: '7', primary_position: null, active: true }]],
+    players: [[
+      { id: 'l1', first_name: null, last_name: null, light: true },
+      { id: 'l2', first_name: 'Jake', last_name: null, light: true },
+    ]],
+  });
+  const { result } = await renderHook(() => useSearchPlayers(), { wrapper: Wrapper });
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(result.current.data?.map((p) => p.name)).toEqual(['#7', 'Jake']);
+});

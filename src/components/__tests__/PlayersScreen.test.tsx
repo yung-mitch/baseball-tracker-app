@@ -87,6 +87,17 @@ describe('Players directory', () => {
     expect(ui.getAllByText('Unrostered this season').length).toBeGreaterThan(0);
   });
 
+  it('names a light player by jersey, never "null null"', async () => {
+    as('viewer');
+    (useLeaguePlayers as jest.Mock).mockReturnValue(
+      ok([{ ...player('l1', 'x', 'x', [{ teamId: 'home', teamName: 'Walk-ups', jerseyNumber: '7', active: true }]), firstName: null, lastName: null }])
+    );
+    const ui = await render(<PlayersScreen />);
+
+    expect(ui.getByText('#7')).toBeTruthy();
+    expect(ui.queryByText(/null/)).toBeNull();
+  });
+
   it('search filters by name', async () => {
     as('viewer');
     const ui = await render(<PlayersScreen />);

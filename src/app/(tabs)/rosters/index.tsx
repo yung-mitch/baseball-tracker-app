@@ -2,6 +2,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Stack, useRouter } from 'expo-router';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 
+import { NameOnlyBadge } from '@/components/role-ui';
 import { TeamBadge } from '@/components/TeamBadge';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -81,6 +82,7 @@ function RostersContent() {
                 </ThemedText>
               ) : null}
             </View>
+            {item.kind === 'name_only' ? <NameOnlyBadge /> : null}
             <MaterialIcons name="chevron-right" size={20} color={theme.outline} aria-hidden />
           </Pressable>
         )}

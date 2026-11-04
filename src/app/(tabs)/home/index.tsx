@@ -1,5 +1,5 @@
 import { Stack, useRouter, type Href } from 'expo-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ViewOnlyBadge } from '@/components/role-ui';
@@ -13,14 +13,12 @@ import { friendlyLoadError } from '@/lib/friendly-error';
 import { useGames, useGameTotals } from '@/lib/games-api';
 import { buildTeamHome, groupHomeGames, type HomeGame } from '@/lib/home';
 import { useLeagueDetails } from '@/lib/league-api';
-import { useLeague } from '@/lib/league-context';
 import { usePermissions } from '@/lib/permissions';
 import { useCurrentSeason } from '@/lib/season';
 import { resolveMyTeamId } from '@/lib/memberships';
 import { useTeams } from '@/lib/roster-api';
 import { isUsableTimeZone, unusableTimeZoneMessage } from '@/lib/schedule';
 import { useSeasonBatting, useSeasonPitching, useStandings } from '@/lib/stats-api';
-import { loadTeamPick, saveTeamPick } from '@/lib/team-pick';
 
 function Section({
   title,
@@ -58,16 +56,14 @@ function HomeContent() {
   const router = useRouter();
   const theme = useTheme();
   const league = useLeagueDetails();
-  const { activeLeague } = useLeague();
   const { canManageLeague, isViewerOnly, myTeamId } = usePermissions();
   const currentSeason = useCurrentSeason();
   const seasonId = currentSeason.data?.id ?? null;
-  const leagueId = activeLeague?.id ?? null;
   // The user's own team: their default team ("My team" in Settings) when it is a live team.
   const leagueTeams = useTeams().data;
   const mine = leagueTeams ? resolveMyTeamId(myTeamId, leagueTeams) : null;
-  const teams = leagueTeams && mine ? leagueTeams.filter((t) => t.id === mine) : [];
-  const hasTeam = teams.length > 0;
+  const selected = leagueTeams?.find((t) => t.id === mine) ?? null;
+  const hasTeam = selected !== null;
   // Wait for the current season, so the lists never show every season first.
   const games = useGames(seasonId, { enabled: currentSeason.isSuccess });
   const totals = useGameTotals(seasonId, { enabled: currentSeason.isSuccess });
@@ -78,27 +74,6 @@ function HomeContent() {
   const standings = useStandings(teamSeasonId);
   const batting = useSeasonBatting(teamSeasonId);
   const pitching = useSeasonPitching(teamSeasonId);
-
-  // The team remembered on this device, used only while the user still has it in this league.
-  const [stored, setStored] = useState<{ leagueId: string; teamId: string | null } | null>(null);
-  useEffect(() => {
-    if (leagueId === null) return;
-    let live = true;
-    void loadTeamPick(leagueId).then((teamId) => {
-      // A tap on a chip before this resolves wins over the stored pick.
-      if (live) setStored((prev) => (prev && prev.leagueId === leagueId ? prev : { leagueId, teamId }));
-    });
-    return () => {
-      live = false;
-    };
-  }, [leagueId]);
-  const storedId = stored && stored.leagueId === leagueId ? stored.teamId : null;
-  const selected = teams.find((t) => t.id === storedId) ?? teams[0] ?? null;
-  const pickTeam = (teamId: string) => {
-    if (leagueId === null) return;
-    setStored({ leagueId, teamId });
-    void saveTeamPick(leagueId, teamId);
-  };
 
   // League staff and people with no team also see the league's sections.
   const showLeague = canManageLeague || !hasTeam;
@@ -209,9 +184,6 @@ function HomeContent() {
     const hideDuplicate = sharedError !== null && showLeague;
     teamSection = hideDuplicate ? null : (
       <TeamHomeSection
-        teams={teams}
-        selectedId={selected.id}
-        onSelect={pickTeam}
         team={{ ...look, name: selected.name }}
         state={state}
         timeZone={timeZone}

@@ -7,7 +7,8 @@ import { ThemedView } from '@/components/themed-view';
 import { EmptyState, ListError, LoadingState, MIN_TOUCH, SwitchField, TextField } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { currentTeamsLabel, filterPlayers, rosterErrorMessage, UNROSTERED_LABEL } from '@/lib/roster';
+import { displayPlayerName } from '@/lib/light-roster';
+import { currentTeamsLabel, filterPlayers, rosterErrorMessage, UNROSTERED_LABEL, type LeaguePlayer } from '@/lib/roster';
 import { useLeaguePlayers } from '@/lib/roster-api';
 
 /**
@@ -40,6 +41,15 @@ export default function PlayersScreen() {
   }
 
   const shown = filterPlayers(players.data, query, unrosteredOnly);
+  // A light player with no name at all goes by their jersey ("#7"); everyone else by name (their
+  // team and number are on the line below).
+  const nameOf = (p: LeaguePlayer) =>
+    displayPlayerName({
+      firstName: p.firstName,
+      lastName: p.lastName,
+      jersey: p.firstName || p.lastName ? null : (p.currentTeams.find((t) => t.jerseyNumber)?.jerseyNumber ?? null),
+      placeholderSlot: null,
+    });
   const filters = (
     <View style={styles.filters}>
       <TextField
@@ -77,16 +87,14 @@ export default function PlayersScreen() {
         renderItem={({ item }) => (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${item.firstName} ${item.lastName}`}
+            accessibilityLabel={nameOf(item)}
             onPress={() => router.push({ pathname: '/rosters/player/[id]', params: { id: item.id } })}
             style={({ pressed }) => [
               styles.row,
               { backgroundColor: theme.surfaceContainer },
               pressed && styles.pressed,
             ]}>
-            <ThemedText style={styles.name}>
-              {item.firstName} {item.lastName}
-            </ThemedText>
+            <ThemedText style={styles.name}>{nameOf(item)}</ThemedText>
             <ThemedText type="small" themeColor="onSurfaceVariant">
               {currentTeamsLabel(item)}
             </ThemedText>

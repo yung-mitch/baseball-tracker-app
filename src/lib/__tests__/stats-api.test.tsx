@@ -70,6 +70,42 @@ beforeEach(() => {
 
 afterEach(() => queryClient.clear());
 
+describe('light players in the stats', () => {
+  const line = (playerId: string) => ({
+    player_id: playerId, team_id: 't9', qualified: true, g: 1, pa: 3, ab: 3, h: 2, hr: 0, rbi: 1, sb: 0, bb: 0, k: 0,
+    avg: 0.667, obp: 0.667, slg: 0.667, ops: 1.333,
+  });
+
+  it('names a jersey-only light player "#7" and a first-name-only one by that name', async () => {
+    fakeTables({
+      v_season_batting: [[line('l1'), line('l2'), line('p1')]],
+      players: [[
+        { id: 'l1', first_name: null, last_name: null, light: true },
+        { id: 'l2', first_name: 'Jake', last_name: null, light: true },
+        { id: 'p1', first_name: 'Ann', last_name: 'Ace', light: false },
+      ]],
+      roster_entries: [[
+        { player_id: 'l1', jersey_number: '7', updated_at: '2026-06-01T00:00:00Z' },
+        { player_id: 'l2', jersey_number: '12', updated_at: '2026-06-01T00:00:00Z' },
+        { player_id: 'p1', jersey_number: '3', updated_at: '2026-06-01T00:00:00Z' },
+      ]],
+    });
+    const { result } = await renderHook(() => useSeasonBatting('s1'), { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(result.current.data?.map((l) => l.name)).toEqual(['#7', 'Jake #12', 'Ann Ace']);
+  });
+
+  it('leaves placeholder players out of the name lookup', async () => {
+    fakeTables({ v_season_batting: [[line('p1')]], players: [[{ id: 'p1', first_name: 'Ann', last_name: 'Ace', light: false }]] });
+    const { result } = await renderHook(() => useSeasonBatting('s1'), { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    const [names] = callsOf('players');
+    expect(argsOf(names, 'is')).toContainEqual(['placeholder_team_id', null]);
+  });
+});
+
 describe('stats query keys', () => {
   it('put the league id second, after the name invalidateGameDerived matches on', () => {
     expect(standingsKey('league-1', 's1')).toEqual(['standings', 'league-1', 's1']);

@@ -55,6 +55,10 @@ jest.mock('@/lib/roster-api', () => ({
   useCreateTeam: jest.fn(),
   useCreatePlayer: jest.fn(),
 }));
+jest.mock('@/lib/game-api', () => ({
+  ...jest.requireActual('@/lib/game-api'),
+  useLightRoster: jest.fn().mockReturnValue({ isPending: false, isError: false, data: [], refetch: jest.fn() }),
+}));
 jest.mock('@/lib/league-api', () => ({ useLeagueDetails: jest.fn() }));
 jest.mock('@/lib/new-game-store', () => ({ ...jest.requireActual('@/lib/new-game-store'), useNewGame: jest.fn() }));
 jest.mock('@/lib/season', () => ({ ...jest.requireActual('@/lib/season'), useCurrentSeason: jest.fn() }));
@@ -250,6 +254,19 @@ describe('Rosters tab', () => {
     expect(getByText('No teams yet')).toBeTruthy();
     expect(queryByText('Add team')).toBeNull();
     expect(queryByLabelText('New team')).toBeNull();
+  });
+
+  it('marks a name-only team with a "Name only" badge', async () => {
+    as('viewer');
+    (useTeams as jest.Mock).mockReturnValue(
+      ok([
+        { id: 'a', name: 'Bears', shortName: null, abbreviation: null, primaryColor: null, secondaryColor: null, kind: 'rostered' },
+        { id: 'b', name: 'Walk-ups', shortName: null, abbreviation: null, primaryColor: null, secondaryColor: null, kind: 'name_only' },
+      ])
+    );
+    const { getAllByText } = await show(<RostersScreen />);
+
+    expect(getAllByText('Name only')).toHaveLength(1);
   });
 
   it('invites a commissioner to add the first team', async () => {

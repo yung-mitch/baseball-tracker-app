@@ -293,6 +293,8 @@ export function useLeaguePlayers(): UseQueryResult<LeaguePlayer[]> {
         )
         .eq('league_id', leagueId ?? '')
         .is('deleted_at', null)
+        // A name-only side's batting-slot placeholder is not a person (D-96).
+        .is('placeholder_team_id', null)
         .order('last_name', { ascending: true })
         .order('first_name', { ascending: true });
       if (error) throw error;
@@ -335,6 +337,7 @@ export function usePlayer(playerId: string): UseQueryResult<PlayerDetails | null
         .eq('id', playerId)
         .eq('league_id', leagueId ?? '')
         .is('deleted_at', null)
+        .is('placeholder_team_id', null)
         .maybeSingle();
       if (error) throw error;
       if (!data) return null;

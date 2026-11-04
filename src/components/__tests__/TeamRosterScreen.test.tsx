@@ -2,6 +2,7 @@ import { fireEvent, render, waitFor } from '@testing-library/react-native';
 
 import NewPlayerScreen from '@/app/(tabs)/rosters/new-player';
 import TeamScreen from '@/app/(tabs)/rosters/team/[id]';
+import { useLightRoster } from '@/lib/game-api';
 import { useLeague } from '@/lib/league-context';
 import { NOT_ALLOWED_MESSAGE } from '@/lib/league-settings';
 import { JERSEY_MESSAGE, PlayerNotRosteredError } from '@/lib/roster';
@@ -37,6 +38,7 @@ jest.mock('expo-router', () => ({
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
 jest.mock('@/lib/season', () => ({ ...jest.requireActual('@/lib/season'), useCurrentSeason: jest.fn() }));
+jest.mock('@/lib/game-api', () => ({ ...jest.requireActual('@/lib/game-api'), useLightRoster: jest.fn() }));
 jest.mock('@/lib/seasons-api', () => ({ useSeasons: jest.fn() }));
 jest.mock('@/lib/roster-api', () => ({
   ...jest.requireActual('@/lib/roster-api'),
@@ -95,6 +97,7 @@ beforeEach(() => {
   (useUpdateRosterEntry as jest.Mock).mockReturnValue({ mutateAsync: updateEntry, isPending: false });
   (useCreatePlayer as jest.Mock).mockReturnValue({ mutateAsync: createPlayer, isPending: false });
   roster([entry('Ace'), entry('Bench', { jerseyNumber: '9', active: false })]);
+  (useLightRoster as jest.Mock).mockReturnValue(ok([]));
 });
 
 describe.each(['viewer', 'scorer'] as const)('as %s', (persona) => {
@@ -285,5 +288,59 @@ describe('New player form', () => {
 
     expect(await ui.findByText(NOT_ALLOWED_MESSAGE)).toBeTruthy();
     expect(ui.queryByText(/row-level security/)).toBeNull();
+  });
+});
+
+describe('a name-only team', () => {
+  const NAME_ONLY = [
+    ...TEAMS,
+    { id: 'walkup', name: 'Walk-ups', shortName: null, abbreviation: null, primaryColor: null, secondaryColor: null, kind: 'name_only' },
+  ];
+  const pick = (id: string, patch: Record<string, unknown>) => ({
+    playerId: id, firstName: null, lastName: null, jersey: null, lastSeen: '2026-06-01', ...patch,
+  });
+
+  beforeEach(() => {
+    mockParams = { id: 'walkup' };
+    (useTeams as jest.Mock).mockReturnValue(ok(NAME_ONLY));
+    roster([]);
+    (useLightRoster as jest.Mock).mockReturnValue(
+      ok([pick('l1', { jersey: '7' }), pick('l2', { firstName: 'Jake', jersey: '12' }), pick('l3', { firstName: 'Sam', lastName: 'Roe' })])
+    );
+  });
+
+  it.each(['owner', 'originalOwner'] as const)('lists its light players read-only, with no Add player, for the %s', async (persona) => {
+    as(persona);
+    const ui = await render(<TeamScreen />);
+
+    expect(useLightRoster).toHaveBeenCalledWith('walkup');
+    expect(ui.getByText('Name only')).toBeTruthy();
+    expect(ui.getByText('#7')).toBeTruthy();
+    expect(ui.getByText('Jake #12')).toBeTruthy();
+    expect(ui.getByText('Sam Roe')).toBeTruthy();
+    expect(ui.queryByLabelText('Add player')).toBeNull();
+    expect(ui.queryByText('Add player')).toBeNull();
+    expect(ui.queryByLabelText('Add existing player')).toBeNull();
+    // Read-only: no edit sheet opens.
+    await fireEvent.press(ui.getByText('#7'));
+    expect(ui.queryByLabelText('Jersey number')).toBeNull();
+  });
+
+  it('says so when no one has been named yet', async () => {
+    as('owner');
+    (useLightRoster as jest.Mock).mockReturnValue(ok([]));
+    const ui = await render(<TeamScreen />);
+
+    expect(ui.getByText('No players named yet')).toBeTruthy();
+    expect(ui.queryByText('Add player')).toBeNull();
+  });
+
+  it('keeps Add player on a rostered team for the owner', async () => {
+    as('owner');
+    mockParams = { id: 'away' };
+    const ui = await render(<TeamScreen />);
+
+    expect(ui.queryByText('Name only')).toBeNull();
+    expect(ui.getByLabelText('Add player')).toBeTruthy();
   });
 });

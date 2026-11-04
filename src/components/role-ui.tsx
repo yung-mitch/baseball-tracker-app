@@ -38,6 +38,18 @@ export function ViewOnlyBadge() {
   );
 }
 
+/** Small pill that marks a name-only team: a name and a count of batters, no roster (D-90). */
+export function NameOnlyBadge() {
+  const theme = useTheme();
+  return (
+    <View style={[styles.badge, { backgroundColor: theme.surfaceContainerHighest }]}>
+      <ThemedText type="smallBold" themeColor="onSurfaceVariant">
+        Name only
+      </ThemedText>
+    </View>
+  );
+}
+
 /**
  * Replaces a screen the user may not use (a form, a lineup, the scoring controls) with a short
  * reason and a way out. Without history to go back to it replaces the route with `fallbackHref`.

@@ -428,6 +428,23 @@ describe('useLeaguePlayers', () => {
   });
 });
 
+describe('placeholders are never listed', () => {
+  it('leaves placeholder players out of the directory', async () => {
+    setCurrentSeason(SEASON_1);
+    const t = tables({ players: chain({ data: [], error: null }) });
+    const { result } = await renderHook(() => useLeaguePlayers(), { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(t.players.is).toHaveBeenCalledWith('placeholder_team_id', null);
+  });
+
+  it('does not open a placeholder as a player page', async () => {
+    const t = tables({ players: chain({ data: null, error: null }) });
+    const { result } = await renderHook(() => usePlayer('ph'), { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(t.players.is).toHaveBeenCalledWith('placeholder_team_id', null);
+  });
+});
+
 describe('usePlayer', () => {
   it("returns the player's details and live roster history", async () => {
     tables({

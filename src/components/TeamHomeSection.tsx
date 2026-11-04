@@ -4,7 +4,6 @@ import { TeamBadge, type BadgeTeam } from '@/components/TeamBadge';
 import { ThemedText } from '@/components/themed-text';
 import {
   Card,
-  ChipGroup,
   EmptyState,
   ListError,
   LoadingState,
@@ -181,14 +180,10 @@ export type TeamHomeState =
   | { kind: 'ready'; home: TeamHome };
 
 /**
- * The "My team" part of Home (spec 7.1): a chip row when the user has two or more teams, the team's
- * header card (record, rank, streak, runs), its live or next game, upcoming games, recent results,
- * its leaders and a link to pitcher availability. Data and the picked team belong to the screen.
+ * The "My team" part of Home (spec 7.1, D-100): the member's default team's header card (record, rank, streak, runs), its live or next game, upcoming games, recent results,
+ * its leaders and a link to pitcher availability. Data belongs to the screen.
  */
 export function TeamHomeSection({
-  teams,
-  selectedId,
-  onSelect,
   team,
   state,
   timeZone,
@@ -197,10 +192,7 @@ export function TeamHomeSection({
   onOpenPlayer,
   onOpenPitchers,
 }: {
-  teams: { id: string; name: string }[];
-  selectedId: string;
-  onSelect: (id: string) => void;
-  /** How the picked team looks (badge); name only when nothing shows its colours yet. */
+  /** How the default team looks (badge); name only when nothing shows its colours yet. */
   team: BadgeTeam;
   state: TeamHomeState;
   timeZone: string | null;
@@ -211,7 +203,6 @@ export function TeamHomeSection({
 }) {
   const theme = useTheme();
   const { cardBorderWidth } = useElevation();
-  const nameOf = (id: string) => teams.find((t) => t.id === id)?.name ?? '';
 
   let content;
   if (state.kind === 'loading') {
@@ -307,16 +298,6 @@ export function TeamHomeSection({
 
   return (
     <View style={styles.section}>
-      {teams.length >= 2 ? (
-        <ChipGroup
-          label="My team"
-          options={teams.map((t) => t.id)}
-          value={selectedId}
-          onChange={(id) => id && onSelect(id)}
-          allowClear={false}
-          formatLabel={nameOf}
-        />
-      ) : null}
       {content}
     </View>
   );

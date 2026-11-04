@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 
 import { fullName } from '@/lib/format';
+import { displayPlayerName } from '@/lib/light-roster';
 import { useLeague } from '@/lib/league-context';
 import { useCurrentSeason } from '@/lib/season';
 import { supabase } from '@/lib/supabase';
@@ -73,23 +74,62 @@ export const statPlayersKey = (leagueId: string) => ['stat-players', leagueId] a
 
 const PAGE = 1000;
 
-/** Every live-or-not player's name in the league, one paged query shared by batting and pitching. */
+/**
+ * The most recent jersey of each given light player, from their roster entries (a light player may
+ * have no name at all, and then the jersey is all there is to call them by; "#7").
+ */
+async function lightJerseys(lightIds: ReadonlySet<string>): Promise<Map<string, string>> {
+  const latest = new Map<string, { jersey: string; at: string }>();
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from('roster_entries')
+      .select('player_id, jersey_number, updated_at')
+      .is('deleted_at', null)
+      .order('id', { ascending: true })
+      .range(from, from + PAGE - 1);
+    if (error) throw error;
+    for (const r of data) {
+      if (!lightIds.has(r.player_id) || !r.jersey_number) continue;
+      const have = latest.get(r.player_id);
+      if (!have || r.updated_at > have.at) latest.set(r.player_id, { jersey: r.jersey_number, at: r.updated_at });
+    }
+    if (data.length < PAGE) break;
+  }
+  return new Map([...latest].map(([id, v]) => [id, v.jersey]));
+}
+
+/**
+ * Every live-or-not player's name in the league, one paged query shared by batting and pitching.
+ * A name-only side's placeholders are left out (the player views do too, D-96). A light player is
+ * named by `displayPlayerName` with their jersey ("Jake #12", "#7").
+ */
 async function leaguePlayerNames(queryClient: QueryClient, leagueId: string): Promise<Map<string, string>> {
   return queryClient.fetchQuery({
     queryKey: statPlayersKey(leagueId),
     staleTime: 60_000,
     queryFn: async () => {
       const names = new Map<string, string>();
+      const light = new Map<string, { firstName: string | null; lastName: string | null }>();
       for (let from = 0; ; from += PAGE) {
         const { data, error } = await supabase
           .from('players')
-          .select('id, first_name, last_name')
+          .select('id, first_name, last_name, light')
           .eq('league_id', leagueId)
+          .is('placeholder_team_id', null)
           .order('id', { ascending: true })
           .range(from, from + PAGE - 1);
         if (error) throw error;
-        for (const p of data) names.set(p.id, fullName(p.first_name, p.last_name));
+        for (const p of data) {
+          if (p.light) light.set(p.id, { firstName: p.first_name, lastName: p.last_name });
+          else names.set(p.id, fullName(p.first_name, p.last_name));
+        }
         if (data.length < PAGE) break;
+      }
+      if (light.size > 0) {
+        const jerseys = await lightJerseys(new Set(light.keys()));
+        for (const [id, p] of light) {
+          names.set(id, displayPlayerName({ ...p, jersey: jerseys.get(id) ?? null, placeholderSlot: null }));
+        }
       }
       return names;
     },
@@ -158,9 +198,11 @@ export function useSearchPlayers({ enabled = true }: { enabled?: boolean } = {})
       for (let from = 0; ; from += PAGE) {
         const { data, error } = await supabase
           .from('players')
-          .select('id, first_name, last_name')
+          .select('id, first_name, last_name, light')
           .eq('league_id', leagueId ?? '')
           .is('deleted_at', null)
+          // A name-only side's batting-slot placeholder is not a person (D-96).
+          .is('placeholder_team_id', null)
           .order('id', { ascending: true })
           .range(from, from + PAGE - 1);
         if (error) throw error;
@@ -168,7 +210,9 @@ export function useSearchPlayers({ enabled = true }: { enabled?: boolean } = {})
           const e = entries.get(p.id);
           players.push({
             id: p.id,
-            name: fullName(p.first_name, p.last_name),
+            name: p.light
+              ? displayPlayerName({ firstName: p.first_name, lastName: p.last_name, jersey: e?.jersey ?? null, placeholderSlot: null })
+              : fullName(p.first_name, p.last_name),
             teamId: e?.teamId ?? null,
             jersey: e?.jersey ?? null,
             position: e?.position ?? null,

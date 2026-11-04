@@ -1271,7 +1271,7 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Why:** A member now has at most one default team per league, so a chip row has nothing to switch between, and every removed screen edited a concept (organizations, team roles, transfers, team invites) that the database dropped in `20261104000100` and `20261104000200`. A user with no league always lands on onboarding, so the empty-organization state cannot occur.
 
-**Trade-off:** Someone who wants to follow several teams must change their default team in Settings. Home still holds the stored-pick code for the old chip row (`team-pick.ts`); Task 11 removes it when it reworks Home.
+**Trade-off:** Someone who wants to follow several teams must change their default team in Settings. The per-device stored pick (`loadTeamPick`, `saveTeamPick`) went with the chip row (D-104).
 
 ### D-101 · A side of an ad-hoc game is an existing team or a typed name; the Batters stepper is the whole lineup of a name-only side
 *2026-11-04 · Active.*
@@ -1280,7 +1280,7 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Why:** A scorer cannot insert games or players under RLS, so `create_adhoc_game` is the only route for them, and it is also the only place a typed name becomes a team. Doing the name match in the UI too stops "tigers" from silently becoming a second team in the user's head while the database reuses Tigers. A placeholder lineup has no players to pick, so a count is all the user has to decide.
 
-**Trade-off:** The steps are separate calls, not one transaction. A failure after `create_adhoc_game` is not rolled back: a scorer cannot delete the game (`games_update` is owner only), so a rollback would fail silently while claiming the game was not created, and a retry would add a duplicate. Instead the game is kept, the user sees "The game was set up but couldn't be started." with Retry, and the retry resumes the same game id from the lineup step. If the user abandons it, an owner can cancel the leftover `scheduled` game. `team-pick.ts` also still holds the stored-pick code for the old Home chip row (D-100) beside the new name helpers.
+**Trade-off:** The steps are separate calls, not one transaction. A failure after `create_adhoc_game` is not rolled back: a scorer cannot delete the game (`games_update` is owner only), so a rollback would fail silently while claiming the game was not created, and a retry would add a duplicate. Instead the game is kept, the user sees "The game was set up but couldn't be started." with Retry, and the retry resumes the same game id from the lineup step. If the user abandons it, an owner can cancel the leftover `scheduled` game. `team-pick.ts` holds these name helpers (its old stored-pick code for the Home chip row went in D-104).
 
 ### D-102 · `games.scorer_team_id` follows the teams, in the database
 *2026-11-04 · Active.*
@@ -1299,6 +1299,15 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 **Why:** Opponent naming is a nicety (spec: Light roster); the scoring screens exist to be fast. Placing it on the overview keeps it off the path of a pitch, and a quiet text button costs one row of height.
 
 **Trade-off:** To name the batter now up, the scorer leaves the pitch screen for the overview. The batting rows and the pitcher are always one tap away; any other slot is in the collapsed lineup section, which adds one quiet row per name-only team. Live viewers do not see a rename until their next refresh (D-93).
+
+### D-104 · The stored Home team pick is removed; name-only teams are read-only pages; placeholders are never listed
+*2026-11-04 · Active.*
+
+**Decision:** `loadTeamPick` and `saveTeamPick` (AsyncStorage key `home-team:<leagueId>`) are deleted, along with the chip row in `TeamHomeSection`: Home opens to `resolveMyTeamId(myTeamId, teams)` and, with none, shows the league sections as before. `team-pick.ts` keeps only the new-game helpers (`matchTeamByName`, `sideIsNameOnly`, `sideLabel`). The Rosters list marks a `name_only` team with a "Name only" badge. Its team page shows the light roster (`useLightRoster`: players a scorer has named, by `displayPlayerName`) read-only, with no "Add player" or "Add existing player" even for owners; Edit and Coaching staff stay. The player directory (`useLeaguePlayers`), one player (`usePlayer`), search (`useSearchPlayers`) and the stats name lookup all filter `placeholder_team_id is null`, because the app reads the `players` table directly, not the placeholder-aware views. A light player's name in search and stats uses their jersey ("#7", "Jake #12") through `displayPlayerName`.
+
+**Why:** With one default team per member nothing chooses between teams, so the stored pick was dead code. A name-only team has no roster to manage (D-90), so offering to add players to it would lead to writes the model does not support. Placeholders ("Batter 3") are slot stand-ins, not people, and they would otherwise appear in the directory and search.
+
+**Trade-off:** The stats name lookup makes one more paged query (roster entries) when the league has any light player, to find their jerseys. The directory names an unnamed light player by the jersey of their first current entry, not by game.
 
 ## Sources
 

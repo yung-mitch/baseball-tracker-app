@@ -1,4 +1,3 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fireEvent, render, within } from '@testing-library/react-native';
 
 import HomeScreen from '@/app/(tabs)/home/index';
@@ -92,7 +91,6 @@ const PITCHING = [
 
 beforeEach(async () => {
   jest.clearAllMocks();
-  await AsyncStorage.clear();
   (useStandings as jest.Mock).mockReturnValue(ok(STANDINGS));
   (useSeasonBatting as jest.Mock).mockReturnValue(ok(BATTING));
   (useSeasonPitching as jest.Mock).mockReturnValue(ok(PITCHING));
