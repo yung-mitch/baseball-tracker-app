@@ -1181,6 +1181,42 @@ Details a reader could question:
 
 **Trade-off:** A column that looks meaningful but is not; its comment says so.
 
+### D-92 · Naming a name-only slot re-credits that game's rows in place
+*2026-11-04 · Active.*
+
+**Decision:** `20261104000500_light_roster.sql`. `public.name_lineup_slot` names a name-only side's slot (0 = pitcher, 1..n = batting order) with a `light` player, picked from the quick picks (`light_roster`) or created from a name and/or jersey, and gives him a roster entry on the team in the game's season. In that game only, it replaces the slot's holder (the starting `lineup_slots` row or the live `add_slot`; for slot 0 the starting pitcher) in `lineup_slots`, `plate_appearances` (batter at that order, or pitcher against the side), `runner_advances` (the side's) and the matching `substitutions` (that order's, or pitching changes), and in `pitching_appearances` for slot 0.
+
+Details a reader could question:
+- **Rewrite, not an event.** The spec says naming a slot re-credits the slot's earlier at-bats. Every stat reads the batter on the plate appearance, so the rows themselves change; a replayed "rename" event would have to be read by every view.
+- **This game only.** Placeholders are shared by every game of the team, so the updates are all keyed on the game (and the side).
+- **Reuse only by picking.** A typed name always makes a new player, even if it matches one (spec, "Calls made after review"). A pick must be a light player with a roster entry on that team in any season, and takes no name; a jersey with a pick sets his jersey for this season.
+- **One batting slot per player per game, plus the pitcher slot.** A player already holding another batting slot of the game (in `lineup_slots`, a live substitution or a plate appearance at another order) is refused (`22023`). The pitcher slot is not a batting slot: in rec ball the opposing pitcher also bats, so one player may hold slot 0 and one batting slot. Renaming slot 0 never touches his at-bats, and renaming his batting slot never touches his pitching.
+- **Slot 0 needs a started game.** Before the start there is no pitching appearance to rewrite and `start_game` always opens with the slot-0 placeholder, so naming slot 0 on a scheduled game is refused (`22023`); batting slots of a scheduled game change `lineup_slots` only.
+- **Eligibility needs no new rule.** The season roster entry makes the light player eligible through `private.roster_player_problem` as it stands, for `substitute` and the lineup checks alike.
+- **The player stays on the light roster** when his slot is renamed to someone else; his roster entry is kept.
+
+**Why:** Opponent names are often learned mid-game; the box score should end up under the right name without re-scoring.
+
+**Trade-off:** No undo. A wrong name is fixed by naming the slot again.
+
+### D-93 · `name_lineup_slot` bumps `state_version` without an event
+*2026-11-04 · Active.*
+
+**Decision:** `name_lineup_slot` inserts a row into `private.pending_version_bumps` (game, `txid_current()`), runs `update games set state_version = state_version + 1`, and deletes the row. `games_update_guard` accepts a version change that is not from `game_events_bump_version` only when it is exactly one step up, nothing else in the row changed (bar `updated_at`), and `private.version_bump_pending` finds that row for this transaction.
+
+**Why:** Other scorers' copies of the game are stale after a rename (batter names, the box score), so their next write must get `40001` and refetch (D-47). Writing a `game_event` would make the rename undoable and put it in the play-by-play, which the brief rules out. A transaction-local setting was the other option, but any SQL session can set one; the token table has no client grant, so a client cannot forge the bump even with raw SQL.
+
+**Trade-off:** Realtime subscribers to `game_events` are not told about a rename; they see it on their next refetch or `40001`.
+
+### D-94 · An added slot is an `add_slot` substitution
+*2026-11-04 · Active.*
+
+**Decision:** `public.add_lineup_slot` writes a `substitution` event with `sub_type` `add_slot` (new value of the CHECK), `player_out_id` null, `player_in_id` = the side's placeholder for n+1, `batting_order` n+1. `_lineup` now unions the batting orders of live `add_slot` substitutions with the starting slots, so `_lineup_slot_after` and `_current_batter` bat the new slot after slot n and wrap to 1 after it. Up to 30 slots, as `prepare_name_only_lineup`.
+
+**Why:** Rec ball bats late arrivals at the end. As an event the addition is ordered among the plays and undoable like any substitution, with no new table.
+
+**Trade-off:** Like any substitution it can be undone only while it is the latest live event.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

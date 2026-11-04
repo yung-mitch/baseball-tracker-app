@@ -1744,6 +1744,9 @@ isOneToOne: false
 "_runners":
 { Args: { "p_game_id": string }; Returns: (string)[]
                            },
+"add_lineup_slot":
+{ Args: { "p_expected_version": number,"p_game_id": string,"p_team_id": string }; Returns: number
+                           },
 "archive_season":
 { Args: { "p_archived": boolean,"p_season": string }; Returns: undefined
                            },
@@ -1774,8 +1777,16 @@ isOneToOne: false
               "display_name": string,"email": string,"is_original_owner": boolean,"my_team_id": string,"role": string,"user_id": string
             }[]
                            },
+"light_roster":
+{ Args: { "p_team": string }; Returns: {
+              "first_name": string,"jersey_number": string,"last_name": string,"last_seen": string,"player_id": string
+            }[]
+                           },
 "my_memberships":
 { Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"name_lineup_slot":
+{ Args: { "p_expected_version": number,"p_first_name"?: string,"p_game_id": string,"p_jersey"?: string,"p_last_name"?: string,"p_player_id"?: string,"p_slot": number,"p_team_id": string }; Returns: string
                            },
 "prepare_name_only_lineup":
 { Args: { "p_game_id": string,"p_slots"?: number,"p_team_id": string }; Returns: undefined
