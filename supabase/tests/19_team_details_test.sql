@@ -10,9 +10,9 @@
 --        null or a plain address of at most 254 characters; phone null or 1..30
 --        of digits, spaces and + ( ) . - with at least one digit. All 23514.
 --   INS  Inserts get the same checks.
---   OK   The team's manager, a league admin, a commissioner and a super admin
---        update the team, add, edit and soft delete its staff.
---   RLS  The team's team admin, another team's manager, a viewer and a member
+--   OK   Owners (mgr, ladmin, comm) and a super admin update the team, add,
+--        edit and soft delete its staff.
+--   RLS  A scorer (tadmin, mgr2), a viewer and a member
 --        of another league change nothing (0 rows) and cannot add staff (42501).
 --   DEF  The seed's team and staff values pass; every row already in the
 --        database passes (the CHECKs were validated when added).
@@ -22,9 +22,9 @@
 --   02 comm     L1 commissioner
 --   03 ladmin   L1 league_admin
 --   04 lview    L1 viewer
---   05 mgr      T1 manager
---   06 tadmin   T1 team_admin
---   07 mgr2     T2 manager (T2 is in L1 too)
+--   05 mgr      L1 owner (was the T1 manager)
+--   06 tadmin   L1 scorer (T1)
+--   07 mgr2     L1 scorer (T2)
 --   08 other    L2 commissioner only
 --
 -- L1 (19a...01) has T1 (19d...01) and T2 (19d...02); L2 (19a...02) has T3.
@@ -56,15 +56,32 @@ insert into public.team_staff (id, team_id, name, title) values
   ('19e00000-0000-0000-0000-000000000001', '19d00000-0000-0000-0000-000000000001', 'Coach One', 'Head Coach');
 
 insert into public.league_memberships (league_id, user_id, role) values
-  ('19a00000-0000-0000-0000-000000000001', '19000000-0000-0000-0000-000000000002', 'commissioner'),
-  ('19a00000-0000-0000-0000-000000000001', '19000000-0000-0000-0000-000000000003', 'league_admin'),
+  ('19a00000-0000-0000-0000-000000000001', '19000000-0000-0000-0000-000000000002', 'owner'),
+  ('19a00000-0000-0000-0000-000000000001', '19000000-0000-0000-0000-000000000003', 'owner'),
   ('19a00000-0000-0000-0000-000000000001', '19000000-0000-0000-0000-000000000004', 'viewer'),
-  ('19a00000-0000-0000-0000-000000000002', '19000000-0000-0000-0000-000000000008', 'commissioner');
+  ('19a00000-0000-0000-0000-000000000002', '19000000-0000-0000-0000-000000000008', 'owner');
 
-insert into public.team_memberships (team_id, user_id, role) values
+-- Team roles are gone (20261104000100): a manager or team_admin is a league
+-- scorer, a team viewer a league viewer, with my_team_id = the team.
+insert into public.league_memberships (league_id, user_id, role, my_team_id)
+select distinct on (t.league_id, v.u::uuid) t.league_id, v.u::uuid,
+       case v.r when 'viewer' then 'viewer' else 'scorer' end, t.id
+  from (values
   ('19d00000-0000-0000-0000-000000000001', '19000000-0000-0000-0000-000000000005', 'manager'),
   ('19d00000-0000-0000-0000-000000000001', '19000000-0000-0000-0000-000000000006', 'team_admin'),
-  ('19d00000-0000-0000-0000-000000000002', '19000000-0000-0000-0000-000000000007', 'manager');
+  ('19d00000-0000-0000-0000-000000000002', '19000000-0000-0000-0000-000000000007', 'manager')) v(tm, u, r)
+  join public.teams t on t.id = v.tm::uuid
+ order by t.league_id, v.u::uuid, v.r = 'viewer'
+on conflict (league_id, user_id) do update
+  set role = case when league_memberships.role = 'owner' or excluded.role = 'viewer'
+                  then league_memberships.role else excluded.role end,
+      my_team_id = excluded.my_team_id;
+
+-- mgr (19000000...05) runs the value checks, which need a writer: since
+-- 20261104000100 only owners edit teams, players and rosters, so mgr is an
+-- owner here. tadmin and mgr2 stay scorers (the refused cells).
+update public.league_memberships set role = 'owner', my_team_id = null
+ where user_id = '19000000-0000-0000-0000-000000000005';
 
 -- Run one statement as the caller and return how many rows it touched. An
 -- UPDATE that RLS hides matches 0 rows rather than raising.
@@ -204,9 +221,9 @@ select throws_ok($$select pg_temp.set_s1(format('phone = %L', repeat('5', 31)))$
 select is(pg_temp.set_s1($s$phone = '+1 (555) 123-4567'$s$), 1, 'STF: a formatted phone is allowed');
 select is(pg_temp.set_s1($s$phone = '555.123.4567'$s$), 1, 'STF: dots in a phone are allowed');
 
-select throws_ok(
+select lives_ok(
   $$insert into public.teams (league_id, name) values ('19a00000-0000-0000-0000-000000000001', 'x')$$,
-  '42501', null, 'INS: a manager still cannot add a team (RLS, not the checks)');
+  'INS: an owner adds a team with a valid name (only owners may, since 20261104000100)');
 select throws_ok(
   $$insert into public.team_staff (team_id, name) values ('19d00000-0000-0000-0000-000000000001', '  ')$$,
   '23514', null, 'INS: adding a staff member with a blank name is refused');

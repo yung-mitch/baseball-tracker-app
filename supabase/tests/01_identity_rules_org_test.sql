@@ -2,7 +2,7 @@ begin;
 
 -- These tests assume an empty database; clear the dev seed (rolled back with the transaction).
 truncate table public.leagues cascade;
-select plan(20);
+select plan(18);
 
 -- Tables exist
 select has_table('public', 'profiles',       'profiles table exists');
@@ -21,20 +21,12 @@ select ok(
 
 -- RLS is on for every tenancy table too (deny-all unless a policy admits the caller)
 select ok(
-  (select relrowsecurity from pg_class where oid = 'public.organization_accounts'::regclass),
-  'RLS is enabled on organization_accounts (league_accounts was retired, G7)'
-);
-select ok(
   (select relrowsecurity from pg_class where oid = 'public.team_staff'::regclass),
   'RLS is enabled on team_staff'
 );
 select ok(
   (select relrowsecurity from pg_class where oid = 'public.league_memberships'::regclass),
   'RLS is enabled on league_memberships'
-);
-select ok(
-  (select relrowsecurity from pg_class where oid = 'public.team_memberships'::regclass),
-  'RLS is enabled on team_memberships'
 );
 select ok(
   (select relrowsecurity from pg_class where oid = 'public.invites'::regclass),
@@ -57,7 +49,7 @@ select is(
 insert into public.leagues (id, name)
 values ('ee000000-0000-0000-0000-00000000000a', 'Test League');
 insert into public.league_memberships (league_id, user_id, role)
-values ('ee000000-0000-0000-0000-00000000000a', '11111111-1111-1111-1111-111111111111', 'commissioner');
+values ('ee000000-0000-0000-0000-00000000000a', '11111111-1111-1111-1111-111111111111', 'owner');
 insert into public.teams (id, league_id, name)
 values ('22222222-2222-2222-2222-222222222222', 'ee000000-0000-0000-0000-00000000000a', 'Rockets');
 insert into public.seasons (id, league_id, name)

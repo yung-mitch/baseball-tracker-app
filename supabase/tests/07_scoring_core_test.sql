@@ -33,7 +33,7 @@ values ('ee000000-0000-0000-0000-00000000000a', 'Test League');
 insert into public.seasons (id, league_id, name, is_current)
 values ('ee000000-0000-0000-0000-00000000005a', 'ee000000-0000-0000-0000-00000000000a', 'Test Season', true);
 insert into public.league_memberships (league_id, user_id, role)
-values ('ee000000-0000-0000-0000-00000000000a', '11111111-1111-1111-1111-111111111111', 'commissioner');
+values ('ee000000-0000-0000-0000-00000000000a', '11111111-1111-1111-1111-111111111111', 'owner');
 
 -- Rockets are HOME (fielding in the top half); Comets are AWAY (batting first).
 insert into public.teams (id, league_id, name) values

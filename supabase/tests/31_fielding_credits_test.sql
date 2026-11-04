@@ -22,6 +22,9 @@
 --         it is the reliever; after that change is undone, the starter again.
 --
 -- Personas (31000000-0000-0000-0000-0000000000NN):
+--   (Since 20261104000100 the roles below are mapped: commissioner and
+--   league_admin -> owner; manager and team_admin -> scorer with my_team_id;
+--   team viewer -> viewer. One role per user per league.)
 --   01 super   02 comm   03 ladmin   04 lview (L1 viewer)
 --   05 mgr     T1 manager (T1 is home and scorer of every game)
 --   06 adm     T1 team_admin
@@ -57,14 +60,28 @@ insert into public.teams (id, league_id, name) values
   ('31d00000-0000-0000-0000-000000000002', '31a00000-0000-0000-0000-000000000001', 'T2');
 
 insert into public.league_memberships (league_id, user_id, role) values
-  ('31a00000-0000-0000-0000-000000000001', '31000000-0000-0000-0000-000000000002', 'commissioner'),
-  ('31a00000-0000-0000-0000-000000000001', '31000000-0000-0000-0000-000000000003', 'league_admin'),
+  ('31a00000-0000-0000-0000-000000000001', '31000000-0000-0000-0000-000000000002', 'owner'),
+  ('31a00000-0000-0000-0000-000000000001', '31000000-0000-0000-0000-000000000003', 'owner'),
   ('31a00000-0000-0000-0000-000000000001', '31000000-0000-0000-0000-000000000004', 'viewer'),
-  ('31a00000-0000-0000-0000-000000000002', '31000000-0000-0000-0000-000000000008', 'commissioner');
-insert into public.team_memberships (team_id, user_id, role) values
+  ('31a00000-0000-0000-0000-000000000002', '31000000-0000-0000-0000-000000000008', 'owner');
+-- Team roles are gone (20261104000100): a manager or team_admin is a league
+-- scorer, a team viewer a league viewer, with my_team_id = the team.
+insert into public.league_memberships (league_id, user_id, role, my_team_id)
+select distinct on (t.league_id, v.u::uuid) t.league_id, v.u::uuid,
+       case v.r when 'viewer' then 'viewer' else 'scorer' end, t.id
+  from (values
   ('31d00000-0000-0000-0000-000000000001', '31000000-0000-0000-0000-000000000005', 'manager'),
   ('31d00000-0000-0000-0000-000000000001', '31000000-0000-0000-0000-000000000006', 'team_admin'),
-  ('31d00000-0000-0000-0000-000000000002', '31000000-0000-0000-0000-000000000007', 'manager');
+  ('31d00000-0000-0000-0000-000000000002', '31000000-0000-0000-0000-000000000007', 'viewer')) v(tm, u, r)
+  join public.teams t on t.id = v.tm::uuid
+ order by t.league_id, v.u::uuid, v.r = 'viewer'
+on conflict (league_id, user_id) do update
+  set role = case when league_memberships.role = 'owner' or excluded.role = 'viewer'
+                  then league_memberships.role else excluded.role end,
+      my_team_id = excluded.my_team_id;
+-- 07 was the other team's staff, refused because their team was not the
+-- scorer team. Since 20261104000100 any scorer scores any game of the league, so
+-- they are a viewer here to keep the refused cells.
 
 insert into public.players (id, league_id, first_name, last_name)
 select format('31c00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid,
@@ -388,7 +405,7 @@ set local request.jwt.claims = '{"sub":"31000000-0000-0000-0000-000000000007","r
 select throws_ok(
   $$select pg_temp.bip(2, 'groundout', 'ground', jsonb_build_array(pg_temp.bout(7)),
                        jsonb_build_array(pg_temp.f(6, 'assist'), pg_temp.f(3, 'putout')))$$,
-  'P0002', null, 'PER omgr: the other team''s manager is refused');
+  'P0002', null, 'PER omgr: a viewer (was the other team''s manager) is refused');
 set local request.jwt.claims = '{"sub":"31000000-0000-0000-0000-000000000008","role":"authenticated"}';
 select throws_ok(
   $$select pg_temp.bip(2, 'groundout', 'ground', jsonb_build_array(pg_temp.bout(7)),

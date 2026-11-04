@@ -20,6 +20,9 @@
 --        a game (42501).
 --
 -- Personas (21000000-0000-0000-0000-0000000000NN):
+--   (Since 20261104000100 the roles below are mapped: commissioner and
+--   league_admin -> owner; manager and team_admin -> scorer with my_team_id;
+--   team viewer -> viewer. One role per user per league.)
 --   01 super    profiles.is_super_admin, no memberships
 --   02 comm     L1 commissioner
 --   03 ladmin   L1 league_admin
@@ -61,14 +64,25 @@ insert into public.games (id, league_id, season_id, home_team_id, away_team_id, 
    '21d00000-0000-0000-0000-000000000002', '2026-03-09T00:00:00Z', 'Memorial Field');
 
 insert into public.league_memberships (league_id, user_id, role) values
-  ('21a00000-0000-0000-0000-000000000001', '21000000-0000-0000-0000-000000000002', 'commissioner'),
-  ('21a00000-0000-0000-0000-000000000001', '21000000-0000-0000-0000-000000000003', 'league_admin'),
+  ('21a00000-0000-0000-0000-000000000001', '21000000-0000-0000-0000-000000000002', 'owner'),
+  ('21a00000-0000-0000-0000-000000000001', '21000000-0000-0000-0000-000000000003', 'owner'),
   ('21a00000-0000-0000-0000-000000000001', '21000000-0000-0000-0000-000000000004', 'viewer'),
-  ('21a00000-0000-0000-0000-000000000002', '21000000-0000-0000-0000-000000000007', 'commissioner');
+  ('21a00000-0000-0000-0000-000000000002', '21000000-0000-0000-0000-000000000007', 'owner');
 
-insert into public.team_memberships (team_id, user_id, role) values
+-- Team roles are gone (20261104000100): a manager or team_admin is a league
+-- scorer, a team viewer a league viewer, with my_team_id = the team.
+insert into public.league_memberships (league_id, user_id, role, my_team_id)
+select distinct on (t.league_id, v.u::uuid) t.league_id, v.u::uuid,
+       case v.r when 'viewer' then 'viewer' else 'scorer' end, t.id
+  from (values
   ('21d00000-0000-0000-0000-000000000001', '21000000-0000-0000-0000-000000000005', 'manager'),
-  ('21d00000-0000-0000-0000-000000000001', '21000000-0000-0000-0000-000000000006', 'team_admin');
+  ('21d00000-0000-0000-0000-000000000001', '21000000-0000-0000-0000-000000000006', 'team_admin')) v(tm, u, r)
+  join public.teams t on t.id = v.tm::uuid
+ order by t.league_id, v.u::uuid, v.r = 'viewer'
+on conflict (league_id, user_id) do update
+  set role = case when league_memberships.role = 'owner' or excluded.role = 'viewer'
+                  then league_memberships.role else excluded.role end,
+      my_team_id = excluded.my_team_id;
 
 -- Run one statement as the caller and return how many rows it touched. An
 -- UPDATE that RLS hides matches 0 rows rather than raising.

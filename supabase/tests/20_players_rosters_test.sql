@@ -8,18 +8,12 @@
 --   ROS  roster_entries: jersey_number null or ^[0-9]{1,3}$ ("00" and "0"
 --        both allowed); primary_position null or a position (23514).
 --   INS  Inserts get the same checks.
---   OK   League staff (league admin, commissioner, super admin) edit any
---        player and entry, past seasons included, and may edit (not add to)
---        an archived season. The team's manager adds players, rosters them on
---        their own team in the current season and edits that entry, and
---        edits a player active on their team this season.
---   REF  The team's team admin, another team's manager, a viewer and a member
---        of another league change nothing (0 rows) and add nothing (42501).
---        Another team's manager cannot roster a player active on T1 (no
---        poach). The team's manager cannot add to or edit a past season
---        (42501) or add to an archived one (55000), cannot edit an entry in
---        an archived season (42501), and cannot edit a player who is only on
---        a past roster or inactive on theirs (0 rows).
+--   OK   Owners (ladmin, comm, mgr) and a super admin add players, roster
+--        them and edit any player and entry, past seasons included, and may
+--        edit (not add to) an archived season.
+--   REF  A scorer (tadmin, mgr2), a viewer and a member of another league
+--        change nothing (0 rows) and add nothing (42501). Nobody adds to an
+--        archived season (55000).
 --   DEF  Seed-style values pass; every existing row passes.
 --
 -- Personas (20000000-0000-0000-0000-0000000000NN):
@@ -27,9 +21,9 @@
 --   02 comm     L1 commissioner
 --   03 ladmin   L1 league_admin
 --   04 lview    L1 viewer
---   05 mgr      T1 manager
---   06 tadmin   T1 team_admin
---   07 mgr2     T2 manager (T2 is in L1 too)
+--   05 mgr      L1 owner (was the T1 manager)
+--   06 tadmin   L1 scorer (T1)
+--   07 mgr2     L1 scorer (T2)
 --   08 other    L2 commissioner only
 --
 -- L1 (20a...01): seasons CUR (20b...01, current), PAST (20b...02, not
@@ -45,7 +39,7 @@
 -- ============================================================
 
 begin;
-select plan(90);
+select plan(83);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
@@ -91,15 +85,32 @@ insert into public.roster_entries (id, team_id, season_id, player_id, jersey_num
 update public.seasons set archived_at = now() where id = '20b00000-0000-0000-0000-000000000003';
 
 insert into public.league_memberships (league_id, user_id, role) values
-  ('20a00000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000002', 'commissioner'),
-  ('20a00000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000003', 'league_admin'),
+  ('20a00000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000002', 'owner'),
+  ('20a00000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000003', 'owner'),
   ('20a00000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000004', 'viewer'),
-  ('20a00000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000008', 'commissioner');
+  ('20a00000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000008', 'owner');
 
-insert into public.team_memberships (team_id, user_id, role) values
+-- Team roles are gone (20261104000100): a manager or team_admin is a league
+-- scorer, a team viewer a league viewer, with my_team_id = the team.
+insert into public.league_memberships (league_id, user_id, role, my_team_id)
+select distinct on (t.league_id, v.u::uuid) t.league_id, v.u::uuid,
+       case v.r when 'viewer' then 'viewer' else 'scorer' end, t.id
+  from (values
   ('20d00000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000005', 'manager'),
   ('20d00000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000006', 'team_admin'),
-  ('20d00000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000007', 'manager');
+  ('20d00000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000007', 'manager')) v(tm, u, r)
+  join public.teams t on t.id = v.tm::uuid
+ order by t.league_id, v.u::uuid, v.r = 'viewer'
+on conflict (league_id, user_id) do update
+  set role = case when league_memberships.role = 'owner' or excluded.role = 'viewer'
+                  then league_memberships.role else excluded.role end,
+      my_team_id = excluded.my_team_id;
+
+-- mgr (20000000...05) runs the value checks, which need a writer: since
+-- 20261104000100 only owners edit teams, players and rosters, so mgr is an
+-- owner here. tadmin and mgr2 stay scorers (the refused cells).
+update public.league_memberships set role = 'owner', my_team_id = null
+ where user_id = '20000000-0000-0000-0000-000000000005';
 
 -- Run one statement as the caller and return how many rows it touched. An
 -- UPDATE that RLS hides matches 0 rows rather than raising.
@@ -184,7 +195,7 @@ select ok(
   'SCH: roster_entries has the jersey number and position CHECKs');
 
 -- ============================================================
--- PLY / ROS as T1's manager (RLS allows P1 and E1, so only the CHECKs refuse)
+-- PLY / ROS as mgr, an owner (RLS allows P1 and E1, so only the CHECKs refuse)
 -- ============================================================
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"20000000-0000-0000-0000-000000000005","role":"authenticated"}';
@@ -250,7 +261,7 @@ select throws_ok(
   'INS: rostering a player with a position outside POSITIONS is refused');
 
 -- ============================================================
--- OK: the team's manager, in the current season, on their own team
+-- OK: an owner (mgr)
 -- ============================================================
 select lives_ok($$select pg_temp.add_player('New', 'Player')$$, 'OK: the manager adds a player to the league');
 select lives_ok($$select pg_temp.add_entry(3, 1, 1, '33')$$,
@@ -266,27 +277,8 @@ select is(pg_temp.set_player(1, $s$first_name = 'Ann', last_name = 'Lee'$s$), 1,
 select is(pg_temp.player(1), 'Ann|Lee', 'OK: the manager''s player edit is saved');
 select is(pg_temp.entry(1), '7|SS|t', 'OK: the manager''s entry edit is saved');
 
--- ============================================================
--- REF: the team's manager outside the current season, or off their roster
--- ============================================================
-select throws_ok($$select pg_temp.add_entry(3, 1, 2)$$,
-  '42501', 'only league staff may change rosters outside the current season',
-  'REF: the manager cannot roster into a past season');
-select throws_ok($$select pg_temp.set_entry(4, $s$jersey_number = '44'$s$)$$,
-  '42501', 'only league staff may change rosters outside the current season',
-  'REF: the manager cannot edit a past-season entry');
 select throws_ok($$select pg_temp.add_entry(3, 1, 3)$$,
-  '55000', null, 'REF: the manager cannot roster into an archived season (55000 first)');
-select throws_ok($$select pg_temp.set_entry(5, $s$jersey_number = '55'$s$)$$,
-  '42501', 'only league staff may change rosters outside the current season',
-  'REF: the manager cannot edit an archived-season entry');
-select is(pg_temp.set_player(4, $s$first_name = 'Past'$s$), 0,
-  'REF: the manager cannot edit a player who is only on a past roster');
-select is(pg_temp.set_player(6, $s$first_name = 'Benched'$s$), 0,
-  'REF: the manager cannot edit a player who is inactive on their team');
-select throws_ok($$select pg_temp.add_entry(2, 1, 1)$$,
-  '42501', null, 'REF: the manager cannot roster a player active on another team this season');
-select is(pg_temp.set_entry(2, $s$jersey_number = '22'$s$), 0, 'REF: the manager changes nothing on another team''s entry');
+  '55000', null, 'REF: an owner cannot roster into an archived season either (55000)');
 
 -- ============================================================
 -- REF: the team's team admin
@@ -307,7 +299,7 @@ select throws_ok($$select pg_temp.add_entry(4, 1, 1)$$, '42501', null,
   'REF: another team''s manager cannot roster onto T1');
 select throws_ok($$select pg_temp.add_entry(1, 2, 1)$$,
   '42501', null, 'REF: another team''s manager cannot poach a player active on T1');
-select is(pg_temp.set_entry(2, $s$jersey_number = '20'$s$), 1, 'OK: another team''s manager edits their own entry');
+select is(pg_temp.set_entry(2, $s$jersey_number = '20'$s$), 0, 'REF: a scorer changes no entry, even on their own team');
 
 -- ============================================================
 -- REF: a viewer, and a member of another league

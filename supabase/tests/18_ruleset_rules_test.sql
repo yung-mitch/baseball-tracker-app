@@ -26,6 +26,9 @@
 --        bad ladder can be soft deleted, but not saved with that ladder.
 --
 -- Personas (18000000-0000-0000-0000-0000000000NN):
+--   (Since 20261104000100 the roles below are mapped: commissioner and
+--   league_admin -> owner; manager and team_admin -> scorer with my_team_id;
+--   team viewer -> viewer. One role per user per league.)
 --   01 super    profiles.is_super_admin, no memberships
 --   02 comm     L1 commissioner
 --   03 ladmin   L1 league_admin
@@ -62,14 +65,25 @@ insert into public.teams (id, league_id, name) values
   ('18d00000-0000-0000-0000-000000000001', '18a00000-0000-0000-0000-000000000001', 'T1');
 
 insert into public.league_memberships (league_id, user_id, role) values
-  ('18a00000-0000-0000-0000-000000000001', '18000000-0000-0000-0000-000000000002', 'commissioner'),
-  ('18a00000-0000-0000-0000-000000000001', '18000000-0000-0000-0000-000000000003', 'league_admin'),
+  ('18a00000-0000-0000-0000-000000000001', '18000000-0000-0000-0000-000000000002', 'owner'),
+  ('18a00000-0000-0000-0000-000000000001', '18000000-0000-0000-0000-000000000003', 'owner'),
   ('18a00000-0000-0000-0000-000000000001', '18000000-0000-0000-0000-000000000004', 'viewer'),
-  ('18a00000-0000-0000-0000-000000000002', '18000000-0000-0000-0000-000000000007', 'commissioner');
+  ('18a00000-0000-0000-0000-000000000002', '18000000-0000-0000-0000-000000000007', 'owner');
 
-insert into public.team_memberships (team_id, user_id, role) values
+-- Team roles are gone (20261104000100): a manager or team_admin is a league
+-- scorer, a team viewer a league viewer, with my_team_id = the team.
+insert into public.league_memberships (league_id, user_id, role, my_team_id)
+select distinct on (t.league_id, v.u::uuid) t.league_id, v.u::uuid,
+       case v.r when 'viewer' then 'viewer' else 'scorer' end, t.id
+  from (values
   ('18d00000-0000-0000-0000-000000000001', '18000000-0000-0000-0000-000000000005', 'manager'),
-  ('18d00000-0000-0000-0000-000000000001', '18000000-0000-0000-0000-000000000006', 'team_admin');
+  ('18d00000-0000-0000-0000-000000000001', '18000000-0000-0000-0000-000000000006', 'team_admin')) v(tm, u, r)
+  join public.teams t on t.id = v.tm::uuid
+ order by t.league_id, v.u::uuid, v.r = 'viewer'
+on conflict (league_id, user_id) do update
+  set role = case when league_memberships.role = 'owner' or excluded.role = 'viewer'
+                  then league_memberships.role else excluded.role end,
+      my_team_id = excluded.my_team_id;
 
 -- Run one statement as the caller and return how many rows it touched. An
 -- UPDATE that RLS hides matches 0 rows rather than raising.
@@ -301,7 +315,7 @@ select is(
 -- DEF: the defaults and the seed pass
 -- ============================================================
 set local request.jwt.claims = '{"sub":"18000000-0000-0000-0000-000000000004","role":"authenticated"}';
-select isnt(public.create_organization_with_league('Fresh Org', 'Fresh League', 'America/Chicago'), null,
+select isnt(public.create_league('Fresh League', 'America/Chicago'), null,
   'DEF: create_league''s default ruleset passes the rules');
 
 reset role;

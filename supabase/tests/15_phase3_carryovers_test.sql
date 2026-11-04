@@ -11,6 +11,9 @@
 --        the game's two teams (23514).
 --
 -- Personas (15000000-0000-0000-0000-0000000000NN):
+--   (Since 20261104000100 the roles below are mapped: commissioner and
+--   league_admin -> owner; manager and team_admin -> scorer with my_team_id;
+--   team viewer -> viewer. One role per user per league.)
 --   01 super   profiles.is_super_admin, no memberships
 --   02 comm    L1 commissioner
 --   03 ladmin  L1 league_admin
@@ -62,16 +65,27 @@ insert into public.teams (id, league_id, name) values
   ('15d00000-0000-0000-0000-000000000003', '15a00000-0000-0000-0000-000000000002', 'T3');
 
 insert into public.league_memberships (league_id, user_id, role) values
-  ('15a00000-0000-0000-0000-000000000001', '15000000-0000-0000-0000-000000000002', 'commissioner'),
-  ('15a00000-0000-0000-0000-000000000001', '15000000-0000-0000-0000-000000000003', 'league_admin'),
+  ('15a00000-0000-0000-0000-000000000001', '15000000-0000-0000-0000-000000000002', 'owner'),
+  ('15a00000-0000-0000-0000-000000000001', '15000000-0000-0000-0000-000000000003', 'owner'),
   ('15a00000-0000-0000-0000-000000000001', '15000000-0000-0000-0000-000000000004', 'viewer'),
-  ('15a00000-0000-0000-0000-000000000001', '15000000-0000-0000-0000-000000000006', 'commissioner'),
-  ('15a00000-0000-0000-0000-000000000002', '15000000-0000-0000-0000-000000000006', 'commissioner'),
-  ('15a00000-0000-0000-0000-000000000002', '15000000-0000-0000-0000-000000000007', 'commissioner');
+  ('15a00000-0000-0000-0000-000000000001', '15000000-0000-0000-0000-000000000006', 'owner'),
+  ('15a00000-0000-0000-0000-000000000002', '15000000-0000-0000-0000-000000000006', 'owner'),
+  ('15a00000-0000-0000-0000-000000000002', '15000000-0000-0000-0000-000000000007', 'owner');
 
-insert into public.team_memberships (team_id, user_id, role) values
+-- Team roles are gone (20261104000100): a manager or team_admin is a league
+-- scorer, a team viewer a league viewer, with my_team_id = the team.
+insert into public.league_memberships (league_id, user_id, role, my_team_id)
+select distinct on (t.league_id, v.u::uuid) t.league_id, v.u::uuid,
+       case v.r when 'viewer' then 'viewer' else 'scorer' end, t.id
+  from (values
   ('15d00000-0000-0000-0000-000000000001', '15000000-0000-0000-0000-000000000005', 'manager'),
-  ('15d00000-0000-0000-0000-000000000001', '15000000-0000-0000-0000-000000000008', 'team_admin');
+  ('15d00000-0000-0000-0000-000000000001', '15000000-0000-0000-0000-000000000008', 'team_admin')) v(tm, u, r)
+  join public.teams t on t.id = v.tm::uuid
+ order by t.league_id, v.u::uuid, v.r = 'viewer'
+on conflict (league_id, user_id) do update
+  set role = case when league_memberships.role = 'owner' or excluded.role = 'viewer'
+                  then league_memberships.role else excluded.role end,
+      my_team_id = excluded.my_team_id;
 
 insert into public.players (id, league_id, first_name, last_name) values
   ('15e00000-0000-0000-0000-000000000001', '15a00000-0000-0000-0000-000000000001', 'P', 'One'),

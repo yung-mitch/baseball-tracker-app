@@ -1,10 +1,11 @@
 -- Set-based read policies (20261028000700, D-80): private.member_league_ids()
 -- and private.member_game_ids() give exactly the leagues and games that
 -- private.is_league_member allows, for every user, so the SELECT policies
--- built on them read the same rows as before. Reads the seeded users, so it
--- needs a fresh `supabase db reset`.
+-- built on them read the same rows as before. Since 20261104000100 both read
+-- league_memberships only. Reads the seeded users (the interim stub seed until
+-- Task 6), so it needs a fresh `supabase db reset`; adds one league of its own.
 begin;
-select plan(10);
+select plan(8);
 
 -- The users whose sets differ from is_league_member, by email.
 create function pg_temp.membership_mismatches() returns setof text
@@ -28,16 +29,23 @@ begin
   end loop;
 end $$;
 
-select ok((select count(*) from auth.users) >= 20, 'the seeded users are present');
+-- A second league, with a game, that only owner@ belongs to.
+insert into public.leagues (id, name) values ('40a00000-0000-0000-0000-000000000001', 'Other League');
+insert into public.seasons (id, league_id, name, is_current)
+values ('40b00000-0000-0000-0000-000000000001', '40a00000-0000-0000-0000-000000000001', 'S', true);
+insert into public.teams (id, league_id, name) values
+  ('40d00000-0000-0000-0000-000000000001', '40a00000-0000-0000-0000-000000000001', 'A'),
+  ('40d00000-0000-0000-0000-000000000002', '40a00000-0000-0000-0000-000000000001', 'B');
+insert into public.games (league_id, season_id, home_team_id, away_team_id, ruleset_snapshot)
+values ('40a00000-0000-0000-0000-000000000001', '40b00000-0000-0000-0000-000000000001',
+        '40d00000-0000-0000-0000-000000000001', '40d00000-0000-0000-0000-000000000002', '{}'::jsonb);
+insert into public.league_memberships (league_id, user_id, role)
+select '40a00000-0000-0000-0000-000000000001', id, 'owner' from auth.users where email = 'owner@example.test';
+
+select ok((select count(*) from auth.users) >= 4, 'the seeded users are present');
 
 select is(array(select pg_temp.membership_mismatches()), '{}'::text[],
   'member_league_ids and member_game_ids match is_league_member for every user');
-
--- A soft-deleted organization grants nothing through its roles; team and
--- direct league roles still count. Ogdenville LL (mixed@ owner) goes away.
-update public.organizations set deleted_at = now() where name = 'Ogdenville LL';
-select is(array(select pg_temp.membership_mismatches()), '{}'::text[],
-  'the sets still match with a soft-deleted organization');
 
 set local request.jwt.claims = '{"role":"authenticated"}';
 select is((select count(*) from private.member_league_ids()), 0::bigint,
@@ -45,23 +53,19 @@ select is((select count(*) from private.member_league_ids()), 0::bigint,
 
 -- Spot checks through the policies themselves.
 select set_config('request.jwt.claims', json_build_object('sub',
-  (select id from auth.users where email = 'mixed@example.test'), 'role', 'authenticated')::text, true);
+  (select id from auth.users where email = 'viewer@example.test'), 'role', 'authenticated')::text, true);
 set local role authenticated;
-select is(array(select name from public.leagues order by name),
-  array['Ogdenville Rookies', 'Shelbyville Majors', 'Springfield Minors'],
-  'mixed@ with Ogdenville soft-deleted keeps their direct leagues (Rookies as its commissioner), never Majors');
-select is((select count(*) from public.game_events e join public.games g on g.id = e.game_id
-            join public.leagues l on l.id = g.league_id where l.name = 'Springfield Majors'), 0::bigint,
-  'mixed@ reads no Springfield Majors events');
-select ok((select count(*) from public.pitches) > 0, 'mixed@ reads the pitches of their leagues');
+select is(array(select name from public.leagues order by name), array['Springfield Majors'],
+  'viewer@ reads their league, never the other one');
+select is((select count(*) from public.games where league_id = '40a00000-0000-0000-0000-000000000001'), 0::bigint,
+  'viewer@ reads no game of the other league');
 reset role;
 
 select set_config('request.jwt.claims', json_build_object('sub',
-  (select id from auth.users where email = 'orgviewer@example.test'), 'role', 'authenticated')::text, true);
+  (select id from auth.users where email = 'owner@example.test'), 'role', 'authenticated')::text, true);
 set local role authenticated;
-select is(array(select name from public.leagues order by name),
-  array['Springfield Majors', 'Springfield Minors'],
-  'orgviewer@ reads every Springfield league through the organization');
+select is(array(select name from public.leagues order by name), array['Other League', 'Springfield Majors'],
+  'owner@ reads both of their leagues');
 reset role;
 
 select set_config('request.jwt.claims', json_build_object('sub',

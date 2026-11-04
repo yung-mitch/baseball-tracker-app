@@ -14,6 +14,9 @@
 --   VIS   "another league sees no rows"; a league viewer sees them all.
 --
 -- Personas (34000000-0000-0000-0000-0000000000NN):
+--   (Since 20261104000100 the roles below are mapped: commissioner and
+--   league_admin -> owner; manager and team_admin -> scorer with my_team_id;
+--   team viewer -> viewer. One role per user per league.)
 --   02 comm  L1 commissioner   04 lview L1 viewer
 --   05 mgr   T1 manager (T1 is home and the scorer team)
 --   08 other L2 commissioner only
@@ -49,11 +52,22 @@ insert into public.teams (id, league_id, name) values
   ('34d00000-0000-0000-0000-000000000002', '34a00000-0000-0000-0000-000000000001', 'T2');
 
 insert into public.league_memberships (league_id, user_id, role) values
-  ('34a00000-0000-0000-0000-000000000001', '34000000-0000-0000-0000-000000000002', 'commissioner'),
+  ('34a00000-0000-0000-0000-000000000001', '34000000-0000-0000-0000-000000000002', 'owner'),
   ('34a00000-0000-0000-0000-000000000001', '34000000-0000-0000-0000-000000000004', 'viewer'),
-  ('34a00000-0000-0000-0000-000000000002', '34000000-0000-0000-0000-000000000008', 'commissioner');
-insert into public.team_memberships (team_id, user_id, role) values
-  ('34d00000-0000-0000-0000-000000000001', '34000000-0000-0000-0000-000000000005', 'manager');
+  ('34a00000-0000-0000-0000-000000000002', '34000000-0000-0000-0000-000000000008', 'owner');
+-- Team roles are gone (20261104000100): a manager or team_admin is a league
+-- scorer, a team viewer a league viewer, with my_team_id = the team.
+insert into public.league_memberships (league_id, user_id, role, my_team_id)
+select distinct on (t.league_id, v.u::uuid) t.league_id, v.u::uuid,
+       case v.r when 'viewer' then 'viewer' else 'scorer' end, t.id
+  from (values
+  ('34d00000-0000-0000-0000-000000000001', '34000000-0000-0000-0000-000000000005', 'manager')) v(tm, u, r)
+  join public.teams t on t.id = v.tm::uuid
+ order by t.league_id, v.u::uuid, v.r = 'viewer'
+on conflict (league_id, user_id) do update
+  set role = case when league_memberships.role = 'owner' or excluded.role = 'viewer'
+                  then league_memberships.role else excluded.role end,
+      my_team_id = excluded.my_team_id;
 
 create function pg_temp.p(p_n int) returns uuid language sql immutable as $$
   select format('34c00000-0000-0000-0000-0000000000%s', lpad(p_n::text, 2, '0'))::uuid;

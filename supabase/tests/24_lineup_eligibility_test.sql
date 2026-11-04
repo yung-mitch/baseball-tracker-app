@@ -5,7 +5,7 @@
 --   FN   The helpers and the trigger function pin search_path; the helpers
 --        are for signed-in callers only; no client may EXECUTE the trigger
 --        function.
---   PRB  The reviewer's probe: save the home lineup with X, transfer X to the
+--   PRB  The reviewer's probe: save the home lineup with X, move X to the
 --        away team, then saving the away lineup with X is refused (22023) and
 --        the game cannot start while the home lineup still has X (55000).
 --        Once the home lineup is fixed the away team can use X and the game
@@ -31,8 +31,8 @@
 --
 -- Personas (24000000-0000-0000-0000-0000000000NN):
 --   01 super   02 comm   03 ladmin   04 lview (L1 viewer)
---   05 mgr     T1 manager (T1 is home and scorer of every game)
---   06 awayadm T2 team_admin
+--   05 mgr     L1 scorer (was the T1 manager; T1 is home in every game)
+--   06 awayadm L1 scorer (was the T2 team_admin)
 --   07 other   L2 commissioner only
 --
 -- L1 (24a...01): S1 24b...01 (current), S2 24b...02 (archived during setup,
@@ -68,13 +68,24 @@ insert into public.teams (id, league_id, name) values
   ('24d00000-0000-0000-0000-000000000003', '24a00000-0000-0000-0000-000000000001', 'T3');
 
 insert into public.league_memberships (league_id, user_id, role) values
-  ('24a00000-0000-0000-0000-000000000001', '24000000-0000-0000-0000-000000000002', 'commissioner'),
-  ('24a00000-0000-0000-0000-000000000001', '24000000-0000-0000-0000-000000000003', 'league_admin'),
+  ('24a00000-0000-0000-0000-000000000001', '24000000-0000-0000-0000-000000000002', 'owner'),
+  ('24a00000-0000-0000-0000-000000000001', '24000000-0000-0000-0000-000000000003', 'owner'),
   ('24a00000-0000-0000-0000-000000000001', '24000000-0000-0000-0000-000000000004', 'viewer'),
-  ('24a00000-0000-0000-0000-000000000002', '24000000-0000-0000-0000-000000000007', 'commissioner');
-insert into public.team_memberships (team_id, user_id, role) values
+  ('24a00000-0000-0000-0000-000000000002', '24000000-0000-0000-0000-000000000007', 'owner');
+-- Team roles are gone (20261104000100): a manager or team_admin is a league
+-- scorer, a team viewer a league viewer, with my_team_id = the team.
+insert into public.league_memberships (league_id, user_id, role, my_team_id)
+select distinct on (t.league_id, v.u::uuid) t.league_id, v.u::uuid,
+       case v.r when 'viewer' then 'viewer' else 'scorer' end, t.id
+  from (values
   ('24d00000-0000-0000-0000-000000000001', '24000000-0000-0000-0000-000000000005', 'manager'),
-  ('24d00000-0000-0000-0000-000000000002', '24000000-0000-0000-0000-000000000006', 'team_admin');
+  ('24d00000-0000-0000-0000-000000000002', '24000000-0000-0000-0000-000000000006', 'team_admin')) v(tm, u, r)
+  join public.teams t on t.id = v.tm::uuid
+ order by t.league_id, v.u::uuid, v.r = 'viewer'
+on conflict (league_id, user_id) do update
+  set role = case when league_memberships.role = 'owner' or excluded.role = 'viewer'
+                  then league_memberships.role else excluded.role end,
+      my_team_id = excluded.my_team_id;
 
 insert into public.players (id, league_id, first_name, last_name)
 select format('24c00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid,
@@ -186,9 +197,13 @@ set local role authenticated;
 set local request.jwt.claims = '{"sub":"24000000-0000-0000-0000-000000000002","role":"authenticated"}';
 select lives_ok($$select pg_temp.save(1, 1, array[1, 2], array['P', 'C'])$$,
   'PRB comm: the home lineup is saved with P1 pitching');
-select lives_ok($$select public.transfer_player(pg_temp.p(1)::uuid, '24d00000-0000-0000-0000-000000000002',
-                                               '24b00000-0000-0000-0000-000000000001')$$,
-  'PRB comm: P1 is transferred to the away team');
+-- transfer_player is gone (20261104000100): the owner moves P1 by hand.
+select lives_ok($$update public.roster_entries set active = false
+                   where player_id = pg_temp.p(1)::uuid and team_id = '24d00000-0000-0000-0000-000000000001'
+                     and season_id = '24b00000-0000-0000-0000-000000000001';
+                  insert into public.roster_entries (team_id, season_id, player_id)
+                  values ('24d00000-0000-0000-0000-000000000002', '24b00000-0000-0000-0000-000000000001', pg_temp.p(1)::uuid)$$,
+  'PRB comm: P1 moves to the away team (his T1 entry deactivated, a T2 entry added)');
 select throws_ok($$select pg_temp.save(1, 2, array[1, 5], array['P', 'C'])$$,
   '22023', 'player 24c00000-0000-0000-0000-000000000001 is already in the other team''s lineup for this game',
   'PRB comm: the away lineup cannot use P1 while the home lineup has him (message pinned)');

@@ -25,6 +25,9 @@
 --         still comes first; a non-array is 22023.
 --
 -- Personas (26000000-0000-0000-0000-0000000000NN):
+--   (Since 20261104000100 the roles below are mapped: commissioner and
+--   league_admin -> owner; manager and team_admin -> scorer with my_team_id;
+--   team viewer -> viewer. One role per user per league.)
 --   01 super   02 comm   03 ladmin   04 lview (L1 viewer)
 --   05 mgr     T1 manager (T1 is home and scorer of every game)
 --   06 adm     T1 team_admin
@@ -59,14 +62,28 @@ insert into public.teams (id, league_id, name) values
   ('26d00000-0000-0000-0000-000000000002', '26a00000-0000-0000-0000-000000000001', 'T2');
 
 insert into public.league_memberships (league_id, user_id, role) values
-  ('26a00000-0000-0000-0000-000000000001', '26000000-0000-0000-0000-000000000002', 'commissioner'),
-  ('26a00000-0000-0000-0000-000000000001', '26000000-0000-0000-0000-000000000003', 'league_admin'),
+  ('26a00000-0000-0000-0000-000000000001', '26000000-0000-0000-0000-000000000002', 'owner'),
+  ('26a00000-0000-0000-0000-000000000001', '26000000-0000-0000-0000-000000000003', 'owner'),
   ('26a00000-0000-0000-0000-000000000001', '26000000-0000-0000-0000-000000000004', 'viewer'),
-  ('26a00000-0000-0000-0000-000000000002', '26000000-0000-0000-0000-000000000008', 'commissioner');
-insert into public.team_memberships (team_id, user_id, role) values
+  ('26a00000-0000-0000-0000-000000000002', '26000000-0000-0000-0000-000000000008', 'owner');
+-- Team roles are gone (20261104000100): a manager or team_admin is a league
+-- scorer, a team viewer a league viewer, with my_team_id = the team.
+insert into public.league_memberships (league_id, user_id, role, my_team_id)
+select distinct on (t.league_id, v.u::uuid) t.league_id, v.u::uuid,
+       case v.r when 'viewer' then 'viewer' else 'scorer' end, t.id
+  from (values
   ('26d00000-0000-0000-0000-000000000001', '26000000-0000-0000-0000-000000000005', 'manager'),
   ('26d00000-0000-0000-0000-000000000001', '26000000-0000-0000-0000-000000000006', 'team_admin'),
-  ('26d00000-0000-0000-0000-000000000002', '26000000-0000-0000-0000-000000000007', 'manager');
+  ('26d00000-0000-0000-0000-000000000002', '26000000-0000-0000-0000-000000000007', 'viewer')) v(tm, u, r)
+  join public.teams t on t.id = v.tm::uuid
+ order by t.league_id, v.u::uuid, v.r = 'viewer'
+on conflict (league_id, user_id) do update
+  set role = case when league_memberships.role = 'owner' or excluded.role = 'viewer'
+                  then league_memberships.role else excluded.role end,
+      my_team_id = excluded.my_team_id;
+-- 07 was the other team's staff, refused because their team was not the
+-- scorer team. Since 20261104000100 any scorer scores any game of the league, so
+-- they are a viewer here to keep the refused cells.
 
 insert into public.players (id, league_id, first_name, last_name)
 select format('26c00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid,
@@ -380,7 +397,7 @@ select throws_ok($$update public.games set state_version = 99 where id = pg_temp
   '42501', null, 'DIR adm: refused for the scorer team''s team admin');
 set local request.jwt.claims = '{"sub":"26000000-0000-0000-0000-000000000007","role":"authenticated"}';
 select is(pg_temp.n_rows($$update public.games set state_version = 99 where id = pg_temp.g(3)$$), 0,
-  'DIR omgr: the other team''s manager matches no row');
+  'DIR omgr: a viewer (was the other team''s manager) matches no row');
 set local request.jwt.claims = '{"sub":"26000000-0000-0000-0000-000000000004","role":"authenticated"}';
 select is(pg_temp.n_rows($$update public.games set state_version = 99 where id = pg_temp.g(3)$$), 0,
   'DIR lview: a viewer matches no row');
@@ -442,12 +459,12 @@ select throws_ok(
   $$select public.save_lineup(pg_temp.g(2), pg_temp.t(1), '[]'::jsonb, '{}'::jsonb)$$,
   '22023', null, 'LIN adm: expected slots that are not an array are 22023');
 
--- The other team saves from its own slots, taken before T1 changed: not blocked.
-set local request.jwt.claims = '{"sub":"26000000-0000-0000-0000-000000000007","role":"authenticated"}';
+-- T2's lineup saved from its own slots, taken before T1 changed: not blocked.
+set local request.jwt.claims = '{"sub":"26000000-0000-0000-0000-000000000005","role":"authenticated"}';
 select lives_ok(
   $$select public.save_lineup(pg_temp.g(2), pg_temp.t(2),
       pg_temp.mk(array[1, 2, 3], array[7, 8, 10], array['P', 'C', '1B']), pg_temp.kept('t2')::jsonb)$$,
-  'LIN omgr: one team''s saves never block the other team''s');
+  'LIN mgr: one team''s saves never block the other team''s');
 select is(pg_temp.lineup(2, 2), '1:07:P,2:08:C,3:10:1B', 'LIN: T2''s lineup is stored');
 
 -- League staff: stale is refused, current saves.
@@ -498,7 +515,7 @@ select throws_ok(
 set local request.jwt.claims = '{"sub":"26000000-0000-0000-0000-000000000007","role":"authenticated"}';
 select throws_ok(
   $$select public.save_lineup(pg_temp.g(2), pg_temp.t(1), '[]'::jsonb, '[]'::jsonb)$$,
-  '42501', null, 'LIN omgr: and the other team''s manager, for T1''s lineup');
+  '42501', null, 'LIN omgr: and a viewer (was the other team''s manager), for T1''s lineup');
 select is(pg_temp.lineup(2, 1), '1:01:P,2:02:C,3:03:1B', 'LIN: T1''s lineup is unchanged by the refusals');
 
 select * from finish();

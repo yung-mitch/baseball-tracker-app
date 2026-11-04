@@ -16,6 +16,9 @@
 --        by postgres with a bad name or zone is 22023.
 --
 -- Personas (17000000-0000-0000-0000-0000000000NN):
+--   (Since 20261104000100 the roles below are mapped: commissioner and
+--   league_admin -> owner; manager and team_admin -> scorer with my_team_id;
+--   team viewer -> viewer. One role per user per league.)
 --   01 super    profiles.is_super_admin, no memberships
 --   02 comm     L1 commissioner
 --   03 ladmin   L1 league_admin
@@ -54,14 +57,25 @@ insert into public.teams (id, league_id, name) values
   ('17d00000-0000-0000-0000-000000000001', '17a00000-0000-0000-0000-000000000001', 'T1');
 
 insert into public.league_memberships (league_id, user_id, role) values
-  ('17a00000-0000-0000-0000-000000000001', '17000000-0000-0000-0000-000000000002', 'commissioner'),
-  ('17a00000-0000-0000-0000-000000000001', '17000000-0000-0000-0000-000000000003', 'league_admin'),
+  ('17a00000-0000-0000-0000-000000000001', '17000000-0000-0000-0000-000000000002', 'owner'),
+  ('17a00000-0000-0000-0000-000000000001', '17000000-0000-0000-0000-000000000003', 'owner'),
   ('17a00000-0000-0000-0000-000000000001', '17000000-0000-0000-0000-000000000004', 'viewer'),
-  ('17a00000-0000-0000-0000-000000000002', '17000000-0000-0000-0000-000000000007', 'commissioner');
+  ('17a00000-0000-0000-0000-000000000002', '17000000-0000-0000-0000-000000000007', 'owner');
 
-insert into public.team_memberships (team_id, user_id, role) values
+-- Team roles are gone (20261104000100): a manager or team_admin is a league
+-- scorer, a team viewer a league viewer, with my_team_id = the team.
+insert into public.league_memberships (league_id, user_id, role, my_team_id)
+select distinct on (t.league_id, v.u::uuid) t.league_id, v.u::uuid,
+       case v.r when 'viewer' then 'viewer' else 'scorer' end, t.id
+  from (values
   ('17d00000-0000-0000-0000-000000000001', '17000000-0000-0000-0000-000000000005', 'manager'),
-  ('17d00000-0000-0000-0000-000000000001', '17000000-0000-0000-0000-000000000006', 'team_admin');
+  ('17d00000-0000-0000-0000-000000000001', '17000000-0000-0000-0000-000000000006', 'team_admin')) v(tm, u, r)
+  join public.teams t on t.id = v.tm::uuid
+ order by t.league_id, v.u::uuid, v.r = 'viewer'
+on conflict (league_id, user_id) do update
+  set role = case when league_memberships.role = 'owner' or excluded.role = 'viewer'
+                  then league_memberships.role else excluded.role end,
+      my_team_id = excluded.my_team_id;
 
 -- Run one statement as the caller and return how many rows it touched. An
 -- UPDATE that RLS hides matches 0 rows rather than raising.
@@ -180,16 +194,15 @@ select is(
 select is(pg_temp.l1(), 'Super Renamed|Europe/London', 'RLS: L1 is unchanged by non-staff');
 
 -- ============================================================
--- INS: inserts are checked too (create_league, through onboarding's
--- create_organization_with_league, is the client path)
+-- INS: inserts are checked too (create_league is the client path)
 -- ============================================================
 set local request.jwt.claims = '{"sub":"17000000-0000-0000-0000-000000000004","role":"authenticated"}';
 select throws_ok(
-  format($$select public.create_organization_with_league('INS Org', %L, 'America/Chicago')$$, repeat('x', 101)),
+  format($$select public.create_league(%L, 'America/Chicago')$$, repeat('x', 101)),
   '22023', 'league name must be 1 to 100 characters',
   'INS: create_league refuses a 101-character name');
 select isnt(
-  public.create_organization_with_league('INS Org', repeat('y', 100), 'Asia/Kolkata'), null,
+  public.create_league(repeat('y', 100), 'Asia/Kolkata'), null,
   'INS: create_league accepts a 100-character name and a current IANA zone');
 select throws_ok(
   $$insert into public.leagues (name) values ('Direct')$$,

@@ -5,6 +5,9 @@
 -- 20261023000200_role_based_access.sql).
 --
 -- Personas (all in league L1 unless noted):
+--   (Since 20261104000100 the roles below are mapped: commissioner and
+--   league_admin -> owner; manager and team_admin -> scorer with my_team_id;
+--   team viewer -> viewer. One role per user per league.)
 --   super    profiles.is_super_admin = true, no memberships
 --   comm     L1 commissioner
 --   ladmin   L1 league_admin
@@ -21,7 +24,7 @@
 -- ============================================================
 
 begin;
-select plan(77);
+select plan(75);
 
 -- ------------------------------------------------------------
 -- Users
@@ -47,10 +50,8 @@ update public.profiles set is_super_admin = true
 -- ------------------------------------------------------------
 -- Structure: new tables and columns exist
 -- ------------------------------------------------------------
-select has_table('public', 'organization_accounts', 'organization_accounts table exists (it replaced league_accounts, G7)');
 select has_table('public', 'team_staff',         'team_staff table exists');
 select has_table('public', 'league_memberships', 'league_memberships table exists');
-select has_table('public', 'team_memberships',   'team_memberships table exists');
 select has_table('public', 'invites',            'invites table exists');
 
 select has_column('public', 'profiles', 'is_super_admin', 'profiles.is_super_admin exists');
@@ -72,11 +73,11 @@ select has_column('public', 'games',    'created_by',     'games.created_by exis
 
 select is(
   (select count(*)::int from pg_class
-    where oid in ('public.organization_accounts'::regclass, 'public.team_staff'::regclass,
-                  'public.league_memberships'::regclass, 'public.team_memberships'::regclass,
+    where oid in ('public.team_staff'::regclass,
+                  'public.league_memberships'::regclass,
                   'public.invites'::regclass)
       and relrowsecurity),
-  5,
+  3,
   'RLS is enabled on every new table'
 );
 
@@ -93,12 +94,15 @@ select ok(has_function_privilege('authenticated', 'private.is_league_member(uuid
 insert into public.leagues (id, name) values
   ('b0000000-0000-0000-0000-000000000001', 'League One'),
   ('b0000000-0000-0000-0000-000000000002', 'League Two');
+-- other (...009) created League Two: its original owner.
+update public.leagues set created_by = 'a0000000-0000-0000-0000-000000000009'
+ where id = 'b0000000-0000-0000-0000-000000000002';
 
 insert into public.league_memberships (league_id, user_id, role) values
-  ('b0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000002', 'commissioner'),
-  ('b0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000003', 'league_admin'),
+  ('b0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000002', 'owner'),
+  ('b0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000003', 'owner'),
   ('b0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000004', 'viewer'),
-  ('b0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000009', 'commissioner');
+  ('b0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000009', 'owner');
 
 insert into public.seasons (id, league_id, name, is_current) values
   ('c0000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000001', 'L1 2026', true),
@@ -109,10 +113,21 @@ insert into public.teams (id, league_id, name, abbreviation, primary_color) valu
   ('d0000000-0000-0000-0000-000000000002', 'b0000000-0000-0000-0000-000000000001', 'T2', 'T2', null),
   ('d0000000-0000-0000-0000-000000000003', 'b0000000-0000-0000-0000-000000000002', 'T3', 'T3', null);
 
-insert into public.team_memberships (team_id, user_id, role) values
+-- Team roles are gone (20261104000100): a manager or team_admin is a league
+-- scorer, a team viewer a league viewer, with my_team_id = the team.
+insert into public.league_memberships (league_id, user_id, role, my_team_id)
+select distinct on (t.league_id, v.u::uuid) t.league_id, v.u::uuid,
+       case v.r when 'viewer' then 'viewer' else 'scorer' end, t.id
+  from (values
   ('d0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000005', 'manager'),
   ('d0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000006', 'team_admin'),
-  ('d0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000007', 'viewer');
+  ('d0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000007', 'viewer')) v(tm, u, r)
+  join public.teams t on t.id = v.tm::uuid
+ order by t.league_id, v.u::uuid, v.r = 'viewer'
+on conflict (league_id, user_id) do update
+  set role = case when league_memberships.role = 'owner' or excluded.role = 'viewer'
+                  then league_memberships.role else excluded.role end,
+      my_team_id = excluded.my_team_id;
 
 insert into public.players (id, league_id, first_name, last_name) values
   ('e0000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000001', 'One', 'Player'),
@@ -216,22 +231,22 @@ select throws_ok(
 
 select throws_ok(
   $$insert into public.invites (code, league_id, team_id, role)
-    values ('bad-team-role','b0000000-0000-0000-0000-000000000001','d0000000-0000-0000-0000-000000000001','commissioner')$$,
+    values ('bad-team-role','b0000000-0000-0000-0000-000000000001','d0000000-0000-0000-0000-000000000001','owner')$$,
   '23514', null,
   'a team-level invite cannot carry a league role'
 );
 
 select throws_ok(
   $$insert into public.invites (code, league_id, team_id, role)
-    values ('bad-team-league','b0000000-0000-0000-0000-000000000001','d0000000-0000-0000-0000-000000000003','manager')$$,
-  '23503', null,
-  'a team-level invite must name a team in the invite''s league'
+    values ('team-invite','b0000000-0000-0000-0000-000000000001','d0000000-0000-0000-0000-000000000001','viewer')$$,
+  '23514', null,
+  'a team-level invite is refused (team roles are gone, 20261104000100)'
 );
 
 select lives_ok(
-  $$insert into public.invites (code, league_id, team_id, role)
-    values ('good-team-invite','b0000000-0000-0000-0000-000000000001','d0000000-0000-0000-0000-000000000001','manager')$$,
-  'a team-level invite for a team in the league is accepted'
+  $$insert into public.invites (code, league_id, role)
+    values ('good-league-invite','b0000000-0000-0000-0000-000000000001','scorer')$$,
+  'a league invite for a scorer is accepted'
 );
 
 select throws_ok(
@@ -318,8 +333,7 @@ select array[
   private.shares_league('a0000000-0000-0000-0000-000000000007')
 ] as b,
 array[
-  private.league_role('b0000000-0000-0000-0000-000000000001'),
-  private.team_role('d0000000-0000-0000-0000-000000000001')
+  private.league_role('b0000000-0000-0000-0000-000000000001')
 ] as r;
 grant select on helper_matrix to authenticated;
 
@@ -330,7 +344,7 @@ set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000001","r
 select is((select b from helper_matrix),
   array[true,true,true,true,true,true,true,true,true,true,false],
   'super admin: helper results');
-select is((select r from helper_matrix), array[null,null]::text[], 'super admin: no league/team role');
+select is((select r from helper_matrix), array[null]::text[], 'super admin: no league role');
 select is(
   array[private.is_league_member(gen_random_uuid()), private.is_league_staff(gen_random_uuid()),
         private.is_commissioner(gen_random_uuid()),  private.is_team_staff(gen_random_uuid()),
@@ -351,44 +365,44 @@ set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000002","r
 select is((select b from helper_matrix),
   array[false,true,true,true,true,true,true,true,true,false,true],
   'commissioner: helper results');
-select is((select r from helper_matrix), array['commissioner',null]::text[], 'commissioner: roles');
+select is((select r from helper_matrix), array['owner']::text[], 'commissioner (now owner): role');
 
 -- league_admin
 set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000003","role":"authenticated"}';
 select is((select b from helper_matrix),
-  array[false,true,true,false,true,true,true,true,true,false,true],
-  'league_admin: helper results');
-select is((select r from helper_matrix), array['league_admin',null]::text[], 'league_admin: roles');
+  array[false,true,true,true,true,true,true,true,true,false,true],
+  'league_admin (now owner): helper results');
+select is((select r from helper_matrix), array['owner']::text[], 'league_admin (now owner): role');
 
 -- league viewer
 set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000004","role":"authenticated"}';
 select is((select b from helper_matrix),
   array[false,true,false,false,false,false,false,false,false,false,true],
   'league viewer: helper results');
-select is((select r from helper_matrix), array['viewer',null]::text[], 'league viewer: roles');
+select is((select r from helper_matrix), array['viewer']::text[], 'league viewer: role');
 
 -- manager (T1)
 set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000005","role":"authenticated"}';
 select is((select b from helper_matrix),
-  array[false,true,false,false,true,true,true,false,true,false,true],
-  'manager: helper results');
-select is((select r from helper_matrix), array[null,'manager']::text[], 'manager: roles');
+  array[false,true,false,false,false,true,true,true,true,false,true],
+  'manager (now scorer): helper results, any game of the league');
+select is((select r from helper_matrix), array['scorer']::text[], 'manager (now scorer): role');
 select ok(not private.can_edit_lineup('f0000000-0000-0000-0000-000000000002', 'd0000000-0000-0000-0000-000000000003'),
-  'manager: cannot edit a lineup for a team that is not in the game');
+  'scorer: cannot edit a lineup for a team that is not in the game');
 
 -- team_admin (T1)
 set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000006","role":"authenticated"}';
 select is((select b from helper_matrix),
-  array[false,true,false,false,false,true,true,false,true,false,true],
-  'team_admin: helper results');
-select is((select r from helper_matrix), array[null,'team_admin']::text[], 'team_admin: roles');
+  array[false,true,false,false,false,true,true,true,true,false,true],
+  'team_admin (now scorer): helper results');
+select is((select r from helper_matrix), array['scorer']::text[], 'team_admin (now scorer): role');
 
 -- team viewer (T1)
 set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000007","role":"authenticated"}';
 select is((select b from helper_matrix),
   array[false,true,false,false,false,false,false,false,false,false,true],
   'team viewer: helper results');
-select is((select r from helper_matrix), array[null,'viewer']::text[], 'team viewer: roles');
+select is((select r from helper_matrix), array['viewer']::text[], 'team viewer (now league viewer): role');
 select is(
   (select count(*)::int from public.profiles where id::text like 'a0000000-0000-0000-0000-00000000000_'),
   6,
@@ -400,7 +414,7 @@ set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000008","r
 select is((select b from helper_matrix),
   array[false,false,false,false,false,false,false,false,false,false,false],
   'outsider: helper results');
-select is((select r from helper_matrix), array[null,null]::text[], 'outsider: roles');
+select is((select r from helper_matrix), array[null]::text[], 'outsider: no role');
 select is(
   (select count(*)::int from public.profiles where id::text like 'a0000000-0000-0000-0000-00000000000_'),
   1,
@@ -457,8 +471,8 @@ select is(
 set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000003","role":"authenticated"}';
 select throws_ok(
   $$update public.leagues set deleted_at = now() where id = 'b0000000-0000-0000-0000-000000000001'$$,
-  '42501', 'only the league commissioner may delete or restore a league',
-  'a league_admin cannot soft-delete the league'
+  '42501', 'only the original owner may delete or restore a league',
+  'an owner who is not the original owner cannot soft-delete the league'
 );
 select lives_ok(
   $$update public.leagues set name = 'League One renamed' where id = 'b0000000-0000-0000-0000-000000000001'$$,
@@ -468,7 +482,7 @@ select lives_ok(
 set local request.jwt.claims = '{"sub":"a0000000-0000-0000-0000-000000000009","role":"authenticated"}';
 select lives_ok(
   $$update public.leagues set deleted_at = now() where id = 'b0000000-0000-0000-0000-000000000002'$$,
-  'the commissioner can soft-delete their league'
+  'the original owner can soft-delete their league'
 );
 
 select * from finish();

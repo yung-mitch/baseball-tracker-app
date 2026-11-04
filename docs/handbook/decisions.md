@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-10-28 against 1065a0c
+Last verified: 2026-11-04 against bf4a05e (plus 20261104000100)
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -476,7 +476,7 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 - A server message that a Phase 2 screen used to pass through (for example `create_invite`'s `22023` wording for its limits) now shows the screen's fallback. The forms check those limits first, so only a request that skipped the form would see it.
 
 ### D-43 · Each team edits only its own pre-game lineup, plus league staff
-*2026-10-26 · Active*
+*2026-10-26 · Superseded by D-86*
 **Decision:** a team's manager or team admin may edit that team's starting lineup for a game it plays in; league staff (commissioner, league admin, super admin) may edit either team's. Being the scorer team gives no right to the other team's lineup. `private.can_edit_lineup` (`20261025000900`) says exactly this (the team plays in the game, and the caller is `private.is_team_staff` of it); `save_lineup` and the `lineup_slots` write policies use it, and the app mirrors it in `canEditLineup`. Starting and scoring the game are unchanged: whoever `canScoreGame` (`private.can_score_game`) allows, the scorer team's staff included.
 **Why:**
 - The product owner's decision at the final Phase 3 review. Until then `private.can_edit_lineup` (Phase 1) also let the scorer, so the scorer team's manager or team admin, set or replace the other team's lineup before the game. That was wider than the Phase 3 spec's "each team's staff edits its own pre-game lineup", and an away manager could reasonably object to the home scorer rewriting their lineup.
@@ -897,7 +897,7 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 ## Tenancy and permissions, continued (Phase 8)
 
 ### D-74 · Organizations above leagues; the effective league role is the higher of the direct and the organization role
-*2026-10-28 · Active.*
+*2026-10-28 · Superseded by D-86*
 **Decision:** Since `20261028000400_organizations.sql`, every league belongs to exactly one organization (`leagues.organization_id`, required) and never moves to another: `leagues_organization_immutable` refuses the change for every writer, the service role included (`42501`). An organization role is `owner`, `admin` or `viewer` (`organization_memberships`) and acts in every league of the organization: owner as `commissioner`, admin as `league_admin`, viewer as `viewer`. `private.league_role(league)` returns the higher of the caller's direct league role and that mapped role (commissioner > league admin > viewer), through `private.effective_league_role(user, league)`.
 - The helpers that read `league_memberships` directly, rather than through `league_role`, were changed too: `is_league_member` (an organization viewer is a member of every league of the organization), `shares_league` (profile names, now also between members of one organization) and `can_issue_invite` (an organization owner may issue what a commissioner may, an admin what a league admin may).
 - Every check is per scope (G5): the role is resolved for the exact league or organization. A league role never climbs to the organization, and an organization role never reaches another organization.
@@ -916,7 +916,7 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 - Soft-deleted organizations, like soft-deleted leagues, still granted their roles in `20261028000400`. `20261028000500` closed that for organizations: a soft-deleted organization grants nothing, a super admin included, and the organization RPCs treat it as not found. Direct league and team roles in its leagues still count (their own scope, G5). Soft-deleted leagues and teams remain a known gap.
 
 ### D-75 · Invites cascade down the role ladder; parents may invite viewers within caps, and each team can turn that off
-*2026-10-28 · Active.*
+*2026-10-28 · Superseded by D-86*
 **Decision:** Since `20261028000600_invite_ladder.sql`, an invite's scope is an organization, a league or a team (`invites.organization_id`, with `league_id` now nullable; the `invites_role_matches_scope` CHECK allows exactly one valid scope and role). You may invite your own staff tier or any tier below it within your scope, and `private.invite_issuer_tier` holds the whole table (spec 8.3): organization owners issue owner, admin and viewer of the organization and any league or team role in its leagues; organization admins admin and viewer and, in its leagues, what a league admin may; commissioners and league admins the league and team roles (a league admin not `commissioner`); a team's manager `team_admin` and team `viewer`; organization viewers and league viewers nothing. Two exceptions let the people closest to a team bring in family (G6): a **team admin** may issue team `viewer` invites of up to 10 uses, and a **team viewer** single-use ones, both lasting at most 14 days, and nobody may hold more than 20 open invites. Violating a cap is `22023`. Each team has `teams.viewer_invites_enabled` (default on), written by its manager and league staff: while it is off, `create_invite` by a team admin or viewer and `redeem_invite` of a viewer-issued invite are refused with `55000` "viewer invites are turned off for this team" (pinned in `38_invite_ladder_test.sql`). Redeeming a role the caller already holds or exceeds in that scope changes nothing, counts no use and returns `changed: false`; `redeem_invite` returns `{organization_id, league_id, team_id, role, changed}`.
 - `redeem_invite` re-checks the creator against the ladder at redeem time: an invite whose creator can no longer issue it, or can issue it only as a viewer tier whose caps it breaks, is dead (`22023`).
 - An invite (and its code) is seen by its creator and by staff who could issue it (`private.caller_can_manage_invite`), never by a team viewer or team admin who did not create it.
@@ -935,7 +935,7 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 - A viewer-issued invite is re-checked when redeemed, so a creator who later loses the right (or is demoted) silently kills the open codes they made.
 
 ### D-76 · The app works in an active organization plus an active league; permissions are computed per scope from the effective role
-*2026-11-02 · Active.*
+*2026-11-02 · Superseded by D-86*
 **Decision:** `LeagueProvider` holds an active organization and an active league inside it. `useLeague()` keeps its old fields and adds `activeOrganization {id, name, role}`, `organizations`, `leaguesInActiveOrg` and `setActiveOrganization(orgId)`. The active organization is stored per user (`mllb.activeOrganization.<userId>`) and so is the last league of each organization (`mllb.lastLeague.<userId>.<orgId>`); the old `mllb.activeLeague.<userId>` key is no longer read. Switching organization lands on that organization's remembered league if the user can still reach it, else its first, else none (an empty organization). `setActiveLeague` refuses a league of another organization (the promise rejects), and both switches reset the tabs and drop the cache of what was left. A league in `my_memberships` carries its direct `role`, the `effectiveRole` the database acts on and the `roleSource`; `computePermissions(league, org, isSuperAdmin)` uses the effective role for league rights and the organization's own role for `canManageOrganization`, `canManageOrgMembers`, `canGrantOrgRole`, `canManageBilling` and `canAddLeague`.
 
 **Why:**
@@ -945,7 +945,7 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 - A league of another organization cannot be made active directly, because its organization's role, remembered league and cache would then disagree with the active organization. Throwing makes a UI bug loud instead of showing the wrong organization's data.
 
 ### D-77 · Billing belongs to the organization; the league account is dropped, and the app's Account screen is a stub until Task 7
-*2026-10-28 · Active.*
+*2026-10-28 · Superseded by D-86*
 **Decision:** `organization_accounts` is the only billing row (G7). `20261028000500` dropped `league_accounts`, its policies and `league_accounts_billing_guard`; its rows had been copied to the organizations' accounts by `20261028000400`, so `private.migrate_leagues_to_organizations` no longer copies anything. The organization's owners (and super admins) read the account and edit its billing contact name, billing email and notes; plan and status stay super admin only (`organization_accounts_billing_guard`). Clients now hold UPDATE on those five columns only, so an owner cannot repoint `organization_id` or rewrite the timestamps. In the app, the league Account screen (`src/app/(tabs)/settings/account.tsx`) becomes a stub, "Billing moved to Organization", that makes no query, and the league account hooks are removed from `src/lib/league-api.ts`; the Organization billing screen replaces it in Task 7. **Update (Task 7):** the stub and its route are removed; billing is `src/app/(tabs)/settings/organization/billing.tsx`, owners only.
 
 **Why:**
@@ -959,7 +959,7 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 - The Settings list still shows the Account entry to commissioners (`canManageAccount`) until the permissions move to the organization in Task 5.
 
 ### D-78 · The organization keeps an owner; a league no longer needs a commissioner
-*2026-10-28 · Active.*
+*2026-10-28 · Superseded by D-86*
 **Decision:** The last-commissioner guard is gone (G8): `set_league_role` and `remove_league_member` let the last direct commissioner of a league step down or leave (`20261028000400`). The rest of each function is unchanged: league staff required (or yourself, to leave), and only a commissioner, by effective role, or a super admin may grant, change or remove a commissioner. The guard moves up a level: an organization's last owner cannot be demoted, removed or leave. That guard belongs to the organization RPCs `set_organization_role` and `remove_organization_member` (`20261028000500`), which raise `55000` "last owner: an organization must keep at least one owner" (pinned in `37_org_rpcs_test.sql`) when an organization with exactly one owner would lose them by demotion, removal or leaving. It binds a super admin too. The organization row is locked first (`for no key update`), so two owners cannot demote each other at once. The ladder is checked before the guard, so an admin trying to remove the last owner gets `42501`, not `55000`.
 
 **Why:** With organizations, the owners act as commissioner in every league of the organization, so a league without its own commissioner is still run. Keeping both guards would make a league's commissioner unable to step aside even when the organization's owners run the league.
@@ -1087,6 +1087,30 @@ What gets recorded does not change: the same RPCs, the same version checks, the 
 **Trade-off:**
 - The web tray is drawn by the app, so it cannot be swiped down; Close, Cancel and a tap on the scrim dismiss it.
 - Two code paths (native sheet, web tray) to keep looking alike.
+
+## Simple leagues (v2)
+
+### D-86 · Three league roles (owner, scorer, viewer) and nothing above the league
+*2026-11-04 · Active.*
+
+**Decision:** `20261104000100_simple_roles.sql` trims the model for a parent tracking a kid's team (spec `docs/superpowers/specs/2026-11-04-simple-leagues-design.md`). Organizations, organization accounts, team roles, `transfer_player` and the team viewer-invite switch are dropped. Each user holds at most one role per league on `league_memberships`: `owner` (everything), `scorer` (scores any game of the league, either lineup, start and end; nothing else) or `viewer` (reads). The league's creator (`leagues.created_by`) is the **original owner**: they cannot be demoted, removed or leave (`55000` "original owner: …", whoever asks, a super admin included), and only they (or a super admin) soft-delete or restore the league. `leagues_created_by_guard` stops any signed-in user from changing `created_by`. Each membership may carry `my_team_id`, a default team of the same league, set by the member alone (`set_my_team`). There is no scorer team any more: `can_score_game` is any scorer or owner of the game's league. A super admin stays owner-equivalent everywhere, but is never the original owner. Supersedes D-43 (each team edits its own lineup), D-74 to D-78 (organizations, the invite ladder, the active organization, billing on the organization, the last-owner guard).
+
+Details a reader could question:
+- **The old helper names stay** (`is_league_staff`, `is_commissioner`, `is_team_manager`, `is_manager_in_league`, `is_team_staff`, `can_score_game`, `can_edit_lineup`, `can_edit_player`), redefined over the new `private.is_league_owner` and `private.is_league_scorer`, so the ~40 policies, guards and RPCs built on them follow without being rewritten. Only `leagues_soft_delete_guard` needed a new rule.
+- **The original owner is `created_by`, not a separate flag.** It is already filled by `create_league` and is never changed by a client (now guarded). A league made by SQL with no `created_by` has no original owner.
+- **Original-owner rights still come from the membership.** `is_league_owner` reads only `league_memberships`, so a creator with no membership row (only possible through SQL) is not an owner. `create_league` always adds the row.
+- **The data move keeps the highest role per user and league** (commissioner and league admin to owner, manager and team admin to scorer, any viewer to viewer) and sets `my_team_id` from the user's team role, the highest one. Everything is test data (spec non-goal), so no app-facing migration path was built.
+- **Invites are interim.** Only league invites exist, granting `owner`, `scorer` or `viewer`, and only owners (and super admins) issue them, so nothing in this migration builds the new ladder. Task 2 rewrites `create_invite`, `redeem_invite` and `revoke_invite` and drops the leftover `invites.organization_id` and `invites.team_id` columns.
+- **The seed is a stub until Task 6**: the logins and one league made through `create_league`.
+
+**Why:**
+- The likely operator is a parent, not a league office. Three roles cover them, their co-parents and family.
+- Keeping the helper names makes the trim a small, reviewable diff and keeps every existing guard (the lineup lock, the status table, the archive guard, rest overrides) in force.
+
+**Trade-off:**
+- The helper names now read oddly (`is_team_manager` means "owner of the team's league"). A later clean-up can rename them.
+- A scorer can do nothing to rosters, so a late arrival on a rostered team needs an owner first (the product owner's call).
+- `games.scorer_team_id` and `games_default_scorer_team` remain, unused by permissions, until Task 4.
 
 ## Sources
 

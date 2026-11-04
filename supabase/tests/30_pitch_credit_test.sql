@@ -27,6 +27,9 @@
 --          reads nothing.
 --
 -- Personas (30000000-0000-0000-0000-0000000000NN):
+--   (Since 20261104000100 the roles below are mapped: commissioner and
+--   league_admin -> owner; manager and team_admin -> scorer with my_team_id;
+--   team viewer -> viewer. One role per user per league.)
 --   01 mgr    T1 manager (T1 is home and scorer)
 --   02 lview  L1 viewer
 --   03 out    no membership
@@ -63,8 +66,19 @@ insert into public.teams (id, league_id, name) values
 
 insert into public.league_memberships (league_id, user_id, role) values
   ('30a00000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000002', 'viewer');
-insert into public.team_memberships (team_id, user_id, role) values
-  ('30d00000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'manager');
+-- Team roles are gone (20261104000100): a manager or team_admin is a league
+-- scorer, a team viewer a league viewer, with my_team_id = the team.
+insert into public.league_memberships (league_id, user_id, role, my_team_id)
+select distinct on (t.league_id, v.u::uuid) t.league_id, v.u::uuid,
+       case v.r when 'viewer' then 'viewer' else 'scorer' end, t.id
+  from (values
+  ('30d00000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'manager')) v(tm, u, r)
+  join public.teams t on t.id = v.tm::uuid
+ order by t.league_id, v.u::uuid, v.r = 'viewer'
+on conflict (league_id, user_id) do update
+  set role = case when league_memberships.role = 'owner' or excluded.role = 'viewer'
+                  then league_memberships.role else excluded.role end,
+      my_team_id = excluded.my_team_id;
 
 insert into public.players (id, league_id, first_name, last_name)
 select format('30c00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid,

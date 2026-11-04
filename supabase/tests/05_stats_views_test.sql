@@ -66,7 +66,7 @@ values ('ee000000-0000-0000-0000-00000000000a', 'Test League');
 insert into public.seasons (id, league_id, name, is_current)
 values ('ee000000-0000-0000-0000-00000000005a', 'ee000000-0000-0000-0000-00000000000a', 'Test Season', true);
 insert into public.league_memberships (league_id, user_id, role)
-values ('ee000000-0000-0000-0000-00000000000a', '11111111-1111-1111-1111-111111111111', 'commissioner');
+values ('ee000000-0000-0000-0000-00000000000a', '11111111-1111-1111-1111-111111111111', 'owner');
 
 insert into public.teams (id, league_id, name) values
   ('22222222-2222-2222-2222-222222222222','ee000000-0000-0000-0000-00000000000a','Rockets'),
@@ -670,7 +670,7 @@ values ('00000000-0000-0000-0000-000000000000','99999999-9999-9999-9999-99999999
 insert into public.leagues (id, name)
 values ('ee000000-0000-0000-0000-00000000000b', 'Other League');
 insert into public.league_memberships (league_id, user_id, role)
-values ('ee000000-0000-0000-0000-00000000000b', '99999999-9999-9999-9999-999999999999', 'commissioner');
+values ('ee000000-0000-0000-0000-00000000000b', '99999999-9999-9999-9999-999999999999', 'owner');
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}';

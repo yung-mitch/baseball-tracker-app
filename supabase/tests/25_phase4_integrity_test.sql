@@ -32,6 +32,9 @@
 --   HL   hit_locations' coordinate comments use the drawing convention.
 --
 -- Personas (25000000-0000-0000-0000-0000000000NN):
+--   (Since 20261104000100 the roles below are mapped: commissioner and
+--   league_admin -> owner; manager and team_admin -> scorer with my_team_id;
+--   team viewer -> viewer. One role per user per league.)
 --   01 super   02 comm   03 ladmin   04 lview (L1 viewer)
 --   05 mgr     T1 manager (T1 is home and scorer of every game)
 --   06 awayadm T2 team_admin
@@ -68,13 +71,27 @@ insert into public.teams (id, league_id, name) values
   ('25d00000-0000-0000-0000-000000000002', '25a00000-0000-0000-0000-000000000001', 'T2');
 
 insert into public.league_memberships (league_id, user_id, role) values
-  ('25a00000-0000-0000-0000-000000000001', '25000000-0000-0000-0000-000000000002', 'commissioner'),
-  ('25a00000-0000-0000-0000-000000000001', '25000000-0000-0000-0000-000000000003', 'league_admin'),
+  ('25a00000-0000-0000-0000-000000000001', '25000000-0000-0000-0000-000000000002', 'owner'),
+  ('25a00000-0000-0000-0000-000000000001', '25000000-0000-0000-0000-000000000003', 'owner'),
   ('25a00000-0000-0000-0000-000000000001', '25000000-0000-0000-0000-000000000004', 'viewer'),
-  ('25a00000-0000-0000-0000-000000000002', '25000000-0000-0000-0000-000000000007', 'commissioner');
-insert into public.team_memberships (team_id, user_id, role) values
+  ('25a00000-0000-0000-0000-000000000002', '25000000-0000-0000-0000-000000000007', 'owner');
+-- Team roles are gone (20261104000100): a manager or team_admin is a league
+-- scorer, a team viewer a league viewer, with my_team_id = the team.
+insert into public.league_memberships (league_id, user_id, role, my_team_id)
+select distinct on (t.league_id, v.u::uuid) t.league_id, v.u::uuid,
+       case v.r when 'viewer' then 'viewer' else 'scorer' end, t.id
+  from (values
   ('25d00000-0000-0000-0000-000000000001', '25000000-0000-0000-0000-000000000005', 'manager'),
-  ('25d00000-0000-0000-0000-000000000002', '25000000-0000-0000-0000-000000000006', 'team_admin');
+  ('25d00000-0000-0000-0000-000000000002', '25000000-0000-0000-0000-000000000006', 'viewer')) v(tm, u, r)
+  join public.teams t on t.id = v.tm::uuid
+ order by t.league_id, v.u::uuid, v.r = 'viewer'
+on conflict (league_id, user_id) do update
+  set role = case when league_memberships.role = 'owner' or excluded.role = 'viewer'
+                  then league_memberships.role else excluded.role end,
+      my_team_id = excluded.my_team_id;
+-- 06 was the other team's staff, refused because their team was not the
+-- scorer team. Since 20261104000100 any scorer scores any game of the league, so
+-- they are a viewer here to keep the refused cells.
 
 insert into public.players (id, league_id, first_name, last_name)
 select format('25c00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid,
@@ -228,7 +245,7 @@ select throws_ok($$update public.games set status = 'in_progress' where id = '25
   '55000', null, 'PLN mgr: nor the scorer team''s manager');
 set local request.jwt.claims = '{"sub":"25000000-0000-0000-0000-000000000006","role":"authenticated"}';
 select is(pg_temp.n_rows($$update public.games set status = 'in_progress' where id = '25e00000-0000-0000-0000-000000000001'$$), 0,
-  'PLN awayadm: the other team''s team admin''s update matches no row');
+  'PLN awayadm: a viewer''s update (was the other team''s team admin) matches no row');
 set local request.jwt.claims = '{"sub":"25000000-0000-0000-0000-000000000004","role":"authenticated"}';
 select is(pg_temp.n_rows($$update public.games set status = 'in_progress' where id = '25e00000-0000-0000-0000-000000000001'$$), 0,
   'PLN lview: a viewer''s update matches no row');
@@ -445,7 +462,7 @@ select is(pg_temp.n_rows($$update public.profiles set display_name = E' Bo '
   'WS comm: a padded direct update is accepted');
 select is((select display_name from public.profiles where id = '25000000-0000-0000-0000-000000000002'), 'Bo',
   'WS comm: and stored trimmed');
-select throws_ok($$select public.create_organization_with_league('WS Org', E' ')$$,
+select throws_ok($$select public.create_league(E' ')$$,
   '22023', 'league name is required', 'WS comm: create_league refuses a name of one NBSP');
 
 -- ============================================================
@@ -490,7 +507,7 @@ select lives_ok($$select public.archive_season('25b00000-0000-0000-0000-00000000
 select is(pg_temp.season(1), 'S1:false:true', 'SEA: S1 is archived');
 
 set local request.jwt.claims = '{"sub":"25000000-0000-0000-0000-000000000006","role":"authenticated"}';
-select lives_ok($$select public.create_organization_with_league('WS Org', E' Fresh League　')$$,
+select lives_ok($$select public.create_league(E' Fresh League　')$$,
   'SEA awayadm: create_league still inserts its current season (and takes a padded name)');
 select is((select format('%s:%s', l.name, s.is_current::text) from public.leagues l join public.seasons s on s.league_id = l.id
             where l.created_by = '25000000-0000-0000-0000-000000000006'),

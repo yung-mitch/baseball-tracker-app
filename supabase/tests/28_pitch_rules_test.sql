@@ -37,6 +37,9 @@
 --   SNAP   A malformed snapshot: rest_rules [] and no pitch limit.
 --
 -- Personas (28000000-0000-0000-0000-0000000000NN):
+--   (Since 20261104000100 the roles below are mapped: commissioner and
+--   league_admin -> owner; manager and team_admin -> scorer with my_team_id;
+--   team viewer -> viewer. One role per user per league.)
 --   01 super   02 comm   03 ladmin   04 lview (L1 viewer)
 --   05 mgr     T1 manager (T1 is home and scorer of every game)
 --   06 adm     T1 team_admin
@@ -81,14 +84,28 @@ insert into public.teams (id, league_id, name) values
   ('28d00000-0000-0000-0000-000000000003', '28a00000-0000-0000-0000-000000000001', 'T3');
 
 insert into public.league_memberships (league_id, user_id, role) values
-  ('28a00000-0000-0000-0000-000000000001', '28000000-0000-0000-0000-000000000002', 'commissioner'),
-  ('28a00000-0000-0000-0000-000000000001', '28000000-0000-0000-0000-000000000003', 'league_admin'),
+  ('28a00000-0000-0000-0000-000000000001', '28000000-0000-0000-0000-000000000002', 'owner'),
+  ('28a00000-0000-0000-0000-000000000001', '28000000-0000-0000-0000-000000000003', 'owner'),
   ('28a00000-0000-0000-0000-000000000001', '28000000-0000-0000-0000-000000000004', 'viewer'),
-  ('28a00000-0000-0000-0000-000000000002', '28000000-0000-0000-0000-000000000008', 'commissioner');
-insert into public.team_memberships (team_id, user_id, role) values
+  ('28a00000-0000-0000-0000-000000000002', '28000000-0000-0000-0000-000000000008', 'owner');
+-- Team roles are gone (20261104000100): a manager or team_admin is a league
+-- scorer, a team viewer a league viewer, with my_team_id = the team.
+insert into public.league_memberships (league_id, user_id, role, my_team_id)
+select distinct on (t.league_id, v.u::uuid) t.league_id, v.u::uuid,
+       case v.r when 'viewer' then 'viewer' else 'scorer' end, t.id
+  from (values
   ('28d00000-0000-0000-0000-000000000001', '28000000-0000-0000-0000-000000000005', 'manager'),
   ('28d00000-0000-0000-0000-000000000001', '28000000-0000-0000-0000-000000000006', 'team_admin'),
-  ('28d00000-0000-0000-0000-000000000002', '28000000-0000-0000-0000-000000000007', 'manager');
+  ('28d00000-0000-0000-0000-000000000002', '28000000-0000-0000-0000-000000000007', 'viewer')) v(tm, u, r)
+  join public.teams t on t.id = v.tm::uuid
+ order by t.league_id, v.u::uuid, v.r = 'viewer'
+on conflict (league_id, user_id) do update
+  set role = case when league_memberships.role = 'owner' or excluded.role = 'viewer'
+                  then league_memberships.role else excluded.role end,
+      my_team_id = excluded.my_team_id;
+-- 07 was the other team's staff, refused because their team was not the
+-- scorer team. Since 20261104000100 any scorer scores any game of the league, so
+-- they are a viewer here to keep the refused cells.
 
 insert into public.players (id, league_id, first_name, last_name)
 select format('28c00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid,
@@ -463,7 +480,7 @@ select throws_ok($$select public.start_game(pg_temp.g(2), 'Needed')$$, '42501', 
   'OVR adm: the scorer team''s team admin starting with a reason gets 42501');
 set local request.jwt.claims = '{"sub":"28000000-0000-0000-0000-000000000007","role":"authenticated"}';
 select throws_ok($$select public.start_game(pg_temp.g(2), 'Needed')$$, 'P0002', null,
-  'OVR omgr: the other team''s manager gets P0002');
+  'OVR omgr: a viewer (was the other team''s manager) gets P0002');
 set local request.jwt.claims = '{"sub":"28000000-0000-0000-0000-000000000004","role":"authenticated"}';
 select throws_ok($$select public.start_game(pg_temp.g(2), 'Needed')$$, 'P0002', null,
   'OVR lview: a viewer gets P0002');
@@ -521,7 +538,7 @@ set local request.jwt.claims = '{"sub":"28000000-0000-0000-0000-000000000007","r
 select throws_ok(
   $$insert into public.pitcher_rest_overrides (game_id, team_id, pitcher_id, reason)
     values (pg_temp.g(7), pg_temp.t(2), pg_temp.p(7), 'Direct')$$,
-  '42501', null, 'RLS omgr: the other team''s manager''s direct insert is refused');
+  '42501', null, 'RLS omgr: a viewer (was the other team''s manager)''s direct insert is refused');
 set local request.jwt.claims = '{"sub":"28000000-0000-0000-0000-000000000003","role":"authenticated"}';
 select throws_ok(
   $$insert into public.pitcher_rest_overrides (game_id, team_id, pitcher_id, reason, created_by)

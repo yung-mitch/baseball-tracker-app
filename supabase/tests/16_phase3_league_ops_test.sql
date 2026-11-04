@@ -14,10 +14,12 @@
 --   FFT  A forfeit names a winner, which is one of the game's teams.
 --   SNP  games_snapshot_ruleset: an empty or missing snapshot is filled from
 --        the league's current ruleset on insert, and never rewritten.
---   XFR  transfer_player.
 --   SAV  save_lineup.
 --
 -- Personas (16000000-0000-0000-0000-0000000000NN):
+--   (Since 20261104000100 the roles below are mapped: commissioner and
+--   league_admin -> owner; manager and team_admin -> scorer with my_team_id;
+--   team viewer -> viewer. One role per user per league.)
 --   01 super    profiles.is_super_admin, no memberships
 --   02 comm     L1 commissioner
 --   03 ladmin   L1 league_admin
@@ -39,7 +41,7 @@
 -- ============================================================
 
 begin;
-select plan(152);
+select plan(129);
 
 -- ------------------------------------------------------------
 -- Users (the sign-up trigger creates each profile)
@@ -81,15 +83,26 @@ insert into public.teams (id, league_id, name) values
   ('16d00000-0000-0000-0000-00000000000a', '16a00000-0000-0000-0000-000000000002', 'TY');
 
 insert into public.league_memberships (league_id, user_id, role) values
-  ('16a00000-0000-0000-0000-000000000001', '16000000-0000-0000-0000-000000000002', 'commissioner'),
-  ('16a00000-0000-0000-0000-000000000001', '16000000-0000-0000-0000-000000000003', 'league_admin'),
+  ('16a00000-0000-0000-0000-000000000001', '16000000-0000-0000-0000-000000000002', 'owner'),
+  ('16a00000-0000-0000-0000-000000000001', '16000000-0000-0000-0000-000000000003', 'owner'),
   ('16a00000-0000-0000-0000-000000000001', '16000000-0000-0000-0000-000000000004', 'viewer'),
-  ('16a00000-0000-0000-0000-000000000002', '16000000-0000-0000-0000-000000000007', 'commissioner');
+  ('16a00000-0000-0000-0000-000000000002', '16000000-0000-0000-0000-000000000007', 'owner');
 
-insert into public.team_memberships (team_id, user_id, role) values
+-- Team roles are gone (20261104000100): a manager or team_admin is a league
+-- scorer, a team viewer a league viewer, with my_team_id = the team.
+insert into public.league_memberships (league_id, user_id, role, my_team_id)
+select distinct on (t.league_id, v.u::uuid) t.league_id, v.u::uuid,
+       case v.r when 'viewer' then 'viewer' else 'scorer' end, t.id
+  from (values
   ('16d00000-0000-0000-0000-000000000001', '16000000-0000-0000-0000-000000000005', 'manager'),
   ('16d00000-0000-0000-0000-000000000001', '16000000-0000-0000-0000-000000000006', 'team_admin'),
-  ('16d00000-0000-0000-0000-000000000002', '16000000-0000-0000-0000-000000000008', 'team_admin');
+  ('16d00000-0000-0000-0000-000000000002', '16000000-0000-0000-0000-000000000008', 'team_admin')) v(tm, u, r)
+  join public.teams t on t.id = v.tm::uuid
+ order by t.league_id, v.u::uuid, v.r = 'viewer'
+on conflict (league_id, user_id) do update
+  set role = case when league_memberships.role = 'owner' or excluded.role = 'viewer'
+                  then league_memberships.role else excluded.role end,
+      my_team_id = excluded.my_team_id;
 
 insert into public.players (id, league_id, first_name, last_name)
 select format('16e00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid,
@@ -178,15 +191,13 @@ select throws_ok(
 select ok(
   has_function_privilege('authenticated', 'public.set_current_season(uuid)', 'execute')
   and has_function_privilege('authenticated', 'public.archive_season(uuid, boolean)', 'execute')
-  and has_function_privilege('authenticated', 'public.transfer_player(uuid, uuid, uuid, text, text)', 'execute')
   and has_function_privilege('authenticated', 'public.save_lineup(uuid, uuid, jsonb, jsonb)', 'execute'),
-  'SCH: the four RPCs are executable by authenticated');
+  'SCH: the three RPCs are executable by authenticated (transfer_player went in 20261104000100)');
 select ok(
   not has_function_privilege('anon', 'public.set_current_season(uuid)', 'execute')
   and not has_function_privilege('anon', 'public.archive_season(uuid, boolean)', 'execute')
-  and not has_function_privilege('anon', 'public.transfer_player(uuid, uuid, uuid, text, text)', 'execute')
   and not has_function_privilege('anon', 'public.save_lineup(uuid, uuid, jsonb, jsonb)', 'execute'),
-  'SCH: none of the four RPCs is executable by anon');
+  'SCH: none of the three RPCs is executable by anon');
 select ok(
   not has_function_privilege('authenticated', 'public.games_snapshot_ruleset()', 'execute')
   and not has_function_privilege('authenticated', 'public.archived_season_guard()', 'execute')
@@ -196,12 +207,11 @@ select is(
   (select count(*)::int from pg_proc p
     where p.oid in (to_regprocedure('public.set_current_season(uuid)'),
                     to_regprocedure('public.archive_season(uuid, boolean)'),
-                    to_regprocedure('public.transfer_player(uuid, uuid, uuid, text, text)'),
                     to_regprocedure('public.save_lineup(uuid, uuid, jsonb, jsonb)'),
                     to_regprocedure('public.games_snapshot_ruleset()'),
                     to_regprocedure('public.archived_season_guard()'))
       and p.proconfig @> array['search_path=public, pg_temp']),
-  6, 'SCH: every new function pins search_path');
+  5, 'SCH: every new function pins search_path');
 
 -- ============================================================
 -- SNP. Ruleset snapshot on insert.
@@ -482,10 +492,11 @@ select throws_ok($$update public.games set status = 'forfeited', forfeit_winner_
                     where id = '16f00000-0000-0000-0000-000000000013'$$,
   '42501', null, 'TRN mgr: a manager of the scorer team cannot forfeit');
 
--- Not the scorer, viewer, other league: the row is not updatable at all.
+-- Any scorer of the league (no scorer team since 20261104000100) is refused
+-- by the guard; a viewer and another league can't update the row at all.
 set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000008","role":"authenticated"}';
-select is(pg_temp.n_rows($$update public.games set status = 'postponed' where id = '16f00000-0000-0000-0000-000000000013'$$), 0,
-  'TRN awayadm: the away team admin (not the scorer) cannot change the status');
+select throws_ok($$update public.games set status = 'postponed' where id = '16f00000-0000-0000-0000-000000000013'$$,
+  '42501', null, 'TRN awayadm: an away-team scorer cannot postpone either');
 set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000004","role":"authenticated"}';
 select is(pg_temp.n_rows($$update public.games set status = 'postponed' where id = '16f00000-0000-0000-0000-000000000013'$$), 0,
   'TRN lview: a viewer cannot change the status');
@@ -561,105 +572,6 @@ select throws_ok(
   '23514', null, 'FFT postgres: the rule is a CHECK, so it binds the service role too');
 
 -- ============================================================
--- XFR. transfer_player.
--- ============================================================
-create temp table xfr_result (n int primary key, id uuid);
-grant all on xfr_result to authenticated;
-
-set local role authenticated;
-set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000005","role":"authenticated"}';
-select throws_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000001', '16d00000-0000-0000-0000-000000000002',
-                                                '16c00000-0000-0000-0000-000000000001')$$,
-  '42501', 'only league staff may transfer players', 'XFR mgr: a manager cannot transfer');
-set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000006","role":"authenticated"}';
-select throws_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000001', '16d00000-0000-0000-0000-000000000002',
-                                                '16c00000-0000-0000-0000-000000000001')$$,
-  '42501', null, 'XFR tadmin: a team admin cannot transfer');
-set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000004","role":"authenticated"}';
-select throws_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000001', '16d00000-0000-0000-0000-000000000002',
-                                                '16c00000-0000-0000-0000-000000000001')$$,
-  '42501', null, 'XFR lview: a viewer cannot transfer');
-set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000007","role":"authenticated"}';
-select throws_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000001', '16d00000-0000-0000-0000-000000000002',
-                                                '16c00000-0000-0000-0000-000000000001')$$,
-  '42501', null, 'XFR other: a member of another league cannot transfer into L1');
-select throws_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000001', '16d00000-0000-0000-0000-000000000009',
-                                                '16c00000-0000-0000-0000-000000000009')$$,
-  '22023', null, 'XFR other: nor pull an L1 player onto an L2 team');
-
-set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000002","role":"authenticated"}';
-select lives_ok($$insert into xfr_result
-                  select 1, public.transfer_player('16e00000-0000-0000-0000-000000000001', '16d00000-0000-0000-0000-000000000002',
-                                                   '16c00000-0000-0000-0000-000000000001')$$,
-  'XFR comm: a commissioner transfers P1 from T1 to T2');
-select is((select active from public.roster_entries where id = '16900000-0000-0000-0000-000000000001'), false,
-  'XFR comm: the old T1 entry is inactive');
-select is((select format('%s|%s|%s|%s', r.team_id, r.active, r.jersey_number, r.primary_position)
-             from public.roster_entries r join xfr_result x on x.id = r.id and x.n = 1),
-  '16d00000-0000-0000-0000-000000000002|t|7|SS',
-  'XFR comm: the returned entry is active on T2 with the old jersey and position');
-select is((select count(*)::int from public.roster_entries
-            where player_id = '16e00000-0000-0000-0000-000000000001'
-              and season_id = '16c00000-0000-0000-0000-000000000001'
-              and deleted_at is null and active), 1,
-  'XFR comm: P1 is active on exactly one team this season');
-select throws_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000001', '16d00000-0000-0000-0000-000000000002',
-                                                '16c00000-0000-0000-0000-000000000001')$$,
-  '22023', 'player 16e00000-0000-0000-0000-000000000001 is already active on that team',
-  'XFR comm: transferring to the team the player is already on is refused (message pinned: transferErrorMessage matches it)');
-select throws_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000003', '16d00000-0000-0000-0000-000000000002',
-                                                '16c00000-0000-0000-0000-000000000003')$$,
-  '55000', 'season 16c00000-0000-0000-0000-000000000003 is archived or deleted',
-  'XFR comm: no transfer into an archived season (message pinned)');
-select throws_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000003', '16d00000-0000-0000-0000-000000000002',
-                                                '16c00000-0000-0000-0000-000000000009')$$,
-  '22023', 'season 16c00000-0000-0000-0000-000000000009 is not in this league',
-  'XFR comm: the season must be in the team''s league (message pinned: transferErrorMessage matches it)');
-select throws_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000007', '16d00000-0000-0000-0000-000000000002',
-                                                '16c00000-0000-0000-0000-000000000001')$$,
-  '22023', 'player 16e00000-0000-0000-0000-000000000007 is not a live player of this league',
-  'XFR comm: a soft-deleted player cannot be transferred (message pinned: transferErrorMessage matches it)');
-select throws_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000003', '16d00000-0000-0000-0000-000000000004',
-                                                '16c00000-0000-0000-0000-000000000001')$$,
-  '22023', 'team 16d00000-0000-0000-0000-000000000004 is deleted',
-  'XFR comm: no transfer to a soft-deleted team (message pinned: transferErrorMessage matches it)');
-select is(pg_temp.lineup('16f00000-0000-0000-0000-000000000010', '16d00000-0000-0000-0000-000000000001'), '1:01:SS',
-  'XFR comm: the in-progress game that started with P1 for T1 is unchanged');
-
--- Back again, by a league admin, with a new number: the old entry is reactivated.
-set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000003","role":"authenticated"}';
-select lives_ok($$insert into xfr_result
-                  select 2, public.transfer_player('16e00000-0000-0000-0000-000000000001', '16d00000-0000-0000-0000-000000000001',
-                                                   '16c00000-0000-0000-0000-000000000001', '99')$$,
-  'XFR ladmin: a league admin transfers P1 back to T1 with jersey 99');
-select is((select id from xfr_result where n = 2), '16900000-0000-0000-0000-000000000001'::uuid,
-  'XFR ladmin: the original T1 entry is reactivated, not duplicated');
-select is((select format('%s|%s|%s', r.active, r.jersey_number, r.primary_position)
-             from public.roster_entries r where r.id = '16900000-0000-0000-0000-000000000001'),
-  't|99|SS', 'XFR ladmin: it is active with the new jersey and the old position');
-select is((select r.active from public.roster_entries r join xfr_result x on x.id = r.id and x.n = 1), false,
-  'XFR ladmin: the T2 entry is now inactive');
-
--- Blank jersey and position count as not given: both fall back to the old entry.
-select lives_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000001', '16d00000-0000-0000-0000-000000000003',
-                                               '16c00000-0000-0000-0000-000000000001', '  ', '  ')$$,
-  'XFR ladmin: a transfer with a blank jersey and position succeeds');
-select is((select format('%s|%s|%s', r.active, r.jersey_number, r.primary_position)
-             from public.roster_entries r
-            where r.player_id = '16e00000-0000-0000-0000-000000000001' and r.team_id = '16d00000-0000-0000-0000-000000000003'),
-  't|99|SS', 'XFR ladmin: the T3 entry keeps the old entry''s jersey and position');
-
--- A player with no current team: the transfer simply rosters him.
-set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000001","role":"authenticated"}';
-select lives_ok($$select public.transfer_player('16e00000-0000-0000-0000-000000000006', '16d00000-0000-0000-0000-000000000003',
-                                               '16c00000-0000-0000-0000-000000000001', null, 'CF')$$,
-  'XFR super: a super admin rosters an unrostered player on T3');
-select is((select format('%s|%s|%s', r.active, coalesce(r.jersey_number, '-'), r.primary_position)
-             from public.roster_entries r
-            where r.player_id = '16e00000-0000-0000-0000-000000000006' and r.team_id = '16d00000-0000-0000-0000-000000000003'),
-  't|-|CF', 'XFR super: P6 is active on T3 with the given position');
-
--- ============================================================
 -- SAV. save_lineup (GS: T1 home and scorer, T2 away).
 -- ============================================================
 -- save_lineup takes only players active on the team in the game's season
@@ -685,10 +597,10 @@ select lives_ok(
   'SAV awayadm: the away team admin replaces the away lineup');
 select is(pg_temp.lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000002'),
   '1:04:C,2:05:P,3:06:SS', 'SAV awayadm: the away lineup is exactly the new one');
-select throws_ok(
+select lives_ok(
   $$select public.save_lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000001',
      '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000002","fielding_position":"P"}]')$$,
-  '42501', null, 'SAV awayadm: the home lineup is not theirs when home is the scorer');
+  'SAV awayadm: a scorer saves the home lineup too (either lineup, since 20261104000100)');
 select throws_ok(
   $$select public.save_lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000002',
      '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000004","fielding_position":"C"},
@@ -738,15 +650,15 @@ select throws_ok(
      '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000004","fielding_position":"C"}]')$$,
   '55000', null, 'SAV awayadm: an in-progress game''s lineup is refused');
 
--- Each team edits only its own lineup (20261025000900): the scorer team's
--- staff may not touch the other one.
+-- Any scorer edits either lineup (20261104000100; until then each team edited
+-- only its own, 20261025000900).
 set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000006","role":"authenticated"}';
-select throws_ok(
+select lives_ok(
   $$select public.save_lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000002',
      '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000003","fielding_position":"P"}]')$$,
-  '42501', null, 'SAV tadmin: the home scorer''s team admin may not replace the away lineup');
+  'SAV tadmin: a home-team scorer replaces the away lineup');
 select is(pg_temp.lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000002'),
-  '1:04:C,2:05:P,3:06:SS', 'SAV tadmin: the away lineup is unchanged');
+  '1:03:P', 'SAV tadmin: the away lineup is the new one');
 
 set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000005","role":"authenticated"}';
 select lives_ok(

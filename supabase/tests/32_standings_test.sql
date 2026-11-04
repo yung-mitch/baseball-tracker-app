@@ -24,6 +24,9 @@
 -- to the shortstop (position 6).
 --
 -- Personas (32000000-0000-0000-0000-0000000000NN):
+--   (Since 20261104000100 the roles below are mapped: commissioner and
+--   league_admin -> owner; manager and team_admin -> scorer with my_team_id;
+--   team viewer -> viewer. One role per user per league.)
 --   02 comm (L1 commissioner)   04 lview (L1 viewer)   08 other (L2 commissioner)
 --
 -- L1 32a...01 with a new season S1 32b...01; L2 32a...02. Teams (32d...0N):
@@ -50,9 +53,9 @@ insert into public.leagues (id, name) values
 insert into public.seasons (id, league_id, name, is_current) values
   ('32b00000-0000-0000-0000-000000000001', '32a00000-0000-0000-0000-000000000001', 'S1', true);
 insert into public.league_memberships (league_id, user_id, role) values
-  ('32a00000-0000-0000-0000-000000000001', '32000000-0000-0000-0000-000000000002', 'commissioner'),
+  ('32a00000-0000-0000-0000-000000000001', '32000000-0000-0000-0000-000000000002', 'owner'),
   ('32a00000-0000-0000-0000-000000000001', '32000000-0000-0000-0000-000000000004', 'viewer'),
-  ('32a00000-0000-0000-0000-000000000002', '32000000-0000-0000-0000-000000000008', 'commissioner');
+  ('32a00000-0000-0000-0000-000000000002', '32000000-0000-0000-0000-000000000008', 'owner');
 
 create function pg_temp.p(p_n int) returns uuid language sql immutable as $$
   select format('32c00000-0000-0000-0000-0000000000%s', lpad(p_n::text, 2, '0'))::uuid;

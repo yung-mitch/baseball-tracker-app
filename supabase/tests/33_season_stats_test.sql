@@ -24,6 +24,9 @@
 -- Every game is built with the scoring RPCs as the commissioner of L1 and L3.
 --
 -- Personas (33000000-0000-0000-0000-0000000000NN):
+--   (Since 20261104000100 the roles below are mapped: commissioner and
+--   league_admin -> owner; manager and team_admin -> scorer with my_team_id;
+--   team viewer -> viewer. One role per user per league.)
 --   02 comm (L1 and L3 commissioner)   04 lview (L1 viewer)   08 other (L2 commissioner)
 --
 -- L1 33a...01 (no ruleset): S1 33b...01 (current), S2 33b...02 (an earlier
@@ -62,10 +65,10 @@ insert into public.seasons (id, league_id, name, is_current) values
   ('33b00000-0000-0000-0000-000000000003', '33a00000-0000-0000-0000-000000000003', 'S3', true),
   ('33b00000-0000-0000-0000-000000000004', '33a00000-0000-0000-0000-000000000003', 'S4', false);
 insert into public.league_memberships (league_id, user_id, role) values
-  ('33a00000-0000-0000-0000-000000000001', '33000000-0000-0000-0000-000000000002', 'commissioner'),
-  ('33a00000-0000-0000-0000-000000000003', '33000000-0000-0000-0000-000000000002', 'commissioner'),
+  ('33a00000-0000-0000-0000-000000000001', '33000000-0000-0000-0000-000000000002', 'owner'),
+  ('33a00000-0000-0000-0000-000000000003', '33000000-0000-0000-0000-000000000002', 'owner'),
   ('33a00000-0000-0000-0000-000000000001', '33000000-0000-0000-0000-000000000004', 'viewer'),
-  ('33a00000-0000-0000-0000-000000000002', '33000000-0000-0000-0000-000000000008', 'commissioner');
+  ('33a00000-0000-0000-0000-000000000002', '33000000-0000-0000-0000-000000000008', 'owner');
 
 create function pg_temp.p(p_n int) returns uuid language sql immutable as $$
   select format('33c00000-0000-0000-0000-0000000000%s', lpad(p_n::text, 2, '0'))::uuid;

@@ -22,6 +22,9 @@
 --        55000.
 --
 -- Personas (22000000-0000-0000-0000-0000000000NN):
+--   (Since 20261104000100 the roles below are mapped: commissioner and
+--   league_admin -> owner; manager and team_admin -> scorer with my_team_id;
+--   team viewer -> viewer. One role per user per league.)
 --   01 comm     L1 commissioner
 --   02 tadmin   T1 team_admin (T1 is home, so it scores the games)
 --   03 ladmin   L1 league_admin
@@ -86,13 +89,24 @@ from unnest(array[1, 3, 4, 5, 6]) as g(n),
        as s(team_id, batting_order, player_id, pos);
 
 insert into public.league_memberships (league_id, user_id, role) values
-  ('22a00000-0000-0000-0000-000000000001', '22000000-0000-0000-0000-000000000001', 'commissioner'),
-  ('22a00000-0000-0000-0000-000000000001', '22000000-0000-0000-0000-000000000003', 'league_admin'),
+  ('22a00000-0000-0000-0000-000000000001', '22000000-0000-0000-0000-000000000001', 'owner'),
+  ('22a00000-0000-0000-0000-000000000001', '22000000-0000-0000-0000-000000000003', 'owner'),
   ('22a00000-0000-0000-0000-000000000001', '22000000-0000-0000-0000-000000000006', 'viewer'),
-  ('22a00000-0000-0000-0000-000000000002', '22000000-0000-0000-0000-000000000007', 'commissioner');
-insert into public.team_memberships (team_id, user_id, role) values
+  ('22a00000-0000-0000-0000-000000000002', '22000000-0000-0000-0000-000000000007', 'owner');
+-- Team roles are gone (20261104000100): a manager or team_admin is a league
+-- scorer, a team viewer a league viewer, with my_team_id = the team.
+insert into public.league_memberships (league_id, user_id, role, my_team_id)
+select distinct on (t.league_id, v.u::uuid) t.league_id, v.u::uuid,
+       case v.r when 'viewer' then 'viewer' else 'scorer' end, t.id
+  from (values
   ('22d00000-0000-0000-0000-000000000001', '22000000-0000-0000-0000-000000000002', 'team_admin'),
-  ('22d00000-0000-0000-0000-000000000001', '22000000-0000-0000-0000-000000000005', 'manager');
+  ('22d00000-0000-0000-0000-000000000001', '22000000-0000-0000-0000-000000000005', 'manager')) v(tm, u, r)
+  join public.teams t on t.id = v.tm::uuid
+ order by t.league_id, v.u::uuid, v.r = 'viewer'
+on conflict (league_id, user_id) do update
+  set role = case when league_memberships.role = 'owner' or excluded.role = 'viewer'
+                  then league_memberships.role else excluded.role end,
+      my_team_id = excluded.my_team_id;
 
 -- Run one statement and return how many rows it touched.
 create function pg_temp.n_rows(p_sql text) returns int language plpgsql as $$
