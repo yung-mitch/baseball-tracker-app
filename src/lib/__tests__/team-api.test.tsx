@@ -6,6 +6,7 @@ import { useLeague } from '@/lib/league-context';
 import { supabase } from '@/lib/supabase';
 import {
   teamStaffKey,
+  useCreateNameOnlyTeam,
   useRemoveStaffMember,
   useSaveStaffMember,
   useTeamStaff,
@@ -230,5 +231,36 @@ describe('useRemoveStaffMember', () => {
     const { result } = await renderHook(() => useRemoveStaffMember(), { wrapper: Wrapper });
     const out = await run(() => result.current.mutateAsync({ teamId: 't1', id: 's1' }));
     expect((out.error as { code?: string }).code).toBe('42501');
+  });
+});
+
+describe('useCreateNameOnlyTeam', () => {
+  it('inserts a trimmed name-only team in the active league and refreshes the teams', async () => {
+    const c = chain({ data: null, error: null });
+    from.mockReturnValueOnce(c);
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+
+    const { result } = await renderHook(() => useCreateNameOnlyTeam(), { wrapper: Wrapper });
+    const out = await run(() => result.current.mutateAsync({ name: '  Visitors ' }));
+
+    expect(out.value).toBe('new-id');
+    expect(c.insert).toHaveBeenCalledWith({ id: 'new-id', league_id: 'L1', name: 'Visitors', kind: 'name_only' });
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['teams', 'L1'] }));
+  });
+
+  it('refuses a blank or too long name without calling the database', async () => {
+    const { result } = await renderHook(() => useCreateNameOnlyTeam(), { wrapper: Wrapper });
+    const blank = await run(() => result.current.mutateAsync({ name: '   ' }));
+    const long = await run(() => result.current.mutateAsync({ name: 'x'.repeat(61) }));
+    expect((blank.error as Error).message).toBe('A team name must be 1 to 60 characters.');
+    expect((long.error as Error).message).toBe('A team name must be 1 to 60 characters.');
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it('says in plain words that the name is taken, never the database message', async () => {
+    from.mockReturnValueOnce(chain({ data: null, error: { code: '23505', message: 'duplicate key teams_league_name_unique' } }));
+    const { result } = await renderHook(() => useCreateNameOnlyTeam(), { wrapper: Wrapper });
+    const out = await run(() => result.current.mutateAsync({ name: 'Tigers' }));
+    expect((out.error as Error).message).toBe('A team with that name already exists.');
   });
 });

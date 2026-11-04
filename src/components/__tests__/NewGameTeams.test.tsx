@@ -1,0 +1,157 @@
+import { fireEvent, render } from '@testing-library/react-native';
+
+import AwayLineup from '@/app/new-game/lineup-away';
+import NewGameTeams from '@/app/new-game/teams';
+import { NewGameProvider, useNewGame } from '@/lib/new-game-store';
+import { useLeague } from '@/lib/league-context';
+import { usePlayers, useTeams } from '@/lib/roster-api';
+import { useCurrentSeason } from '@/lib/season';
+import { leagueContext, type PersonaName } from '@/test/personas';
+
+const mockPush = jest.fn();
+
+jest.mock('expo-router', () => ({
+  Stack: { Screen: () => null },
+  useRouter: () => ({ push: mockPush, replace: jest.fn(), back: jest.fn(), canGoBack: () => true }),
+  useNavigation: () => ({ getState: () => ({ type: 'stack', index: 1 }), getParent: () => undefined }),
+}));
+jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
+jest.mock('@/lib/season', () => ({ ...jest.requireActual('@/lib/season'), useCurrentSeason: jest.fn() }));
+jest.mock('@/lib/roster-api', () => ({
+  ...jest.requireActual('@/lib/roster-api'),
+  usePlayers: jest.fn(),
+  useTeams: jest.fn(),
+}));
+
+const TEAMS = [
+  { id: 'rockets', name: 'Rockets', kind: 'rostered' },
+  { id: 'tigers', name: 'Tigers', kind: 'name_only' },
+  { id: 'bears', name: 'Bears', kind: 'rostered' },
+];
+
+const as = (persona: PersonaName) => (useLeague as jest.Mock).mockReturnValue(leagueContext(persona));
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  as('scorer');
+  (useTeams as jest.Mock).mockReturnValue({ isPending: false, isError: false, data: TEAMS });
+  (useCurrentSeason as jest.Mock).mockReturnValue({ isPending: false, isError: false, data: { id: 'cur' } });
+  (usePlayers as jest.Mock).mockReturnValue({ isPending: false, isError: false, data: [] });
+});
+
+function Show({ readSlots }: { readSlots?: (n: number) => void }) {
+  const store = useNewGame();
+  readSlots?.(store.awaySlots);
+  return null;
+}
+
+describe('the teams step', () => {
+  it('selects the existing team when a typed name matches it, ignoring case and spaces', async () => {
+    const ui = await render(
+      <NewGameProvider>
+        <NewGameTeams />
+      </NewGameProvider>
+    );
+    await fireEvent.changeText(ui.getByLabelText('Home team name'), ' tigers ');
+    expect(ui.getByLabelText('Home team Tigers').props.accessibilityState.selected).toBe(true);
+  });
+
+  it('marks name-only teams, and lets a new name stand for the side', async () => {
+    const ui = await render(
+      <NewGameProvider>
+        <NewGameTeams />
+      </NewGameProvider>
+    );
+    expect(ui.getAllByText('Name only').length).toBe(2);
+
+    await fireEvent.press(ui.getByLabelText('Home team Rockets'));
+    expect(ui.getByLabelText('Next').props.accessibilityState.disabled).toBe(true);
+    await fireEvent.changeText(ui.getByLabelText('Away team name'), 'Hawks');
+    expect(ui.getByLabelText('Next').props.accessibilityState.disabled).toBeFalsy();
+    await fireEvent.press(ui.getByLabelText('Next'));
+    expect(mockPush).toHaveBeenCalledWith('/new-game/lineup-away');
+  });
+
+  it('will not take the same team for both sides', async () => {
+    const ui = await render(
+      <NewGameProvider>
+        <NewGameTeams />
+      </NewGameProvider>
+    );
+    await fireEvent.press(ui.getByLabelText('Home team Rockets'));
+    await fireEvent.changeText(ui.getByLabelText('Away team name'), 'rockets');
+    expect(ui.getByLabelText('Next').props.accessibilityState.disabled).toBe(true);
+    expect(ui.getByText('Pick two different teams.')).toBeTruthy();
+  });
+
+  it('is open to a scorer, with an empty league needing only the typed names', async () => {
+    (useTeams as jest.Mock).mockReturnValue({ isPending: false, isError: false, data: [] });
+    const ui = await render(
+      <NewGameProvider>
+        <NewGameTeams />
+      </NewGameProvider>
+    );
+    await fireEvent.changeText(ui.getByLabelText('Home team name'), 'A');
+    await fireEvent.changeText(ui.getByLabelText('Away team name'), 'B');
+    expect(ui.getByLabelText('Next').props.accessibilityState.disabled).toBeFalsy();
+  });
+});
+
+describe('the lineup step', () => {
+  it('shows only the Batters stepper for a name-only side (typed name)', async () => {
+    let slots = 0;
+    const ui = await render(
+      <NewGameProvider initial={{ awayName: 'Hawks' }}>
+        <Show readSlots={(n) => (slots = n)} />
+        <AwayLineup />
+      </NewGameProvider>
+    );
+    expect(ui.getByText('Batters')).toBeTruthy();
+    expect(ui.getByLabelText('Batters count').props.accessibilityValue).toEqual({ text: '9' });
+    expect(ui.queryByLabelText('Add slot')).toBeNull();
+    expect(ui.queryByLabelText('Add player')).toBeNull();
+    expect(ui.queryByLabelText('Batting slot 1')).toBeNull();
+
+    await fireEvent.press(ui.getByLabelText('More batters'));
+    expect(slots).toBe(10);
+    await fireEvent.press(ui.getByLabelText('Fewer batters'));
+    await fireEvent.press(ui.getByLabelText('Fewer batters'));
+    expect(slots).toBe(8);
+  });
+
+  it('keeps the stepper between 1 and 30', async () => {
+    let slots = 0;
+    const ui = await render(
+      <NewGameProvider initial={{ awayTeamId: 'tigers' }}>
+        <Show readSlots={(n) => (slots = n)} />
+        <AwayLineup />
+      </NewGameProvider>
+    );
+    for (let i = 0; i < 40; i++) await fireEvent.press(ui.getByLabelText('More batters'));
+    expect(slots).toBe(30);
+    for (let i = 0; i < 40; i++) await fireEvent.press(ui.getByLabelText('Fewer batters'));
+    expect(slots).toBe(1);
+  });
+
+  it('shows the lineup editor for a rostered side, and hides "Add player" from a scorer', async () => {
+    const ui = await render(
+      <NewGameProvider initial={{ awayTeamId: 'bears' }}>
+        <AwayLineup />
+      </NewGameProvider>
+    );
+    expect(ui.getByLabelText('Add slot')).toBeTruthy();
+    expect(ui.queryByText('Batters')).toBeNull();
+    expect(ui.queryByLabelText('Add player')).toBeNull();
+  });
+
+  it('offers "Add player" to an owner', async () => {
+    as('owner');
+    const ui = await render(
+      <NewGameProvider initial={{ awayTeamId: 'bears' }}>
+        <AwayLineup />
+      </NewGameProvider>
+    );
+    expect(ui.getByLabelText('Add player')).toBeTruthy();
+  });
+});

@@ -33,7 +33,7 @@ beforeEach(() => {
 });
 
 describe('New game flow gate', () => {
-  it.each(['viewer', 'scorer'] as const)(
+  it.each(['viewer'] as const)(
     'blocks a %s from the whole flow',
     async (persona) => {
       as(persona);
@@ -55,7 +55,7 @@ describe('New game flow gate', () => {
     expect(mockReplace).toHaveBeenCalledWith('/games');
   });
 
-  it.each(['owner', 'originalOwner'] as const)('lets a %s into the flow', async (persona) => {
+  it.each(['scorer', 'owner', 'originalOwner'] as const)('lets a %s into the flow', async (persona) => {
     as(persona);
     const { getByText, queryByText } = await render(<NewGameLayout />);
 

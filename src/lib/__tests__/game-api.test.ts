@@ -84,56 +84,70 @@ function lineup(prefix: string): LineupSlot[] {
   }));
 }
 
+const ROSTERED = (teamId: string, prefix: string) => ({
+  teamId,
+  nameOnly: false,
+  lineup: lineup(prefix),
+  slots: 9,
+});
 const DRAFT = {
-  homeTeamId: 'home-team',
-  awayTeamId: 'away-team',
-  homeLineup: lineup('h'),
-  awayLineup: lineup('a'),
+  home: ROSTERED('home-team', 'h'),
+  away: ROSTERED('away-team', 'a'),
 };
 
 type Result = { error: { code?: string; message: string } | null };
 const OK: Result = { error: null };
 
-/** Records every call in order and lets each table operation resolve with a chosen result. */
+/**
+ * Records every RPC in order. `create_adhoc_game` returns `new-game-id`; the later `games` read
+ * gives the two team ids (a typed name only gets its id from there).
+ */
 function setup(
   results: {
-    gamesInsert?: Result;
-    slotsInsert?: Result;
-    slotsDelete?: Result;
+    rpc?: Partial<Record<string, { data?: unknown; error: { message: string; code?: string } | null }>>;
+    gamesRead?: { data: unknown; error: { message: string } | null };
     gamesUpdate?: Result;
-    rpc?: { data: unknown; error: { message: string; code?: string } | null };
+    slotsDelete?: Result;
   } = {}
 ) {
   const calls: string[] = [];
-  const gamesInsert = jest.fn(async () => {
-    calls.push('games.insert');
-    return results.gamesInsert ?? OK;
-  });
-  const slotsInsert = jest.fn(async () => {
-    calls.push('lineup_slots.insert');
-    return results.slotsInsert ?? OK;
-  });
-  const slotsDeleteEq = jest.fn(async () => {
-    calls.push('lineup_slots.delete');
-    return results.slotsDelete ?? OK;
-  });
   const gamesUpdateEq = jest.fn(async () => {
     calls.push('games.update');
     return results.gamesUpdate ?? OK;
   });
-  const slotsDelete = jest.fn(() => ({ eq: slotsDeleteEq }));
   const gamesUpdate = jest.fn(() => ({ eq: gamesUpdateEq }));
-
-  client.from.mockImplementation((table: string) =>
-    table === 'games'
-      ? { insert: gamesInsert, update: gamesUpdate }
-      : { insert: slotsInsert, delete: slotsDelete }
-  );
-  client.rpc.mockImplementation(async () => {
-    calls.push('rpc.start_game');
-    return results.rpc ?? { data: {}, error: null };
+  const slotsDeleteEq = jest.fn(async () => {
+    calls.push('lineup_slots.delete');
+    return results.slotsDelete ?? OK;
   });
-  return { calls, gamesInsert, slotsInsert, slotsDelete, slotsDeleteEq, gamesUpdate, gamesUpdateEq };
+  const slotsDelete = jest.fn(() => ({ eq: slotsDeleteEq }));
+  const gamesRead = results.gamesRead ?? {
+    data: { home_team_id: 'home-team', away_team_id: 'away-team' },
+    error: null,
+  };
+  client.from.mockImplementation((table: string) => {
+    if (table === 'games') {
+      return {
+        update: gamesUpdate,
+        select: () => ({
+          eq: () => ({
+            single: async () => {
+              calls.push('games.select');
+              return gamesRead;
+            },
+          }),
+        }),
+      };
+    }
+    return { delete: slotsDelete };
+  });
+  client.rpc.mockImplementation(async (name: string) => {
+    calls.push(`rpc.${name}`);
+    const r = results.rpc?.[name];
+    if (r) return { data: r.data ?? null, error: r.error };
+    return { data: name === 'create_adhoc_game' ? 'new-game-id' : {}, error: null };
+  });
+  return { calls, gamesUpdate, gamesUpdateEq, slotsDeleteEq };
 }
 
 beforeEach(() => {
@@ -141,134 +155,161 @@ beforeEach(() => {
   league.mockReturnValue({ activeLeague: { id: 'league-1' } });
 });
 
+const rpcArgs = (name: string) =>
+  (client.rpc.mock.calls as [string, unknown][]).filter(([n]) => n === name).map(([, a]) => a);
+
 describe('createGameAndStart', () => {
-  it('inserts the game, then the lineup slots, then calls start_game, and returns the game id', async () => {
+  it('creates the game by RPC, saves each rostered lineup, then starts it', async () => {
     const t = setup();
 
     const id = await createGameAndStart(DRAFT, SCOPE);
 
-    expect(t.calls).toEqual(['games.insert', 'lineup_slots.insert', 'rpc.start_game']);
-    expect(id).toMatch(/^[0-9a-f-]{36}$/);
-
-    expect(t.gamesInsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id,
-        league_id: 'league-1',
-        season_id: 'season-1',
-        home_team_id: 'home-team',
-        away_team_id: 'away-team',
-        scorer_team_id: 'home-team',
-        scheduled_at: expect.any(String),
-      })
-    );
-    expect(client.rpc).toHaveBeenCalledWith('start_game', { p_game_id: id });
-    // The database takes the snapshot (games_snapshot_ruleset); the app sends none.
-    expect((t.gamesInsert.mock.calls as unknown[][])[0][0]).not.toHaveProperty('ruleset_snapshot');
+    expect(id).toBe('new-game-id');
+    expect(t.calls).toEqual(['rpc.create_adhoc_game', 'rpc.save_lineup', 'rpc.save_lineup', 'rpc.start_game']);
+    expect(rpcArgs('create_adhoc_game')).toEqual([
+      { p_season: 'season-1', p_home_team: 'home-team', p_away_team: 'away-team' },
+    ]);
+    const saves = rpcArgs('save_lineup') as Record<string, unknown>[];
+    expect(saves.map((s) => s.p_team_id)).toEqual(['away-team', 'home-team']);
+    expect(saves[0]).toEqual({
+      p_game_id: 'new-game-id',
+      p_team_id: 'away-team',
+      p_slots: DRAFT.away.lineup,
+    });
+    expect(rpcArgs('start_game')).toEqual([{ p_game_id: 'new-game-id' }]);
   });
 
-  it('inserts every slot for both teams in one call with the game id', async () => {
+  it('prepares a name-only side with the stepper value, in order, for a typed name', async () => {
+    const t = setup({
+      gamesRead: { data: { home_team_id: 'home-team', away_team_id: 'new-team' }, error: null },
+    });
+
+    await createGameAndStart(
+      {
+        home: ROSTERED('home-team', 'h'),
+        away: { name: '  Visitors ', nameOnly: true, lineup: [], slots: 12 },
+        venue: 'Park',
+      },
+      SCOPE
+    );
+
+    expect(t.calls).toEqual([
+      'rpc.create_adhoc_game',
+      'games.select',
+      'rpc.prepare_name_only_lineup',
+      'rpc.save_lineup',
+      'rpc.start_game',
+    ]);
+    expect(rpcArgs('create_adhoc_game')).toEqual([
+      {
+        p_season: 'season-1',
+        p_home_team: 'home-team',
+        p_away_name: 'Visitors',
+        p_venue: 'Park',
+      },
+    ]);
+    expect(rpcArgs('prepare_name_only_lineup')).toEqual([
+      { p_game_id: 'new-game-id', p_team_id: 'new-team', p_slots: 12 },
+    ]);
+  });
+
+  it('uses an existing name-only team by id, with no extra read', async () => {
     const t = setup();
-
-    const id = await createGameAndStart(DRAFT, SCOPE);
-
-    expect(t.slotsInsert).toHaveBeenCalledTimes(1);
-    const rows = (t.slotsInsert.mock.calls as unknown[][])[0][0] as Record<string, unknown>[];
-    expect(rows).toHaveLength(18);
-    expect(rows.every((r) => r.game_id === id && !('owner_id' in r))).toBe(true);
-    expect(rows.filter((r) => r.team_id === 'home-team')).toHaveLength(9);
-    expect(rows.filter((r) => r.team_id === 'away-team')).toHaveLength(9);
-    expect(rows[0]).toEqual(
-      expect.objectContaining({ batting_order: 1, player_id: 'a-1', fielding_position: 'P' })
+    await createGameAndStart(
+      {
+        home: { teamId: 'home-team', nameOnly: true, lineup: [], slots: 9 },
+        away: { teamId: 'away-team', nameOnly: true, lineup: [], slots: 7 },
+      },
+      SCOPE
     );
+    expect(t.calls).toEqual([
+      'rpc.create_adhoc_game',
+      'rpc.prepare_name_only_lineup',
+      'rpc.prepare_name_only_lineup',
+      'rpc.start_game',
+    ]);
+    expect((rpcArgs('prepare_name_only_lineup') as { p_slots: number }[]).map((a) => a.p_slots)).toEqual([7, 9]);
   });
 
-  it('rejects an invalid lineup before touching the database', async () => {
+  it('rejects an invalid rostered lineup before touching the database', async () => {
     const t = setup();
 
     await expect(
-      createGameAndStart({ ...DRAFT, homeLineup: DRAFT.homeLineup.slice(0, 5) }, SCOPE)
+      createGameAndStart({ ...DRAFT, home: { ...DRAFT.home, lineup: DRAFT.home.lineup.slice(0, 5) } }, SCOPE)
     ).rejects.toThrow('The lineup needs at least 9 players.');
     expect(t.calls).toEqual([]);
   });
 
-  it('rejects the same team on both sides before touching the database', async () => {
+  it('rejects the same team, or the same typed name, on both sides before touching the database', async () => {
     const t = setup();
 
-    await expect(createGameAndStart({ ...DRAFT, awayTeamId: 'home-team' }, SCOPE)).rejects.toThrow(
-      'different teams'
-    );
+    await expect(
+      createGameAndStart({ ...DRAFT, away: { ...DRAFT.away, teamId: 'home-team' } }, SCOPE)
+    ).rejects.toThrow('Pick two different teams.');
+    const named = (name: string) => ({ name, nameOnly: true, lineup: [], slots: 9 });
+    await expect(
+      createGameAndStart({ home: named('Tigers'), away: named(' tigers ') }, SCOPE)
+    ).rejects.toThrow('Pick two different teams.');
     expect(t.calls).toEqual([]);
   });
 
-  it('rolls back the game when the lineup insert fails', async () => {
-    const t = setup({ slotsInsert: { error: { code: '23514', message: 'insert lineup boom' } } });
-
-    // Plain text, never the database's words.
-    const failure = createGameAndStart(DRAFT, SCOPE);
-    await expect(failure).rejects.toThrow(
-      "Could not save the lineups, so the game was not created. That lineup doesn't fit this game. Refresh and pick the players again."
-    );
-    await expect(failure).rejects.not.toThrow('boom');
-    await expect(failure).rejects.toBeInstanceOf(FriendlyError);
-
-    expect(t.calls).toEqual([
-      'games.insert',
-      'lineup_slots.insert',
-      'lineup_slots.delete',
-      'games.update',
-    ]);
-    expect(client.rpc).not.toHaveBeenCalled();
+  it('maps the database 22023 for the same team to "Pick two different teams."', async () => {
+    setup({ rpc: { create_adhoc_game: { error: { code: '22023', message: 'a team cannot play itself' } } } });
+    await expect(createGameAndStart(DRAFT, SCOPE)).rejects.toThrow('Pick two different teams.');
   });
 
-  it('deletes the lineup slots and soft-deletes the game when start_game fails', async () => {
-    const t = setup({ rpc: { data: null, error: { code: '22023', message: 'team t has no pitcher in the lineup' } } });
+  it('does not roll back when create_adhoc_game itself fails', async () => {
+    const t = setup({ rpc: { create_adhoc_game: { error: { code: '42501', message: 'not a scorer there' } } } });
 
-    // Plain text, never the database's words.
+    const failure = createGameAndStart(DRAFT, SCOPE);
+    await expect(failure).rejects.toThrow("You can't create games in this league.");
+    await expect(failure).rejects.not.toThrow('scorer there');
+    expect(t.calls).toEqual(['rpc.create_adhoc_game']);
+  });
+
+  it('gives a code-less create failure (a network error) the fallback text', async () => {
+    setup({ rpc: { create_adhoc_game: { error: { message: 'TypeError: Network request failed' } } } });
+
+    const failure = createGameAndStart(DRAFT, SCOPE);
+    await expect(failure).rejects.toThrow(CREATE_GAME_FALLBACK);
+    await expect(failure).rejects.not.toThrow('Network request');
+  });
+
+  it('rolls the game back when a lineup save fails', async () => {
+    const t = setup({ rpc: { save_lineup: { error: { code: '23514', message: 'save boom' } } } });
+
+    const failure = createGameAndStart(DRAFT, SCOPE);
+    await expect(failure).rejects.toThrow('Could not save the lineups, so the game was not created.');
+    await expect(failure).rejects.not.toThrow('boom');
+    await expect(failure).rejects.toBeInstanceOf(FriendlyError);
+    expect(t.calls).toEqual(['rpc.create_adhoc_game', 'rpc.save_lineup', 'lineup_slots.delete', 'games.update']);
+    expect(rpcArgs('start_game')).toEqual([]);
+  });
+
+  it('rolls the game back when start_game fails, in plain text', async () => {
+    const t = setup({
+      rpc: { start_game: { error: { code: '22023', message: 'team t has no pitcher in the lineup' } } },
+    });
+
     await expect(createGameAndStart(DRAFT, SCOPE)).rejects.toThrow(
       'Could not start the game, so it was not created. Both lineups need a pitcher (P) before the game can start.'
     );
-
-    expect(t.calls).toEqual([
-      'games.insert',
-      'lineup_slots.insert',
-      'rpc.start_game',
-      'lineup_slots.delete',
-      'games.update',
-    ]);
-    const gameId = (client.rpc.mock.calls[0] as [string, { p_game_id: string }])[1].p_game_id;
-    expect(t.slotsDeleteEq).toHaveBeenCalledWith('game_id', gameId);
+    expect(t.calls.slice(-2)).toEqual(['lineup_slots.delete', 'games.update']);
+    expect(t.slotsDeleteEq).toHaveBeenCalledWith('game_id', 'new-game-id');
     expect(t.gamesUpdate).toHaveBeenCalledWith({ deleted_at: expect.any(String) });
-    expect(t.gamesUpdateEq).toHaveBeenCalledWith('id', gameId);
+    expect(t.gamesUpdateEq).toHaveBeenCalledWith('id', 'new-game-id');
   });
 
   it('surfaces the original error even when the rollback also fails', async () => {
     setup({
-      rpc: { data: null, error: { code: '55000', message: 'game g is postponed and cannot be started' } },
+      rpc: { start_game: { error: { code: '55000', message: 'game g is postponed and cannot be started' } } },
       slotsDelete: { error: { message: 'delete boom' } },
       gamesUpdate: { error: { message: 'update boom' } },
     });
 
     const failure = createGameAndStart(DRAFT, SCOPE);
     await expect(failure).rejects.toThrow("This game can't be started");
-    await expect(failure).rejects.not.toThrow('postponed and cannot');
     await expect(failure).rejects.not.toThrow('delete boom');
-  });
-
-  it('does not roll back when the games insert itself fails', async () => {
-    const t = setup({ gamesInsert: { error: { code: '42501', message: 'new row violates row-level security policy' } } });
-
-    const failure = createGameAndStart(DRAFT, SCOPE);
-    await expect(failure).rejects.toThrow("You can't create games in this league.");
-    await expect(failure).rejects.not.toThrow('row-level');
-    expect(t.calls).toEqual(['games.insert']);
-  });
-
-  it('gives a code-less games insert failure (a network error) the fallback text', async () => {
-    setup({ gamesInsert: { error: { message: 'TypeError: Network request failed' } } });
-
-    const failure = createGameAndStart(DRAFT, SCOPE);
-    await expect(failure).rejects.toThrow(CREATE_GAME_FALLBACK);
-    await expect(failure).rejects.not.toThrow('Network request');
   });
 
   it('refuses, before writing, lineups picked from another season than the one the game goes in', async () => {
@@ -311,7 +352,7 @@ describe('useStartGame', () => {
       name: 'S',
       leagueId: 'league-1',
     });
-    const t = setup();
+    setup();
     const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
 
     const { result } = await renderHook(() => useStartGame(), { wrapper: Wrapper });
@@ -320,9 +361,7 @@ describe('useStartGame', () => {
       await flushNotifications();
     });
 
-    expect(t.gamesInsert).toHaveBeenCalledWith(
-      expect.objectContaining({ league_id: 'league-1', season_id: 'season-1' })
-    );
+    expect(rpcArgs('create_adhoc_game')).toEqual([expect.objectContaining({ p_season: 'season-1' })]);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: allGamesKey });
   });
 
@@ -375,7 +414,7 @@ describe('useStartGame', () => {
       await result.current.mutateAsync({ ...DRAFT, seasonId: 'season-1' });
       await flushNotifications();
     });
-    expect(t.gamesInsert).toHaveBeenCalledWith(expect.objectContaining({ season_id: 'season-1' }));
+    expect(rpcArgs('create_adhoc_game')).toEqual([expect.objectContaining({ p_season: 'season-1' })]);
   });
 });
 

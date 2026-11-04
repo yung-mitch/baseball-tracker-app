@@ -13,13 +13,13 @@ import type { FieldingCredit } from '@/lib/fielding';
 import { parseGameState, type GameState, type PlayerInfo } from '@/lib/game-state';
 import { allGamesKey } from '@/lib/games-api';
 import { invalidateGameDerived, invalidateGameTotals } from '@/lib/stats-api';
-import { newId } from '@/lib/ids';
 import type { PlayByPlayRow } from '@/lib/play-by-play';
 import { useLeague } from '@/lib/league-context';
 import { FriendlyError } from '@/lib/friendly-error';
 import { fullName } from '@/lib/format';
 import {
   createGameErrorMessage,
+  SAME_TEAM_MESSAGE,
   saveLineupErrorMessage,
   startGameErrorMessage,
   validateLineup,
@@ -32,11 +32,25 @@ import { substitutionErrorMessage, type SubType } from '@/lib/substitution';
 import { supabase } from '@/lib/supabase';
 import { teamLook, type TeamLook } from '@/lib/team';
 
+/**
+ * One side of a new game. `teamId` is an existing team (rostered or name-only); without it `name`
+ * is a typed name, which the database matches to a live team or turns into a name-only one.
+ */
+export type NewGameSide = {
+  teamId?: string | null;
+  name?: string;
+  /** No roster to build from: a typed name, or a `name_only` team. Its lineup is `slots` placeholders. */
+  nameOnly: boolean;
+  /** The batting order of a rostered side; unused for a name-only one. */
+  lineup: LineupSlot[];
+  /** Batters of a name-only side (1 to 30). */
+  slots: number;
+};
+
 export type NewGameDraft = {
-  homeTeamId: string;
-  awayTeamId: string;
-  homeLineup: LineupSlot[];
-  awayLineup: LineupSlot[];
+  home: NewGameSide;
+  away: NewGameSide;
+  venue?: string;
   /**
    * The season whose rosters the lineups were picked from. When given, the game is created only
    * if that is still the current season, so a season change mid-flow cannot start a game whose
@@ -58,7 +72,8 @@ function messageOf(e: unknown): string {
  * Best-effort undo for a half-created game: the API has no multi-statement
  * transaction, so remove the lineup slots (deletes are allowed there) and
  * soft-delete the game. Failures here are swallowed; the caller reports the
- * original error.
+ * original error. (`games_update` is owner only, so for a scorer the soft delete is refused and
+ * the game stays as a scheduled one that an owner can cancel.)
  */
 async function rollbackGame(gameId: string): Promise<void> {
   try {
@@ -76,24 +91,33 @@ async function rollbackGame(gameId: string): Promise<void> {
   }
 }
 
+/** The side as `create_adhoc_game` takes it: an existing team id, or a trimmed name. */
+const sideArgs = (side: NewGameSide) =>
+  side.teamId ? { team: side.teamId } : { name: (side.name ?? '').trim() };
+
+const sameSide = (a: NewGameSide, b: NewGameSide): boolean =>
+  a.teamId || b.teamId
+    ? a.teamId === b.teamId
+    : (a.name ?? '').trim().toLowerCase() === (b.name ?? '').trim().toLowerCase();
+
 /**
- * Creates a game in the given league and season with both lineups and starts it. Returns
- * the new game id. The id is generated on the client so the inserts are idempotent per attempt.
- * No ruleset snapshot is sent: `games_snapshot_ruleset` takes the league's current rules.
+ * Creates an ad-hoc game in the given season with `create_adhoc_game` (scorers and owners), puts
+ * each side's lineup in (`save_lineup` for a rostered side, `prepare_name_only_lineup` with the
+ * Batters count for a name-only one) and starts it. Returns the new game id. A failure after the
+ * game exists undoes it as far as the caller's rights allow.
  */
 export async function createGameAndStart(
   draft: NewGameDraft,
-  { leagueId, seasonId }: SeasonScope
+  { seasonId }: SeasonScope
 ): Promise<string> {
-  if (draft.homeTeamId === draft.awayTeamId) {
-    throw new FriendlyError('Pick two different teams.');
-  }
+  if (sameSide(draft.home, draft.away)) throw new FriendlyError(SAME_TEAM_MESSAGE);
   const problems: string[] = [];
-  for (const [label, lineup] of [
-    ['Away', draft.awayLineup],
-    ['Home', draft.homeLineup],
+  for (const [label, side] of [
+    ['Away', draft.away],
+    ['Home', draft.home],
   ] as const) {
-    const result = validateLineup(lineup);
+    if (side.nameOnly) continue;
+    const result = validateLineup(side.lineup);
     if (!result.ok) problems.push(...result.errors.map((e) => `${label}: ${e}`));
   }
   if (problems.length > 0) throw new FriendlyError(problems.join(' '));
@@ -101,46 +125,60 @@ export async function createGameAndStart(
     throw new FriendlyError(SEASON_CHANGED_MESSAGE);
   }
 
-  const gameId = newId();
-
-  const { error: gameError } = await supabase.from('games').insert({
-    id: gameId,
-    league_id: leagueId,
-    season_id: seasonId,
-    home_team_id: draft.homeTeamId,
-    away_team_id: draft.awayTeamId,
-    // The home team scores by default (the same value the database would fill in).
-    scorer_team_id: draft.homeTeamId,
-    scheduled_at: new Date().toISOString(),
+  const home = sideArgs(draft.home);
+  const away = sideArgs(draft.away);
+  const venue = draft.venue?.trim();
+  const { data: created, error: gameError } = await supabase.rpc('create_adhoc_game', {
+    p_season: seasonId,
+    ...('team' in home ? { p_home_team: home.team } : { p_home_name: home.name }),
+    ...('team' in away ? { p_away_team: away.team } : { p_away_name: away.name }),
+    ...(venue ? { p_venue: venue } : {}),
   });
-  if (gameError) throw new FriendlyError(createGameErrorMessage(gameError));
+  if (gameError || typeof created !== 'string') {
+    throw new FriendlyError(createGameErrorMessage(gameError));
+  }
+  const gameId = created;
 
-  const rows = [
-    ...draft.awayLineup.map((slot) => ({ ...slot, team_id: draft.awayTeamId })),
-    ...draft.homeLineup.map((slot) => ({ ...slot, team_id: draft.homeTeamId })),
-  ].map((slot) => ({
-    id: newId(),
-    game_id: gameId,
-    team_id: slot.team_id,
-    batting_order: slot.batting_order,
-    player_id: slot.player_id,
-    fielding_position: slot.fielding_position,
-  }));
-
-  const { error: slotsError } = await supabase.from('lineup_slots').insert(rows);
-  if (slotsError) {
+  const fail = async (prefix: string, reason: string): Promise<never> => {
     await rollbackGame(gameId);
-    throw new FriendlyError(
-      `Could not save the lineups, so the game was not created. ${saveLineupErrorMessage(slotsError)}`
-    );
+    throw new FriendlyError(`${prefix} ${reason}`);
+  };
+
+  // A typed name has no id until the database has made (or found) the team.
+  let homeId = draft.home.teamId ?? null;
+  let awayId = draft.away.teamId ?? null;
+  if (!homeId || !awayId) {
+    const { data, error } = await supabase
+      .from('games')
+      .select('home_team_id, away_team_id')
+      .eq('id', gameId)
+      .single();
+    if (error || !data) {
+      return fail('Could not set up the lineups, so the game was not created.', saveLineupErrorMessage(error));
+    }
+    homeId = data.home_team_id;
+    awayId = data.away_team_id;
+  }
+
+  for (const [side, teamId] of [
+    [draft.away, awayId],
+    [draft.home, homeId],
+  ] as const) {
+    const { error } = side.nameOnly
+      ? await supabase.rpc('prepare_name_only_lineup', {
+          p_game_id: gameId,
+          p_team_id: teamId,
+          p_slots: side.slots,
+        })
+      : await supabase.rpc('save_lineup', { p_game_id: gameId, p_team_id: teamId, p_slots: side.lineup });
+    if (error) {
+      return fail('Could not save the lineups, so the game was not created.', saveLineupErrorMessage(error));
+    }
   }
 
   const { error: startError } = await supabase.rpc('start_game', { p_game_id: gameId });
   if (startError) {
-    await rollbackGame(gameId);
-    throw new FriendlyError(
-      `Could not start the game, so it was not created. ${startGameErrorMessage(startError)}`
-    );
+    return fail('Could not start the game, so it was not created.', startGameErrorMessage(startError));
   }
 
   return gameId;

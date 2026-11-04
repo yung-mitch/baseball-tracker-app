@@ -69,6 +69,8 @@ function invalid(errors: Record<string, string | undefined>): Error {
   return new FriendlyError(Object.values(errors).find(Boolean) ?? "Those details aren't valid.");
 }
 
+export type TeamKind = 'rostered' | 'name_only';
+
 export type Team = {
   id: string;
   name: string;
@@ -78,10 +80,12 @@ export type Team = {
   /** `#RRGGBB`, or null (badges then use the theme accent). */
   primaryColor: string | null;
   secondaryColor: string | null;
+  /** `name_only`: a placeholder opponent with no roster (a name and a count of batters). */
+  kind: TeamKind;
 };
 
 /** The `teams` columns behind `Team`. */
-export const TEAM_COLUMNS = 'id, name, short_name, abbreviation, primary_color, secondary_color';
+export const TEAM_COLUMNS = 'id, name, short_name, abbreviation, primary_color, secondary_color, kind';
 
 export type RosterPlayer = {
   entryId: string;
@@ -119,6 +123,7 @@ export function useTeams() {
         abbreviation: t.abbreviation,
         primaryColor: t.primary_color,
         secondaryColor: t.secondary_color,
+        kind: t.kind === 'name_only' ? 'name_only' : 'rostered',
       }));
     },
   });
@@ -234,7 +239,7 @@ function sameTeamPlaceholder(teamId: string) {
 }
 
 function useRoster(
-  teamId: string,
+  teamId: string | null,
   seasonId: string | undefined,
   select: (rows: RosterEntry[]) => RosterEntry[],
   keepPreviousSeason: boolean
@@ -242,10 +247,10 @@ function useRoster(
   const leagueId = useActiveLeagueId();
   const season = useSeasonChoice(seasonId);
   const query = useQuery({
-    queryKey: playersKey(leagueId ?? '', teamId, season.seasonId ?? ''),
-    enabled: leagueId !== null && season.ready,
-    queryFn: () => (season.seasonId ? fetchRoster(teamId, season.seasonId) : Promise.resolve([])),
-    placeholderData: keepPreviousSeason ? sameTeamPlaceholder(teamId) : undefined,
+    queryKey: playersKey(leagueId ?? '', teamId ?? '', season.seasonId ?? ''),
+    enabled: leagueId !== null && season.ready && teamId !== null,
+    queryFn: () => (season.seasonId && teamId ? fetchRoster(teamId, season.seasonId) : Promise.resolve([])),
+    placeholderData: keepPreviousSeason ? sameTeamPlaceholder(teamId ?? '') : undefined,
     select,
   });
   return withSeasonError(query, season);
@@ -254,9 +259,9 @@ function useRoster(
 /**
  * A team's active roster in a season of the active league (the current season by default, from
  * `useCurrentSeason`), as lineups and substitutions pick from it. Empty when the league has no
- * current season. Idle while there is no active league.
+ * current season. Idle while there is no active league, or with a null `teamId` (a name-only side).
  */
-export function usePlayers(teamId: string, seasonId?: string): UseQueryResult<RosterEntry[]> {
+export function usePlayers(teamId: string | null, seasonId?: string): UseQueryResult<RosterEntry[]> {
   return useRoster(teamId, seasonId, activeOnly, false);
 }
 

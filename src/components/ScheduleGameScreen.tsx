@@ -15,6 +15,7 @@ import {
   LoadingState,
   MIN_TOUCH,
   PrimaryButton,
+  SecondaryButton,
   TextField,
 } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -37,6 +38,7 @@ import {
   type ScheduleInputErrors,
 } from '@/lib/schedule';
 import { useScheduleGame, useUpdateScheduledGame } from '@/lib/schedule-api';
+import { MAX_TEAM_NAME_LENGTH, useCreateNameOnlyTeam } from '@/lib/team-api';
 import { useSeasons } from '@/lib/seasons-api';
 import { useGoBackOr } from '@/lib/nav';
 
@@ -48,19 +50,68 @@ function CancelHeader({ gameId }: { gameId?: string }) {
   );
 }
 
-/** One team per chip, with its badge. Each chip is announced as "<label>: <team>". */
+/**
+ * Adds a name-only team (an opponent with no roster) from the form and hands back its id to pick.
+ * Owners only, like the rest of the screen.
+ */
+function NewNameOnlyTeam({ onCreated }: { onCreated: (teamId: string) => void }) {
+  const create = useCreateNameOnlyTeam();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  if (!open) {
+    return <SecondaryButton label="New name-only team" onPress={() => setOpen(true)} />;
+  }
+  const add = async () => {
+    setError(null);
+    try {
+      const id = await create.mutateAsync({ name });
+      onCreated(id);
+      setName('');
+      setOpen(false);
+    } catch (e) {
+      setError(scheduleErrorMessage(e, 'Could not add the team.'));
+    }
+  };
+  return (
+    <View style={styles.field}>
+      <TextField
+        label="Team name"
+        value={name}
+        onChangeText={(text) => {
+          setName(text);
+          setError(null);
+        }}
+        placeholder="Visitors"
+        maxLength={MAX_TEAM_NAME_LENGTH}
+        autoCapitalize="words"
+        autoCorrect={false}
+        error={error}
+      />
+      <PrimaryButton label="Add team" loading={create.isPending} disabled={name.trim() === ''} onPress={() => void add()} />
+      <SecondaryButton label="Cancel" accessibilityLabel="Cancel new team" onPress={() => setOpen(false)} />
+    </View>
+  );
+}
+
+/**
+ * One team per chip, with its badge; a name-only team is marked. Each chip is announced as
+ * "<label>: <team>". With `allowNewTeam` the owner can add a name-only team and pick it.
+ */
 function TeamPicker({
   label,
   teams,
   value,
   onChange,
   error,
+  allowNewTeam = false,
 }: {
   label: string;
-  teams: readonly Pick<Team, 'id' | 'name' | 'abbreviation' | 'primaryColor'>[];
+  teams: readonly (Pick<Team, 'id' | 'name' | 'abbreviation' | 'primaryColor'> & { kind?: Team['kind'] })[];
   value: string;
   onChange: (teamId: string) => void;
   error?: string;
+  allowNewTeam?: boolean;
 }) {
   const theme = useTheme();
   return (
@@ -84,10 +135,16 @@ function TeamPicker({
               ]}>
               <TeamBadge team={team} />
               <ThemedText style={styles.teamName}>{team.name}</ThemedText>
+              {team.kind === 'name_only' ? (
+                <ThemedText type="small" themeColor="onSurfaceVariant">
+                  Name only
+                </ThemedText>
+              ) : null}
             </Pressable>
           );
         })}
       </View>
+      {allowNewTeam ? <NewNameOnlyTeam onCreated={onChange} /> : null}
       {error ? <ErrorText>{error}</ErrorText> : null}
     </View>
   );
@@ -206,6 +263,7 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
             value={form.homeTeamId}
             onChange={(homeTeamId) => edit({ homeTeamId })}
             error={errors.homeTeamId}
+            allowNewTeam
           />
           <TeamPicker
             label="Away team"
@@ -213,6 +271,7 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
             value={form.awayTeamId}
             onChange={(awayTeamId) => edit({ awayTeamId })}
             error={errors.awayTeamId}
+            allowNewTeam
           />
           {scorerTeams.length === 2 ? (
             <TeamPicker

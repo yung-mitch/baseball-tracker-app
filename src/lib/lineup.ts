@@ -157,12 +157,15 @@ export function saveLineupErrorMessage(error: unknown): string {
   }
 }
 
+export const SAME_TEAM_MESSAGE = 'Pick two different teams.';
+const INVALID_GAME_MESSAGE = "That game isn't valid. Check both teams and try again.";
 export const CREATE_GAME_FALLBACK = "Couldn't create the game. Check your connection and try again.";
 
 /**
- * Plain text for a failed insert into `games` (the ad-hoc new-game flow), never the database's
+ * Plain text for a failed `create_adhoc_game` (the ad-hoc new-game flow), never the database's
  * own words: `42501` the caller may not create games here, `23503` a team or the season is gone,
- * `23514` / `22023` details the table refuses, `23505` the game already exists. A code-less error
+ * `22023` the same team twice or a bad side or name, `23514` a detail the table refuses, `55000` an
+ * archived season, `23505` the game already exists. A code-less error
  * is shown only when it is a `FriendlyError`.
  */
 export function createGameErrorMessage(error: unknown): string {
@@ -174,9 +177,15 @@ export function createGameErrorMessage(error: unknown): string {
       return "You can't create games in this league.";
     case '23503':
       return 'A team or the season no longer exists. Go back and pick them again.';
-    case '23514':
     case '22023':
-      return "That game isn't valid. Check both teams and try again.";
+      if (/play itself/.test(message)) return SAME_TEAM_MESSAGE;
+      if (/team or a name/.test(message)) return 'Pick a team or type a name for each side.';
+      if (/name must be/.test(message)) return 'A team name must be 1 to 60 characters.';
+      return INVALID_GAME_MESSAGE;
+    case '23514':
+      return INVALID_GAME_MESSAGE;
+    case '55000':
+      return 'This season is archived, so it takes no new games.';
     case '23505':
       return 'This game was already created. Check the games list.';
     default:

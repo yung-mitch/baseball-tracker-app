@@ -1273,6 +1273,15 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** Someone who wants to follow several teams must change their default team in Settings. Home still holds the stored-pick code for the old chip row (`team-pick.ts`); Task 11 removes it when it reworks Home.
 
+### D-101 · A side of an ad-hoc game is an existing team or a typed name; the Batters stepper is the whole lineup of a name-only side
+*2026-11-04 · Active.*
+
+**Decision:** The new-game flow lets a scorer or owner pick, for each side, any league team (name-only ones marked) or type a name. A typed name that equals a team's name (trimmed, case-insensitive) selects that team in the UI before anything is sent; otherwise the database makes a name-only team (`create_adhoc_game`). A name-only side (typed, or an existing `name_only` team) has no lineup builder: one "Batters" stepper (1 to 30, default 9) is sent to `prepare_name_only_lineup`. A rostered side keeps the lineup builder and `save_lineup`; "Add player" is shown only to owners. The app creates the game, fills the lineups and starts it with RPCs (replacing the old direct inserts into `games` and `lineup_slots`), and the schedule form (owners) accepts a name-only opponent and a "New name-only team" button that inserts a `kind = 'name_only'` team directly.
+
+**Why:** A scorer cannot insert games or players under RLS, so `create_adhoc_game` is the only route for them, and it is also the only place a typed name becomes a team. Doing the name match in the UI too stops "tigers" from silently becoming a second team in the user's head while the database reuses Tigers. A placeholder lineup has no players to pick, so a count is all the user has to decide.
+
+**Trade-off:** The steps are separate calls, not one transaction. A failure after `create_adhoc_game` is rolled back best-effort (lineup slots deleted, game soft-deleted), but `games_update` is owner only, so a scorer's failed attempt can leave a `scheduled` game for an owner to cancel. `team-pick.ts` also still holds the stored-pick code for the old Home chip row (D-100) beside the new name helpers.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

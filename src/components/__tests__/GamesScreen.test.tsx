@@ -145,12 +145,23 @@ it('opens a game', async () => {
   expect(mockPush).toHaveBeenCalledWith('/game/g1');
 });
 
-describe.each(['viewer', 'scorer'] as const)('as %s', (persona) => {
+describe('as viewer', () => {
   it('has no "+"', async () => {
-    as(persona);
+    as('viewer');
     const ui = await render(<GamesScreen />);
     expect(ui.queryByLabelText('New game')).toBeNull();
     expect(ui.queryByText('Schedule a game')).toBeNull();
+  });
+});
+
+describe('as scorer', () => {
+  it('offers "Start an ad-hoc game" from "+", and no "Schedule a game"', async () => {
+    as('scorer');
+    const ui = await render(<GamesScreen />);
+    await fireEvent.press(ui.getByLabelText('New game'));
+    expect(ui.queryByLabelText('Schedule a game')).toBeNull();
+    await fireEvent.press(ui.getByLabelText('Start an ad-hoc game'));
+    expect(mockPush).toHaveBeenLastCalledWith('/new-game/teams');
   });
 });
 

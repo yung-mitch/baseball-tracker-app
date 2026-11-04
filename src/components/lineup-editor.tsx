@@ -13,15 +13,17 @@ import {
   LoadingState,
   MIN_TOUCH,
   PrimaryButton,
+  SecondaryButton,
 } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { MIN_LINEUP_SLOTS, validateDraft, type DraftSlot } from '@/lib/lineup';
 import { lineupCandidates } from '@/lib/lineup-candidates';
-import { useNewGame, type Side } from '@/lib/new-game-store';
+import { choiceOf, MAX_BATTERS, MIN_BATTERS, useNewGame, type Side } from '@/lib/new-game-store';
 import { usePermissions } from '@/lib/permissions';
 import { POSITIONS, usePlayers, useTeams, type RosterPlayer } from '@/lib/roster-api';
 import { NO_SEASON_MESSAGE, useCurrentSeason } from '@/lib/season';
+import { sideIsNameOnly, sideLabel, type SideChoice } from '@/lib/team-pick';
 
 export function playerLabel(p: RosterPlayer): string {
   const name = `${p.firstName} ${p.lastName}`;
@@ -33,27 +35,40 @@ function isPosition(value: string | null): value is (typeof POSITIONS)[number] {
 }
 
 /**
- * The new-game flow's lineup step for one side: the gate, the team's roster in the current
- * season (the season an ad-hoc game goes in), and Next. The slots themselves are `LineupBuilder`.
+ * The new-game flow's lineup step for one side: the gate, then either the lineup builder for a
+ * rostered team (the roster of the current season, the season an ad-hoc game goes in) or, for a
+ * name-only side (a typed name, or a `name_only` team), just the Batters stepper. The slots
+ * themselves are `LineupBuilder`.
  */
 export function LineupEditor({ side, nextHref }: { side: Side; nextHref: Href }) {
-  const router = useRouter();
-  const { homeTeamId, awayTeamId } = useNewGame();
-  const teamId = side === 'home' ? homeTeamId : awayTeamId;
+  const store = useNewGame();
+  const { homeTeamId, awayTeamId } = store;
+  const choice = choiceOf(store, side);
+  const teams = useTeams();
   const { canEditLineup, canManageRoster } = usePermissions();
 
   // Reached without picking teams (a deep link or a reload): send them back to step one.
-  if (!teamId) {
+  const picked = (c: SideChoice) => c.teamId !== null || c.name.trim() !== '';
+  if (!picked(choice)) return <PickTeamsFirst />;
+
+  if (teams.isPending) return <LoadingState />;
+  if (teams.isError) {
+    return <ListError message="Could not load the teams." onRetry={() => void teams.refetch()} />;
+  }
+  if (sideIsNameOnly(choice, teams.data)) {
     return (
-      <EmptyState
-        title="Pick your teams first"
-        body="Choose the home and away teams before building a lineup."
-        actionLabel="Choose teams"
-        // The lineup has nothing to build on without teams; replace so Back does not return to the dead end.
-        onAction={() => router.replace('/new-game/teams')}
+      <NameOnlyBatters
+        side={side}
+        label={sideLabel(choice, teams.data) ?? 'Team'}
+        slots={side === 'home' ? store.homeSlots : store.awaySlots}
+        onChange={(n) => store.setSlots(side, n)}
+        nextHref={nextHref}
       />
     );
   }
+  const teamId = choice.teamId;
+  if (!teamId) return <PickTeamsFirst />;
+
   // There is no game row yet, so describe the draft game. Owners and scorers may edit either
   // lineup; the database checks it again when the game starts.
   const draft = {
@@ -64,10 +79,11 @@ export function LineupEditor({ side, nextHref }: { side: Side; nextHref: Href })
     return (
       <NoAccess
         title="You can't edit this lineup"
-        body="Only league staff and the team's own staff can set a lineup."
+        body="Only owners and scorers can set a lineup."
       />
     );
   }
+  // Only owners put players on a roster, so "Add player" is theirs alone.
   return (
     <NewGameLineup
       side={side}
@@ -75,6 +91,65 @@ export function LineupEditor({ side, nextHref }: { side: Side; nextHref: Href })
       nextHref={nextHref}
       canAddPlayer={canManageRoster(teamId)}
     />
+  );
+}
+
+function PickTeamsFirst() {
+  const router = useRouter();
+  return (
+    <EmptyState
+      title="Pick your teams first"
+      body="Choose the home and away teams before building a lineup."
+      actionLabel="Choose teams"
+      // The lineup has nothing to build on without teams; replace so Back does not return to the dead end.
+      onAction={() => router.replace('/new-game/teams')}
+    />
+  );
+}
+
+/** A name-only side has no roster: the only choice is how many batters it sends up. */
+function NameOnlyBatters({
+  side,
+  label,
+  slots,
+  onChange,
+  nextHref,
+}: {
+  side: Side;
+  label: string;
+  slots: number;
+  onChange: (slots: number) => void;
+  nextHref: Href;
+}) {
+  const router = useRouter();
+  return (
+    <FormScreen>
+      <View style={styles.heading}>
+        <ThemedText type="subtitle">{label}</ThemedText>
+        <ThemedText themeColor="onSurfaceVariant">{side === 'home' ? 'Home' : 'Away'} batting order</ThemedText>
+      </View>
+      <View style={styles.stepper}>
+        <ThemedText type="smallBold">Batters</ThemedText>
+        <View style={styles.stepperRow}>
+          <SecondaryButton
+            label="-"
+            accessibilityLabel="Fewer batters"
+            disabled={slots <= MIN_BATTERS}
+            onPress={() => onChange(slots - 1)}
+          />
+          <View accessibilityLabel="Batters count" accessibilityValue={{ text: String(slots) }}>
+            <ThemedText type="subtitle">{slots}</ThemedText>
+          </View>
+          <SecondaryButton
+            label="+"
+            accessibilityLabel="More batters"
+            disabled={slots >= MAX_BATTERS}
+            onPress={() => onChange(slots + 1)}
+          />
+        </View>
+      </View>
+      <PrimaryButton label="Next" onPress={() => router.push(nextHref)} />
+    </FormScreen>
   );
 }
 
@@ -297,6 +372,8 @@ export function LineupBuilder({
 
 const styles = StyleSheet.create({
   heading: { gap: Spacing.xs },
+  stepper: { gap: Spacing.sm },
+  stepperRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   slot: { borderRadius: Spacing.sm, overflow: 'hidden' },
   slotHeader: {
     minHeight: MIN_TOUCH,

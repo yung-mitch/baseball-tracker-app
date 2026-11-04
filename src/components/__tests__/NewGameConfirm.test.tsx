@@ -14,7 +14,7 @@ jest.mock('expo-router', () => ({ useRouter: () => ({ replace: jest.fn() }) }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
 jest.mock('@/lib/game-api', () => ({ useStartGame: jest.fn() }));
-jest.mock('@/lib/new-game-store', () => ({ useNewGame: jest.fn() }));
+jest.mock('@/lib/new-game-store', () => ({ ...jest.requireActual('@/lib/new-game-store'), useNewGame: jest.fn() }));
 jest.mock('@/lib/season', () => ({ ...jest.requireActual('@/lib/season'), useCurrentSeason: jest.fn() }));
 jest.mock('@/lib/roster-api', () => ({
   ...jest.requireActual('@/lib/roster-api'),
@@ -43,17 +43,24 @@ const roster = (team: string, prefix: string, seasonId = 'cur') =>
 
 const mutateAsync = jest.fn(async () => 'g1');
 
-function setup(awayRoster = roster('away', 'a')) {
-  (useLeague as jest.Mock).mockReturnValue(leagueContext('owner'));
+type StoreOverrides = Record<string, unknown>;
+
+function setup(awayRoster = roster('away', 'a'), store: StoreOverrides = {}, teams: unknown[] = []) {
+  (useLeague as jest.Mock).mockReturnValue(leagueContext('scorer'));
   (useNewGame as jest.Mock).mockReturnValue({
     homeTeamId: 'home',
     awayTeamId: 'away',
+    homeName: '',
+    awayName: '',
+    homeSlots: 9,
+    awaySlots: 9,
     homeLineup: draft('h'),
     awayLineup: draft('a'),
     reset: jest.fn(),
+    ...store,
   });
   (useStartGame as jest.Mock).mockReturnValue({ mutateAsync, isPending: false });
-  (useTeams as jest.Mock).mockReturnValue({ data: [] });
+  (useTeams as jest.Mock).mockReturnValue({ data: teams });
   (useCurrentSeason as jest.Mock).mockReturnValue({ isPending: false, isError: false, data: { id: 'cur' } });
   (usePlayers as jest.Mock).mockImplementation((teamId: string) => ({
     isPending: false,
@@ -70,6 +77,43 @@ it('starts the ad-hoc game with the season the lineups were checked against', as
   expect(usePlayers).toHaveBeenCalledWith('away', 'cur');
   await fireEvent.press(ui.getByLabelText('Start game'));
   expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ seasonId: 'cur' }));
+});
+
+it('sends both sides as rostered with their lineups', async () => {
+  setup();
+  const ui = await render(<ConfirmScreen />);
+  await fireEvent.press(ui.getByLabelText('Start game'));
+  const sent = (mutateAsync.mock.calls as unknown as [Record<string, { teamId: string; nameOnly: boolean; slots: number; lineup: unknown[] }>][])[0][0];
+  expect(sent.home).toMatchObject({ teamId: 'home', nameOnly: false, slots: 9 });
+  expect(sent.away).toMatchObject({ teamId: 'away', nameOnly: false });
+  expect(sent.home.lineup).toHaveLength(9);
+});
+
+it('starts a game against a typed name with the Batters value, needing no roster', async () => {
+  setup(undefined, { awayTeamId: null, awayName: ' Hawks ', awaySlots: 12, awayLineup: [] });
+  const ui = await render(<ConfirmScreen />);
+  expect(ui.getByText('Away: Hawks')).toBeTruthy();
+  expect(ui.getByText('12 batters')).toBeTruthy();
+  expect(ui.getByLabelText('Start game').props.accessibilityState.disabled).toBeFalsy();
+
+  await fireEvent.press(ui.getByLabelText('Start game'));
+  const sent = (mutateAsync.mock.calls as unknown as [Record<string, Record<string, unknown>>][])[0][0];
+  expect(sent.away).toMatchObject({ name: 'Hawks', nameOnly: true, slots: 12 });
+  expect(sent.away.teamId ?? null).toBeNull();
+  expect(sent.home).toMatchObject({ teamId: 'home', nameOnly: false });
+});
+
+it('treats an existing name-only team as name-only on both sides', async () => {
+  setup(undefined, {}, [
+    { id: 'home', name: 'Reds', kind: 'name_only' },
+    { id: 'away', name: 'Blues', kind: 'name_only' },
+  ]);
+  const ui = await render(<ConfirmScreen />);
+  expect(ui.getByText('Home: Reds')).toBeTruthy();
+  await fireEvent.press(ui.getByLabelText('Start game'));
+  const sent = (mutateAsync.mock.calls as unknown as [Record<string, Record<string, unknown>>][])[0][0];
+  expect(sent.home).toMatchObject({ teamId: 'home', nameOnly: true });
+  expect(sent.away).toMatchObject({ teamId: 'away', nameOnly: true });
 });
 
 it('blocks a lineup holding a player who is no longer on the roster', async () => {

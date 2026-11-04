@@ -5,14 +5,13 @@ import { NewGameProvider } from '@/lib/new-game-store';
 import { usePermissions } from '@/lib/permissions';
 
 export default function NewGameLayout() {
-  // Only league staff can insert games (RLS `games_insert`), so the whole flow is for them. A
-  // team's own staff may edit lineups of a game that exists, but cannot start one from here.
-  const { canManageLeague } = usePermissions();
-  if (!canManageLeague) {
+  // Owners and scorers start ad-hoc games (`create_adhoc_game`); a viewer cannot.
+  const { canStartAdHocGame } = usePermissions();
+  if (!canStartAdHocGame) {
     return (
       <NoAccess
         title="You can't start games"
-        body="Only league staff can set up a new game."
+        body="Only owners and scorers can set up a new game."
         fallbackHref="/games"
       />
     );

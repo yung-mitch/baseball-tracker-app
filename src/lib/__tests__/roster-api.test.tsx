@@ -124,6 +124,7 @@ describe('useTeams', () => {
             abbreviation: 'TIG',
             primary_color: '#F28C28',
             secondary_color: null,
+            kind: 'name_only',
           },
         ],
         error: null,
@@ -141,10 +142,11 @@ describe('useTeams', () => {
         abbreviation: 'TIG',
         primaryColor: '#F28C28',
         secondaryColor: null,
+        kind: 'name_only',
       },
     ]);
     expect(t.teams.select).toHaveBeenCalledWith(
-      'id, name, short_name, abbreviation, primary_color, secondary_color'
+      'id, name, short_name, abbreviation, primary_color, secondary_color, kind'
     );
     expect(t.teams.eq).toHaveBeenCalledWith('league_id', 'league-1');
     expect(t.teams.is).toHaveBeenCalledWith('deleted_at', null);

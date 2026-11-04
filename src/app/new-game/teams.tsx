@@ -1,37 +1,56 @@
 import { Stack, useRouter } from 'expo-router';
+import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import {
-  EmptyState,
+  ErrorText,
   FormScreen,
   HeaderButton,
   ListError,
   LoadingState,
   MIN_TOUCH,
   PrimaryButton,
+  TextField,
 } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { friendlyLoadError } from '@/lib/friendly-error';
-import { useNewGame } from '@/lib/new-game-store';
-import { useTeams, type Team } from '@/lib/roster-api';
+import { SAME_TEAM_MESSAGE } from '@/lib/lineup';
+import { choiceOf, useNewGame, type Side } from '@/lib/new-game-store';
 import { useGoBackOr } from '@/lib/nav';
+import { useTeams, type Team } from '@/lib/roster-api';
+import { matchTeamByName, normalizeTeamName, sideLabel, type SideChoice } from '@/lib/team-pick';
 
+/** The longest team name the database takes (`private.trim_name` check in `create_adhoc_game`). */
+const MAX_NAME_LENGTH = 60;
+
+/**
+ * One side: the league's teams (name-only ones marked), then "Type a name" for a team that is not
+ * in the list. A typed name that matches a team (case and surrounding space ignored, as the
+ * database does) selects that team here, before anything is submitted.
+ */
 function TeamChoice({
+  side,
   label,
   teams,
   selectedId,
   blockedId,
   onSelect,
+  onType,
 }: {
+  side: Side;
   label: string;
   teams: Team[];
   selectedId: string | null;
   blockedId: string | null;
   onSelect: (id: string) => void;
+  /** A new typed name; the screen resolves it to a team or keeps it as a name. */
+  onType: (side: Side, text: string) => void;
 }) {
   const theme = useTheme();
+  // What was typed stays in the box even when it selected a team, so typing is not fought.
+  const [typed, setTyped] = useState('');
   return (
     <View style={styles.group}>
       <ThemedText type="smallBold">{label}</ThemedText>
@@ -47,7 +66,10 @@ function TeamChoice({
               accessibilityHint={blocked ? 'Already chosen for the other side' : undefined}
               accessibilityState={{ selected, disabled: blocked }}
               disabled={blocked}
-              onPress={() => onSelect(team.id)}
+              onPress={() => {
+                setTyped('');
+                onSelect(team.id);
+              }}
               style={({ pressed }) => [
                 styles.row,
                 { backgroundColor: selected ? theme.primaryContainer : theme.surfaceContainer },
@@ -56,6 +78,13 @@ function TeamChoice({
               <ThemedText style={{ color: selected ? theme.onPrimaryFill : theme.onSurface, fontWeight: '600' }}>
                 {team.name}
               </ThemedText>
+              {team.kind === 'name_only' ? (
+                <ThemedText
+                  type="small"
+                  style={{ color: selected ? theme.onPrimaryFill : theme.onSurfaceVariant }}>
+                  Name only
+                </ThemedText>
+              ) : null}
               {blocked ? (
                 <ThemedText type="small" themeColor="onSurfaceVariant">
                   Already chosen
@@ -65,52 +94,81 @@ function TeamChoice({
           );
         })}
       </View>
+      <TextField
+        label={`${label} name`}
+        placeholder="Type a name"
+        value={typed}
+        maxLength={MAX_NAME_LENGTH}
+        autoCapitalize="words"
+        autoCorrect={false}
+        onChangeText={(text) => {
+          setTyped(text);
+          onType(side, text);
+        }}
+      />
     </View>
   );
 }
 
 const TEAMS_LOAD_ERROR = "Couldn't load the teams. Check your connection and try again.";
 
+const picked = (c: SideChoice): boolean => c.teamId !== null || normalizeTeamName(c.name) !== '';
+
 export default function NewGameTeams() {
   const router = useRouter();
   const goBack = useGoBackOr('/games');
-  const { homeTeamId, awayTeamId, setHomeTeamId, setAwayTeamId } = useNewGame();
+  const store = useNewGame();
   const { data, isPending, isError, error, refetch } = useTeams();
+
+  const home = choiceOf(store, 'home');
+  const away = choiceOf(store, 'away');
+  const same =
+    picked(home) &&
+    picked(away) &&
+    (home.teamId !== null || away.teamId !== null
+      ? home.teamId === away.teamId
+      : normalizeTeamName(home.name) === normalizeTeamName(away.name));
 
   let body;
   if (isPending) {
     body = <LoadingState />;
   } else if (isError) {
     body = <ListError message={friendlyLoadError(error, TEAMS_LOAD_ERROR)} onRetry={() => void refetch()} />;
-  } else if (data.length < 2) {
-    body = (
-      <EmptyState
-        title="Add two teams first"
-        body="A game needs a home team and an away team. Add them from the Rosters tab."
-        actionLabel="Close"
-        onAction={() => goBack()}
-      />
-    );
   } else {
+    const onType = (side: Side, text: string) => {
+      const match = matchTeamByName(data, text);
+      if (match) store.setTeamId(side, match.id);
+      else store.setName(side, text);
+    };
     body = (
       <FormScreen>
         <TeamChoice
+          side="home"
           label="Home team"
           teams={data}
-          selectedId={homeTeamId}
-          blockedId={awayTeamId}
-          onSelect={setHomeTeamId}
+          selectedId={store.homeTeamId}
+          blockedId={store.awayTeamId}
+          onSelect={(id) => store.setTeamId('home', id)}
+          onType={onType}
         />
         <TeamChoice
+          side="away"
           label="Away team"
           teams={data}
-          selectedId={awayTeamId}
-          blockedId={homeTeamId}
-          onSelect={setAwayTeamId}
+          selectedId={store.awayTeamId}
+          blockedId={store.homeTeamId}
+          onSelect={(id) => store.setTeamId('away', id)}
+          onType={onType}
         />
+        {same ? <ErrorText>{SAME_TEAM_MESSAGE}</ErrorText> : null}
+        <ThemedText type="small" themeColor="onSurfaceVariant">
+          {[sideLabel(away, data), sideLabel(home, data)].every(Boolean)
+            ? `${sideLabel(away, data)} at ${sideLabel(home, data)}`
+            : 'Pick a team or type a name for each side.'}
+        </ThemedText>
         <PrimaryButton
           label="Next"
-          disabled={!homeTeamId || !awayTeamId || homeTeamId === awayTeamId}
+          disabled={!picked(home) || !picked(away) || same}
           onPress={() => router.push('/new-game/lineup-away')}
         />
       </FormScreen>

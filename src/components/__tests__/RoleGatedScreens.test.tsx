@@ -56,7 +56,7 @@ jest.mock('@/lib/roster-api', () => ({
   useCreatePlayer: jest.fn(),
 }));
 jest.mock('@/lib/league-api', () => ({ useLeagueDetails: jest.fn() }));
-jest.mock('@/lib/new-game-store', () => ({ useNewGame: jest.fn() }));
+jest.mock('@/lib/new-game-store', () => ({ ...jest.requireActual('@/lib/new-game-store'), useNewGame: jest.fn() }));
 jest.mock('@/lib/season', () => ({ ...jest.requireActual('@/lib/season'), useCurrentSeason: jest.fn() }));
 jest.mock('@/lib/seasons-api', () => ({ useSeasons: jest.fn() }));
 
@@ -64,8 +64,8 @@ const as = (persona: PersonaName) =>
   (useLeague as jest.Mock).mockReturnValue(leagueContext(persona));
 
 const TEAMS = [
-  { id: 'home', name: 'Bears', shortName: 'BRS', abbreviation: 'BEA', primaryColor: '#6B4423', secondaryColor: null },
-  { id: 'away', name: 'Tigers', shortName: null, abbreviation: null, primaryColor: null, secondaryColor: null },
+  { id: 'home', name: 'Bears', shortName: 'BRS', abbreviation: 'BEA', primaryColor: '#6B4423', secondaryColor: null, kind: 'rostered' },
+  { id: 'away', name: 'Tigers', shortName: null, abbreviation: null, primaryColor: null, secondaryColor: null, kind: 'rostered' },
 ];
 
 const GAME = {
@@ -81,7 +81,7 @@ const GAME = {
   seasonId: 'cur',
   homeName: 'Bears',
   awayName: 'Tigers',
-  homeTeam: { name: 'Bears', abbreviation: 'BEA', primaryColor: '#6B4423', secondaryColor: null },
+  homeTeam: { name: 'Bears', abbreviation: 'BEA', primaryColor: '#6B4423', secondaryColor: null, kind: 'rostered' },
   awayTeam: { name: 'Tigers', abbreviation: null, primaryColor: null, secondaryColor: null },
 };
 
@@ -205,8 +205,10 @@ describe('a failed teams load', () => {
     (useNewGame as jest.Mock).mockReturnValue({
       homeTeamId: null,
       awayTeamId: null,
-      setHomeTeamId: jest.fn(),
-      setAwayTeamId: jest.fn(),
+      homeName: '',
+      awayName: '',
+      setTeamId: jest.fn(),
+      setName: jest.fn(),
     });
     failed(new Error('JWT expired: relation teams'));
     const { getByText, queryByText } = await show(<Screen />);
@@ -470,6 +472,10 @@ describe('New-game lineup step', () => {
   const draftStore = (homeTeamId: string | null, awayTeamId: string | null) => ({
     homeTeamId,
     awayTeamId,
+    homeName: '',
+    awayName: '',
+    homeSlots: 9,
+    awaySlots: 9,
     homeLineup: emptyDraft(),
     awayLineup: emptyDraft(),
     setLineup: jest.fn(),

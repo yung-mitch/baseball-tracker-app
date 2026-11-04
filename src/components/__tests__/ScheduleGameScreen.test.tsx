@@ -39,11 +39,12 @@ jest.mock('expo-router', () => ({
 jest.mock('@/lib/supabase', () => ({ supabase: { from: jest.fn() } }));
 jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
 jest.mock('@/lib/league-api', () => ({ useLeagueDetails: jest.fn() }));
-jest.mock('@/lib/roster-api', () => ({ useTeams: jest.fn() }));
+jest.mock('@/lib/roster-api', () => ({ ...jest.requireActual('@/lib/roster-api'), useTeams: jest.fn() }));
 jest.mock('@/lib/seasons-api', () => ({ ...jest.requireActual('@/lib/seasons-api'), useSeasons: jest.fn() }));
 jest.mock('@/lib/game-api', () => ({ ...jest.requireActual('@/lib/game-api'), useGameTeams: jest.fn() }));
 jest.mock('@/lib/season', () => ({ ...jest.requireActual('@/lib/season'), requireSeasonScope: jest.fn() }));
 jest.mock('@/lib/ids', () => ({ newId: () => 'new-game-id' }));
+
 
 const from = supabase.from as jest.Mock;
 const ok = (data: unknown) => ({ isPending: false, isError: false, data, error: null, refetch: jest.fn() });
@@ -151,6 +152,42 @@ describe.each(['owner', 'originalOwner'] as const)('as %s', (persona) => {
       venue: 'Memorial Field',
       status: 'scheduled',
     });
+  });
+});
+
+it('lists a name-only team among the choices and marks it', async () => {
+  (useTeams as jest.Mock).mockReturnValue(
+    ok([...TEAMS, { id: 'vis', name: 'Visitors', shortName: null, abbreviation: null, primaryColor: null, secondaryColor: null, kind: 'name_only' }])
+  );
+  const insert = chain({ data: null, error: null });
+  from.mockReturnValue(insert);
+  const ui = await show(<ScheduleGameRoute />);
+
+  expect(ui.getAllByText('Name only').length).toBe(2);
+  await fill(ui, { date: '2026-03-08', time: '19:00' });
+  await fireEvent.press(ui.getByLabelText('Home team: Bears'));
+  await fireEvent.press(ui.getByLabelText('Away team: Visitors'));
+  await fireEvent.press(ui.getByLabelText('Schedule game'));
+  await waitFor(() => expect(insert.insert).toHaveBeenCalled());
+  expect(insert.insert).toHaveBeenCalledWith(expect.objectContaining({ home_team_id: 'home', away_team_id: 'vis' }));
+});
+
+it('adds a name-only team from the form and picks it for that side', async () => {
+  const insert = chain({ data: null, error: null });
+  from.mockReturnValue(insert);
+  const ui = await show(<ScheduleGameRoute />);
+
+  await fireEvent.press(ui.getAllByLabelText('New name-only team')[1]);
+  await fireEvent.changeText(ui.getByLabelText('Team name'), '  Visitors ');
+  await fireEvent.press(ui.getByLabelText('Add team'));
+
+  await waitFor(() => expect(insert.insert).toHaveBeenCalled());
+  expect(from).toHaveBeenCalledWith('teams');
+  expect(insert.insert).toHaveBeenCalledWith({
+    id: 'new-game-id',
+    league_id: 'L',
+    name: 'Visitors',
+    kind: 'name_only',
   });
 });
 

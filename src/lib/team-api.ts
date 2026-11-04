@@ -154,3 +154,37 @@ export function useRemoveStaffMember() {
       queryClient.invalidateQueries({ queryKey: teamStaffKey(leagueId ?? '', teamId) }),
   });
 }
+
+/** The longest team name the database takes. */
+export const MAX_TEAM_NAME_LENGTH = 60;
+
+/**
+ * Adds a name-only team (an opponent with no roster) to the active league, with a client id so a
+ * retry cannot duplicate it. Owners (RLS `teams_insert`). The name is trimmed; a live team of the
+ * league already holding it (case-insensitively) is refused by the database (`23505`), reported as
+ * a plain sentence. Resolves to the new team's id; the teams list refetches.
+ */
+export function useCreateNameOnlyTeam() {
+  const queryClient = useQueryClient();
+  const leagueId = useActiveLeagueId();
+  return useMutation({
+    mutationFn: async ({ name }: { name: string }) => {
+      const league = requireLeague(leagueId);
+      const trimmed = name.trim();
+      if (trimmed.length < 1 || trimmed.length > MAX_TEAM_NAME_LENGTH) {
+        throw new FriendlyError(`A team name must be 1 to ${MAX_TEAM_NAME_LENGTH} characters.`);
+      }
+      const id = newId();
+      const { error } = await supabase
+        .from('teams')
+        .insert({ id, league_id: league, name: trimmed, kind: 'name_only' });
+      if (error) {
+        if (error.code === '23505') throw new FriendlyError('A team with that name already exists.');
+        if (error.code === '42501') throw new FriendlyError('Only owners can add teams.');
+        throw error;
+      }
+      return id;
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: teamsKey(leagueId ?? '') }),
+  });
+}

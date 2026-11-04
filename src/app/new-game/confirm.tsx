@@ -15,14 +15,27 @@ import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useStartGame } from '@/lib/game-api';
 import { startGameErrorMessage, validateDraft, type DraftSlot, type LineupSlot } from '@/lib/lineup';
+import type { NewGameDraft, NewGameSide } from '@/lib/game-api';
 import { lineupCandidates } from '@/lib/lineup-candidates';
-import { useNewGame } from '@/lib/new-game-store';
+import { choiceOf, useNewGame, type Side } from '@/lib/new-game-store';
 import { usePlayers, useTeams } from '@/lib/roster-api';
 import { NO_SEASON_MESSAGE, useCurrentSeason } from '@/lib/season';
+import { sideIsNameOnly, sideLabel, type SideChoice } from '@/lib/team-pick';
 
 const NOT_ON_ROSTER = "A player in this lineup is no longer on the team's roster. Go back and pick again.";
 
-type SideSummary = { teamId: string; label: string; draft: DraftSlot[] };
+/** One side of the draft, resolved against the league's teams. */
+type SideSummary = {
+  side: Side;
+  label: string;
+  /** The existing team, or null for a typed name. */
+  teamId: string | null;
+  /** The team name, or the trimmed typed name. */
+  name: string;
+  nameOnly: boolean;
+  draft: DraftSlot[];
+  slots: number;
+};
 
 function LineupSummary({
   label,
@@ -55,17 +68,31 @@ function LineupSummary({
   );
 }
 
+/** A name-only side: its name and how many batters, nothing to check. */
+function NameOnlySummary({ label, teamName, slots }: { label: string; teamName: string; slots: number }) {
+  const theme = useTheme();
+  return (
+    <View style={[styles.card, { backgroundColor: theme.surfaceContainer }]}>
+      <ThemedText type="smallBold">
+        {label}: {teamName}
+      </ThemedText>
+      <ThemedText>{slots === 1 ? '1 batter' : `${slots} batters`}</ThemedText>
+    </View>
+  );
+}
+
 export default function ConfirmScreen() {
   const router = useRouter();
   const store = useNewGame();
   const startGame = useStartGame();
   const [startError, setStartError] = useState<string | null>(null);
   const inFlight = useRef(false);
-
-  const { homeTeamId, awayTeamId, homeLineup, awayLineup } = store;
   const teams = useTeams();
 
-  if (!homeTeamId || !awayTeamId) {
+  const home = choiceOf(store, 'home');
+  const away = choiceOf(store, 'away');
+  const chosen = (c: SideChoice) => c.teamId !== null || c.name.trim() !== '';
+  if (!chosen(home) || !chosen(away)) {
     return (
       <EmptyState
         title="Pick your teams first"
@@ -76,26 +103,33 @@ export default function ConfirmScreen() {
       />
     );
   }
+  // A team's kind decides whether it has a lineup to check, so wait for the teams.
+  if (teams.isPending) return <LoadingState />;
+  if (teams.isError) {
+    return <ListError message="Could not load the teams." onRetry={() => void teams.refetch()} />;
+  }
+  const known = teams.data;
+  const summarize = (side: Side, label: string, choice: SideChoice): SideSummary => ({
+    side,
+    label,
+    teamId: choice.teamId,
+    name: sideLabel(choice, known) ?? (side === 'home' ? 'Home team' : 'Away team'),
+    nameOnly: sideIsNameOnly(choice, known),
+    draft: side === 'home' ? store.homeLineup : store.awayLineup,
+    slots: side === 'home' ? store.homeSlots : store.awaySlots,
+  });
   return (
     <ConfirmBody
-      away={{ teamId: awayTeamId, label: 'Away', draft: awayLineup }}
-      home={{ teamId: homeTeamId, label: 'Home', draft: homeLineup }}
-      teamNames={new Map((teams.data ?? []).map((t) => [t.id, t.name]))}
+      away={summarize('away', 'Away', away)}
+      home={summarize('home', 'Home', home)}
       startError={startError}
       pending={startGame.isPending}
-      onStart={async (lineups, seasonId) => {
+      onStart={async (draft) => {
         if (inFlight.current) return;
         inFlight.current = true;
         setStartError(null);
         try {
-          const gameId = await startGame.mutateAsync({
-            homeTeamId,
-            awayTeamId,
-            homeLineup: lineups.home,
-            awayLineup: lineups.away,
-            // The season the lineups were checked against; useStartGame refuses if it changed.
-            seasonId,
-          });
+          const gameId = await startGame.mutateAsync(draft);
           // `/game/[id]` arrives with the scoring screen; replace closes the modal.
           router.replace(`/game/${gameId}` as Href);
           store.reset();
@@ -112,24 +146,23 @@ export default function ConfirmScreen() {
 function ConfirmBody({
   away,
   home,
-  teamNames,
   startError,
   pending,
   onStart,
 }: {
   away: SideSummary;
   home: SideSummary;
-  teamNames: Map<string, string>;
   startError: string | null;
   pending: boolean;
-  onStart: (lineups: { home: LineupSlot[]; away: LineupSlot[] }, seasonId: string) => Promise<void>;
+  onStart: (draft: NewGameDraft) => Promise<void>;
 }) {
   // An ad-hoc game goes in the current season, so its lineups are checked against that season's
   // rosters; createGameAndStart re-reads the season and refuses if it has changed since.
   const season = useCurrentSeason();
   const seasonId = season.data?.id ?? null;
-  const awayPlayers = usePlayers(away.teamId, seasonId ?? undefined);
-  const homePlayers = usePlayers(home.teamId, seasonId ?? undefined);
+  // A name-only side has no roster to load (null leaves the query idle).
+  const awayPlayers = usePlayers(away.nameOnly ? null : away.teamId, seasonId ?? undefined);
+  const homePlayers = usePlayers(home.nameOnly ? null : home.teamId, seasonId ?? undefined);
 
   if (season.isPending) return <LoadingState />;
   if (season.isError) {
@@ -138,8 +171,11 @@ function ConfirmBody({
     );
   }
   if (!seasonId) return <EmptyState title="No current season" body={NO_SEASON_MESSAGE} />;
-  if (awayPlayers.isPending || homePlayers.isPending) return <LoadingState />;
-  const failed = awayPlayers.isError ? awayPlayers : homePlayers.isError ? homePlayers : null;
+  if ((!away.nameOnly && awayPlayers.isPending) || (!home.nameOnly && homePlayers.isPending)) {
+    return <LoadingState />;
+  }
+  const failed =
+    !away.nameOnly && awayPlayers.isError ? awayPlayers : !home.nameOnly && homePlayers.isError ? homePlayers : null;
   if (failed?.isError) {
     return (
       <ListError
@@ -152,42 +188,46 @@ function ConfirmBody({
     );
   }
 
-  const awayOffered = lineupCandidates(awayPlayers.data, seasonId);
-  const homeOffered = lineupCandidates(homePlayers.data, seasonId);
+  const awayOffered = lineupCandidates(away.nameOnly ? undefined : awayPlayers.data, seasonId);
+  const homeOffered = lineupCandidates(home.nameOnly ? undefined : homePlayers.data, seasonId);
   const names = new Map<string, string>();
   for (const p of [...awayOffered, ...homeOffered]) {
     names.set(p.playerId, `${p.firstName} ${p.lastName}`);
   }
 
-  const check = (draft: DraftSlot[], offered: typeof awayOffered) => {
-    const result = validateDraft(draft);
+  const check = (side: SideSummary, offered: typeof awayOffered) => {
+    // A name-only side has no lineup to check: the database makes its placeholders.
+    if (side.nameOnly) return { slots: [] as LineupSlot[], errors: [] as string[] };
+    const result = validateDraft(side.draft);
     const ids = new Set(offered.map((p) => p.playerId));
     const missing = result.slots.some((s) => !ids.has(s.player_id));
     return { ...result, errors: missing ? [...result.errors, NOT_ON_ROSTER] : result.errors };
   };
-  const awayResult = check(away.draft, awayOffered);
-  const homeResult = check(home.draft, homeOffered);
+  const awayResult = check(away, awayOffered);
+  const homeResult = check(home, homeOffered);
   const awayErrors = awayResult.errors.map((e) => `Away: ${e}`);
   const homeErrors = homeResult.errors.map((e) => `Home: ${e}`);
   const blockers = [...awayErrors, ...homeErrors];
   const valid = blockers.length === 0;
 
+  const toSide = (side: SideSummary, slots: LineupSlot[]): NewGameSide => ({
+    ...(side.teamId ? { teamId: side.teamId } : { name: side.name }),
+    nameOnly: side.nameOnly,
+    lineup: slots,
+    slots: side.slots,
+  });
+
+  const summary = (side: SideSummary, result: { slots: LineupSlot[] }, errors: string[]) =>
+    side.nameOnly ? (
+      <NameOnlySummary label={side.label} teamName={side.name} slots={side.slots} />
+    ) : (
+      <LineupSummary label={side.label} teamName={side.name} slots={result.slots} errors={errors} names={names} />
+    );
+
   return (
     <FormScreen>
-      <LineupSummary
-        label="Away"
-        teamName={teamNames.get(away.teamId) ?? 'Away team'}
-        slots={awayResult.slots}
-        errors={awayErrors}
-        names={names}
-      />
-      <LineupSummary
-        label="Home"
-        teamName={teamNames.get(home.teamId) ?? 'Home team'}
-        slots={homeResult.slots}
-        errors={homeErrors}
-        names={names}
-      />
+      {summary(away, awayResult, awayErrors)}
+      {summary(home, homeResult, homeErrors)}
       {!valid ? (
         <ThemedText type="small" themeColor="onSurfaceVariant">
           Fix the lineup problems above to start the game.
@@ -198,7 +238,14 @@ function ConfirmBody({
         label="Start game"
         disabled={!valid}
         loading={pending}
-        onPress={() => void onStart({ home: homeResult.slots, away: awayResult.slots }, seasonId)}
+        onPress={() =>
+          void onStart({
+            away: toSide(away, awayResult.slots),
+            home: toSide(home, homeResult.slots),
+            // The season the lineups were checked against; useStartGame refuses if it changed.
+            seasonId,
+          })
+        }
       />
     </FormScreen>
   );

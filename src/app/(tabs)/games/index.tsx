@@ -257,7 +257,7 @@ function GamesContent() {
   const router = useRouter();
   const league = useLeagueDetails();
   // Only league staff may create games or look at other seasons; everyone else just sees the list.
-  const { canManageLeague, isViewerOnly } = usePermissions();
+  const { canManageLeague, canScheduleGames, canStartAdHocGame, isViewerOnly } = usePermissions();
   const currentSeason = useCurrentSeason();
   const seasons = useSeasons();
   // Null: the current season.
@@ -293,9 +293,11 @@ function GamesContent() {
   };
 
   const menu =
-    canManageLeague && menuOpen ? (
+    canStartAdHocGame && menuOpen ? (
       <View style={styles.menu}>
-        <PrimaryButton label="Schedule a game" onPress={() => go('/games/schedule-game')} />
+        {canScheduleGames ? (
+          <PrimaryButton label="Schedule a game" onPress={() => go('/games/schedule-game')} />
+        ) : null}
         <SecondaryButton label="Start an ad-hoc game" onPress={() => go('/new-game/teams')} />
         <SecondaryButton label="Close" onPress={() => setMenuOpen(false)} />
       </View>
@@ -315,10 +317,14 @@ function GamesContent() {
   } else if (games.data.length === 0 && seasonId !== currentSeasonId) {
     body = <EmptyState title="No games this season" body="Pick another season above to see its games." />;
   } else if (games.data.length === 0) {
-    body = canManageLeague ? (
+    body = canStartAdHocGame ? (
       <EmptyState
-        title="Schedule your first game"
-        body="Put the season's games on the schedule, or start an ad-hoc game and score it now."
+        title={canScheduleGames ? 'Schedule your first game' : 'Start your first game'}
+        body={
+          canScheduleGames
+            ? "Put the season's games on the schedule, or start an ad-hoc game and score it now."
+            : 'Start an ad-hoc game and score it now.'
+        }
         actionLabel="New game"
         onAction={() => setMenuOpen(true)}
       />
@@ -345,7 +351,7 @@ function GamesContent() {
     <ThemedView style={styles.flex}>
       <Stack.Screen
         options={{
-          headerRight: canManageLeague
+          headerRight: canStartAdHocGame
             ? () => <HeaderButton label="+" accessibilityLabel="New game" onPress={() => setMenuOpen((open) => !open)} />
             : isViewerOnly
               ? () => <ViewOnlyBadge />
