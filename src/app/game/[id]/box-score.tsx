@@ -1,39 +1,13 @@
 import { useLocalSearchParams } from 'expo-router';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
 
-import { BaserunningNotes, BattingTable, PitchingTable } from '@/components/BoxScoreTables';
-import { ThemedText } from '@/components/themed-text';
+import { BoxScoreSections } from '@/components/BoxScoreSections';
 import { ThemedView } from '@/components/themed-view';
 import { ListError, LoadingState } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useLiveGame } from '@/hooks/use-live-game';
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { useBoxScore, useGameState } from '@/lib/game-api';
-import type { BattingLine, BattingTotals, PitchingLine } from '@/lib/box-score';
-import { sumBatting } from '@/lib/box-score';
-
-function Section({
-  title,
-  batting,
-  battingTotals,
-  pitching,
-}: {
-  title: string;
-  batting: BattingLine[];
-  battingTotals: BattingTotals | null;
-  pitching: PitchingLine[];
-}) {
-  return (
-    <View style={styles.section}>
-      <ThemedText type="subtitle" accessibilityRole="header">
-        {title}
-      </ThemedText>
-      <BattingTable lines={batting} totals={battingTotals} />
-      <PitchingTable lines={pitching} />
-      <BaserunningNotes batting={batting} pitching={pitching} />
-    </View>
-  );
-}
 
 export default function BoxScoreScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -53,32 +27,11 @@ export default function BoxScoreScreen() {
       />
     );
   } else {
-    const { away, home, unassigned } = box.data;
-    const hasOthers = unassigned.batting.length > 0 || unassigned.pitching.length > 0;
     body = (
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={styles.content}>
-        <Section
-          title={`${away.name} (away)`}
-          batting={away.batting}
-          battingTotals={away.battingTotals}
-          pitching={away.pitching}
-        />
-        <Section
-          title={`${home.name} (home)`}
-          batting={home.batting}
-          battingTotals={home.battingTotals}
-          pitching={home.pitching}
-        />
-        {hasOthers ? (
-          <Section
-            title="Other players"
-            batting={unassigned.batting}
-            battingTotals={unassigned.batting.length > 0 ? sumBatting(unassigned.batting) : null}
-            pitching={unassigned.pitching}
-          />
-        ) : null}
+        <BoxScoreSections box={box.data} />
       </ScrollView>
     );
   }
@@ -95,5 +48,4 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     gap: Spacing.lg,
   },
-  section: { gap: Spacing.sm },
 });

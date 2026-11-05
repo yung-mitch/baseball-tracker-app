@@ -299,6 +299,19 @@ describe('GameOverviewScreen', () => {
     expect(queryByLabelText('Box score')).toBeTruthy();
   });
 
+  it('links a finished game to its results', async () => {
+    setup({ status: 'final' });
+    const done = await render(<GameOverviewScreen />);
+    await fireEvent.press(done.getByText('Results'));
+    expect(mockPush).toHaveBeenCalledWith('/game/g1/results');
+  });
+
+  it('has no results link while the game is live', async () => {
+    setup({});
+    const live = await render(<GameOverviewScreen />);
+    expect(live.queryByText('Results')).toBeNull();
+  });
+
   it('explains a game that was never started instead of crashing', async () => {
     setup({
       status: 'scheduled',

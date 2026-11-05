@@ -378,6 +378,11 @@ function Overview({
 
       <BottomBar>
         <BarButton icon="table-chart" label="Box" accessibilityLabel="Box score" onPress={() => open('box-score')} />
+        {state.status === 'final' ? (
+          <View style={styles.flex}>
+            <SecondaryButton label="Results" onPress={() => open('results')} />
+          </View>
+        ) : null}
         {scorerBar ? (
           <>
             {/* A name-only side has no substitutions (the database refuses them); two such sides leave none to make. */}

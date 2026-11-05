@@ -1,0 +1,129 @@
+import { fireEvent, render } from '@testing-library/react-native';
+
+import ResultsScreen from '@/app/game/[id]/results';
+import { useBoxScore, useGameState, useGameTeams } from '@/lib/game-api';
+import { useGames } from '@/lib/games-api';
+import { useLeagueDetails } from '@/lib/league-api';
+import { useStandings } from '@/lib/stats-api';
+
+const mockReplace = jest.fn();
+
+jest.mock('expo-router', () => ({
+  useLocalSearchParams: () => ({ id: 'g1' }),
+  useRouter: () => ({ replace: mockReplace, push: jest.fn() }),
+}));
+jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/lib/game-api', () => ({
+  useGameState: jest.fn(),
+  useGameTeams: jest.fn(),
+  useBoxScore: jest.fn(),
+}));
+jest.mock('@/lib/games-api', () => ({
+  ...jest.requireActual('@/lib/games-api'),
+  useGames: jest.fn(),
+}));
+jest.mock('@/lib/stats-api', () => ({ useStandings: jest.fn() }));
+jest.mock('@/lib/league-api', () => ({ useLeagueDetails: jest.fn() }));
+
+const ok = (data: unknown) => ({ isPending: false, isError: false, data, refetch: jest.fn() });
+
+const STATE = {
+  status: 'final',
+  inning: 7,
+  half: 'bottom',
+  score: { home: 5, away: 3 },
+  linescore: [],
+  end_reason: null,
+};
+const TEAMS = {
+  leagueId: 'L',
+  seasonId: 's1',
+  homeTeamId: 'home',
+  awayTeamId: 'away',
+  homeName: 'Bears',
+  awayName: 'Tigers',
+  homeTeam: { name: 'Bears', abbreviation: 'BEA', primaryColor: null, secondaryColor: null },
+  awayTeam: { name: 'Tigers', abbreviation: 'TIG', primaryColor: null, secondaryColor: null },
+  scheduledAt: '2026-06-01T18:00:00Z',
+};
+const team = (teamId: string, name: string) => ({
+  teamId,
+  name,
+  batting: [],
+  battingTotals: null,
+  pitching: [],
+});
+const BOX = {
+  away: team('away', 'Tigers'),
+  home: team('home', 'Bears'),
+  unassigned: { batting: [], pitching: [] },
+};
+const next = (id: string, over: Record<string, unknown>) => ({
+  id,
+  status: 'scheduled',
+  scheduledAt: '2026-06-08T22:00:00Z',
+  createdAt: '2026-05-01T00:00:00Z',
+  homeTeamId: 'home',
+  awayTeamId: 'other',
+  homeName: 'Bears',
+  awayName: 'Wolves',
+  venue: 'Memorial Field',
+  ...over,
+});
+
+async function setup(games: unknown[] = []) {
+  (useGameState as jest.Mock).mockReturnValue(ok({ ...STATE }));
+  (useGameTeams as jest.Mock).mockReturnValue(ok(TEAMS));
+  (useBoxScore as jest.Mock).mockReturnValue(ok(BOX));
+  (useStandings as jest.Mock).mockReturnValue(
+    ok([
+      { teamId: 'home', w: 4, l: 2, t: 0 },
+      { teamId: 'away', w: 3, l: 3, t: 1 },
+    ])
+  );
+  (useGames as jest.Mock).mockReturnValue(ok(games));
+  (useLeagueDetails as jest.Mock).mockReturnValue(ok({ timezone: 'America/Chicago' }));
+  return await render(<ResultsScreen />);
+}
+
+beforeEach(() => jest.clearAllMocks());
+
+describe('ResultsScreen', () => {
+  it('shows the final score and both records', async () => {
+    const ui = await setup();
+    expect(ui.getByText('Final')).toBeTruthy();
+    expect(ui.getByLabelText('Tigers record').props.children).toBe('3-3-1');
+    expect(ui.getByLabelText('Bears record').props.children).toBe('4-2');
+    expect(ui.getAllByText('5').length).toBeGreaterThan(0);
+  });
+
+  it("shows each team's next game, or that there is none", async () => {
+    const ui = await setup([next('n1', {})]);
+    expect(ui.getByText(/Next: .*5:00 PM · vs Wolves · Memorial Field/)).toBeTruthy();
+    expect(ui.getAllByText('No game scheduled')).toHaveLength(1);
+  });
+
+  it('says no game is scheduled for either team when there are none', async () => {
+    const ui = await setup();
+    expect(ui.getAllByText('No game scheduled')).toHaveLength(2);
+  });
+
+  it('shows the box score tables', async () => {
+    const ui = await setup();
+    expect(ui.getByText('Tigers (away)')).toBeTruthy();
+    expect(ui.getByText('Bears (home)')).toBeTruthy();
+  });
+
+  it('notes a game that ended early', async () => {
+    const ui = await setup();
+    (useGameState as jest.Mock).mockReturnValue(ok({ ...STATE, end_reason: 'mercy' }));
+    await ui.rerender(<ResultsScreen />);
+    expect(ui.getByText('Ended early: mercy rule')).toBeTruthy();
+  });
+
+  it('Home replaces the stack', async () => {
+    const ui = await setup();
+    await fireEvent.press(ui.getByText('Home'));
+    expect(mockReplace).toHaveBeenCalledWith('/home');
+  });
+});
