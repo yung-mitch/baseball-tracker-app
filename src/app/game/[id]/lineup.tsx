@@ -141,6 +141,8 @@ function LineupForm({
     draftFromSlots(saved, new Set(candidates.map((p) => p.playerId)))
   );
   const [draft, setDraft] = useState(start.draft);
+  // Counts uses of the default lineup: the builder starts over each time (see `openFirstUnfilled`).
+  const [applied, setApplied] = useState(0);
   // The lineup this edit began from; the database refuses the save if it has changed since.
   const [expectedSlots] = useState(saved);
   const { slots, errors } = validateDraft(draft);
@@ -181,10 +183,19 @@ function LineupForm({
       <UseDefaultLineupButton
         teamId={teamId}
         value={draft}
-        onChange={setDraft}
+        onChange={(next) => {
+          setDraft(next);
+          setApplied((n) => n + 1);
+        }}
         eligible={eligiblePlayerIds(candidates, otherSaved)}
       />
-      <LineupBuilder candidates={candidates} value={draft} onChange={setDraft} />
+      <LineupBuilder
+        key={applied}
+        openFirstUnfilled={applied > 0}
+        candidates={candidates}
+        value={draft}
+        onChange={setDraft}
+      />
 
       {save.isError ? <ErrorText>{saveLineupErrorMessage(save.error)}</ErrorText> : null}
       <PrimaryButton

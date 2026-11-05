@@ -95,4 +95,13 @@ describe('initialCalendarMonth', () => {
     expect(initialCalendarMonth('2026-11-05', ['2027-03-01', '2027-02-10'])).toEqual({ year: 2027, month: 2 });
     expect(initialCalendarMonth('2026-11-05', ['2027-03-01'])).toEqual({ year: 2027, month: 3 });
   });
+
+  it("opens on the last game day's month when every game day is before today (a past season)", () => {
+    expect(initialCalendarMonth('2026-11-05', ['2026-04-02', '2026-09-20', '2026-06-10'])).toEqual({ year: 2026, month: 9 });
+    expect(initialCalendarMonth('2026-11-05', ['2025-08-01'])).toEqual({ year: 2025, month: 8 });
+  });
+
+  it("stays on today's month when a game day is today", () => {
+    expect(initialCalendarMonth('2026-11-05', ['2026-04-02', '2026-11-05'])).toEqual({ year: 2026, month: 11 });
+  });
 });

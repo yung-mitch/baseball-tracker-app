@@ -12,8 +12,8 @@ export default function GameLayout() {
       <Stack.Screen name="index" options={{ headerLeft: backHeaderLeft, title: 'Game' }} />
       <Stack.Screen name="pitch" options={{ headerLeft: backHeaderLeft, title: 'Pitch' }} />
       <Stack.Screen name="box-score" options={{ headerLeft: backHeaderLeft, title: 'Box score' }} />
-      {/* The end-of-game screen: no Back, since the game is over; Home leaves it. */}
-      <Stack.Screen name="results" options={{ title: 'Final', headerBackVisible: false, headerLeft: () => null, gestureEnabled: false }} />
+      {/* The results: reached at the end of a game (no Back, Home leaves it; results.tsx turns it off for `?ended=1`) or from a finished game's overview (normal Back). */}
+      <Stack.Screen name="results" options={{ title: 'Final', headerLeft: backHeaderLeft }} />
       <Stack.Screen name="lineup" options={{ headerLeft: backHeaderLeft, title: 'Lineup' }} />
       <Stack.Screen name="substitutions" options={{ headerLeft: backHeaderLeft, title: 'Substitution' }} />
       <Stack.Screen name="schedule" options={{ title: 'Edit game', presentation: 'modal' }} />

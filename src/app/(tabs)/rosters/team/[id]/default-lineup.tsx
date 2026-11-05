@@ -1,4 +1,4 @@
-import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { Stack, useLocalSearchParams, type Href } from 'expo-router';
 import { useRef, useState } from 'react';
 
 import { LineupBuilder } from '@/components/lineup-editor';
@@ -27,7 +27,7 @@ import {
   type DraftSlot,
 } from '@/lib/lineup';
 import { lineupCandidates } from '@/lib/lineup-candidates';
-import { goBackOr } from '@/lib/nav';
+import { useGoBackOr } from '@/lib/nav';
 import { usePermissions } from '@/lib/permissions';
 import { usePlayers, useTeams, type RosterPlayer } from '@/lib/roster-api';
 import { NO_SEASON_MESSAGE, useCurrentSeason } from '@/lib/season';
@@ -120,21 +120,22 @@ function DefaultLineupForm({
   saved: DraftSlot[] | null;
   candidates: RosterPlayer[];
 }) {
-  const router = useRouter();
   const save = useSaveDefaultLineup();
   const clear = useClearDefaultLineup();
   const inFlight = useRef(false);
   const [draft, setDraft] = useState(() =>
     startingDraft(saved, new Set(candidates.map((p) => p.playerId)))
   );
+  // Counted once, from what was saved against who is offered, so a slot cleared by hand is not miscounted.
+  const [dropped] = useState(() => {
+    const offered = new Set(candidates.map((p) => p.playerId));
+    return (saved ?? []).filter((slot) => slot.player_id !== null && !offered.has(slot.player_id)).length;
+  });
   // A default may be partly filled (D-114); it needs at least one player to be worth saving.
   const hasPlayer = draft.some((slot) => slot.player_id !== null);
-  const dropped = (saved ?? []).filter(
-    (slot, i) => slot.player_id !== null && draft[i]?.player_id === null
-  ).length;
   const busy = save.isPending || clear.isPending;
 
-  const done = () => goBackOr(router, `/rosters/team/${teamId}` as Href);
+  const done = useGoBackOr(`/rosters/team/${teamId}` as Href);
   const run = (start: (options: { onSuccess: () => void; onSettled: () => void }) => void) => {
     if (inFlight.current) return;
     inFlight.current = true;

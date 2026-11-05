@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { BoxScoreSections } from '@/components/BoxScoreSections';
@@ -27,11 +27,12 @@ import { useStandings } from '@/lib/stats-api';
 
 /**
  * Where the scorer lands when a game ends (spec 2): the final score, each team's record and next
- * game, and the box score. "Home" replaces the stack so Back never returns into the finished game.
- * Also opened from the overview's "Results" link for any finished game.
+ * game, and the box score. "Home" replaces the stack so Back never returns into the finished game;
+ * that path (`?ended=1`) hides Back and the swipe. Opened from the overview's "Results" link for a
+ * finished game it keeps the normal Back to the overview.
  */
 export default function ResultsScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, ended } = useLocalSearchParams<{ id: string; ended?: string }>();
   const router = useRouter();
   const state = useGameState(id);
   const teams = useGameTeams(id);
@@ -53,6 +54,9 @@ export default function ResultsScreen() {
 
   return (
     <ThemedView style={styles.flex}>
+      {ended === '1' ? (
+        <Stack.Screen options={{ headerBackVisible: false, headerLeft: () => null, gestureEnabled: false }} />
+      ) : null}
       {body}
       <BottomBar>
         <View style={styles.flex}>

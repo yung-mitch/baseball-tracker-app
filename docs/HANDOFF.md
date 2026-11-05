@@ -250,6 +250,8 @@ See the checklist in `docs/handbook/testing.md`.
 - **`revoke_invite`:** staff can revoke invites they can't see. That's a nuisance, not an escalation.
 - **`league_members` types:** the generated types are wrong about nullability. Use the corrected `LeagueMember` type.
 
+- **Stuck spinner (UX branch):** the reported spinner that never clears on the way back to the overview was not reproduced, neither in Jest nor in a browser smoke test. The shipped change (D-113: `useGoToOverview`, the `isLoading` rule for `LoadingState`) is defensive, not a confirmed fix.
+
 ## 7. UX improvements (branch v2/ux-improvements)
 Spec: `docs/superpowers/specs/2026-11-05-ux-improvements-design.md`. This branch added:
 - lineup editor auto-advances to the next slot after a pick;

@@ -259,7 +259,7 @@ describe('GameOverviewScreen', () => {
     onConfirm();
     expect(mutate).toHaveBeenCalledWith({ expectedVersion: 3 }, expect.objectContaining({ onSuccess: expect.any(Function) }));
     (mutate.mock.calls[0][1] as { onSuccess: () => void }).onSuccess();
-    expect(mockReplace).toHaveBeenCalledWith('/game/g1/results');
+    expect(mockReplace).toHaveBeenCalledWith('/game/g1/results?ended=1');
   });
 
   it('shows a failed End game in plain words, never the server text', async () => {

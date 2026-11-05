@@ -7,9 +7,17 @@ import { useLeagueDetails } from '@/lib/league-api';
 import { useStandings } from '@/lib/stats-api';
 
 const mockReplace = jest.fn();
+const mockScreenOptions = jest.fn();
+let mockParams: Record<string, string> = { id: 'g1' };
 
 jest.mock('expo-router', () => ({
-  useLocalSearchParams: () => ({ id: 'g1' }),
+  Stack: {
+    Screen: ({ options }: { options: unknown }) => {
+      mockScreenOptions(options);
+      return null;
+    },
+  },
+  useLocalSearchParams: () => mockParams,
   useRouter: () => ({ replace: mockReplace, push: jest.fn() }),
 }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
@@ -86,7 +94,10 @@ async function setup(games: unknown[] = []) {
   return await render(<ResultsScreen />);
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockParams = { id: 'g1' };
+});
 
 describe('ResultsScreen', () => {
   it('shows the final score and both records', async () => {
@@ -120,6 +131,21 @@ describe('ResultsScreen', () => {
     (useGameState as jest.Mock).mockReturnValue(ok({ ...STATE, end_reason: 'mercy' }));
     await ui.rerender(<ResultsScreen />);
     expect(ui.getByText('Ended early: mercy rule')).toBeTruthy();
+  });
+
+  it("keeps the normal Back when opened from a finished game's overview", async () => {
+    await setup();
+    expect(mockScreenOptions).not.toHaveBeenCalled();
+  });
+
+  it('hides Back and the swipe when the game has just ended', async () => {
+    mockParams = { id: 'g1', ended: '1' };
+    await setup();
+    expect(mockScreenOptions).toHaveBeenCalledWith(
+      expect.objectContaining({ headerBackVisible: false, gestureEnabled: false })
+    );
+    const options = mockScreenOptions.mock.calls[0][0] as { headerLeft: () => unknown };
+    expect(options.headerLeft()).toBeNull();
   });
 
   it('Home replaces the stack', async () => {

@@ -92,12 +92,17 @@ export function gamesByDay<T extends Timed>(
   return days;
 }
 
-/** The month the calendar opens on: today's, or the first game day's when every game day is after today. */
+/**
+ * The month the calendar opens on: today's, the first game day's when every game day is after
+ * today, or the last game day's when every one is before it (a past season).
+ */
 export function initialCalendarMonth(
   today: string,
   seasonGameDays: readonly string[]
 ): { year: number; month: number } {
-  const upcomingOnly = seasonGameDays.length > 0 && seasonGameDays.every((d) => d > today);
-  const date = upcomingOnly ? [...seasonGameDays].sort()[0] : today;
+  const sorted = [...seasonGameDays].sort();
+  const upcomingOnly = sorted.length > 0 && sorted.every((d) => d > today);
+  const pastOnly = sorted.length > 0 && sorted.every((d) => d < today);
+  const date = upcomingOnly ? sorted[0] : pastOnly ? sorted[sorted.length - 1] : today;
   return { year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)) };
 }

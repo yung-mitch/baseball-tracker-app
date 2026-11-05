@@ -375,6 +375,33 @@ describe('auto-advance', () => {
       expect(ui.getByText('3. Choose a player')).toBeTruthy();
     });
 
+    it('opens no filled slot after a full default, and editing one then does not advance', async () => {
+      const full: DraftSlot[] = NINE.map((fielding_position, i) => ({ player_id: `a-${i + 1}`, fielding_position }));
+      (useDefaultLineup as jest.Mock).mockReturnValue({ data: full });
+      setup('scorer', { saved: {} });
+      const ui = await render(<LineupScreen />);
+      // Slot 1 starts open (empty); the default then fills it from outside the builder.
+      await fireEvent.press(ui.getByLabelText('Use default lineup'));
+      for (let n = 1; n <= 9; n++) expect(expanded(ui, n)).toBe(false);
+
+      await fireEvent.press(ui.getByLabelText('Batting slot 1'));
+      expect(expanded(ui, 1)).toBe(true);
+      await fireEvent.press(ui.getByLabelText('Slot 1 player #10 Pat P10'));
+      expect(expanded(ui, 1)).toBe(true);
+      expect(expanded(ui, 2)).toBe(false);
+    });
+
+    it('opens the first still-empty slot after a partial default', async () => {
+      (useDefaultLineup as jest.Mock).mockReturnValue({ data: DEFAULT });
+      setup('scorer', { saved: {} });
+      const ui = await render(<LineupScreen />);
+      await fireEvent.press(ui.getByLabelText('Use default lineup'));
+      // The default's first two slots are filled; its third player is off the roster.
+      expect(expanded(ui, 1)).toBe(false);
+      expect(expanded(ui, 2)).toBe(false);
+      expect(expanded(ui, 3)).toBe(true);
+    });
+
     it('is not shown when the team has no default, or to a viewer', async () => {
       setup('scorer', { saved: {} });
       const none = await render(<LineupScreen />);

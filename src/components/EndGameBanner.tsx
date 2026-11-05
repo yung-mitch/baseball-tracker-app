@@ -27,7 +27,7 @@ export function useEndGameFlow(gameId: string) {
     endGame.mutate(
       { expectedVersion: state.version },
       // The game is over: replace so Back does not reopen the scoring screens.
-      { onSuccess: () => router.replace(`/game/${gameId}/results` as Href) }
+      { onSuccess: () => router.replace(`/game/${gameId}/results?ended=1` as Href) }
     );
   const canEnd = (state: GameState) =>
     state.status === 'in_progress' &&

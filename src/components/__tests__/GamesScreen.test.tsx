@@ -463,6 +463,19 @@ describe('the season calendar', () => {
     expect(rows(ui)).toHaveLength(3);
   });
 
+  it("unmarks a day whose only games are another team's", async () => {
+    const ui = await render(<GamesScreen />);
+    await fireEvent.press(ui.getByLabelText('Calendar'));
+    expect(ui.getByLabelText('March 9, 2026, games')).toBeTruthy();
+    await fireEvent.press(ui.getByLabelText('Filters'));
+    await fireEvent.press(ui.getByLabelText('Tigers'));
+    await fireEvent.press(ui.getByLabelText('Done'));
+    // Mar 9 has only Bears v Hawks; Mar 8 has Tigers games.
+    expect(ui.queryByLabelText('March 9, 2026, games')).toBeNull();
+    expect(ui.getByLabelText('March 9, 2026')).toBeTruthy();
+    expect(ui.getByLabelText('March 8, 2026, games')).toBeTruthy();
+  });
+
   it("explains when this device can't use the league's zone", async () => {
     zone('Mars/Olympus');
     const ui = await render(<GamesScreen />);
@@ -497,10 +510,13 @@ describe('the team a member starts on', () => {
   });
 
   it('is the same in the calendar', async () => {
-    withMyTeam('bears');
+    withMyTeam('tigers');
     const ui = await render(<GamesScreen />);
     await fireEvent.press(ui.getByLabelText('Calendar'));
     expect(ui.getByLabelText('Filters · 1')).toBeTruthy();
+    // Mar 9 has only Bears v Hawks, so it is not a Tigers game day.
+    expect(ui.queryByLabelText('March 9, 2026, games')).toBeNull();
+    expect(ui.getByLabelText('March 8, 2026, games')).toBeTruthy();
   });
 
   it('is every team for a member without one, or whose team is gone', async () => {

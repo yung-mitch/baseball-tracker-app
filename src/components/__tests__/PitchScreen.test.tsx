@@ -367,7 +367,7 @@ describe('PitchScreen', () => {
       );
       await act(async () => jest.advanceTimersByTime(RESULT_BANNER_MS));
 
-      expect(mockReplace).toHaveBeenCalledWith('/game/g1/results');
+      expect(mockReplace).toHaveBeenCalledWith('/game/g1/results?ended=1');
       expect(mockDismissTo).not.toHaveBeenCalled();
     });
 
@@ -1077,7 +1077,7 @@ describe('PitchScreen end of game banner', () => {
     (mocked.confirm.mock.calls[0][1] as () => void)();
     expect(endMutate).toHaveBeenCalledWith({ expectedVersion: 9 }, expect.any(Object));
     (endMutate.mock.calls[0][1] as { onSuccess: () => void }).onSuccess();
-    expect(mockReplace).toHaveBeenCalledWith('/game/g1/results');
+    expect(mockReplace).toHaveBeenCalledWith('/game/g1/results?ended=1');
   });
 
   it('keeps scoring open while the suggestion stands', async () => {

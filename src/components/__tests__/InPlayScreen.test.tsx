@@ -241,7 +241,7 @@ describe('InPlayScreen', () => {
         callbacks().onSuccess({ ...LIVE, status: 'final', inning: null, half: null, batter: null })
       );
 
-      expect(mockReplace).toHaveBeenCalledWith('/game/g1/results');
+      expect(mockReplace).toHaveBeenCalledWith('/game/g1/results?ended=1');
       expect(mockDismissTo).not.toHaveBeenCalled();
     });
   });

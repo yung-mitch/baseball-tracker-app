@@ -37,6 +37,6 @@ export function useLeaveAfterPlay(gameId: string) {
     if (next === 'stay') onStay();
     else if (next === 'overview') toOverview();
     // The game is over: replace so Back does not reopen the scoring screens.
-    else router.replace(`/game/${gameId}/results` as Href);
+    else router.replace(`/game/${gameId}/results?ended=1` as Href);
   };
 }

@@ -9,11 +9,14 @@ import { useCurrentSeason } from '@/lib/season';
 import { leagueContext, type PersonaName } from '@/test/personas';
 
 const mockBack = jest.fn();
+const mockReplace = jest.fn();
+let mockStackIndex = 1;
 
 jest.mock('expo-router', () => ({
   Stack: { Screen: () => null },
   useLocalSearchParams: () => ({ id: 'away' }),
-  useRouter: () => ({ back: mockBack, replace: jest.fn(), canGoBack: () => true }),
+  useRouter: () => ({ back: mockBack, replace: mockReplace, canGoBack: () => true }),
+  useNavigation: () => ({ getState: () => ({ type: 'stack', index: mockStackIndex }), getParent: () => undefined }),
 }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
@@ -60,7 +63,10 @@ function setup(persona: PersonaName, { saved = null as unknown, kind = 'rostered
   (useClearDefaultLineup as jest.Mock).mockReturnValue({ mutate: clear, isPending: false, isError: false, error: null });
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockStackIndex = 1;
+});
 
 describe('DefaultLineupScreen', () => {
   it('saves the chosen slots with save_default_lineup, then goes back', async () => {
@@ -103,6 +109,24 @@ describe('DefaultLineupScreen', () => {
     expect(ui.queryByText(/needs a pitcher/)).toBeNull();
     expect(ui.queryByText(/at least 9 players/)).toBeNull();
     expect(ui.getByText("1 saved player is no longer on this team's roster. Pick someone for that slot.")).toBeTruthy();
+  });
+
+  it('does not count a slot cleared by hand as a player who left', async () => {
+    setup('owner', { saved: [{ player_id: 'a-1', fielding_position: 'P' }] });
+    const ui = await render(<DefaultLineupScreen />);
+    await fireEvent.press(ui.getByLabelText('Slot 1 player #1 Pat P1'));
+    expect(ui.queryByText(/no longer on this team's roster/)).toBeNull();
+  });
+
+  it('goes to the team when the screen has no stack history, not back to another tab', async () => {
+    mockStackIndex = 0;
+    setup('scorer');
+    const ui = await render(<DefaultLineupScreen />);
+    await fireEvent.press(ui.getByLabelText('Slot 1 player #2 Pat P2'));
+    await fireEvent.press(ui.getByLabelText('Save'));
+    (save.mock.calls[0][1] as { onSuccess: () => void }).onSuccess();
+    expect(mockBack).not.toHaveBeenCalled();
+    expect(mockReplace).toHaveBeenCalledWith('/rosters/team/away');
   });
 
   it('does not read the default for a viewer', async () => {

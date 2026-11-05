@@ -168,6 +168,8 @@ function NewGameLineup({
   const router = useRouter();
   const store = useNewGame();
   const lineup = side === 'home' ? store.homeLineup : store.awayLineup;
+  // Counts uses of the default lineup: the builder starts over each time (see `openFirstUnfilled`).
+  const [applied, setApplied] = useState(0);
 
   const teams = useTeams();
   const season = useCurrentSeason();
@@ -216,10 +218,15 @@ function NewGameLineup({
       <UseDefaultLineupButton
         teamId={teamId}
         value={lineup}
-        onChange={(next) => store.setLineup(side, next)}
+        onChange={(next) => {
+          store.setLineup(side, next);
+          setApplied((n) => n + 1);
+        }}
         eligible={eligiblePlayerIds(candidates, undefined)}
       />
       <LineupBuilder
+        key={applied}
+        openFirstUnfilled={applied > 0}
         candidates={candidates}
         value={lineup}
         onChange={(next) => store.setLineup(side, next)}
@@ -270,6 +277,7 @@ export function LineupBuilder({
   onChange,
   extraActions,
   showProblems = true,
+  openFirstUnfilled = false,
 }: {
   candidates: readonly RosterPlayer[];
   value: DraftSlot[];
@@ -277,14 +285,26 @@ export function LineupBuilder({
   extraActions?: ReactNode;
   /** Lists the lineup's problems under the slots. A default lineup may be partly filled, so its editor turns this off. */
   showProblems?: boolean;
+  /**
+   * Start with the first incomplete slot open (none when all are complete) instead of slot 1. The
+   * caller remounts the builder (a `key`) after filling the lineup from outside, e.g. "Use default
+   * lineup", so a slot that is now filled is not left open as if it had been empty.
+   */
+  openFirstUnfilled?: boolean;
 }) {
   const theme = useTheme();
-  const [activeIndex, setActiveIndex] = useState<number | null>(0);
+  const isFilled = (slot: DraftSlot) => Boolean(slot.player_id && slot.fielding_position);
+  const [activeIndex, setActiveIndex] = useState<number | null>(() => {
+    if (!openFirstUnfilled) return 0;
+    const first = value.findIndex((slot) => !isFilled(slot));
+    return first === -1 ? null : first;
+  });
   // Whether the open slot already had a player and a position when it was opened. Only a slot
   // that was incomplete advances once it is complete; editing a filled slot never moves you on.
-  const [openedFilled, setOpenedFilled] = useState(() => Boolean(value[0]?.player_id && value[0]?.fielding_position));
+  const [openedFilled, setOpenedFilled] = useState(
+    () => activeIndex !== null && isFilled(value[activeIndex])
+  );
 
-  const isFilled = (slot: DraftSlot) => Boolean(slot.player_id && slot.fielding_position);
   const openSlot = (index: number | null) => {
     setActiveIndex(index);
     setOpenedFilled(index !== null && isFilled(value[index]));
