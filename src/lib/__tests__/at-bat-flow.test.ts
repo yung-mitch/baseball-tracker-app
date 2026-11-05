@@ -45,6 +45,11 @@ describe('afterPlay', () => {
     expect(afterPlay(BEFORE, { ...BEFORE, end_reason: 'mercy' })).toBe('overview');
   });
 
+  it('stays once the end of game was already suggested and declined', () => {
+    const before = { ...BEFORE, end_reason: 'mercy' as const };
+    expect(afterPlay(before, { ...before, outs: 1, pa_open: false })).toBe('stay');
+  });
+
   it('returns to the overview for a walk-off that leaves the game in progress', () => {
     expect(afterPlay(BEFORE, { ...BEFORE, end_reason: 'regulation', pa_open: false })).toBe('overview');
   });

@@ -515,6 +515,46 @@ describe('PitchScreen', () => {
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
+  it('does not carry the strike-zone mark to the next batter after an in-play return', async () => {
+    setup({ balls: 0, strikes: 0 });
+    const utils = await render(<PitchScreen />);
+
+    await fireEvent.press(utils.getByLabelText(ZONE_LABEL), tap(0.5, 0.5));
+    await fireEvent.press(utils.getByLabelText('In play'));
+    expect(mockPush).toHaveBeenCalledTimes(1);
+
+    // The at-bat was recorded on the in-play screen; the pitch screen beneath shows the next batter.
+    const NEXT = { ...LIVE, version: 10, balls: 0, strikes: 0, batter: { player_id: 'a-5', batting_order: 5 } };
+    mocked.state.mockReturnValue({ isPending: false, isError: false, data: NEXT });
+    await act(async () => {
+      await utils.rerender(<PitchScreen />);
+    });
+
+    expect(utils.getByLabelText(ZONE_LABEL).props.accessibilityValue).toEqual({
+      text: 'No location marked',
+    });
+    await fireEvent.press(utils.getByLabelText('Ball'));
+    expect(pitchMutate).toHaveBeenCalledWith(
+      { outcome: 'ball', zone: null, expectedVersion: 10 },
+      expect.any(Object)
+    );
+  });
+
+  it('keeps the mark while the same batter goes on (a foul)', async () => {
+    setup({ balls: 0, strikes: 0 });
+    const utils = await render(<PitchScreen />);
+
+    await fireEvent.press(utils.getByLabelText(ZONE_LABEL), tap(0.5, 0.5));
+    mocked.state.mockReturnValue({ isPending: false, isError: false, data: { ...LIVE, balls: 0, strikes: 0, version: 10 } });
+    await act(async () => {
+      await utils.rerender(<PitchScreen />);
+    });
+
+    expect(utils.getByLabelText(ZONE_LABEL).props.accessibilityValue).not.toEqual({
+      text: 'No location marked',
+    });
+  });
+
   it('routes In play with the marked zone as string params and writes nothing', async () => {
     setup();
     const { getByLabelText } = await render(<PitchScreen />);
