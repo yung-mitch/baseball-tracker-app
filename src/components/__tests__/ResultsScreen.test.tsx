@@ -94,7 +94,8 @@ describe('ResultsScreen', () => {
     expect(ui.getByText('Final')).toBeTruthy();
     expect(ui.getByLabelText('Tigers record').props.children).toBe('3-3-1');
     expect(ui.getByLabelText('Bears record').props.children).toBe('4-2');
-    expect(ui.getAllByText('5').length).toBeGreaterThan(0);
+    expect(ui.getByLabelText('Tigers 3')).toBeTruthy();
+    expect(ui.getByLabelText('Bears 5')).toBeTruthy();
   });
 
   it("shows each team's next game, or that there is none", async () => {
@@ -125,5 +126,23 @@ describe('ResultsScreen', () => {
     const ui = await setup();
     await fireEvent.press(ui.getByText('Home'));
     expect(mockReplace).toHaveBeenCalledWith('/home');
+  });
+});
+
+describe('ResultsScreen load failures', () => {
+  it("does not claim there is no next game when the games failed to load", async () => {
+    const ui = await setup();
+    (useGames as jest.Mock).mockReturnValue({ isPending: false, isError: true, data: undefined, refetch: jest.fn() });
+    await ui.rerender(<ResultsScreen />);
+    expect(ui.queryByText('No game scheduled')).toBeNull();
+    expect(ui.getAllByText("Couldn't load the next game")).toHaveLength(2);
+  });
+
+  it('shows a dash, not a spinner, for a record that failed to load', async () => {
+    const ui = await setup();
+    (useStandings as jest.Mock).mockReturnValue({ isPending: false, isError: true, data: undefined, refetch: jest.fn() });
+    await ui.rerender(<ResultsScreen />);
+    expect(ui.getByLabelText('Bears record').props.children).toBe('–');
+    expect(ui.getByLabelText('Tigers record').props.children).toBe('–');
   });
 });

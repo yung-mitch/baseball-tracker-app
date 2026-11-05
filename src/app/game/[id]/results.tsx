@@ -101,11 +101,15 @@ function Results({ gameId, state, teams }: { gameId: string; state: GameState; t
                 {team.name}
               </ThemedText>
               <ThemedText type="small" themeColor="onSurfaceVariant" accessibilityLabel={`${team.name} record`}>
-                {standings.data ? recordLabel(standings.data.find((r) => r.teamId === team.id)) : '…'}
+                {standings.data ? recordLabel(standings.data.find((r) => r.teamId === team.id)) : standings.isError ? '–' : '…'}
               </ThemedText>
             </View>
             <ThemedText type="small" themeColor="onSurfaceVariant">
-              {games.isPending ? 'Loading next game…' : nextGameText(next, team.id, timeZone)}
+              {games.isError
+                ? "Couldn't load the next game"
+                : games.isPending
+                  ? 'Loading next game…'
+                  : nextGameText(next, team.id, timeZone)}
             </ThemedText>
           </Card>
         );

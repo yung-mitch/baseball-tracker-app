@@ -14,7 +14,7 @@ export default function GameLayout() {
       <Stack.Screen name="box-score" options={{ headerLeft: backHeaderLeft, title: 'Box score' }} />
       {/* The end-of-game screen: no Back, since the game is over; Home leaves it. */}
       <Stack.Screen name="results" options={{ title: 'Final', headerBackVisible: false, headerLeft: () => null, gestureEnabled: false }} />
-      <Stack.Screen name="lineup"options={{ headerLeft: backHeaderLeft, title: 'Lineup' }} />
+      <Stack.Screen name="lineup" options={{ headerLeft: backHeaderLeft, title: 'Lineup' }} />
       <Stack.Screen name="substitutions" options={{ headerLeft: backHeaderLeft, title: 'Substitution' }} />
       <Stack.Screen name="schedule" options={{ title: 'Edit game', presentation: 'modal' }} />
       {/* The runner sheet (D-85): a steal, a wild pitch, a balk and the rest, between pitches. A form
