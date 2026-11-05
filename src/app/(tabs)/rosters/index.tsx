@@ -41,7 +41,7 @@ function RostersContent() {
     ) : (
       <EmptyState
         title="No teams yet"
-        body="Teams show up here once league staff add them."
+        body="Teams show up here once an owner adds them."
       />
     );
   } else {

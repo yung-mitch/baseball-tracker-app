@@ -97,7 +97,7 @@ export default function PitchersScreen() {
       />
     );
   } else if (seasonId === null) {
-    body = <EmptyState title="No current season" body="Availability shows once league staff set up a season." />;
+    body = <EmptyState title="No current season" body="Availability shows once an owner sets up a season." />;
   } else if (!eligibility.data) {
     body = <LoadingState />;
   } else {

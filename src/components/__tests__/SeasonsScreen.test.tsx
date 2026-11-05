@@ -73,7 +73,7 @@ describe.each(['viewer', 'scorer'] as const)('as %s', (persona) => {
     expect(ui.queryByText('Make current')).toBeNull();
     expect(ui.queryByText('Archive')).toBeNull();
     expect(ui.queryByText('Unarchive')).toBeNull();
-    expect(ui.getByText('Only league staff can change seasons.')).toBeTruthy();
+    expect(ui.getByText('Only owners can change seasons.')).toBeTruthy();
   });
 });
 

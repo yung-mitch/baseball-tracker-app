@@ -147,7 +147,7 @@ export default function SeasonsScreen() {
         )
       ) : (
         <ThemedText type="small" themeColor="onSurfaceVariant">
-          Only league staff can change seasons.
+          Only owners can change seasons.
         </ThemedText>
       )}
 

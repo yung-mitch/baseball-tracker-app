@@ -443,7 +443,7 @@ describe('scheduleErrorMessage', () => {
     [{ code: '23514', message: 'new row for relation "games" violates check constraint "games_forfeit_winner_iff_forfeited"' }, 'A forfeit needs a winner: the home or away team.'],
     [{ code: '23514', message: 'new row for relation "games" violates check constraint "games_check"' }, 'Pick two different teams.'],
     [{ code: '23514', message: 'something else' }, "Those details aren't valid."],
-    [{ code: '42501', message: 'only league staff may …' }, 'Only league staff can change the schedule.'],
+    [{ code: '42501', message: 'only league staff may …' }, 'Only owners can change the schedule.'],
     [{ code: '55000', message: 'season … is archived' }, 'That season is archived. Pick another season.'],
     [{ code: '55000', message: 'game 1 has lineups; clear them before changing its teams' }, LINEUPS_TEAM_CHANGE_MESSAGE],
     [{ code: 'P0002', message: 'x' }, 'That no longer exists. Refresh and try again.'],

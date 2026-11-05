@@ -171,8 +171,8 @@ export function ScheduledGameLineups({ gameId, game }: { gameId: string; game: G
           {restingStarters.map((p) => (
             <ThemedText key={p.key} type="small" themeColor="onSurfaceVariant">
               {blockedByRest
-                ? `${p.name} can't pitch until ${localDateTitle(p.until)}. Change the pitcher, or ask league staff to override.`
-                : `${p.name} must rest until ${localDateTitle(p.until)}. As league staff you can start the game anyway.`}
+                ? `${p.name} can't pitch until ${localDateTitle(p.until)}. Change the pitcher, or ask an owner to override.`
+                : `${p.name} must rest until ${localDateTitle(p.until)}. As an owner you can start the game anyway.`}
             </ThemedText>
           ))}
           {needsReason ? (

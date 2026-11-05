@@ -847,7 +847,7 @@ describe('SubstitutionsScreen rest overrides', () => {
     });
     await ui.rerender(<SubstitutionsScreen />);
 
-    expect(ui.getByText('That pitcher must rest today. Only league staff can override.')).toBeTruthy();
+    expect(ui.getByText('That pitcher must rest today. Only owners can override.')).toBeTruthy();
     expect(ui.queryByText(/eligible on/)).toBeNull();
   });
 });

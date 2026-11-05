@@ -385,7 +385,7 @@ describe('a scheduled game whose starting pitcher must rest', () => {
   // The P slot of ready() is the first player: a-1 pitches for the Tigers.
   const RESTING = { 'a-1': '2026-10-30' };
   const BLOCKED =
-    "Pat a1 can't pitch until Fri, Oct 30, 2026. Change the pitcher, or ask league staff to override.";
+    "Pat a1 can't pitch until Fri, Oct 30, 2026. Change the pitcher, or ask an owner to override.";
 
   it.each(['scorer'] as const)(
     'a resting starter blocks the scorer\'s Start: a %s sees it disabled, with why',
@@ -409,7 +409,7 @@ describe('a scheduled game whose starting pitcher must rest', () => {
 
     expect(
       ui.getByText(
-        "Pat h1 can't pitch until Mon, Nov 2, 2026. Change the pitcher, or ask league staff to override."
+        "Pat h1 can't pitch until Mon, Nov 2, 2026. Change the pitcher, or ask an owner to override."
       )
     ).toBeTruthy();
     expect(disabled(ui.getByLabelText('Start game'))).toBe(true);
@@ -430,7 +430,7 @@ describe('a scheduled game whose starting pitcher must rest', () => {
       const ui = await render(<GameOverviewScreen />);
 
       expect(
-        ui.getByText('Pat a1 must rest until Fri, Oct 30, 2026. As league staff you can start the game anyway.')
+        ui.getByText('Pat a1 must rest until Fri, Oct 30, 2026. As an owner you can start the game anyway.')
       ).toBeTruthy();
       // No reason, no start.
       expect(disabled(ui.getByLabelText('Start game'))).toBe(true);
@@ -485,7 +485,7 @@ describe('a scheduled game whose starting pitcher must rest', () => {
     const ui = await render(<GameOverviewScreen />);
 
     expect(
-      ui.getByText('A starting pitcher must rest. Change the pitcher, or ask league staff to override.')
+      ui.getByText('A starting pitcher must rest. Change the pitcher, or ask an owner to override.')
     ).toBeTruthy();
     expect(ui.queryByText(/eligible on/)).toBeNull();
   });

@@ -63,7 +63,7 @@ export function scoringErrorMessage(error: unknown): string {
     if (raw.includes('pitch limit reached')) {
       return 'Pitch limit reached. Make a pitching change before the next batter.';
     }
-    if (raw.includes('must rest')) return 'That pitcher must rest today. Only league staff can override.';
+    if (raw.includes('must rest')) return 'That pitcher must rest today. Only owners can override.';
     return "This game isn't being scored right now.";
   }
   if (code === '22023') {

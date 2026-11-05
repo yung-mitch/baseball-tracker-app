@@ -68,7 +68,7 @@ export default function TeamStatsScreen() {
   } else if (!team) {
     body = <EmptyState title="Team not found" body="This team is not in the league you are working in." />;
   } else if (seasonId === null) {
-    body = <EmptyState title="No current season" body="Stats show up once league staff set up a season." />;
+    body = <EmptyState title="No current season" body="Stats show up once an owner sets up a season." />;
   } else if (!standings.data || !batting.data || !pitching.data || totals.isPending) {
     body = <LoadingState />;
   } else {

@@ -49,7 +49,7 @@ import {
 const LOAD_PITCHER_ERROR = "Couldn't load the current pitcher. Check your connection and try again.";
 const LOAD_LINEUP_ERROR = "Couldn't load the lineup. Check your connection and try again.";
 const NO_REST: PitcherRestMap = new Map();
-const REST_BLOCKED_NOTE = "A pitcher who must rest can't be picked. League staff can override.";
+const REST_BLOCKED_NOTE = "A pitcher who must rest can't be picked. An owner can override.";
 const LOAD_REST_ERROR =
   "Couldn't check which pitchers must rest. The server will still refuse one who must.";
 const LOAD_STARTERS_ERROR = "Couldn't load the starting lineups. Check your connection and try again.";
@@ -571,7 +571,7 @@ function TeamSubstitution({
           {needsReason && restingUntil ? (
             <View style={styles.group}>
               <ThemedText type="small" themeColor="onSurfaceVariant">
-                {`${roster.players.get(incoming ?? '')?.name ?? 'This pitcher'} must rest until ${localDateTitle(restingUntil)}. As league staff you can let him pitch; the reason is kept with the game.`}
+                {`${roster.players.get(incoming ?? '')?.name ?? 'This pitcher'} must rest until ${localDateTitle(restingUntil)}. As an owner you can let him pitch; the reason is kept with the game.`}
               </ThemedText>
               <TextField
                 label="Rest override reason"

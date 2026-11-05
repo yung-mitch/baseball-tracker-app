@@ -102,7 +102,7 @@ export function isUsableTimeZone(timeZone: string): boolean {
 
 /** Shown when `isUsableTimeZone` says no. */
 export function unusableTimeZoneMessage(timeZone: string): string {
-  return `This device can't show times in the league's time zone (${timeZone}). Update the device, or ask a league admin to check the zone in League settings.`;
+  return `This device can't show times in the league's time zone (${timeZone}). Update the device, or ask an owner to check the zone in League settings.`;
 }
 
 /** The zone's offset from UTC at instant `ms` (to the minute), in milliseconds. */
@@ -436,7 +436,7 @@ export function validateScheduleInput(
 export const INVALID_GAME_MESSAGE = "Those details aren't valid.";
 export const STATUS_CHANGED_MESSAGE =
   "That change isn't possible any more: the game's status has changed. Refresh and try again.";
-export const SCHEDULE_NOT_ALLOWED_MESSAGE = 'Only league staff can change the schedule.';
+export const SCHEDULE_NOT_ALLOWED_MESSAGE = 'Only owners can change the schedule.';
 export const SEASON_ARCHIVED_MESSAGE = 'That season is archived. Pick another season.';
 export const FORFEIT_WINNER_MESSAGE = 'A forfeit needs a winner: the home or away team.';
 export const LINEUPS_TEAM_CHANGE_MESSAGE =

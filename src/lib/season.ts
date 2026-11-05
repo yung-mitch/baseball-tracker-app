@@ -7,7 +7,7 @@ import { supabase } from '@/lib/supabase';
 export const NO_LEAGUE_MESSAGE =
   "You're not in a league yet. Create a league or ask an owner for an invite.";
 export const NO_SEASON_MESSAGE =
-  'This league has no current season yet. Ask a league admin to set one up.';
+  'This league has no current season yet. Ask an owner to set one up.';
 
 export type Season = { id: string; name: string; leagueId: string };
 

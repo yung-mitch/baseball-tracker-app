@@ -65,6 +65,9 @@ export type NewGameDraft = {
   seasonId?: string;
 };
 
+export const ROSTERED_LINEUP_MESSAGE =
+  'That team has a roster, so pick its lineup. Go back and choose the team from the list.';
+
 export const MISSING_SIDE_MESSAGE = 'Pick a team or type a name for each side.';
 
 export const SEASON_CHANGED_MESSAGE =
@@ -151,36 +154,40 @@ export async function createGameAndStart(
     throw new GameSetupError(id, reason);
   };
 
-  // A typed name has no id until the database has made (or found) the team.
-  let homeId = draft.home.teamId ?? null;
-  let awayId = draft.away.teamId ?? null;
-  if (!homeId || !awayId) {
-    const { data, error } = await supabase
-      .from('games')
-      .select('home_team_id, away_team_id')
-      .eq('id', id)
-      .single();
-    if (error || !data) {
-      return fail(saveLineupErrorMessage(error));
-    }
-    homeId = data.home_team_id;
-    awayId = data.away_team_id;
+  // The created game says who plays and what kind each team is: a typed name has no id until the
+  // database has made (or found) the team, and may resolve to a rostered team the cached list did
+  // not know. The lineup call follows the stored kind, never the draft's guess.
+  const { data: game, error: readError } = await supabase
+    .from('games')
+    .select(
+      'home_team_id, away_team_id, home:teams!games_home_team_id_fkey(kind), away:teams!games_away_team_id_fkey(kind)'
+    )
+    .eq('id', id)
+    .single();
+  if (readError || !game) {
+    return fail(saveLineupErrorMessage(readError));
   }
 
-  for (const [side, teamId] of [
-    [draft.away, awayId],
-    [draft.home, homeId],
+  for (const [side, teamId, kind] of [
+    [draft.away, game.away_team_id, game.away?.kind],
+    [draft.home, game.home_team_id, game.home?.kind],
   ] as const) {
-    const { error } = side.nameOnly
-      ? await supabase.rpc('prepare_name_only_lineup', {
-          p_game_id: id,
-          p_team_id: teamId,
-          p_slots: side.slots,
-        })
-      : await supabase.rpc('save_lineup', { p_game_id: id, p_team_id: teamId, p_slots: side.lineup });
-    if (error) {
-      return fail(saveLineupErrorMessage(error));
+    if (kind === 'name_only') {
+      const { error } = await supabase.rpc('prepare_name_only_lineup', {
+        p_game_id: id,
+        p_team_id: teamId,
+        p_slots: side.slots,
+      });
+      if (error) return fail(saveLineupErrorMessage(error));
+      continue;
     }
+    // A rostered team needs a real lineup; a side the app took for name-only has none to save.
+    const result = validateLineup(side.lineup);
+    if (!result.ok) {
+      throw new FriendlyError(ROSTERED_LINEUP_MESSAGE);
+    }
+    const { error } = await supabase.rpc('save_lineup', { p_game_id: id, p_team_id: teamId, p_slots: side.lineup });
+    if (error) return fail(saveLineupErrorMessage(error));
   }
 
   const { error: startError } = await supabase.rpc('start_game', { p_game_id: id });

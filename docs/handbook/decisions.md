@@ -1240,11 +1240,11 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 ### D-97 · The placeholder columns and a team's kind are guarded, not just checked
 *2026-11-04 · Active.*
 
-**Decision:** `players_placeholder_guard` refuses (`42501`) any change by a signed-in client to `players.light`, `placeholder_team_id` or `placeholder_slot`, any client insert that sets them, and setting `deleted_at` on a placeholder. `teams_kind_guard` refuses (`55000`) turning a `rostered` team into `name_only` once it has a roster entry or a game; `name_only` to `rostered` stays allowed. Both follow the "guards bind signed-in clients, not admin tooling" convention (`auth.uid()` set and `current_user = 'authenticated'`), so the definer functions that write these columns (`name_lineup_slot`, `private.placeholder_player`), the seed and the service role pass.
+**Decision:** `players_placeholder_guard` refuses (`42501`) any change by a signed-in client to `players.light`, `placeholder_team_id` or `placeholder_slot`, any client insert that sets them, and setting `deleted_at` on a placeholder. `teams_kind_guard` refuses (`55000`) turning a `rostered` team into `name_only` once it has a roster entry or a game; `name_only` to `rostered` stays allowed (D-105 later refuses any kind change under a live game). Both follow the "guards bind signed-in clients, not admin tooling" convention (`auth.uid()` set and `current_user = 'authenticated'`), so the definer functions that write these columns (`name_lineup_slot`, `private.placeholder_player`), the seed and the service role pass.
 
 **Why:** Owners can update `players` and `teams` directly. Without the guard an owner could turn a real player into a placeholder (hiding his stats), or turn a team with a history into a name-only team (whose rosters the views would then treat as placeholders).
 
-**Trade-off:** An owner cannot repair a mistaken `name_only` team that has games by flipping it; the way back is name_only to rostered only.
+**Trade-off:** An owner cannot repair a mistaken `name_only` team that has games by flipping it; the way back is name_only to rostered only, and that is not offered in v2 (D-105).
 
 ### D-98 · The app exposes `myTeamId` raw and resolves it against live teams at the point of use
 *2026-11-04 · Active.*
@@ -1308,6 +1308,15 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 **Why:** With one default team per member nothing chooses between teams, so the stored pick was dead code. A name-only team has no roster to manage (D-90), so offering to add players to it would lead to writes the model does not support. Placeholders ("Batter 3") are slot stand-ins, not people, and they would otherwise appear in the directory and search.
 
 **Trade-off:** The stats name lookup makes one more paged query (roster entries) when the league has any light player, to find their jerseys. The directory names an unnamed light player by the jersey of their first current entry, not by game.
+
+### D-105 · Final review: name-only lineups hold only their own players; no name-only to rostered upgrade in v2
+*2026-11-04 · Active.*
+
+**Decision:** (1) A name-only side's lineup holds only that team's placeholders and its light players with a roster entry in the game's season. `lineup_slots_name_only_guard` (signed-in clients, `22023`) refuses direct writes of anyone else, and `start_game` and `games_start_guard` check name-only sides' players with `private.lineup_slot_problem` (same `55000` codes as a rostered side), so a smuggled player cannot start. (2) The spec's "upgrade a name-only team to rostered" is deferred: v2 has no screen or RPC for it. `teams_kind_guard` now refuses any kind change while the team has a scheduled, in-progress or suspended game (`55000`). (3) `redeem_invite` treats an invite with no creator as one that cannot grant (`22023`). (4) `players_placeholder_guard` also pins a placeholder's first and last name (`42501`). (5) The new-game flow picks `prepare_name_only_lineup` or `save_lineup` from the kind of each team as stored on the created game, not from the cached team list; a typed name that turns out to be a rostered team gets the plain "pick its lineup" error with no Retry.
+
+**Why:** Scorers may insert lineup rows while a game is scheduled, and the name-only checks skipped those sides entirely, so a league player could be put in an opponent's slot and then score under a false name. A kind flip under a game would leave placeholders in a rostered lineup. A typed name resolves in the database, which is the only authority on what the team is.
+
+**Trade-off:** A mistaken name-only team can only be fixed by an owner once its games are finished or cancelled. The "wrong kind" error leaves the just-created scheduled game behind; an owner can cancel it.
 
 ## Sources
 

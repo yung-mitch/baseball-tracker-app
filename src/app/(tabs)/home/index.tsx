@@ -113,7 +113,7 @@ function HomeContent() {
     body = <LoadingState />;
   } else {
     const groups = groupHomeGames(games.data, totals.data, new Date(), timeZone);
-    // Only league staff can act on a game stuck in the past, so only they see it (D-71).
+    // Only owners can act on a game stuck in the past, so only they see it (D-71).
     const attention = canManageLeague ? groups.attention : [];
     const empty =
       groups.live.length + groups.today.length + groups.upcoming.length + groups.recent.length + attention.length === 0;

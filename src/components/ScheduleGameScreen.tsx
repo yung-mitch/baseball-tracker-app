@@ -357,7 +357,7 @@ export function ScheduleGameScreen({ gameId, reschedule = false }: { gameId?: st
         <CancelHeader gameId={gameId} />
         <NoAccess
           title="You can't schedule games"
-          body="Only league staff can schedule games and change their dates, times and venues."
+          body="Only owners can schedule games and change their dates, times and venues."
           backLabel="Back to games"
           fallbackHref={'/games' as Href}
         />

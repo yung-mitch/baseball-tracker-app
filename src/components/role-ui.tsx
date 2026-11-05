@@ -88,7 +88,7 @@ export function NoScoringAccess({ gameId }: { gameId: string }) {
   return (
     <NoAccess
       title="You can't score this game"
-      body="Only league staff and the staff of the scoring team can enter pitches, plays and substitutions. You can still follow the game and see the box score."
+      body="Only owners and scorers can enter pitches, plays and substitutions. You can still follow the game and see the box score."
       backLabel="Back to game"
       fallbackHref={`/game/${gameId}` as Href}
     />

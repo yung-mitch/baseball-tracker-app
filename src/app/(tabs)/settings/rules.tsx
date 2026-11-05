@@ -97,7 +97,7 @@ function RulesSummary({ rules }: { rules: RulesValues }) {
         )}
       </Card>
       <ThemedText type="small" themeColor="onSurfaceVariant">
-        Only league staff can change the rules.
+        Only owners can change the rules.
       </ThemedText>
       <ThemedText type="small" themeColor="onSurfaceVariant">
         {RULES_NOTE}

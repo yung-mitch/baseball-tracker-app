@@ -125,7 +125,7 @@ export default function NewPlayerScreen() {
     return (
       <NoAccess
         title="You can't add players"
-        body="Only league staff and the team's manager can add players to this roster."
+        body="Only owners can add players to this roster."
       />
     );
   }

@@ -243,7 +243,7 @@ it('shows friendly text, not the database message, when the insert is refused', 
   await fireEvent.press(ui.getByLabelText('Away team: Tigers'));
   await fireEvent.press(ui.getByLabelText('Schedule game'));
 
-  expect(await ui.findByText('Only league staff can change the schedule.')).toBeTruthy();
+  expect(await ui.findByText('Only owners can change the schedule.')).toBeTruthy();
   expect(ui.queryByText(/row-level security/)).toBeNull();
   expect(mockBack).not.toHaveBeenCalled();
 });

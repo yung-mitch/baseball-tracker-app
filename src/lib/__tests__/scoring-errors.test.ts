@@ -29,7 +29,7 @@ describe('scoringErrorMessage', () => {
       'Pitch limit reached. Make a pitching change before the next batter.'
     );
     expect(scoringErrorMessage({ code: '55000', message: 'pitcher x must rest 2 more days' })).toBe(
-      'That pitcher must rest today. Only league staff can override.'
+      'That pitcher must rest today. Only owners can override.'
     );
     expect(scoringErrorMessage({ code: '55000', message: 'game g is final and is not being scored' })).toBe(
       "This game isn't being scored right now."

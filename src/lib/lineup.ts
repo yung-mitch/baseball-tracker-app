@@ -194,7 +194,7 @@ export function createGameErrorMessage(error: unknown): string {
 }
 
 export const STARTER_MUST_REST_MESSAGE =
-  'A starting pitcher must rest. Change the pitcher, or ask league staff to override.';
+  'A starting pitcher must rest. Change the pitcher, or ask an owner to override.';
 
 /**
  * Plain text for a failed `start_game`: `P0002` the game is gone or hidden from a caller who may

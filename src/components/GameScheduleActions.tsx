@@ -110,7 +110,7 @@ export function GameScheduleActions({
         confirmDestructive(
           {
             title: 'Cancel this game?',
-            message: `${matchup} stays on the schedule as Cancelled. League staff can restore it later.`,
+            message: `${matchup} stays on the schedule as Cancelled. An owner can restore it later.`,
             confirmLabel: 'Cancel game',
           },
           () => move(STATUS_ACTION_TARGET.cancel)

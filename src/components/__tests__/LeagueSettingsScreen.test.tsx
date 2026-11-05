@@ -42,7 +42,7 @@ describe.each(['viewer', 'scorer'] as const)('as %s', (persona) => {
 
     expect(ui.getByText('Sunday League')).toBeTruthy();
     expect(ui.getByText('Central (America/Chicago)')).toBeTruthy();
-    expect(ui.getByText('Only league staff can change these.')).toBeTruthy();
+    expect(ui.getByText('Only owners can change these.')).toBeTruthy();
     expect(ui.queryByLabelText('League name')).toBeNull();
     expect(ui.queryByLabelText('Save')).toBeNull();
   });

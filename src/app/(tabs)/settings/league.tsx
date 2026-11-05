@@ -74,7 +74,7 @@ export default function LeagueSettingsScreen() {
           <ThemedText>{zoneText(league.data.timezone)}</ThemedText>
         </Card>
         <ThemedText type="small" themeColor="onSurfaceVariant">
-          Only league staff can change these.
+          Only owners can change these.
         </ThemedText>
       </FormScreen>
     );

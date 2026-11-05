@@ -236,12 +236,12 @@ describe('startGameErrorMessage', () => {
     [
       '55000',
       'pitcher p must rest: eligible on 2026-10-30',
-      'A starting pitcher must rest. Change the pitcher, or ask league staff to override.',
+      'A starting pitcher must rest. Change the pitcher, or ask an owner to override.',
     ],
     [
       '42501',
       "only league staff may override a pitcher's rest",
-      "Only league staff can override a pitcher's rest.",
+      "Only owners can override a pitcher's rest.",
     ],
     [
       '22023',

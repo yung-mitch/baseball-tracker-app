@@ -223,7 +223,7 @@ export default function TeamEditScreen() {
     return (
       <NoAccess
         title="You can't edit this team"
-        body="Only the team's manager and league staff can change its name, abbreviation and colours."
+        body="Only owners can change its name, abbreviation and colours."
         backLabel="Back to team"
         fallbackHref={`/rosters/team/${id}` as Href}
       />

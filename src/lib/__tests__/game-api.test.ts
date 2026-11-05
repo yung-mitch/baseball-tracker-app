@@ -9,6 +9,7 @@ import {
   createGameAndStart,
   GAME_NOT_STARTED_MESSAGE,
   GameSetupError,
+  ROSTERED_LINEUP_MESSAGE,
   MISSING_SIDE_MESSAGE,
   currentPitcherKey,
   endGame,
@@ -101,6 +102,13 @@ const DRAFT = {
   away: ROSTERED('away-team', 'a'),
 };
 
+const gamesData = (home: string, away: string, homeKind: string, awayKind: string) => ({
+  home_team_id: home,
+  away_team_id: away,
+  home: { kind: homeKind },
+  away: { kind: awayKind },
+});
+
 type Result = { error: { code?: string; message: string } | null };
 const OK: Result = { error: null };
 
@@ -128,7 +136,7 @@ function setup(
   });
   const slotsDelete = jest.fn(() => ({ eq: slotsDeleteEq }));
   const gamesRead = results.gamesRead ?? {
-    data: { home_team_id: 'home-team', away_team_id: 'away-team' },
+    data: gamesData('home-team', 'away-team', 'rostered', 'rostered'),
     error: null,
   };
   client.from.mockImplementation((table: string) => {
@@ -171,7 +179,13 @@ describe('createGameAndStart', () => {
     const id = await createGameAndStart(DRAFT, SCOPE);
 
     expect(id).toBe('new-game-id');
-    expect(t.calls).toEqual(['rpc.create_adhoc_game', 'rpc.save_lineup', 'rpc.save_lineup', 'rpc.start_game']);
+    expect(t.calls).toEqual([
+      'rpc.create_adhoc_game',
+      'games.select',
+      'rpc.save_lineup',
+      'rpc.save_lineup',
+      'rpc.start_game',
+    ]);
     expect(rpcArgs('create_adhoc_game')).toEqual([
       { p_season: 'season-1', p_home_team: 'home-team', p_away_team: 'away-team' },
     ]);
@@ -187,7 +201,7 @@ describe('createGameAndStart', () => {
 
   it('prepares a name-only side with the stepper value, in order, for a typed name', async () => {
     const t = setup({
-      gamesRead: { data: { home_team_id: 'home-team', away_team_id: 'new-team' }, error: null },
+      gamesRead: { data: gamesData('home-team', 'new-team', 'rostered', 'name_only'), error: null },
     });
 
     await createGameAndStart(
@@ -219,8 +233,10 @@ describe('createGameAndStart', () => {
     ]);
   });
 
-  it('uses an existing name-only team by id, with no extra read', async () => {
-    const t = setup();
+  it('uses an existing name-only team by id', async () => {
+    const t = setup({
+      gamesRead: { data: gamesData('home-team', 'away-team', 'name_only', 'name_only'), error: null },
+    });
     await createGameAndStart(
       {
         home: { teamId: 'home-team', nameOnly: true, lineup: [], slots: 9 },
@@ -230,11 +246,47 @@ describe('createGameAndStart', () => {
     );
     expect(t.calls).toEqual([
       'rpc.create_adhoc_game',
+      'games.select',
       'rpc.prepare_name_only_lineup',
       'rpc.prepare_name_only_lineup',
       'rpc.start_game',
     ]);
     expect((rpcArgs('prepare_name_only_lineup') as { p_slots: number }[]).map((a) => a.p_slots)).toEqual([7, 9]);
+  });
+
+  it('follows the stored kind: a typed name that resolves to a rostered team is not prepared as name-only', async () => {
+    const t = setup({
+      gamesRead: { data: gamesData('home-team', 'found-team', 'rostered', 'rostered'), error: null },
+    });
+
+    // The draft took the typed name for a name-only side (empty lineup); the team has a roster.
+    const failure = createGameAndStart(
+      { home: ROSTERED('home-team', 'h'), away: { name: 'Found', nameOnly: true, lineup: [], slots: 9 } },
+      SCOPE
+    );
+    await expect(failure).rejects.toThrow(ROSTERED_LINEUP_MESSAGE);
+    // A plain error, not a GameSetupError: the screen shows no Retry that would loop.
+    await expect(failure).rejects.not.toBeInstanceOf(GameSetupError);
+    expect(t.calls).toEqual(['rpc.create_adhoc_game', 'games.select']);
+  });
+
+  it('saves a real lineup for a typed name that resolves to a rostered team, and prepares a name-only team the app thought rostered', async () => {
+    const t = setup({
+      gamesRead: { data: gamesData('home-team', 'found-team', 'name_only', 'rostered'), error: null },
+    });
+
+    await createGameAndStart(
+      { home: ROSTERED('home-team', 'h'), away: { name: 'Found', lineup: lineup('a'), slots: 9, nameOnly: true } },
+      SCOPE
+    );
+
+    expect(t.calls).toEqual([
+      'rpc.create_adhoc_game',
+      'games.select',
+      'rpc.save_lineup',
+      'rpc.prepare_name_only_lineup',
+      'rpc.start_game',
+    ]);
   });
 
   it('rejects an invalid rostered lineup before touching the database', async () => {
@@ -290,7 +342,7 @@ describe('createGameAndStart', () => {
     await expect(failure).rejects.toMatchObject({ gameId: 'new-game-id' });
     await expect(failure).rejects.toBeInstanceOf(FriendlyError);
     // No rollback: nothing is deleted or soft-deleted, and start_game is never reached.
-    expect(t.calls).toEqual(['rpc.create_adhoc_game', 'rpc.save_lineup']);
+    expect(t.calls).toEqual(['rpc.create_adhoc_game', 'games.select', 'rpc.save_lineup']);
   });
 
   it('keeps the game when start_game fails, in plain text', async () => {
@@ -303,6 +355,7 @@ describe('createGameAndStart', () => {
     );
     expect(t.calls).toEqual([
       'rpc.create_adhoc_game',
+      'games.select',
       'rpc.save_lineup',
       'rpc.save_lineup',
       'rpc.start_game',
@@ -324,7 +377,7 @@ describe('createGameAndStart', () => {
     t.calls.length = 0;
     await expect(createGameAndStart({ ...DRAFT, resumeGameId: gameId }, SCOPE)).resolves.toBe(gameId);
 
-    expect(t.calls).toEqual(['rpc.save_lineup', 'rpc.save_lineup', 'rpc.start_game']);
+    expect(t.calls).toEqual(['games.select', 'rpc.save_lineup', 'rpc.save_lineup', 'rpc.start_game']);
     expect(rpcArgs('create_adhoc_game')).toHaveLength(1);
     expect(rpcArgs('start_game')).toEqual([{ p_game_id: gameId }]);
   });
@@ -1524,7 +1577,7 @@ describe('stale and refused writes', () => {
     );
     await expect(
       substitute('g1', { teamId: 't', playerOut: 'a', playerIn: 'b', subType: 'pitching_change', newPosition: 'P' }, 7)
-    ).rejects.toThrow('That pitcher must rest today. Only league staff can override.');
+    ).rejects.toThrow('That pitcher must rest today. Only owners can override.');
   });
 });
 

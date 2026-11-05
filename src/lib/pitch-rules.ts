@@ -111,7 +111,7 @@ export function endPromptCopy(
 
 export const REST_REASON_MAX = 200;
 export const REST_REASON_MESSAGE = `Give a reason of 1 to ${REST_REASON_MAX} characters.`;
-export const REST_OVERRIDE_STAFF_ONLY_MESSAGE = "Only league staff can override a pitcher's rest.";
+export const REST_OVERRIDE_STAFF_ONLY_MESSAGE = "Only owners can override a pitcher's rest.";
 
 /** The database wording the app matches, pinned by exact phrase in supabase/tests/28_pitch_rules_test.sql. */
 export const REST_OVERRIDE_STAFF_ONLY_PHRASE = "only league staff may override a pitcher's rest";

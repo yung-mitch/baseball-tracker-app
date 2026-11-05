@@ -329,7 +329,7 @@ function GamesContent() {
         onAction={() => setMenuOpen(true)}
       />
     ) : (
-      <EmptyState title="No games yet" body="Games show up here once league staff set them up." />
+      <EmptyState title="No games yet" body="Games show up here once an owner sets them up." />
     );
   } else {
     body = (

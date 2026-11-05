@@ -208,7 +208,7 @@ function NewGameLineup({
         <ThemedText themeColor="onSurfaceVariant">
           {canAddPlayer
             ? 'This team has no players yet. Add one to start the lineup.'
-            : 'This team has no players yet. Ask a league admin or the team manager to add some.'}
+            : 'This team has no players yet. Ask an owner to add some.'}
         </ThemedText>
       ) : null}
 

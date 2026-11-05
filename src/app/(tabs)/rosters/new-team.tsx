@@ -82,7 +82,7 @@ export default function NewTeamScreen() {
   const { canManageLeague } = usePermissions();
   if (!canManageLeague) {
     return (
-      <NoAccess title="You can't add teams" body="Only league staff can add teams to the league." />
+      <NoAccess title="You can't add teams" body="Only owners can add teams to the league." />
     );
   }
   return <NewTeamForm />;

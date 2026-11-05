@@ -436,7 +436,7 @@ function StatsContent() {
       />
     );
   } else if (seasonId === null) {
-    body = <EmptyState title="No current season" body="Stats show up once league staff set up a season." />;
+    body = <EmptyState title="No current season" body="Stats show up once an owner sets up a season." />;
   } else if (!standings.data || !batting.data || !pitching.data || teams.isPending) {
     body = <LoadingState />;
   } else if (standings.data.length === 0 && batting.data.length === 0 && pitching.data.length === 0) {

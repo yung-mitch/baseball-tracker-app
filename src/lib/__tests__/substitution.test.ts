@@ -168,9 +168,9 @@ describe('substitutionErrorMessage', () => {
     ).toBe('Give a reason of 1 to 200 characters.');
     expect(
       substitutionErrorMessage({ code: '42501', message: "only league staff may override a pitcher's rest" })
-    ).toBe("Only league staff can override a pitcher's rest.");
+    ).toBe("Only owners can override a pitcher's rest.");
     expect(substitutionErrorMessage({ code: '55000', message: 'pitcher p must rest: eligible on 2026-10-30' })).toBe(
-      'That pitcher must rest today. Only league staff can override.'
+      'That pitcher must rest today. Only owners can override.'
     );
   });
 
@@ -197,7 +197,7 @@ describe('substitutionErrorMessage', () => {
   it('uses the scoring refusals by code and the pinned phrases, and a general line for other 22023s', () => {
     expect(substitutionErrorMessage({ code: '40001', message: 'changed' })).toBe(STALE_STATE_MESSAGE);
     expect(substitutionErrorMessage({ code: '55000', message: 'pitcher must rest' })).toBe(
-      'That pitcher must rest today. Only league staff can override.'
+      'That pitcher must rest today. Only owners can override.'
     );
     expect(substitutionErrorMessage({ code: '22023', message: 'player x was substituted out' })).toBe(
       "That substitution isn't allowed. Check the lineup and try again."
