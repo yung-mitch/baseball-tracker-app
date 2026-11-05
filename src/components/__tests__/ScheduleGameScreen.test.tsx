@@ -128,7 +128,7 @@ async function pickTime(ui: UI, time24: string) {
   await fireEvent.press(ui.getByLabelText(`Hour ${hour}`));
   if (minute % 15 === 0) await fireEvent.press(ui.getByLabelText(`Minute ${String(minute).padStart(2, '0')}`));
   else await fireEvent.changeText(ui.getByLabelText('Other minute (0-59)'), String(minute));
-  await fireEvent.press(ui.getByLabelText(`AM or PM ${meridiem}`));
+  await fireEvent.press(ui.getByLabelText(`Time of day ${meridiem}`));
 }
 
 async function fill(ui: UI, values: { date?: string; time?: string; venue?: string }) {
@@ -251,7 +251,7 @@ it('schedules from the month grid and the 12-hour controls at the league-local i
   expect(ui.getByLabelText('November 12, 2026').props.accessibilityState).toMatchObject({ selected: true });
   await fireEvent.press(ui.getByLabelText('Hour 7'));
   await fireEvent.press(ui.getByLabelText('Minute 30'));
-  await fireEvent.press(ui.getByLabelText('AM or PM PM'));
+  await fireEvent.press(ui.getByLabelText('Time of day PM'));
   await fireEvent.press(ui.getByLabelText('Home team: Bears'));
   await fireEvent.press(ui.getByLabelText('Away team: Tigers'));
   await fireEvent.press(ui.getByLabelText('Schedule game'));
@@ -326,7 +326,7 @@ describe('editing (?gameId=)', () => {
     expect(ui.getByLabelText('March 8, 2026').props.accessibilityState).toMatchObject({ selected: true });
     expect(ui.getByLabelText('Hour 7').props.accessibilityState).toMatchObject({ selected: true });
     expect(ui.getByLabelText('Minute 00').props.accessibilityState).toMatchObject({ selected: true });
-    expect(ui.getByLabelText('AM or PM PM').props.accessibilityState).toMatchObject({ selected: true });
+    expect(ui.getByLabelText('Time of day PM').props.accessibilityState).toMatchObject({ selected: true });
     expect(ui.getByLabelText('Venue (optional)').props.value).toBe('Memorial Field');
     expect(ui.getByLabelText('Home team: Bears').props.accessibilityState).toMatchObject({ selected: true });
     await fill(ui, { time: '18:30' });
@@ -350,8 +350,38 @@ describe('editing (?gameId=)', () => {
 
     expect(ui.getByLabelText('Hour 6').props.accessibilityState).toMatchObject({ selected: true });
     expect(ui.getByLabelText('Minute 00').props.accessibilityState).toMatchObject({ selected: true });
-    expect(ui.getByLabelText('AM or PM PM').props.accessibilityState).toMatchObject({ selected: true });
-    expect(ui.getByLabelText('AM or PM AM').props.accessibilityState).toMatchObject({ selected: false });
+    expect(ui.getByLabelText('Time of day PM').props.accessibilityState).toMatchObject({ selected: true });
+    expect(ui.getByLabelText('Time of day AM').props.accessibilityState).toMatchObject({ selected: false });
+  });
+
+  it('shows a 19:10 game with the minute in the field and no minute chip, and saves it', async () => {
+    mockParams = { gameId: 'g1' };
+    (useGameTeams as jest.Mock).mockReturnValue(ok({ ...GAME, scheduledAt: '2026-03-09T00:10:00+00:00' }));
+    const update = chain({ data: [{ id: 'g1' }], error: null });
+    from.mockReturnValue(update);
+    const ui = await show(<ScheduleGameRoute />);
+
+    expect(ui.getByLabelText('Other minute (0-59)').props.value).toBe('10');
+    for (const m of ['00', '15', '30', '45']) {
+      expect(ui.getByLabelText(`Minute ${m}`).props.accessibilityState).toMatchObject({ selected: false });
+    }
+    await fireEvent.press(ui.getByLabelText('Save'));
+    await waitFor(() =>
+      expect(update.update).toHaveBeenCalledWith(expect.objectContaining({ scheduled_at: '2026-03-09T00:10:00.000Z' }))
+    );
+  });
+
+  it('ignores anything but digits typed in the other-minute field', async () => {
+    mockParams = { gameId: 'g1' };
+    const ui = await show(<ScheduleGameRoute />);
+    const field = ui.getByLabelText('Other minute (0-59)');
+
+    await fireEvent.changeText(field, '-5');
+    expect(ui.getByLabelText('Other minute (0-59)').props.value).toBe('5');
+    await fireEvent.changeText(ui.getByLabelText('Other minute (0-59)'), '1.');
+    expect(ui.getByLabelText('Other minute (0-59)').props.value).toBe('1');
+    await fireEvent.changeText(ui.getByLabelText('Other minute (0-59)'), 'ab');
+    expect(ui.getByLabelText('Other minute (0-59)').props.value).toBe('');
   });
 
   it('clears the date and time to leave the game unscheduled', async () => {

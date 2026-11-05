@@ -105,8 +105,9 @@ const styles = StyleSheet.create({
   weekday: { flex: 1, textAlign: 'center' },
   cell: { flex: 1, alignItems: 'center', minHeight: MIN_TOUCH },
   day: {
-    width: MIN_TOUCH,
-    height: MIN_TOUCH,
+    width: '100%',
+    maxWidth: MIN_TOUCH,
+    aspectRatio: 1,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',

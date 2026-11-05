@@ -335,7 +335,7 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
         label="Other minute (0-59)"
         value={clock.minuteText}
         onChangeText={(text) => {
-          const digits = text.replace(/D/g, '').slice(0, 2);
+          const digits = text.replace(/\D/g, '').slice(0, 2);
           const n = Number(digits);
           setClockPart(digits === '' ? { minute: 0, minuteText: '' } : n <= 59 ? { minute: n, minuteText: digits } : {});
         }}
@@ -343,7 +343,7 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
         maxLength={2}
       />
       <ChipGroup
-        label="AM or PM"
+        label="Time of day"
         options={MERIDIEMS}
         value={clock.meridiem}
         onChange={(meridiem) => meridiem && setClockPart({ meridiem })}
