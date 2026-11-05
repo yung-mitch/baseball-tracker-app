@@ -22,6 +22,10 @@ const mockPush = jest.fn();
 const mockBack = jest.fn();
 const mockReplace = jest.fn();
 let mockCanGoBack = true;
+const mockDismissTo = jest.fn();
+const mockReset = jest.fn();
+// The game stack under the pitch screen: the overview, unless a test opens the pitch screen alone.
+let mockOverviewBelow = true;
 
 jest.mock('expo-router', () => ({
   // The header's title (the batter) and right button (Undo) render, so tests can reach them.
@@ -39,6 +43,14 @@ jest.mock('expo-router', () => ({
     back: mockBack,
     replace: mockReplace,
     canGoBack: () => mockCanGoBack,
+    dismissTo: mockDismissTo,
+  }),
+  useNavigation: () => ({
+    getState: () =>
+      mockOverviewBelow
+        ? { index: 1, routes: [{ name: 'index' }, { name: 'pitch' }] }
+        : { index: 0, routes: [{ name: 'pitch' }] },
+    reset: mockReset,
   }),
 }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
@@ -143,6 +155,7 @@ const tap = (zoneX: number, zoneY: number) => ({
 beforeEach(() => {
   jest.clearAllMocks();
   mockCanGoBack = true;
+  mockOverviewBelow = true;
 });
 
 describe('PitchScreen', () => {
@@ -250,14 +263,17 @@ describe('PitchScreen', () => {
       );
 
       expect(getByTestId('result-banner')).toHaveTextContent('Walk');
-      expect(mockBack).not.toHaveBeenCalled();
+      expect(mockDismissTo).not.toHaveBeenCalled();
       // Nothing can be pressed while the banner is up.
       expect(getByLabelText('Ball').props.accessibilityState).toEqual(
         expect.objectContaining({ disabled: true })
       );
 
       await act(async () => jest.advanceTimersByTime(RESULT_BANNER_MS));
-      expect(mockBack).toHaveBeenCalledTimes(1);
+      // Popped to the overview below; the router's canGoBack (which counts tab history) is not asked.
+      expect(mockDismissTo).toHaveBeenCalledTimes(1);
+      expect(mockDismissTo).toHaveBeenCalledWith('/game/g1');
+      expect(mockBack).not.toHaveBeenCalled();
     });
 
     it('names a strikeout with the new out count', async () => {
@@ -287,7 +303,7 @@ describe('PitchScreen', () => {
       await act(async () => jest.advanceTimersByTime(RESULT_BANNER_MS * 2));
 
       expect(queryByText(/Strikeout/)).toBeNull();
-      expect(mockBack).not.toHaveBeenCalled();
+      expect(mockDismissTo).not.toHaveBeenCalled();
     });
 
     it('says the side was retired when the half inning changes', async () => {
@@ -310,8 +326,10 @@ describe('PitchScreen', () => {
       expect(getByText('Strikeout. Side retired. Bottom 3rd.')).toBeTruthy();
     });
 
-    it('falls back to replacing the route when there is nothing to go back to', async () => {
-      mockCanGoBack = false;
+    it('opens the overview in the game stack when it is not below (a deep link), even with tab history', async () => {
+      mockOverviewBelow = false;
+      // The router would say yes: it counts tab history. Back from here would leave the game.
+      mockCanGoBack = true;
       setup({ strikes: 0 });
       const { getByLabelText } = await render(<PitchScreen />);
 
@@ -322,7 +340,8 @@ describe('PitchScreen', () => {
       await act(async () => jest.advanceTimersByTime(RESULT_BANNER_MS));
 
       expect(mockBack).not.toHaveBeenCalled();
-      expect(mockReplace).toHaveBeenCalledWith('/game/g1');
+      expect(mockDismissTo).not.toHaveBeenCalled();
+      expect(mockReset).toHaveBeenCalledWith({ index: 0, routes: [{ name: 'index', params: { id: 'g1' } }] });
     });
   });
 
@@ -590,7 +609,7 @@ describe('PitchScreen', () => {
     expect(getByText('Nothing to score')).toBeTruthy();
     expect(queryByLabelText('Ball')).toBeNull();
     await fireEvent.press(getByLabelText('Back to game'));
-    expect(mockBack).toHaveBeenCalled();
+    expect(mockDismissTo).toHaveBeenCalledWith('/game/g1');
   });
 
   it('shows the error with a retry when loading fails', async () => {

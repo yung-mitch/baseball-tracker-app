@@ -358,6 +358,29 @@ describe('a scheduled game', () => {
     expect(refetch).toHaveBeenCalled();
   });
 
+  it('never spins forever on a roster query that is not running (a disabled query stays pending)', async () => {
+    setup('owner', { slots: { home: ready('h'), away: ready('a') } });
+    (usePlayers as jest.Mock).mockImplementation((teamId: string) =>
+      teamId === 'home'
+        ? { isPending: true, isLoading: false, fetchStatus: 'idle', isError: false, data: undefined, refetch: jest.fn() }
+        : { isPending: false, isLoading: false, isError: false, data: roster('a') }
+    );
+    const ui = await render(<GameOverviewScreen />);
+    expect(ui.queryByLabelText('Loading')).toBeNull();
+    expect(ui.getByText("Couldn't load the lineups.")).toBeTruthy();
+  });
+
+  it('shows the spinner while a roster is being fetched', async () => {
+    setup('owner', { slots: { home: ready('h'), away: ready('a') } });
+    (usePlayers as jest.Mock).mockImplementation((teamId: string) =>
+      teamId === 'home'
+        ? { isPending: true, isLoading: true, fetchStatus: 'fetching', isError: false, data: undefined }
+        : { isPending: false, isLoading: false, isError: false, data: roster('a') }
+    );
+    const ui = await render(<GameOverviewScreen />);
+    expect(ui.getByLabelText('Loading')).toBeTruthy();
+  });
+
   it('explains a failed roster load the same way, and offers no Start game', async () => {
     setup('owner', { slots: { home: ready('h'), away: ready('a') } });
     const refetch = jest.fn();

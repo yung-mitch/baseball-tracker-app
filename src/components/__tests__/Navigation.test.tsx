@@ -1,7 +1,10 @@
 import { router, Stack } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
-import { Text } from 'react-native';
+import { useEffect } from 'react';
+import { Pressable, Text } from 'react-native';
+
+import { useGoToOverview } from '@/lib/nav';
 
 import Layout0 from '../../app/(tabs)/home/_layout';
 import Layout1 from '../../app/(tabs)/stats/_layout';
@@ -97,6 +100,94 @@ describe('back returns to the opener', () => {
     await app;
     await go('/game/g1');
     expect(app.getPathname()).toBe('/game/g1');
+    await settle(() => fireEvent.press(screen.getByRole('button', { name: 'Back' })));
+    expect(app.getPathname()).toBe('/home');
+  });
+});
+
+// A scoring screen's way back to the overview (D-113), with the real game stack and router.
+function Scoring({ name, next }: { name: string; next?: string }) {
+  const toOverview = useGoToOverview('g1');
+  useEffect(() => {
+    mounts.push(name);
+  }, [name]);
+  return (
+    <>
+      <Text>{name}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="To overview" onPress={toOverview} />
+      {next ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Next"
+          onPress={() => router.push(`/game/g1/${next}` as never)}
+        />
+      ) : null}
+    </>
+  );
+}
+function Overview() {
+  useEffect(() => {
+    mounts.push('overview');
+  }, []);
+  return <Text>overview</Text>;
+}
+const mounts: string[] = [];
+const scoringRoutes = {
+  ...allRoutes,
+  '(tabs)/games/index': stub('games'),
+  'game/[id]/runners': stub('runners'),
+  'game/[id]/schedule': stub('schedule'),
+  'game/[id]/index': Overview,
+  'game/[id]/pitch': () => <Scoring name="pitch" next="in-play" />,
+  'game/[id]/in-play': () => <Scoring name="in-play" />,
+};
+const toOverview = () => settle(() => fireEvent.press(screen.getByRole('button', { name: 'To overview' })));
+
+describe('a scoring screen returns to the game overview', () => {
+  beforeEach(() => void (mounts.length = 0));
+
+  it('pitch -> overview pops to the overview already open, without a reload', async () => {
+    const app = renderRouter(scoringRoutes, { initialUrl: '/games' });
+    await app;
+    await go('/game/g1');
+    await go('/game/g1/pitch');
+    await toOverview();
+    expect(app.getPathname()).toBe('/game/g1');
+    // The overview was popped to, not opened again.
+    expect(mounts).toEqual(['overview', 'pitch']);
+  });
+
+  it('in-play -> overview pops past the pitch screen', async () => {
+    const app = renderRouter(scoringRoutes, { initialUrl: '/games' });
+    await app;
+    await go('/game/g1');
+    await go('/game/g1/pitch');
+    await settle(() => fireEvent.press(screen.getByRole('button', { name: 'Next' })));
+    await toOverview();
+    expect(app.getPathname()).toBe('/game/g1');
+    expect(mounts).toEqual(['overview', 'pitch', 'in-play']);
+    // Back from the overview leaves the game for the tab it was opened from.
+    await settle(() => fireEvent.press(screen.getByRole('button', { name: 'Back' })));
+    expect(app.getPathname()).toBe('/games');
+  });
+
+  it('stays in the game when the pitch screen sits straight on a tab (the router counts tab history)', async () => {
+    const app = renderRouter(scoringRoutes, { initialUrl: '/home' });
+    await app;
+    await go('/games');
+    await go('/game/g1/pitch');
+    await toOverview();
+    expect(app.getPathname()).toBe('/game/g1');
+    expect(screen.getByText('overview')).toBeTruthy();
+  });
+
+  it('opens the overview alone after a deep link to in-play over pitch', async () => {
+    const app = renderRouter(scoringRoutes, { initialUrl: '/game/g1/pitch' });
+    await app;
+    await settle(() => fireEvent.press(screen.getByRole('button', { name: 'Next' })));
+    await toOverview();
+    expect(app.getPathname()).toBe('/game/g1');
+    // No hidden pitch screen is left under it: Back goes to the overview's logical parent.
     await settle(() => fireEvent.press(screen.getByRole('button', { name: 'Back' })));
     expect(app.getPathname()).toBe('/home');
   });

@@ -75,7 +75,9 @@ export function ScheduledGameLineups({ gameId, game }: { gameId: string; game: G
     );
   }
 
-  if (lineups.isPending || awayRoster.isPending || homeRoster.isPending) {
+  // The rosters' queries can be disabled (no active league), and a disabled query with no data is
+  // pending forever: only a fetch under way spins.
+  if (lineups.isPending || awayRoster.isLoading || homeRoster.isLoading) {
     return <ActivityIndicator accessibilityLabel="Loading" />;
   }
   if (!lineups.data || !awayRoster.data || !homeRoster.data) {

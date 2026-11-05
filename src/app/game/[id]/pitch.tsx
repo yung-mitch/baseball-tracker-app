@@ -39,7 +39,7 @@ import { formatHalfInning, ordinal, type GameState, type PlayerInfo } from '@/li
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { endPromptCopy, pitchBanner } from '@/lib/pitch-rules';
 import { LOAD_GAME_ERROR, scoringErrorText } from '@/lib/scoring-errors';
-import { goBackOr } from '@/lib/nav';
+import { useGoToOverview } from '@/lib/nav';
 import { defaultAbbreviation } from '@/lib/team';
 
 /** How long the result banner stays up before returning to the overview. */
@@ -158,9 +158,7 @@ function PitchEntry({
     []
   );
 
-  const goToOverview = () => {
-    goBackOr(router, `/game/${gameId}` as Href);
-  };
+  const goToOverview = useGoToOverview(gameId);
 
   const pending = recordPitch.isPending || recordFreeBase.isPending || undoLast.isPending;
   const locked = pending || banner !== null;

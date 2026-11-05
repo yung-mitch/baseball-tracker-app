@@ -55,3 +55,39 @@ export function useGoBackOr(parent: Href): () => void {
   const navigation = useNavigation() as unknown as NavigatorLike;
   return () => goBackOr({ ...router, canGoBack: () => hasStackHistory(navigation) }, parent);
 }
+
+/** The slice of a game screen's stack navigator that `goToOverview` uses. */
+export type GameStackLike = {
+  getState: () => { index: number; routes: readonly { name: string }[] };
+  reset: (state: { index: number; routes: { name: string; params: { id: string } }[] }) => void;
+};
+
+/** The overview's route name in the game stack (`src/app/game/[id]/index.tsx`). */
+const OVERVIEW_ROUTE = 'index';
+
+/**
+ * From a scoring screen of the game stack back to the game's overview (D-113). The overview below
+ * this screen is popped to, so the copy already on screen (with its data) is the one shown. With
+ * no overview below (a deep link, a web reload) the game's stack is reset to the overview alone.
+ * It never asks the router whether it can go back: that counts tab history, and would send the
+ * scorer out of the game to a tab.
+ */
+export function goToOverview(
+  router: { dismissTo: (href: Href) => void },
+  navigation: GameStackLike,
+  gameId: string
+): void {
+  const { index, routes } = navigation.getState();
+  if (routes.slice(0, index).some((route) => route.name === OVERVIEW_ROUTE)) {
+    router.dismissTo(`/game/${gameId}` as Href);
+  } else {
+    navigation.reset({ index: 0, routes: [{ name: OVERVIEW_ROUTE, params: { id: gameId } }] });
+  }
+}
+
+/** `goToOverview` for a screen of the game stack. */
+export function useGoToOverview(gameId: string): () => void {
+  const router = useRouter();
+  const navigation = useNavigation() as unknown as GameStackLike;
+  return () => goToOverview(router, navigation, gameId);
+}

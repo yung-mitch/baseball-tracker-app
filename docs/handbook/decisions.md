@@ -1345,6 +1345,15 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** Changing a filter takes two taps (open, pick) and the active filters are shown only as a count, not by name.
 
+### D-113 · Scoring screens return to the overview by the game stack's state, not the router's history
+*2026-11-05 · Active.*
+
+**Decision:** The pitch and in-play screens go back to the game overview with `useGoToOverview` (`src/lib/nav.ts`). It looks at the game stack: if the overview is below, it pops to it with `dismissTo`; if not, it resets the game stack to the overview alone. The stuck-spinner report (a spinner that never clears on the way back to the overview, web build) was not reproduced. This change and the `isLoading` rule for `LoadingState` behind disabled queries are defensive fixes, not a confirmed cause.
+
+**Why:** The pitch screen used `goBackOr`, which asks the router's `canGoBack()`. That also counts tab history, so with the pitch screen sitting straight on a tab it went back to the tab, out of the game. The in-play screen's `dismissTo` with no overview below put a new overview over a hidden pitch screen. One helper now serves both screens, and the next-batter flow (the pitch screen staying up until the side changes) uses it too.
+
+**Trade-off:** With no overview below, the reset drops the game stack's other screens, and the overview is mounted fresh (cached data, then a refetch). The helper reads react-navigation's state directly, so it depends on the overview's route being named `index`.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

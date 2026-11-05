@@ -44,7 +44,7 @@ import { formatHalfInning, ordinal, type GameState, type LineupSpot, type Player
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { shortPlayerName } from '@/lib/format';
 import { LOAD_GAME_ERROR, scoringErrorText } from '@/lib/scoring-errors';
-import { goBackOr } from '@/lib/nav';
+import { goBackOr, useGoToOverview } from '@/lib/nav';
 
 type ResultChoice = { result: Result; label: string; spoken: string };
 
@@ -102,6 +102,7 @@ function InPlayContent() {
   const params = useLocalSearchParams<{ id: string; zone_x?: string; zone_y?: string }>();
   const id = params.id;
   const router = useRouter();
+  const toOverview = useGoToOverview(id);
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const state = useGameState(id);
@@ -143,8 +144,8 @@ function InPlayContent() {
             ? 'There is no batter up right now.'
             : 'This game is not in progress, so no at-bat can be recorded.'}
         </ThemedText>
-        {/* Nothing to score: dismissTo returns to the overview instead of stacking another copy of it. */}
-        <PrimaryButton label="Back to game" onPress={() => router.dismissTo(`/game/${id}` as Href)} />
+        {/* Nothing to score: back to the overview, never another copy of it on the stack. */}
+        <PrimaryButton label="Back to game" onPress={toOverview} />
       </View>
     );
   } else {
@@ -232,7 +233,7 @@ function InPlayForm({
   zone: PitchZone | null;
   onStartOver: () => void;
 }) {
-  const router = useRouter();
+  const toOverview = useGoToOverview(gameId);
   const theme = useTheme();
   const { cardBorderWidth } = useElevation();
   const recordBallInPlay = useRecordBallInPlay(gameId);
@@ -319,9 +320,9 @@ function InPlayForm({
         expectedVersion: draftVersion,
       },
       {
-        // The cache already holds the new state; dismissTo returns to the overview (two screens up)
-        // and drops the scored at-bat's screens, so Back never reopens a sent draft.
-        onSuccess: () => router.dismissTo(`/game/${gameId}` as Href),
+        // The cache already holds the new state; back to the overview (two screens up), which
+        // drops the scored at-bat's screens, so Back never reopens a sent draft.
+        onSuccess: toOverview,
         // The failed write has refetched the game by now (see useStateMutation): if the version
         // moved, the at-bat may be recorded and the draft is not sent again.
         onError: (e: Error) => {
@@ -341,8 +342,8 @@ function InPlayForm({
         <ThemedText type="subtitle" style={styles.centered}>
           This at-bat changed while it was being sent. It may already be recorded.
         </ThemedText>
-        {/* The at-bat may be recorded: dismissTo returns to the overview, never back into the draft. */}
-        <PrimaryButton label="Back to game" onPress={() => router.dismissTo(`/game/${gameId}` as Href)} />
+        {/* The at-bat may be recorded: back to the overview, never back into the draft. */}
+        <PrimaryButton label="Back to game" onPress={toOverview} />
         <SecondaryButton label="Start over" onPress={onStartOver} />
       </View>
     );

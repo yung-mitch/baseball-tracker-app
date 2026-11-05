@@ -22,6 +22,11 @@ jest.mock('expo-router', () => ({
     dismissTo: mockDismissTo,
     canGoBack: () => mockCanGoBack,
   }),
+  // The game stack under the in-play screen: the overview, then the pitch screen.
+  useNavigation: () => ({
+    getState: () => ({ index: 2, routes: [{ name: 'index' }, { name: 'pitch' }, { name: 'in-play' }] }),
+    reset: jest.fn(),
+  }),
 }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));

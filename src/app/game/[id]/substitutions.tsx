@@ -120,7 +120,8 @@ function IncomingPicker({
   value: string | null;
   onChange: (playerId: string) => void;
 }) {
-  if (roster.isPending) return <LoadingState />;
+  // usePlayers can be disabled (no active league); a disabled query is pending forever.
+  if (roster.isLoading) return <LoadingState />;
   if (roster.isError) {
     return <ListError message="Could not load the roster." onRetry={() => void roster.refetch()} />;
   }
