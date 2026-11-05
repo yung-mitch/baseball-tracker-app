@@ -310,7 +310,9 @@ describe('auto-advance', () => {
   });
 
   it('advances to the next unfilled slot, not just the next index', async () => {
-    const ui = await render(<Harness />);
+    const initial = emptyDraft();
+    initial[3] = { player_id: 'X0', fielding_position: 'LF' };
+    const ui = await render(<Harness initial={initial} />);
     await fireEvent.press(ui.getByLabelText('Slot 1 player Al A'));
     await fireEvent.press(ui.getByLabelText('Slot 2 player Cy C'));
     await fireEvent.press(ui.getByLabelText('Batting slot 1'));
@@ -318,7 +320,18 @@ describe('auto-advance', () => {
     await fireEvent.press(ui.getByLabelText('Batting slot 3'));
     await fireEvent.press(ui.getByLabelText('Slot 3 player Bo B'));
     await fireEvent.press(ui.getByLabelText('Position for slot 3 C'));
-    expect(expanded(ui, 4)).toBe(true);
+    expect(expanded(ui, 4)).toBe(false);
+    expect(expanded(ui, 5)).toBe(true);
+  });
+
+  it('a filled slot 1 that starts open does not advance when its position changes', async () => {
+    const initial = emptyDraft();
+    initial[0] = { player_id: 'A', fielding_position: 'SS' };
+    const ui = await render(<Harness initial={initial} />);
+    expect(expanded(ui, 1)).toBe(true);
+    await fireEvent.press(ui.getByLabelText('Position for slot 1 2B'));
+    expect(expanded(ui, 1)).toBe(true);
+    expect(expanded(ui, 2)).toBe(false);
   });
 
   it('wraps to an earlier unfilled slot and closes everything when none remain', async () => {

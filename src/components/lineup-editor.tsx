@@ -245,7 +245,7 @@ export function LineupBuilder({
   const [activeIndex, setActiveIndex] = useState<number | null>(0);
   // Whether the open slot already had a player and a position when it was opened. Only a slot
   // that was incomplete advances once it is complete; editing a filled slot never moves you on.
-  const [openedFilled, setOpenedFilled] = useState(false);
+  const [openedFilled, setOpenedFilled] = useState(() => Boolean(value[0]?.player_id && value[0]?.fielding_position));
 
   const isFilled = (slot: DraftSlot) => Boolean(slot.player_id && slot.fielding_position);
   const openSlot = (index: number | null) => {
