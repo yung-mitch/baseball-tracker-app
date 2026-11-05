@@ -947,6 +947,44 @@ isOneToOne: false
       referencedColumns: ["team_id"]
     }
                   ]
+                },"team_default_lineups": {
+                  Row: {
+                    "league_id": string,"slots": NonNullable<Json>,"team_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "league_id": string,"slots": NonNullable<Json>,"team_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "league_id"?: string,"slots"?: NonNullable<Json>,"team_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "team_default_lineups_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "team_default_lineups_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: true
+      referencedRelation: "teams"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "team_default_lineups_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: true
+      referencedRelation: "v_standings"
+      referencedColumns: ["team_id"]
+    },{
+      foreignKeyName: "team_default_lineups_team_id_fkey"
+      columns: ["team_id"]
+isOneToOne: true
+      referencedRelation: "v_team_season_stats"
+      referencedColumns: ["team_id"]
+    }
+                  ]
                 },"team_staff": {
                   Row: {
                     "created_at": string,"deleted_at": string | null,"email": string | null,"id": string,"name": string,"phone": string | null,"team_id": string,"title": string | null,"updated_at": string
@@ -1750,6 +1788,9 @@ isOneToOne: false
 "archive_season":
 { Args: { "p_archived": boolean,"p_season": string }; Returns: undefined
                            },
+"clear_default_lineup":
+{ Args: { "p_team_id": string }; Returns: undefined
+                           },
 "create_adhoc_game":
 { Args: { "p_away_name"?: string,"p_away_team"?: string,"p_home_name"?: string,"p_home_team"?: string,"p_season": string,"p_venue"?: string }; Returns: string
                            },
@@ -1811,6 +1852,9 @@ isOneToOne: false
                            },
 "revoke_invite":
 { Args: { "p_invite": string }; Returns: undefined
+                           },
+"save_default_lineup":
+{ Args: { "p_slots": Json,"p_team_id": string }; Returns: undefined
                            },
 "save_lineup":
 { Args: { "p_expected_slots"?: Json,"p_game_id": string,"p_slots": Json,"p_team_id": string }; Returns: undefined

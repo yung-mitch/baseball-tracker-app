@@ -1381,6 +1381,15 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** The list changes for members with a my team: they no longer see every game on opening. A game with no scheduled time shows on its creation day.
 
+### D-112 · Default lineups are per team, not per season, and owners and scorers set them through an RPC
+*2026-11-05 · Active.*
+
+**Decision:** A rostered team has at most one default lineup, a row in `team_default_lineups` keyed by team (not season) holding 1 to 30 `{player_id, fielding_position}` slots. Owners and scorers write it only through `save_default_lineup` and `clear_default_lineup` (security definer, `private.is_league_scorer`); clients have no write grant on the table, and any league member can read it. Name-only teams have none (`22023`). Players must be non-placeholder, non-light and rostered on the team in any season; positions use the same list as `save_lineup`.
+
+**Why:** A team's usual batting order carries across seasons, so keying by season would make the coach rebuild it each year. An RPC keeps the validation (roster, duplicates, positions) in one place the table's grants cannot bypass.
+
+**Trade-off:** A saved player can later leave the roster; the default is only a prefill, so the app must drop such slots when applying it. The check requires a roster entry in any season, not the current one.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

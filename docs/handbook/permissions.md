@@ -40,6 +40,7 @@ From the simple leagues spec (`docs/superpowers/specs/2026-11-04-simple-leagues-
 | Schedule and reschedule games; postpone, cancel, forfeit, reopen, restore | ✔ | ✔ | ✔ | ✖ | ✖ | ✖ |
 | Teams, coaching staff, players and roster entries | ✔ | ✔ | ✔ | ✖ | ✖ | ✖ |
 | Either team's pre-game lineup | ✔ | ✔ | ✔ | ✔ | ✖ | ✖ |
+| Set a team's default lineup (`save_default_lineup`, `clear_default_lineup`) | ✔ | ✔ | ✔ | ✔ | ✖ | ✖ |
 | Score a game (start, pitches, plays, substitutions, undo, end) | ✔ | ✔ | ✔ | ✔ | ✖ | ✖ |
 | Name a name-only side's slots and add slots (its light roster) | ✔ | ✔ | ✔ | ✔ | ✖ | ✖ |
 | Override a pitcher's rest | ✔ | ✔ | ✔ | ✖ | ✖ | ✖ |
