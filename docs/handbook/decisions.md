@@ -1318,6 +1318,15 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** A mistaken name-only team can only be fixed by an owner once its games are finished or cancelled. The "wrong kind" error leaves the just-created scheduled game behind; an owner can cancel it.
 
+### D-106 · Lineup slots auto-advance once a player and position are set; editing a filled slot never moves you
+*2026-11-05 · Active.*
+
+**Decision:** In `LineupBuilder`, when the open slot was incomplete (missing a player or position) as it was opened and becomes complete, the builder collapses it and opens the first incomplete slot after it, wrapping round, or closes every slot when none is left. A slot that was already complete when opened (reopened via its header) never advances, and deselecting a player never advances.
+
+**Why:** Filling a nine-slot order took a Done tap and an Edit tap per slot. A usual position is suggested when a player is picked, so most slots now take one tap. Tracking whether the slot was filled on opening keeps a correction (changing a position) from jumping the scorer away.
+
+**Trade-off:** A player with no usual position still needs a position tap before the builder moves on, and a user who wants to review a just-filled slot must reopen it.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

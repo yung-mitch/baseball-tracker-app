@@ -1,9 +1,11 @@
 import { act, fireEvent, render } from '@testing-library/react-native';
+import { useState } from 'react';
 
 import LineupScreen from '@/app/game/[id]/lineup';
+import { LineupBuilder } from '@/components/lineup-editor';
 import { confirmDestructive } from '@/lib/confirm';
 import { useGameRoster, useGameTeams, useLineupSlots, useSaveLineup } from '@/lib/game-api';
-import type { LineupSlot } from '@/lib/lineup';
+import { emptyDraft, type DraftSlot, type LineupSlot } from '@/lib/lineup';
 import { useLeague } from '@/lib/league-context';
 import { usePlayers } from '@/lib/roster-api';
 import { leagueContext, type PersonaName } from '@/test/personas';
@@ -253,5 +255,84 @@ describe('LineupScreen', () => {
     setup('owner');
     const ui = await render(<LineupScreen />);
     expect(ui.getByText('Team not in this game')).toBeTruthy();
+  });
+});
+
+describe('auto-advance', () => {
+  const CANDIDATES = [
+    { entryId: 'e-a', playerId: 'A', firstName: 'Al', lastName: 'A', jerseyNumber: null, primaryPosition: 'SS', bats: null, throws: null },
+    { entryId: 'e-b', playerId: 'B', firstName: 'Bo', lastName: 'B', jerseyNumber: null, primaryPosition: null, bats: null, throws: null },
+    { entryId: 'e-c', playerId: 'C', firstName: 'Cy', lastName: 'C', jerseyNumber: null, primaryPosition: 'CF', bats: null, throws: null },
+    ...Array.from({ length: 6 }, (_, i) => ({
+      entryId: `e-x${i}`,
+      playerId: `X${i}`,
+      firstName: `X${i}`,
+      lastName: 'X',
+      jerseyNumber: null,
+      primaryPosition: 'LF',
+      bats: null,
+      throws: null,
+    })),
+  ];
+
+  function Harness({ initial }: { initial?: DraftSlot[] }) {
+    const [draft, setDraft] = useState<DraftSlot[]>(initial ?? emptyDraft());
+    return <LineupBuilder candidates={CANDIDATES} value={draft} onChange={setDraft} />;
+  }
+
+  const expanded = (ui: Awaited<ReturnType<typeof render>>, n: number) =>
+    ui.getByLabelText(`Batting slot ${n}`).props.accessibilityState.expanded;
+
+  it('picks a player with a usual position: slot 1 collapses, slot 2 opens', async () => {
+    const ui = await render(<Harness />);
+    await fireEvent.press(ui.getByLabelText('Slot 1 player Al A'));
+    expect(expanded(ui, 1)).toBe(false);
+    expect(expanded(ui, 2)).toBe(true);
+  });
+
+  it('picks a player with no usual position: slot stays open until a position is chosen', async () => {
+    const ui = await render(<Harness />);
+    await fireEvent.press(ui.getByLabelText('Slot 1 player Bo B'));
+    expect(expanded(ui, 1)).toBe(true);
+    await fireEvent.press(ui.getByLabelText('Position for slot 1 C'));
+    expect(expanded(ui, 2)).toBe(true);
+    expect(expanded(ui, 1)).toBe(false);
+  });
+
+  it('editing a filled slot never advances', async () => {
+    const ui = await render(<Harness />);
+    await fireEvent.press(ui.getByLabelText('Slot 1 player Al A'));
+    await fireEvent.press(ui.getByLabelText('Batting slot 1'));
+    expect(expanded(ui, 1)).toBe(true);
+    await fireEvent.press(ui.getByLabelText('Position for slot 1 2B'));
+    expect(expanded(ui, 1)).toBe(true);
+    expect(expanded(ui, 2)).toBe(false);
+  });
+
+  it('advances to the next unfilled slot, not just the next index', async () => {
+    const ui = await render(<Harness />);
+    await fireEvent.press(ui.getByLabelText('Slot 1 player Al A'));
+    await fireEvent.press(ui.getByLabelText('Slot 2 player Cy C'));
+    await fireEvent.press(ui.getByLabelText('Batting slot 1'));
+    await fireEvent.press(ui.getByLabelText('Batting slot 1'));
+    await fireEvent.press(ui.getByLabelText('Batting slot 3'));
+    await fireEvent.press(ui.getByLabelText('Slot 3 player Bo B'));
+    await fireEvent.press(ui.getByLabelText('Position for slot 3 C'));
+    expect(expanded(ui, 4)).toBe(true);
+  });
+
+  it('wraps to an earlier unfilled slot and closes everything when none remain', async () => {
+    const filled: DraftSlot[] = Array.from({ length: 9 }, (_, i) => ({
+      player_id: `X${i}`,
+      fielding_position: 'LF',
+    }));
+    filled[1] = { player_id: null, fielding_position: null };
+    filled[8] = { player_id: null, fielding_position: null };
+    const ui = await render(<Harness initial={filled} />);
+    await fireEvent.press(ui.getByLabelText('Batting slot 9'));
+    await fireEvent.press(ui.getByLabelText('Slot 9 player Al A'));
+    expect(expanded(ui, 2)).toBe(true);
+    await fireEvent.press(ui.getByLabelText('Slot 2 player Cy C'));
+    for (let n = 1; n <= 9; n++) expect(expanded(ui, n)).toBe(false);
   });
 });

@@ -243,12 +243,33 @@ export function LineupBuilder({
 }) {
   const theme = useTheme();
   const [activeIndex, setActiveIndex] = useState<number | null>(0);
+  // Whether the open slot already had a player and a position when it was opened. Only a slot
+  // that was incomplete advances once it is complete; editing a filled slot never moves you on.
+  const [openedFilled, setOpenedFilled] = useState(false);
+
+  const isFilled = (slot: DraftSlot) => Boolean(slot.player_id && slot.fielding_position);
+  const openSlot = (index: number | null) => {
+    setActiveIndex(index);
+    setOpenedFilled(index !== null && isFilled(value[index]));
+  };
 
   const byId = new Map(candidates.map((p) => [p.playerId, p]));
   const { errors } = validateDraft(value);
 
-  const patch = (index: number, change: Partial<DraftSlot>) =>
-    onChange(value.map((slot, i) => (i === index ? { ...slot, ...change } : slot)));
+  const patch = (index: number, change: Partial<DraftSlot>, advance = true) => {
+    const next = value.map((slot, i) => (i === index ? { ...slot, ...change } : slot));
+    onChange(next);
+    if (!advance || openedFilled || !isFilled(next[index])) return;
+    // Move to the first incomplete slot after this one, wrapping; close all when none is left.
+    for (let step = 1; step < next.length; step++) {
+      const candidate = (index + step) % next.length;
+      if (!isFilled(next[candidate])) {
+        openSlot(candidate);
+        return;
+      }
+    }
+    setActiveIndex(null);
+  };
 
   const usedElsewhere = (index: number) =>
     new Set(value.flatMap((s, i) => (i !== index && s.player_id ? [s.player_id] : [])));
@@ -256,7 +277,7 @@ export function LineupBuilder({
   const choosePlayer = (index: number, player: RosterPlayer) => {
     const slot = value[index];
     if (slot.player_id === player.playerId) {
-      patch(index, { player_id: null });
+      patch(index, { player_id: null }, false);
       return;
     }
     // Suggest the player's usual position, but never overwrite one already chosen.
@@ -271,6 +292,7 @@ export function LineupBuilder({
   const addSlot = () => {
     onChange([...value, { player_id: null, fielding_position: null }]);
     setActiveIndex(value.length);
+    setOpenedFilled(false);
   };
   const removeLastSlot = () => {
     onChange(value.slice(0, -1));
@@ -295,7 +317,7 @@ export function LineupBuilder({
               accessibilityLabel={`Batting slot ${index + 1}`}
               accessibilityHint={open ? 'Collapse this slot' : 'Edit this slot'}
               accessibilityState={{ expanded: open }}
-              onPress={() => setActiveIndex(open ? null : index)}
+              onPress={() => openSlot(open ? null : index)}
               style={styles.slotHeader}>
               <ThemedText style={{ fontWeight: '600' }}>{summary}</ThemedText>
               <ThemedText themeColor="onSurfaceVariant">{open ? 'Done' : 'Edit'}</ThemedText>
