@@ -2,6 +2,7 @@ import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
+import { FilterSheet } from '@/components/FilterSheet';
 import { ViewOnlyBadge } from '@/components/role-ui';
 import { TeamBadge } from '@/components/TeamBadge';
 import { ThemedText } from '@/components/themed-text';
@@ -148,13 +149,15 @@ export default function PitchersScreen() {
         contentContainerStyle={styles.page}
         refreshControl={<RefreshControl refreshing={refresh.refreshing} onRefresh={refresh.onRefresh} />}>
         {teamList.length > 1 ? (
-          <ChipGroup
+          <FilterSheet activeCount={teamId ? 1 : 0}>
+            <ChipGroup
             label="Team"
             options={teamList.map((t) => t.id)}
             value={teamId}
             onChange={setPicked}
             formatLabel={(id) => teamMap.get(id)?.name ?? id}
-          />
+            />
+          </FilterSheet>
         ) : null}
         {body}
       </ScrollView>

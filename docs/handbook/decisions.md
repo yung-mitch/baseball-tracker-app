@@ -1336,6 +1336,15 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** The choice does not follow a user to a new device or to the web, and there is a brief flash of the system theme at launch before the stored choice loads.
 
+### D-108 · Filters live in a component-level slide-up sheet, not a route
+*2026-11-05 · Active.*
+
+**Decision:** The Games list and the Stats screens (standings, pitcher availability, a team's stats) keep their team and season filters in a `FilterSheet` (`src/components/FilterSheet.tsx`): a "Filters" button, or "Filters · N" with N filters on, that opens a slide-up `Modal` (built on `Sheet`: rounded top corners, grabber) holding the chips and a Done button. Filters apply as they change. A filter counts when set away from "all"; a season picker on the current season counts as off. Search boxes stay on the screen. `FilterSheet` takes any children, so other screens can reuse it.
+
+**Why:** Always-visible chip rows pushed the lists down the screen. The sheet looks like the runner sheet (D-85), but that one is a route-level form sheet; filters belong to a screen's own state, so this is a `Modal` inside the screen instead of a route.
+
+**Trade-off:** Changing a filter takes two taps (open, pick) and the active filters are shown only as a count, not by name.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

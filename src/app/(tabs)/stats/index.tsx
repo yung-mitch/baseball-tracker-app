@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { isSearching, SearchField, SearchResults } from '@/components/LeagueSearch';
+import { FilterSheet } from '@/components/FilterSheet';
 import { ViewOnlyBadge } from '@/components/role-ui';
 import { TeamBadge } from '@/components/TeamBadge';
 import { ThemedText } from '@/components/themed-text';
@@ -401,9 +402,10 @@ function StatsContent() {
   const refresh = usePullRefresh(() => [teams.refetch, ...(searching ? [players.refetch] : []), ...(ready && seasonId ? [standings.refetch, batting.refetch, pitching.refetch] : [])]);
   const teamMap = new Map((teams.data ?? []).map((t) => [t.id, t]));
 
+  // The season is the only filter; the current season is its default, so it counts as off.
   const seasonPicker =
     seasonList.length > 1 ? (
-      <View style={styles.section}>
+      <FilterSheet activeCount={validPick && validPick !== currentSeason.data?.id ? 1 : 0}>
         <ChipGroup
           label="Season"
           options={seasonList.map((s) => s.id)}
@@ -415,7 +417,7 @@ function StatsContent() {
             return season ? seasonChipText(season) : id;
           }}
         />
-      </View>
+      </FilterSheet>
     ) : null;
 
   const failed = [currentSeason, standings, batting, pitching, teams].find((q) => q.isError);

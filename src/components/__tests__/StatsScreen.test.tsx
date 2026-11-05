@@ -136,8 +136,13 @@ it("opens a column name's meaning, and closes it again", async () => {
 
 it('switches season from the picker', async () => {
   const ui = await render(<StatsScreen />);
+  expect(ui.getByLabelText('Filters')).toBeTruthy();
+  expect(ui.queryByLabelText('Season')).toBeNull();
+  await fireEvent.press(ui.getByLabelText(/^Filters/));
   await fireEvent.press(ui.getByLabelText('2025 (archived)'));
   expect(useStandings).toHaveBeenLastCalledWith('s0');
+  await fireEvent.press(ui.getByLabelText('Done'));
+  expect(ui.getByLabelText('Filters · 1')).toBeTruthy();
 });
 
 it('opens a team and a player', async () => {
@@ -181,6 +186,7 @@ it('shows the error, not "No current season", when the current season fails to l
 
 it('ignores a picked season that is not in the active league after a switch', async () => {
   const ui = await render(<StatsScreen />);
+  await fireEvent.press(ui.getByLabelText(/^Filters/));
   await fireEvent.press(ui.getByLabelText('2025 (archived)'));
   expect(useStandings).toHaveBeenLastCalledWith('s0');
   (useSeasons as jest.Mock).mockReturnValue(ok([{ id: 'x1', name: '2030', startsOn: null, endsOn: null, isCurrent: true, archivedAt: null }]));

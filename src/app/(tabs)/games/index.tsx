@@ -2,6 +2,7 @@ import { Stack, useRouter, type Href } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, SectionList, StyleSheet, View } from 'react-native';
 
+import { FilterSheet } from '@/components/FilterSheet';
 import { ViewOnlyBadge } from '@/components/role-ui';
 import { TeamBadge } from '@/components/TeamBadge';
 import { ThemedText } from '@/components/themed-text';
@@ -129,7 +130,7 @@ const MAX_SCROLL_RETRIES = 3;
 
 /**
  * The games in sections (`scheduleSections`: "Live now" first, then by local date), with the team
- * filter. It opens once at the first section dated today or later (`firstUpcomingSectionIndex`),
+ * filter (chosen in the screen's filter sheet). It opens once at the first section dated today or later (`firstUpcomingSectionIndex`),
  * unless a game is live. When this device can't use the league's zone it still lists every game,
  * without times, under a banner that says why.
  */
@@ -137,7 +138,6 @@ function GamesList({
   games,
   leagueZone,
   teamId,
-  onPickTeam,
   refreshing,
   onRefresh,
   onOpen,
@@ -145,7 +145,6 @@ function GamesList({
   games: GameListItem[];
   leagueZone: string;
   teamId: string | null;
-  onPickTeam: (teamId: string | null) => void;
   refreshing: boolean;
   onRefresh: () => void;
   onOpen: (gameId: string) => void;
@@ -204,21 +203,12 @@ function GamesList({
               </ThemedText>
             </View>
           ) : null}
-          {teams.length > 1 ? (
-            <ChipGroup
-              label="Team"
-              options={teams.map((t) => t.id)}
-              value={picked}
-              onChange={onPickTeam}
-              formatLabel={(id) => names.get(id) ?? id}
-            />
-          ) : null}
         </View>
       }
       ListEmptyComponent={
         <EmptyState
           title="No games for this team"
-          body={`${names.get(picked ?? '') ?? 'This team'} has no games yet. Tap the team again to see every game.`}
+          body={`${names.get(picked ?? '') ?? 'This team'} has no games yet. Clear the team filter to see every game.`}
         />
       }
       renderSectionHeader={({ section }) => (
@@ -270,20 +260,39 @@ function GamesContent() {
   const [teamId, setTeamId] = useState<string | null>(null);
 
   const seasonList = seasons.data ?? [];
-  const seasonPicker =
-    canManageLeague && seasonList.length > 0 ? (
+  const teams = teamFilterOptions(games.data ?? []);
+  const teamNames = new Map(teams.map((t) => [t.id, t.name]));
+  const pickedTeam = teams.some((t) => t.id === teamId) ? teamId : null;
+  const showSeason = canManageLeague && seasonList.length > 0;
+  // A filter counts when set away from "all"; the current season is the season picker's default.
+  const activeFilters = (pickedTeam ? 1 : 0) + (showSeason && seasonId !== currentSeasonId ? 1 : 0);
+  const filters =
+    showSeason || teams.length > 1 ? (
       <View style={styles.menu}>
-        <ChipGroup
-          label="Season"
-          options={seasonList.map((s) => s.id)}
-          value={seasonId}
-          onChange={(next) => next && setPickedSeasonId(next)}
-          allowClear={false}
-          formatLabel={(id) => {
-            const season = seasonList.find((s) => s.id === id);
-            return season ? seasonChipText(season) : id;
-          }}
-        />
+        <FilterSheet activeCount={activeFilters}>
+          {showSeason ? (
+            <ChipGroup
+              label="Season"
+              options={seasonList.map((s) => s.id)}
+              value={seasonId}
+              onChange={(next) => next && setPickedSeasonId(next)}
+              allowClear={false}
+              formatLabel={(id) => {
+                const season = seasonList.find((s) => s.id === id);
+                return season ? seasonChipText(season) : id;
+              }}
+            />
+          ) : null}
+          {teams.length > 1 ? (
+            <ChipGroup
+              label="Team"
+              options={teams.map((t) => t.id)}
+              value={pickedTeam}
+              onChange={setTeamId}
+              formatLabel={(id) => teamNames.get(id) ?? id}
+            />
+          ) : null}
+        </FilterSheet>
       </View>
     ) : null;
 
@@ -339,7 +348,6 @@ function GamesContent() {
         games={games.data}
         leagueZone={league.data.timezone}
         teamId={teamId}
-        onPickTeam={setTeamId}
         refreshing={games.isRefetching}
         onRefresh={() => void games.refetch()}
         onOpen={(id) => router.push(`/game/${id}` as Href)}
@@ -358,7 +366,7 @@ function GamesContent() {
               : () => null,
         }}
       />
-      {seasonPicker}
+      {filters}
       {menu}
       {body}
     </ThemedView>

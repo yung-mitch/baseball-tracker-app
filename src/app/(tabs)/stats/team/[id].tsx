@@ -2,6 +2,7 @@ import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
+import { FilterSheet } from '@/components/FilterSheet';
 import { ViewOnlyBadge } from '@/components/role-ui';
 import { StatTable } from '@/components/stat-table';
 import { TeamBadge } from '@/components/TeamBadge';
@@ -243,7 +244,8 @@ export default function TeamStatsScreen() {
         contentContainerStyle={styles.page}
         refreshControl={<RefreshControl refreshing={refresh.refreshing} onRefresh={refresh.onRefresh} />}>
         {seasonList.length > 1 ? (
-          <ChipGroup
+          <FilterSheet activeCount={validPick && validPick !== currentSeason.data?.id ? 1 : 0}>
+            <ChipGroup
             label="Season"
             options={seasonList.map((s) => s.id)}
             value={seasonId}
@@ -253,7 +255,8 @@ export default function TeamStatsScreen() {
               const season = seasonList.find((s) => s.id === sid);
               return season ? seasonChipText(season) : sid;
             }}
-          />
+            />
+          </FilterSheet>
         ) : null}
         {body}
       </ScrollView>

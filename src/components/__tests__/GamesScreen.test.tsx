@@ -126,16 +126,24 @@ it('shows each game with both badges and a status chip', async () => {
 
 it('filters by team, and clears the filter', async () => {
   const ui = await render(<GamesScreen />);
+  expect(ui.getByLabelText('Filters')).toBeTruthy();
+  expect(ui.queryByLabelText('Team')).toBeNull();
 
+  await fireEvent.press(ui.getByLabelText('Filters'));
   await fireEvent.press(ui.getByLabelText('Bears'));
+  expect(ui.getByLabelText('Filters · 1')).toBeTruthy();
+  await fireEvent.press(ui.getByLabelText('Done'));
+  expect(ui.queryByLabelText('Team')).toBeNull();
   expect(rows(ui)).toEqual([
     'Bears at Hawks, In progress, 8:00 PM',
     'Tigers at Bears, Scheduled, 7:00 PM, Memorial Field',
   ]);
   expect(headers(ui)).toEqual(['Live now', 'Sun, Mar 8, 2026']);
 
+  await fireEvent.press(ui.getByLabelText(/^Filters/));
   await fireEvent.press(ui.getByLabelText('Bears'));
   expect(rows(ui)).toHaveLength(4);
+  expect(ui.getByLabelText('Filters')).toBeTruthy();
 });
 
 it('opens a game', async () => {
@@ -291,6 +299,7 @@ describe('where the list opens', () => {
     expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ sectionIndex: 1, itemIndex: 0 }));
 
     // A filter change later does not jump the list again.
+    await fireEvent.press(ui.getByLabelText(/^Filters/));
     await fireEvent.press(ui.getByLabelText('Hawks'));
     expect(scroll).toHaveBeenCalledTimes(1);
   });
@@ -302,6 +311,7 @@ describe('where the list opens', () => {
     expect(scroll).toHaveBeenCalledTimes(1);
 
     (useGames as jest.Mock).mockReturnValue(ok([game('past0', 'hawks', 'bears', '2026-03-01T01:00:00Z'), NOT_LIVE[1]]));
+    await fireEvent.press(ui.getByLabelText(/^Filters/));
     await fireEvent.press(ui.getByLabelText('2025 (archived)'));
     expect(scroll).toHaveBeenCalledTimes(2);
     expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({ sectionIndex: 1, itemIndex: 0 }));
@@ -331,12 +341,17 @@ describe('the season', () => {
       as(persona);
       const ui = await render(<GamesScreen />);
       expect(useGames).toHaveBeenLastCalledWith('s1', { enabled: true });
+      expect(ui.queryByLabelText('Season')).toBeNull();
+      expect(ui.getByLabelText('Filters')).toBeTruthy();
+      await fireEvent.press(ui.getByLabelText('Filters'));
       expect(ui.getByLabelText('Season').props.accessibilityRole).toBe('radiogroup');
       expect(ui.getByLabelText('2026 (current)').props.accessibilityState).toMatchObject({ selected: true });
 
       await fireEvent.press(ui.getByLabelText('2025 (archived)'));
       expect(useGames).toHaveBeenLastCalledWith('s0', { enabled: true });
       expect(ui.getByLabelText('2025 (archived)').props.accessibilityState).toMatchObject({ selected: true });
+      await fireEvent.press(ui.getByLabelText('Done'));
+      expect(ui.getByLabelText('Filters · 1')).toBeTruthy();
     }
   );
 
@@ -344,6 +359,7 @@ describe('the season', () => {
     as('owner');
     const ui = await render(<GamesScreen />);
     (useGames as jest.Mock).mockReturnValue(ok([]));
+    await fireEvent.press(ui.getByLabelText(/^Filters/));
     await fireEvent.press(ui.getByLabelText('2025 (archived)'));
     expect(ui.getByText('No games this season')).toBeTruthy();
     expect(ui.queryByText('Schedule your first game')).toBeNull();

@@ -74,8 +74,14 @@ it('groups pitchers into Available today and Resting for a viewer', async () => 
 
 it('lists a whole team once the team filter is set', async () => {
   const ui = await render(<PitchersScreen />);
+  expect(ui.getByLabelText('Filters')).toBeTruthy();
+  expect(ui.queryByLabelText('Team')).toBeNull();
+  await fireEvent.press(ui.getByLabelText(/^Filters/));
   await fireEvent.press(ui.getByLabelText('Bears'));
   expect(usePitcherEligibility).toHaveBeenLastCalledWith('s1', 'bears');
+  await fireEvent.press(ui.getByLabelText('Done'));
+  expect(ui.getByLabelText('Filters · 1')).toBeTruthy();
+  expect(ui.queryByLabelText('Team')).toBeNull();
   expect(ui.getByText('Cy Fielder')).toBeTruthy();
 });
 
@@ -83,6 +89,7 @@ it('starts filtered when opened from a team page, ignoring an unknown team', asy
   mockParams = { teamId: 'tigers' };
   const ui = await render(<PitchersScreen />);
   expect(usePitcherEligibility).toHaveBeenLastCalledWith('s1', 'tigers');
+  expect(ui.getByLabelText('Filters · 1')).toBeTruthy();
   expect(ui.getByText('Di Back')).toBeTruthy();
 });
 

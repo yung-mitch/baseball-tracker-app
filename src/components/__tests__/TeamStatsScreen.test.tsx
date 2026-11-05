@@ -134,8 +134,11 @@ it('ignores a picked season that is not in the active league after a switch', as
     ok([SEASON_1, { id: 's0', name: '2025', startsOn: null, endsOn: null, isCurrent: false, archivedAt: '2025-12-01T00:00:00Z' }])
   );
   const ui = await render(<TeamStatsScreen />);
+  expect(ui.queryByLabelText('Season')).toBeNull();
+  await fireEvent.press(ui.getByLabelText(/^Filters/));
   await fireEvent.press(ui.getByLabelText('2025 (archived)'));
   expect(useStandings).toHaveBeenLastCalledWith('s0');
+  expect(ui.getByLabelText('Done')).toBeTruthy();
   (useSeasons as jest.Mock).mockReturnValue(ok([{ id: 'x1', name: '2030', startsOn: null, endsOn: null, isCurrent: true, archivedAt: null }]));
   (useCurrentSeason as jest.Mock).mockReturnValue(ok({ id: 'x1', name: '2030', leagueId: 'M' }));
   await ui.rerender(<TeamStatsScreen />);
