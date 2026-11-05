@@ -147,6 +147,8 @@ describe('LineupScreen', () => {
   it('keeps Save disabled while the lineup breaks the rules', async () => {
     setup('scorer', { saved: {} });
     const ui = await render(<LineupScreen />);
+    expect(ui.getByText(/slots still need a player and a position/)).toBeTruthy();
+    expect(ui.getByText('The lineup needs a pitcher (P).')).toBeTruthy();
     expect(ui.getByLabelText('Save lineup').props.accessibilityState.disabled).toBe(true);
     await fireEvent.press(ui.getByLabelText('Save lineup'));
     expect(mutate).not.toHaveBeenCalled();

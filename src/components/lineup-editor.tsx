@@ -269,11 +269,14 @@ export function LineupBuilder({
   value,
   onChange,
   extraActions,
+  showProblems = true,
 }: {
   candidates: readonly RosterPlayer[];
   value: DraftSlot[];
   onChange: (next: DraftSlot[]) => void;
   extraActions?: ReactNode;
+  /** Lists the lineup's problems under the slots. A default lineup may be partly filled, so its editor turns this off. */
+  showProblems?: boolean;
 }) {
   const theme = useTheme();
   const [activeIndex, setActiveIndex] = useState<number | null>(0);
@@ -415,7 +418,7 @@ export function LineupBuilder({
         {extraActions}
       </View>
 
-      {errors.length > 0 ? (
+      {showProblems && errors.length > 0 ? (
         <View style={styles.errors}>
           {errors.map((message) => (
             <ErrorText key={message}>{message}</ErrorText>

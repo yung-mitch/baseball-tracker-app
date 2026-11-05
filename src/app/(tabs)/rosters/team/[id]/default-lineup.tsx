@@ -42,8 +42,8 @@ export default function DefaultLineupScreen() {
   const { canEditDefaultLineup } = usePermissions();
   const teams = useTeams();
   const season = useCurrentSeason();
-  const saved = useDefaultLineup(id);
   const team = teams.data?.find((t) => t.id === id);
+  const saved = useDefaultLineup(canEditDefaultLineup && team && team.kind !== 'name_only' ? id : null);
   const players = usePlayers(team && team.kind !== 'name_only' ? id : null, season.data?.id);
 
   let body;
@@ -54,7 +54,7 @@ export default function DefaultLineupScreen() {
         body="Only owners and scorers can set a team's default lineup."
       />
     );
-  } else if (teams.isPending || season.isPending || saved.isPending) {
+  } else if (teams.isPending || season.isPending) {
     body = <LoadingState />;
   } else if (teams.isError) {
     body = <ListError message="Could not load the team." onRetry={() => void teams.refetch()} />;
@@ -64,6 +64,8 @@ export default function DefaultLineupScreen() {
     body = (
       <EmptyState title="No default lineup" body="A team without a roster has no default lineup." />
     );
+  } else if (saved.isPending) {
+    body = <LoadingState />;
   } else if (season.isError || saved.isError) {
     body = (
       <ListError
@@ -127,6 +129,9 @@ function DefaultLineupForm({
   );
   // A default may be partly filled (D-114); it needs at least one player to be worth saving.
   const hasPlayer = draft.some((slot) => slot.player_id !== null);
+  const dropped = (saved ?? []).filter(
+    (slot, i) => slot.player_id !== null && draft[i]?.player_id === null
+  ).length;
   const busy = save.isPending || clear.isPending;
 
   const done = () => goBackOr(router, `/rosters/team/${teamId}` as Href);
@@ -153,7 +158,15 @@ function DefaultLineupForm({
         </ThemedText>
       ) : null}
 
-      <LineupBuilder candidates={candidates} value={draft} onChange={setDraft} />
+      {dropped > 0 ? (
+        <ThemedText themeColor="onSurfaceVariant">
+          {dropped === 1
+            ? "1 saved player is no longer on this team's roster. Pick someone for that slot."
+            : `${dropped} saved players are no longer on this team's roster. Pick someone for those slots.`}
+        </ThemedText>
+      ) : null}
+
+      <LineupBuilder candidates={candidates} value={draft} onChange={setDraft} showProblems={false} />
 
       {save.isError ? <ErrorText>{defaultLineupErrorMessage(save.error)}</ErrorText> : null}
       {clear.isError ? (

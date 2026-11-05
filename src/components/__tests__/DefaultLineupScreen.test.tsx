@@ -96,6 +96,21 @@ describe('DefaultLineupScreen', () => {
     expect(ui.getByText('2. Choose a player')).toBeTruthy();
   });
 
+  it('shows no lineup problems for a partly filled draft, and says when saved players left', async () => {
+    setup('owner', { saved: [{ player_id: 'gone', fielding_position: 'P' }, { player_id: 'a-1', fielding_position: null }] });
+    const ui = await render(<DefaultLineupScreen />);
+    expect(ui.queryByText(/still need a player and a position/)).toBeNull();
+    expect(ui.queryByText(/needs a pitcher/)).toBeNull();
+    expect(ui.queryByText(/at least 9 players/)).toBeNull();
+    expect(ui.getByText("1 saved player is no longer on this team's roster. Pick someone for that slot.")).toBeTruthy();
+  });
+
+  it('does not read the default for a viewer', async () => {
+    setup('viewer');
+    await render(<DefaultLineupScreen />);
+    expect(useDefaultLineup).toHaveBeenCalledWith(null);
+  });
+
   it('clears the default after a confirmation', async () => {
     setup('scorer', { saved: [{ player_id: 'a-1', fielding_position: 'P' }] });
     const ui = await render(<DefaultLineupScreen />);
