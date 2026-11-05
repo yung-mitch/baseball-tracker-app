@@ -249,3 +249,15 @@ See the checklist in `docs/handbook/testing.md`.
 - **Soft-deleted leagues:** the helpers ignore them. Handle that before shipping "delete league".
 - **`revoke_invite`:** staff can revoke invites they can't see. That's a nuisance, not an escalation.
 - **`league_members` types:** the generated types are wrong about nullability. Use the corrected `LeagueMember` type.
+
+## 7. UX improvements (branch v2/ux-improvements)
+Spec: `docs/superpowers/specs/2026-11-05-ux-improvements-design.md`. This branch added:
+- lineup editor auto-advances to the next slot after a pick;
+- an Appearance setting (light, dark, system);
+- a filter sheet replacing inline filters;
+- an overview navigation fix;
+- the pitch screen stays on screen between batters;
+- a results screen after End game, with Home;
+- a date picker and 12-hour time entry;
+- a season calendar on the Games tab;
+- team default lineups (`team_default_lineups`, one-tap use; seeded for the Rockets).

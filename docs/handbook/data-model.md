@@ -437,6 +437,8 @@ Every table has row-level security (RLS) turned on, and every policy applies to 
 | Rockets v Oak Street Owls | Scheduled, tomorrow | Rockets at home. |
 | Pine Hill Panthers v Rockets | Scheduled, in 9 days | Panthers at home. |
 
+The Rockets also have a saved default lineup (`team_default_lineups`): jerseys 1 to 9 at their primary positions (P, C, 1B, 2B, 3B, SS, LF, CF, RF), inserted directly because the seed runs without `auth.uid()`.
+
 **Hawks Spring 2026** (original owner `solo@`): a single-team league, the Hawks (11 players) and a scheduled game in 2 days against the name-only Lakeside.
 
 **Seed logins.** Every account uses the password `devtest123` and an `@example.test` address. These are local test accounts only.

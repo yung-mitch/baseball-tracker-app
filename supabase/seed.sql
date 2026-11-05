@@ -361,6 +361,16 @@ begin
   perform pg_temp.seed_as('viewer@example.test');
   perform public.set_my_team(v_riv, v_rock);
 
+  -- The Rockets' default lineup: jerseys 1 to 9 at their primary positions
+  -- (written directly; the seed has no auth.uid() for save_default_lineup).
+  insert into public.team_default_lineups (team_id, league_id, slots)
+  select r.team_id, v_riv,
+         jsonb_agg(jsonb_build_object('player_id', r.player_id, 'fielding_position', r.primary_position)
+                   order by r.jersey_number::int)
+    from public.roster_entries r
+   where r.team_id = v_rock and r.season_id = v_season and r.jersey_number::int between 1 and 9
+   group by r.team_id;
+
   -- The scheduled games (the opponents are made by name).
   perform pg_temp.seed_as('scorer@example.test');
   perform pg_temp.seed_adhoc(v_season, v_rock, null, null, 'Oak Street Owls', 1, 'Memorial Field');
