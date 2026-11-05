@@ -395,8 +395,8 @@ export type ScheduleValues = {
 
 export type ScheduleInputErrors = Partial<Record<keyof ScheduleInput, string>>;
 
-export const DATE_MESSAGE = 'Enter the date as YYYY-MM-DD, for example 2027-04-01.';
-export const TIME_MESSAGE = 'Enter the time as HH:MM on a 24-hour clock, for example 19:00.';
+export const DATE_MESSAGE = 'Pick a date.';
+export const TIME_MESSAGE = 'Pick the hour, minute and AM or PM.';
 export const SAME_TEAMS_MESSAGE = 'Pick two different teams.';
 export const VENUE_MESSAGE = `Use ${MAX_VENUE_LENGTH} characters or fewer.`;
 

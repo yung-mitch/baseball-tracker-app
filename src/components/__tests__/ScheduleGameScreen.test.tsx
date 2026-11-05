@@ -11,6 +11,7 @@ import type { ReactElement } from 'react';
 import ScheduleGameRoute from '@/app/(tabs)/games/schedule-game';
 import GameScheduleRoute from '@/app/game/[id]/schedule';
 import { useGameTeams } from '@/lib/game-api';
+import { to12h } from '@/lib/calendar';
 import { useLeagueDetails } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
 import { useTeams } from '@/lib/roster-api';
@@ -105,9 +106,34 @@ beforeEach(() => {
 
 afterEach(() => queryClient.clear());
 
-async function fill(ui: Awaited<ReturnType<typeof show>>, values: { date?: string; time?: string; venue?: string }) {
-  if (values.date !== undefined) await fireEvent.changeText(ui.getByLabelText('Date (YYYY-MM-DD)'), values.date);
-  if (values.time !== undefined) await fireEvent.changeText(ui.getByLabelText('Time (HH:MM, 24-hour)'), values.time);
+type UI = Awaited<ReturnType<typeof show>>;
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** Pages the month grid to `date`'s month, then taps the day. */
+async function pickDate(ui: UI, date: string) {
+  const [year, month, day] = date.split('-').map(Number);
+  for (let i = 0; i < 240; i += 1) {
+    const title = ui.getByRole('header', { name: /^[A-Z][a-z]+ [0-9]{4}$/ }).props.children as string;
+    const [name, y] = title.split(' ');
+    const diff = (year - Number(y)) * 12 + (month - 1 - MONTH_NAMES.indexOf(name));
+    if (diff === 0) break;
+    await fireEvent.press(ui.getByLabelText(diff > 0 ? 'Next month' : 'Previous month'));
+  }
+  await fireEvent.press(ui.getByLabelText(`${MONTH_NAMES[month - 1]} ${day}, ${year}`));
+}
+
+/** Taps the hour, minute and AM/PM for a 24-hour `HH:MM`. */
+async function pickTime(ui: UI, time24: string) {
+  const { hour, minute, meridiem } = to12h(time24);
+  await fireEvent.press(ui.getByLabelText(`Hour ${hour}`));
+  if (minute % 15 === 0) await fireEvent.press(ui.getByLabelText(`Minute ${String(minute).padStart(2, '0')}`));
+  else await fireEvent.changeText(ui.getByLabelText('Other minute (0-59)'), String(minute));
+  await fireEvent.press(ui.getByLabelText(`AM or PM ${meridiem}`));
+}
+
+async function fill(ui: UI, values: { date?: string; time?: string; venue?: string }) {
+  if (values.date !== undefined) await pickDate(ui, values.date);
+  if (values.time !== undefined) await pickTime(ui, values.time);
   if (values.venue !== undefined) await fireEvent.changeText(ui.getByLabelText('Venue (optional)'), values.venue);
 }
 
@@ -120,7 +146,7 @@ describe.each(['viewer', 'scorer'] as const)('as %s', (persona) => {
     as(persona);
     const ui = await show(<ScheduleGameRoute />);
     expect(ui.getByText("You can't schedule games")).toBeTruthy();
-    expect(ui.queryByLabelText('Date (YYYY-MM-DD)')).toBeNull();
+    expect(ui.queryByLabelText('Previous month')).toBeNull();
   });
 });
 
@@ -216,23 +242,59 @@ it('defaults to the current season, offers the other unarchived ones, and sends 
   );
 });
 
+it('schedules from the month grid and the 12-hour controls at the league-local instant', async () => {
+  const insert = chain({ data: null, error: null });
+  from.mockReturnValue(insert);
+  const ui = await show(<ScheduleGameRoute />);
+
+  await pickDate(ui, '2026-11-12');
+  expect(ui.getByLabelText('November 12, 2026').props.accessibilityState).toMatchObject({ selected: true });
+  await fireEvent.press(ui.getByLabelText('Hour 7'));
+  await fireEvent.press(ui.getByLabelText('Minute 30'));
+  await fireEvent.press(ui.getByLabelText('AM or PM PM'));
+  await fireEvent.press(ui.getByLabelText('Home team: Bears'));
+  await fireEvent.press(ui.getByLabelText('Away team: Tigers'));
+  await fireEvent.press(ui.getByLabelText('Schedule game'));
+
+  await waitFor(() => expect(insert.insert).toHaveBeenCalled());
+  expect(insert.insert).toHaveBeenCalledWith(
+    expect.objectContaining({ scheduled_at: toUtcIso('2026-11-12', '19:30', 'America/Chicago') })
+  );
+});
+
+it('takes a minute that is not on the quarter hour, and 12 AM as midnight', async () => {
+  const insert = chain({ data: null, error: null });
+  from.mockReturnValue(insert);
+  const ui = await show(<ScheduleGameRoute />);
+
+  await fill(ui, { date: '2026-11-12', time: '00:07' });
+  await fireEvent.press(ui.getByLabelText('Home team: Bears'));
+  await fireEvent.press(ui.getByLabelText('Away team: Tigers'));
+  await fireEvent.press(ui.getByLabelText('Schedule game'));
+
+  await waitFor(() => expect(insert.insert).toHaveBeenCalled());
+  expect(insert.insert).toHaveBeenCalledWith(
+    expect.objectContaining({ scheduled_at: toUtcIso('2026-11-12', '00:07', 'America/Chicago') })
+  );
+});
+
 it('validates inline and sends nothing until the form is right', async () => {
   const ui = await show(<ScheduleGameRoute />);
 
-  await fill(ui, { date: '2026-02-30', time: '24:00' });
   await fireEvent.press(ui.getByLabelText('Home team: Bears'));
   await fireEvent.press(ui.getByLabelText('Away team: Bears'));
   await fireEvent.press(ui.getByLabelText('Schedule game'));
 
-  expect(ui.getByText(DATE_MESSAGE)).toBeTruthy();
+  // A new game opens on today's date, so only the time is missing.
+  expect(ui.queryByText(DATE_MESSAGE)).toBeNull();
   expect(ui.getByText(TIME_MESSAGE)).toBeTruthy();
   expect(ui.getByText(SAME_TEAMS_MESSAGE)).toBeTruthy();
   expect(from).not.toHaveBeenCalled();
 
-  // Fixing a field clears its message as you type.
+  // Fixing a field clears its message as you pick.
   await fill(ui, { time: '18:30' });
   expect(ui.queryByText(TIME_MESSAGE)).toBeNull();
-  expect(ui.getByText(DATE_MESSAGE)).toBeTruthy();
+  expect(ui.getByText(SAME_TEAMS_MESSAGE)).toBeTruthy();
 });
 
 it('shows friendly text, not the database message, when the insert is refused', async () => {
@@ -261,8 +323,10 @@ describe('editing (?gameId=)', () => {
     from.mockReturnValue(update);
     const ui = await show(<ScheduleGameRoute />);
 
-    expect(ui.getByLabelText('Date (YYYY-MM-DD)').props.value).toBe('2026-03-08');
-    expect(ui.getByLabelText('Time (HH:MM, 24-hour)').props.value).toBe('19:00');
+    expect(ui.getByLabelText('March 8, 2026').props.accessibilityState).toMatchObject({ selected: true });
+    expect(ui.getByLabelText('Hour 7').props.accessibilityState).toMatchObject({ selected: true });
+    expect(ui.getByLabelText('Minute 00').props.accessibilityState).toMatchObject({ selected: true });
+    expect(ui.getByLabelText('AM or PM PM').props.accessibilityState).toMatchObject({ selected: true });
     expect(ui.getByLabelText('Venue (optional)').props.value).toBe('Memorial Field');
     expect(ui.getByLabelText('Home team: Bears').props.accessibilityState).toMatchObject({ selected: true });
     await fill(ui, { time: '18:30' });
@@ -279,6 +343,31 @@ describe('editing (?gameId=)', () => {
     expect(update.eq).toHaveBeenCalledWith('status', 'scheduled');
   });
 
+  it('shows an 18:00 game as 6, 00 and PM', async () => {
+    mockParams = { gameId: 'g1' };
+    (useGameTeams as jest.Mock).mockReturnValue(ok({ ...GAME, scheduledAt: '2026-03-08T23:00:00+00:00' }));
+    const ui = await show(<ScheduleGameRoute />);
+
+    expect(ui.getByLabelText('Hour 6').props.accessibilityState).toMatchObject({ selected: true });
+    expect(ui.getByLabelText('Minute 00').props.accessibilityState).toMatchObject({ selected: true });
+    expect(ui.getByLabelText('AM or PM PM').props.accessibilityState).toMatchObject({ selected: true });
+    expect(ui.getByLabelText('AM or PM AM').props.accessibilityState).toMatchObject({ selected: false });
+  });
+
+  it('clears the date and time to leave the game unscheduled', async () => {
+    mockParams = { gameId: 'g1' };
+    const update = chain({ data: [{ id: 'g1' }], error: null });
+    from.mockReturnValue(update);
+    const ui = await show(<ScheduleGameRoute />);
+
+    await fireEvent.press(ui.getByLabelText('Clear date and time'));
+    expect(ui.getByLabelText('March 8, 2026').props.accessibilityState).toMatchObject({ selected: false });
+    expect(ui.getByLabelText('Hour 7').props.accessibilityState).toMatchObject({ selected: false });
+    await fireEvent.press(ui.getByLabelText('Save'));
+
+    await waitFor(() => expect(update.update).toHaveBeenCalledWith(expect.objectContaining({ scheduled_at: null })));
+  });
+
   it('keeps a game without a time unscheduled when its date and time stay blank', async () => {
     mockParams = { gameId: 'g1' };
     (useGameTeams as jest.Mock).mockReturnValue(ok({ ...GAME, scheduledAt: null }));
@@ -286,9 +375,9 @@ describe('editing (?gameId=)', () => {
     from.mockReturnValue(update);
     const ui = await show(<ScheduleGameRoute />);
 
-    expect(ui.getByLabelText('Date (YYYY-MM-DD)').props.value).toBe('');
-    expect(ui.getByLabelText('Time (HH:MM, 24-hour)').props.value).toBe('');
-    expect(ui.getByText(/Leave both blank to keep the game unscheduled/)).toBeTruthy();
+    expect(ui.queryAllByRole('button', { selected: true })).toHaveLength(0);
+    expect(ui.getByLabelText('Clear date and time')).toBeTruthy();
+    expect(ui.getByText(/clear the date and time/)).toBeTruthy();
     await fill(ui, { venue: 'Riverside Park' });
     await fireEvent.press(ui.getByLabelText('Save'));
 
@@ -385,7 +474,7 @@ it("explains a league zone this device can't use instead of showing the form", a
   (useLeagueDetails as jest.Mock).mockReturnValue(ok({ id: 'L', name: 'Sunday League', timezone: 'Mars/Olympus' }));
   const ui = await show(<ScheduleGameRoute />);
   expect(ui.getByText(/can't show times in the league's time zone/)).toBeTruthy();
-  expect(ui.queryByLabelText('Date (YYYY-MM-DD)')).toBeNull();
+  expect(ui.queryByLabelText('Previous month')).toBeNull();
 });
 
 it("keeps an edited game's archived season on offer, marked archived", async () => {

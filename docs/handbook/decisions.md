@@ -366,7 +366,7 @@ A lower-case abbreviation and an empty string are refused, not folded to upper c
 **Trade-off:** the error mapper reads the RPC's English wording, so rewording a message in the migration would drop that case back to the generic text. Both sides are pinned: `roster.test.ts` pins the phrases the app matches, and `supabase/tests/16_phase3_league_ops_test.sql` asserts the exact message of each `transfer_player` refusal with `throws_ok`, so a reworded migration fails a database test. Changing a message means changing both. A player with only an inactive entry in a season cannot be transferred from the app: staff reactivate the entry on the team screen or add them to the new team.
 
 ### D-37 · Game dates and times are typed as text, in the league's time zone
-*2026-10-24 · Active (native pickers: Revisit in Phase 6)*
+*2026-10-24 · Superseded in part by D-110 (the date and time are now picked, not typed; the zone rule stands)*
 **Decision:**
 - The schedule form takes the date as `YYYY-MM-DD` and the time as `HH:MM` on a 24-hour clock, in plain text fields with inline checks (`validateScheduleInput`). A one-digit hour (`7:05`) is accepted and stored as `07:05`. There is no native date or time picker yet; that is a later polish item.
 - Both are read in the league's time zone (`leagues.timezone`, from `useLeagueDetails`), never the device's, and stored as one UTC instant in `games.scheduled_at`. The form says which zone it means.
@@ -1362,6 +1362,15 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 **Why:** Scoring a lineup is a run of batters on one screen; going back to the overview after every at-bat added two taps and a screen change per batter. The overview is still where the scorer decides at a half-inning break or the end of the game.
 
 **Trade-off:** The overview no longer shows the plate appearance that just ended unless the scorer opens it; the pitch screen's strip and banner carry the score, outs and bases instead.
+
+### D-110 · One in-app month grid serves as the calendar and the date picker; no native picker dependency
+*2026-11-05 · Active.*
+
+**Decision:** The schedule form picks the date on `MonthGrid` (`src/components/MonthGrid.tsx`) and the time with hour chips 1 to 12, minute chips 00/15/30/45 (plus an "Other minute" number field) and AM/PM chips. `ScheduleInput.time` stays `HH:MM` on a 24-hour clock; `to12h`/`to24h` (`src/lib/calendar.ts`) convert at the form's edge. A new game opens on today's date in the league's zone with no time picked; an edit of an unscheduled game opens with nothing picked, and an edit (only) has a "Clear date and time" button to leave the game unscheduled. Every game time shown in the app is 12-hour via `timeLabel`. D-37's rule that dates and times are read in the league's zone, not the device's, is unchanged. `MonthGrid` is presentational (shown month, selected day and `marked` days come from the caller) so the season calendar on the Games tab reuses it.
+
+**Why:** A native picker works in the device's zone, differs per platform and has no web build, which is why D-37 chose text fields. Typing `YYYY-MM-DD` and a 24-hour time was the form's weakest point. A grid of our own is the same on every platform, adds no dependency, and can double as the schedule calendar.
+
+**Trade-off:** We maintain a small calendar widget (Sunday-first only, no locale handling, no year jump other than paging by month). Setting a time takes up to three taps, and a minute other than a quarter hour needs the number field.
 
 ## Sources
 

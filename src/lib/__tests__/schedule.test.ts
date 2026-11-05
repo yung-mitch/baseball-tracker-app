@@ -16,6 +16,8 @@ import {
   gameWhenLabel,
   groupGamesByLocalDate,
   isUsableTimeZone,
+  DATE_MESSAGE,
+  TIME_MESSAGE,
   LINEUPS_TEAM_CHANGE_MESSAGE,
   LIVE_NOW_TITLE,
   localDateTitle,
@@ -382,9 +384,14 @@ describe('validateScheduleInput', () => {
     });
   });
 
+  it("asks for the date and time in the picker's words, not a typed format", () => {
+    expect(DATE_MESSAGE).toBe('Pick a date.');
+    expect(TIME_MESSAGE).toBe('Pick the hour, minute and AM or PM.');
+  });
+
   it('checks the date', () => {
     for (const date of ['', '2026-3-8', '2026-02-29', '2026-13-01', '08/03/2026']) {
-      expect(validateScheduleInput({ ...OK, date }).errors?.date).toMatch(/YYYY-MM-DD/);
+      expect(validateScheduleInput({ ...OK, date }).errors?.date).toBe(DATE_MESSAGE);
     }
     expect(validateScheduleInput({ ...OK, date: '2028-02-29' }).errors).toBeUndefined();
   });
@@ -394,7 +401,7 @@ describe('validateScheduleInput', () => {
       expect(validateScheduleInput({ ...OK, time }).errors).toBeUndefined();
     }
     for (const time of ['', '24:00', '23:60', '7', '7pm', '19:0', '019:00', '-1:00']) {
-      expect(validateScheduleInput({ ...OK, time }).errors?.time).toMatch(/HH:MM/);
+      expect(validateScheduleInput({ ...OK, time }).errors?.time).toBe(TIME_MESSAGE);
     }
   });
 
@@ -412,14 +419,14 @@ describe('validateScheduleInput', () => {
       time: null,
     });
     expect(validateScheduleInput({ ...OK, date: '', time: '19:00' }, { allowUnscheduled: true }).errors?.date).toMatch(
-      /YYYY-MM-DD/
+      DATE_MESSAGE
     );
     expect(validateScheduleInput({ ...OK, date: '2026-03-08', time: '' }, { allowUnscheduled: true }).errors?.time).toMatch(
-      /HH:MM/
+      TIME_MESSAGE
     );
     const strict = validateScheduleInput({ ...OK, date: '', time: '' }).errors;
-    expect(strict?.date).toMatch(/YYYY-MM-DD/);
-    expect(strict?.time).toMatch(/HH:MM/);
+    expect(strict?.date).toBe(DATE_MESSAGE);
+    expect(strict?.time).toBe(TIME_MESSAGE);
   });
 
   it(`allows a venue of up to ${MAX_VENUE_LENGTH} characters, and none`, () => {

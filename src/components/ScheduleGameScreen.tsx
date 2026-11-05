@@ -2,6 +2,7 @@ import { Stack, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { MonthGrid } from '@/components/MonthGrid';
 import { NoAccess, OTHER_LEAGUE_BODY, OTHER_LEAGUE_TITLE } from '@/components/role-ui';
 import { TeamBadge } from '@/components/TeamBadge';
 import { ThemedText } from '@/components/themed-text';
@@ -21,6 +22,7 @@ import {
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useGameTeams, type GameTeams } from '@/lib/game-api';
+import { to12h, to24h } from '@/lib/calendar';
 import { newId } from '@/lib/ids';
 import { useLeagueDetails } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
@@ -150,6 +152,12 @@ function TeamPicker({
   );
 }
 
+type ClockParts = { hour: number | null; minute: number; minuteText: string; meridiem: 'AM' | 'PM' };
+
+const HOURS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
+const QUARTER_MINUTES = ['00', '15', '30', '45'];
+const MERIDIEMS = ['AM', 'PM'] as const;
+
 type Mode =
   | { kind: 'create' }
   | { kind: 'edit'; game: GameTeams & { id: string } }
@@ -178,6 +186,17 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
     awayTeamId: game?.awayTeamId ?? '',
     venue: game?.venue ?? '',
   }));
+  // The picker's month, and the clock's parts (the hour stays unpicked until chosen; `form.time` is
+  // their `HH:MM` 24-hour form, or '' while no hour is picked).
+  const [view, setView] = useState(() => {
+    const [year, month] = (form.date || fromUtcIso(new Date().toISOString(), timeZone).date).split('-').map(Number);
+    return { year, month };
+  });
+  const [clock, setClock] = useState<ClockParts>(() => {
+    if (!local) return { hour: null, minute: 0, minuteText: '', meridiem: 'PM' };
+    const t = to12h(local.time);
+    return { hour: t.hour, minute: t.minute, minuteText: t.minute % 15 === 0 ? '' : String(t.minute), meridiem: t.meridiem };
+  });
   /** null: the game's season (an edit) or the league's current season (a new game). */
   const [seasonPick, setSeasonPick] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
@@ -187,6 +206,16 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
   const edit = (patch: Partial<ScheduleInput>) => {
     setSaveError(null);
     setForm((f) => ({ ...f, ...patch }));
+  };
+
+  const setClockPart = (patch: Partial<ClockParts>) => {
+    const next = { ...clock, ...patch };
+    setClock(next);
+    edit({ time: next.hour === null ? '' : to24h(next.hour, next.minute, next.meridiem) });
+  };
+  const clearWhen = () => {
+    setClock({ hour: null, minute: 0, minuteText: '', meridiem: 'PM' });
+    edit({ date: '', time: '' });
   };
 
   const liveSeasons = (seasons.data ?? []).filter((s) => !s.archivedAt);
@@ -275,30 +304,57 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
           </ThemedText>
         </View>
       ) : null}
-      <TextField
-        label="Date (YYYY-MM-DD)"
-        value={form.date}
-        onChangeText={(date) => edit({ date })}
-        placeholder="2027-04-01"
-        autoCorrect={false}
-        keyboardType="numbers-and-punctuation"
-        maxLength={10}
-        error={errors.date}
+      <View style={styles.field}>
+        <ThemedText type="labelSm" themeColor="onSurfaceVariant">
+          Date
+        </ThemedText>
+        <MonthGrid
+          year={view.year}
+          month={view.month}
+          selected={form.date || null}
+          onSelect={(date) => edit({ date })}
+          onMonthChange={setView}
+        />
+        {errors.date ? <ErrorText>{errors.date}</ErrorText> : null}
+      </View>
+      <ChipGroup
+        label="Hour"
+        options={HOURS}
+        value={clock.hour === null ? null : String(clock.hour)}
+        onChange={(h) => h && setClockPart({ hour: Number(h) })}
+        allowClear={false}
+      />
+      <ChipGroup
+        label="Minute"
+        options={QUARTER_MINUTES}
+        value={clock.minuteText === '' ? QUARTER_MINUTES.find((m) => Number(m) === clock.minute) ?? null : null}
+        onChange={(m) => m && setClockPart({ minute: Number(m), minuteText: '' })}
+        allowClear={false}
       />
       <TextField
-        label="Time (HH:MM, 24-hour)"
-        value={form.time}
-        onChangeText={(time) => edit({ time })}
-        placeholder="19:00"
-        autoCorrect={false}
-        keyboardType="numbers-and-punctuation"
-        maxLength={5}
-        error={errors.time}
+        label="Other minute (0-59)"
+        value={clock.minuteText}
+        onChangeText={(text) => {
+          const digits = text.replace(/D/g, '').slice(0, 2);
+          const n = Number(digits);
+          setClockPart(digits === '' ? { minute: 0, minuteText: '' } : n <= 59 ? { minute: n, minuteText: digits } : {});
+        }}
+        keyboardType="number-pad"
+        maxLength={2}
       />
+      <ChipGroup
+        label="AM or PM"
+        options={MERIDIEMS}
+        value={clock.meridiem}
+        onChange={(meridiem) => meridiem && setClockPart({ meridiem })}
+        allowClear={false}
+      />
+      {errors.time ? <ErrorText>{errors.time}</ErrorText> : null}
       <ThemedText type="small" themeColor="onSurfaceVariant">
         In the league&apos;s time zone, {timeZone}.
-        {allowUnscheduled ? ' Leave both blank to keep the game unscheduled.' : ''}
+        {allowUnscheduled ? ' To keep the game unscheduled, clear the date and time.' : ''}
       </ThemedText>
+      {allowUnscheduled ? <SecondaryButton label="Clear date and time" onPress={clearWhen} /> : null}
       <TextField
         label="Venue (optional)"
         value={form.venue}
@@ -344,7 +400,7 @@ function EditGame({ gameId, reschedule, timeZone, teams }: { gameId: string; res
  * Schedules a game, edits one (`gameId`), or reschedules a postponed one (`reschedule`). League
  * staff only (`canManageLeague`, mirroring `games_insert` and `games_update_guard`); anyone else
  * who lands here (a deep link) gets a notice. Dates and times are typed in the league's time zone
- * as `YYYY-MM-DD` and `HH:MM` (D-37) and stored as UTC.
+ * with a month grid and 12-hour controls (D-37, D-110) and stored as UTC.
  */
 export function ScheduleGameScreen({ gameId, reschedule = false }: { gameId?: string; reschedule?: boolean }) {
   const { canManageLeague } = usePermissions();
