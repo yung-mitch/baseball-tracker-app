@@ -253,27 +253,122 @@ describe('PitchScreen', () => {
       jest.useRealTimers();
     });
 
-    it('names a walk on ball four, then returns to the overview', async () => {
+    it('names a walk on ball four, then stays for the next batter', async () => {
       setup({ strikes: 0 });
-      const { getByLabelText, getByTestId } = await render(<PitchScreen />);
+      mocked.players.mockReturnValue({
+        isPending: false,
+        isError: false,
+        data: new Map([
+          ['a-4', { name: 'Ann Ace', jersey: '4' }],
+          ['a-5', { name: 'Bea Bat', jersey: '5' }],
+        ]),
+      });
+      const utils = await render(<PitchScreen />);
 
-      await fireEvent.press(getByLabelText('Ball'));
-      await act(async () =>
-        callbacksOf(pitchMutate).onSuccess({ ...LIVE, strikes: 0, balls: 0, pa_open: false })
-      );
+      await fireEvent.press(utils.getByLabelText('Ball'));
+      const AFTER = {
+        ...LIVE,
+        version: 10,
+        strikes: 0,
+        balls: 0,
+        pa_open: false,
+        runners: { first: 'a-4', second: null, third: null },
+        batter: { player_id: 'a-5', batting_order: 5 },
+      };
+      await act(async () => callbacksOf(pitchMutate).onSuccess(AFTER));
+      await act(async () => callbacksOf(pitchMutate).onSettled());
 
-      expect(getByTestId('result-banner')).toHaveTextContent('Walk');
-      expect(mockDismissTo).not.toHaveBeenCalled();
-      // Nothing can be pressed while the banner is up.
-      expect(getByLabelText('Ball').props.accessibilityState).toEqual(
+      expect(utils.getByTestId('result-banner')).toHaveTextContent('Walk');
+      // Nothing can be pressed while the banner is up, so a double tap cannot hit the next batter.
+      expect(utils.getByLabelText('Ball').props.accessibilityState).toEqual(
         expect.objectContaining({ disabled: true })
       );
+      await fireEvent.press(utils.getByLabelText('Ball'));
+      expect(pitchMutate).toHaveBeenCalledTimes(1);
 
+      // The cache holds the new state by now.
+      mocked.state.mockReturnValue({ isPending: false, isError: false, data: AFTER });
+      await act(async () => jest.advanceTimersByTime(RESULT_BANNER_MS));
+      await utils.rerender(<PitchScreen />);
+
+      expect(utils.queryByTestId('result-banner')).toBeNull();
+      expect(mockDismissTo).not.toHaveBeenCalled();
+      expect(mockBack).not.toHaveBeenCalled();
+      expect(mockReplace).not.toHaveBeenCalled();
+      expect(mockReset).not.toHaveBeenCalled();
+      expect(utils.getByText('#5 Bea Bat')).toBeTruthy();
+      expect(utils.getByLabelText('Ball').props.accessibilityState).toEqual(
+        expect.objectContaining({ disabled: false })
+      );
+      await fireEvent.press(utils.getByLabelText('Ball'));
+      expect(pitchMutate).toHaveBeenCalledTimes(2);
+      expect(pitchMutate.mock.calls[1][0].expectedVersion).toBe(10);
+    });
+
+    it('returns to the overview after a strikeout that retires the side', async () => {
+      setup({ balls: 0, strikes: 2, outs: 2 });
+      const { getByLabelText, getByTestId } = await render(<PitchScreen />);
+
+      await fireEvent.press(getByLabelText('Called strike'));
+      await act(async () =>
+        callbacksOf(pitchMutate).onSuccess({
+          ...LIVE,
+          half: 'bottom',
+          outs: 0,
+          balls: 0,
+          strikes: 0,
+          pa_open: false,
+        })
+      );
+
+      expect(getByTestId('result-banner')).toHaveTextContent(/Side retired/);
+      expect(mockDismissTo).not.toHaveBeenCalled();
       await act(async () => jest.advanceTimersByTime(RESULT_BANNER_MS));
       // Popped to the overview below; the router's canGoBack (which counts tab history) is not asked.
       expect(mockDismissTo).toHaveBeenCalledTimes(1);
       expect(mockDismissTo).toHaveBeenCalledWith('/game/g1');
       expect(mockBack).not.toHaveBeenCalled();
+    });
+
+    it('returns to the overview when the at-bat leaves an end of game suggested (walk-off)', async () => {
+      setup({ strikes: 0 });
+      const { getByLabelText } = await render(<PitchScreen />);
+
+      await fireEvent.press(getByLabelText('Ball'));
+      await act(async () =>
+        callbacksOf(pitchMutate).onSuccess({
+          ...LIVE,
+          balls: 0,
+          strikes: 0,
+          pa_open: false,
+          end_reason: 'regulation',
+          score: { home: 4, away: 3 },
+        })
+      );
+      await act(async () => jest.advanceTimersByTime(RESULT_BANNER_MS));
+
+      expect(mockDismissTo).toHaveBeenCalledWith('/game/g1');
+    });
+
+    it('opens the results when the pitch ended the game', async () => {
+      setup({ strikes: 0 });
+      const { getByLabelText } = await render(<PitchScreen />);
+
+      await fireEvent.press(getByLabelText('Ball'));
+      await act(async () =>
+        callbacksOf(pitchMutate).onSuccess({
+          ...LIVE,
+          status: 'final',
+          inning: null,
+          half: null,
+          batter: null,
+          pa_open: false,
+        })
+      );
+      await act(async () => jest.advanceTimersByTime(RESULT_BANNER_MS));
+
+      expect(mockReplace).toHaveBeenCalledWith('/game/g1/results');
+      expect(mockDismissTo).not.toHaveBeenCalled();
     });
 
     it('names a strikeout with the new out count', async () => {
@@ -335,7 +430,7 @@ describe('PitchScreen', () => {
 
       await fireEvent.press(getByLabelText('Ball'));
       await act(async () =>
-        callbacksOf(pitchMutate).onSuccess({ ...LIVE, balls: 0, pa_open: false })
+        callbacksOf(pitchMutate).onSuccess({ ...LIVE, half: 'bottom', balls: 0, pa_open: false })
       );
       await act(async () => jest.advanceTimersByTime(RESULT_BANNER_MS));
 
@@ -942,7 +1037,7 @@ describe('PitchScreen end of game banner', () => {
     (mocked.confirm.mock.calls[0][1] as () => void)();
     expect(endMutate).toHaveBeenCalledWith({ expectedVersion: 9 }, expect.any(Object));
     (endMutate.mock.calls[0][1] as { onSuccess: () => void }).onSuccess();
-    expect(mockReplace).toHaveBeenCalledWith('/games');
+    expect(mockReplace).toHaveBeenCalledWith('/game/g1/results');
   });
 
   it('keeps scoring open while the suggestion stands', async () => {

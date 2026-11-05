@@ -36,6 +36,7 @@ import {
   type RunnerEventKind,
 } from '@/lib/runner-events';
 import { LOAD_GAME_ERROR, scoringErrorText } from '@/lib/scoring-errors';
+import { useLeaveAfterPlay } from '@/lib/at-bat-flow';
 import { goBackOr } from '@/lib/nav';
 
 function RunnersContent() {
@@ -157,6 +158,7 @@ function RunnersForm({
 }) {
   const theme = useTheme();
   const record = useRecordRunnerEvent(gameId);
+  const leaveAfterPlay = useLeaveAfterPlay(gameId);
 
   const [kind, setKind] = useState<RunnerEventKind | null>(null);
   const [rows, setRows] = useState<Advance[]>(() => runnerRows(state.runners, []));
@@ -218,7 +220,8 @@ function RunnersForm({
     record.mutate(
       { kind, moves, expectedVersion: draftVersion, fielding },
       {
-        onSuccess: goBack,
+        // Back to the pitch screen, unless the event retired the side or ended the game.
+        onSuccess: (next: GameState) => leaveAfterPlay(state, next, goBack),
         // The failed write has refetched the game by now (see useStateMutation): if the version
         // moved, the event may be recorded and the sheet is not sent again.
         onError: (e: Error) => {

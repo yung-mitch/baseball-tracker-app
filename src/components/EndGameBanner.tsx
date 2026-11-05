@@ -14,7 +14,7 @@ export const END_GAME_BLOCKED = 'Finish or undo the current at-bat first.';
 /**
  * Ending a game from the scoring screens: the manual "End game" (after a confirmation) and the
  * end-of-game question (`promptEnd`, asked once when `shouldPromptEnd` says so). Both send
- * `end_game` with the version of the state they were asked about, then leave for the games list.
+ * `end_game` with the version of the state they were asked about, then open the game's results.
  * With an end suggested (`end_reason`) either may end the game mid at-bat: a wild pitch, passed
  * ball, balk or steal of home can bring in a walk-off or mercy run with the batter still up.
  * `end_game` accepts that and leaves the open at-bat uncharged (D-52). With no end suggested,
@@ -27,7 +27,7 @@ export function useEndGameFlow(gameId: string) {
     endGame.mutate(
       { expectedVersion: state.version },
       // The game is over: replace so Back does not reopen the scoring screens.
-      { onSuccess: () => router.replace('/games' as Href) }
+      { onSuccess: () => router.replace(`/game/${gameId}/results` as Href) }
     );
   const canEnd = (state: GameState) =>
     state.status === 'in_progress' &&

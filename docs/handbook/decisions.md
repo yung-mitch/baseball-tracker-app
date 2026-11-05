@@ -1354,6 +1354,15 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** With no overview below, the reset drops the game stack's other screens, and the overview is mounted fresh (cached data, then a refetch). The helper reads react-navigation's state directly, so it depends on the overview's route being named `index`.
 
+### D-109 · After an at-bat the pitch screen stays for the next batter
+*2026-11-05 · Active.*
+
+**Decision:** After an at-bat the pitch screen stays for the next batter; side changes and end-of-game prompts return to the overview. `afterPlay(before, after)` (`src/lib/at-bat-flow.ts`) decides: `results` when the game is `final`; `overview` when the inning or half changed or `end_reason` is set (a walk-off leaves the game `in_progress` with an `end_reason`, so the scorer decides on the overview); `stay` otherwise. The pitch screen shows its result banner for `RESULT_BANNER_MS`, stays locked while it shows, then clears it on `stay`. The in-play screen pops back to the pitch screen beneath it (replacing itself with pitch when deep linked), and the runner sheet closes to the pitch screen unless the event retired the side. Ending the game from the scoring screens now replaces the route with the game's results (`/game/<id>/results`) instead of the games list.
+
+**Why:** Scoring a lineup is a run of batters on one screen; going back to the overview after every at-bat added two taps and a screen change per batter. The overview is still where the scorer decides at a half-inning break or the end of the game.
+
+**Trade-off:** The overview no longer shows the plate appearance that just ended unless the scorer opens it; the pitch screen's strip and banner carry the score, outs and bases instead.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

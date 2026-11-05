@@ -1,4 +1,4 @@
-import { goBackOr, hasStackHistory, parentOf } from '../nav';
+import { goBackOr, goToPitch, hasStackHistory, parentOf } from '../nav';
 
 describe('parentOf', () => {
   it.each([
@@ -39,6 +39,26 @@ describe('goBackOr', () => {
     goBackOr(router, '/stats');
     expect(router.replace).toHaveBeenCalledWith('/stats');
     expect(router.back).not.toHaveBeenCalled();
+  });
+});
+
+describe('goToPitch', () => {
+  const stack = (...names: string[]) => ({
+    getState: () => ({ index: names.length - 1, routes: names.map((name) => ({ name })) }),
+  });
+
+  it('pops to the pitch screen below', () => {
+    const router = { dismissTo: jest.fn(), replace: jest.fn() };
+    goToPitch(router, stack('index', 'pitch', 'in-play'), 'g1');
+    expect(router.dismissTo).toHaveBeenCalledWith('/game/g1/pitch');
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('replaces the screen with the pitch screen when none is below', () => {
+    const router = { dismissTo: jest.fn(), replace: jest.fn() };
+    goToPitch(router, stack('in-play'), 'g1');
+    expect(router.replace).toHaveBeenCalledWith('/game/g1/pitch');
+    expect(router.dismissTo).not.toHaveBeenCalled();
   });
 });
 

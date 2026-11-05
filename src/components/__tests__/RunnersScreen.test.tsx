@@ -9,6 +9,8 @@ import { leagueContext, type PersonaName } from '@/test/personas';
 
 const mockBack = jest.fn();
 const mockReplace = jest.fn();
+const mockDismissTo = jest.fn();
+const mockReset = jest.fn();
 let mockCanGoBack = true;
 
 jest.mock('expo-router', () => ({
@@ -17,7 +19,13 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({
     back: mockBack,
     replace: mockReplace,
+    dismissTo: mockDismissTo,
     canGoBack: () => mockCanGoBack,
+  }),
+  // The game stack under the runner sheet: the overview, the pitch screen, then the sheet.
+  useNavigation: () => ({
+    getState: () => ({ index: 2, routes: [{ name: 'index' }, { name: 'pitch' }, { name: 'runners' }] }),
+    reset: mockReset,
   }),
 }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
@@ -165,6 +173,23 @@ describe('RunnersScreen', () => {
       callbacks().onSettled();
     });
     expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(mockDismissTo).not.toHaveBeenCalled();
+  });
+
+  it('shows the overview when the event makes the third out', async () => {
+    setup();
+    const { getByLabelText } = await render(<RunnersScreen />);
+
+    await fireEvent.press(getByLabelText('Event Caught stealing'));
+    await fireEvent.press(getByLabelText(/^Confirm/));
+    await act(async () => {
+      callbacks().onSuccess({ ...LIVE, version: 10, half: 'bottom', outs: 0 });
+      callbacks().onSettled();
+    });
+
+    expect(mockDismissTo).toHaveBeenCalledTimes(1);
+    expect(mockDismissTo).toHaveBeenCalledWith('/game/g1');
+    expect(mockBack).not.toHaveBeenCalled();
   });
 
   it('suggests the move for each kind and lets the scorer change it', async () => {

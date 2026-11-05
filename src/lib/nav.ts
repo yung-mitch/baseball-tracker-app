@@ -91,3 +91,25 @@ export function useGoToOverview(gameId: string): () => void {
   const navigation = useNavigation() as unknown as GameStackLike;
   return () => goToOverview(router, navigation, gameId);
 }
+
+/**
+ * From the in-play screen back to the pitch screen beneath it: popped to when it is below, else
+ * (a deep link straight to in-play) the in-play screen is replaced by the pitch screen.
+ */
+export function goToPitch(
+  router: { dismissTo: (href: Href) => void; replace: (href: Href) => void },
+  navigation: Pick<GameStackLike, 'getState'>,
+  gameId: string
+): void {
+  const { index, routes } = navigation.getState();
+  const href = `/game/${gameId}/pitch` as Href;
+  if (routes.slice(0, index).some((route) => route.name === 'pitch')) router.dismissTo(href);
+  else router.replace(href);
+}
+
+/** `goToPitch` for a screen of the game stack. */
+export function useGoToPitch(gameId: string): () => void {
+  const router = useRouter();
+  const navigation = useNavigation() as unknown as GameStackLike;
+  return () => goToPitch(router, navigation, gameId);
+}

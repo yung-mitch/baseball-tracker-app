@@ -40,9 +40,10 @@ import { friendlyLoadError } from '@/lib/friendly-error';
 import { endPromptCopy, pitchBanner } from '@/lib/pitch-rules';
 import { LOAD_GAME_ERROR, scoringErrorText } from '@/lib/scoring-errors';
 import { useGoToOverview } from '@/lib/nav';
+import { useLeaveAfterPlay } from '@/lib/at-bat-flow';
 import { defaultAbbreviation } from '@/lib/team';
 
-/** How long the result banner stays up before returning to the overview. */
+/** How long the result banner stays up before the next batter or the overview. */
 export const RESULT_BANNER_MS = 900;
 const OUTCOME_HEIGHT = 72;
 
@@ -159,6 +160,7 @@ function PitchEntry({
   );
 
   const goToOverview = useGoToOverview(gameId);
+  const leaveAfterPlay = useLeaveAfterPlay(gameId);
 
   const pending = recordPitch.isPending || recordFreeBase.isPending || undoLast.isPending;
   const locked = pending || banner !== null;
@@ -208,7 +210,12 @@ function PitchEntry({
         const text = action ? resultBanner(state, next, action) : null;
         if (text) {
           setBanner(text);
-          leaveTimer.current = setTimeout(goToOverview, RESULT_BANNER_MS);
+          // Same half: the banner clears and the screen unlocks on the next batter. A side change,
+          // an end-of-game prompt or a finished game leaves for the overview or the results.
+          leaveTimer.current = setTimeout(
+            () => leaveAfterPlay(state, next, () => setBanner(null)),
+            RESULT_BANNER_MS
+          );
         }
       },
       onError: (e) => setError(scoringErrorText(e)),

@@ -44,7 +44,8 @@ import { formatHalfInning, ordinal, type GameState, type LineupSpot, type Player
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { shortPlayerName } from '@/lib/format';
 import { LOAD_GAME_ERROR, scoringErrorText } from '@/lib/scoring-errors';
-import { goBackOr, useGoToOverview } from '@/lib/nav';
+import { useLeaveAfterPlay } from '@/lib/at-bat-flow';
+import { goBackOr, useGoToOverview, useGoToPitch } from '@/lib/nav';
 
 type ResultChoice = { result: Result; label: string; spoken: string };
 
@@ -234,6 +235,8 @@ function InPlayForm({
   onStartOver: () => void;
 }) {
   const toOverview = useGoToOverview(gameId);
+  const toPitch = useGoToPitch(gameId);
+  const leaveAfterPlay = useLeaveAfterPlay(gameId);
   const theme = useTheme();
   const { cardBorderWidth } = useElevation();
   const recordBallInPlay = useRecordBallInPlay(gameId);
@@ -320,9 +323,10 @@ function InPlayForm({
         expectedVersion: draftVersion,
       },
       {
-        // The cache already holds the new state; back to the overview (two screens up), which
-        // drops the scored at-bat's screens, so Back never reopens a sent draft.
-        onSuccess: toOverview,
+        // The cache already holds the new state. The same half goes on: back to the pitch screen
+        // for the next batter. A side change or end-of-game prompt goes to the overview (two
+        // screens up). Either way the sent draft's screen is dropped, so Back never reopens it.
+        onSuccess: (next: GameState) => leaveAfterPlay(state, next, toPitch),
         // The failed write has refetched the game by now (see useStateMutation): if the version
         // moved, the at-bat may be recorded and the draft is not sent again.
         onError: (e: Error) => {

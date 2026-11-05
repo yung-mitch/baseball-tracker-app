@@ -13,6 +13,9 @@ const mockReplace = jest.fn();
 const mockDismissTo = jest.fn();
 let mockCanGoBack = true;
 let mockParams: Record<string, string> = { id: 'g1', zone_x: '1.2', zone_y: '0.5' };
+// The game stack under the in-play screen: the overview and the pitch screen, unless a test deep links.
+let mockStack: string[] = ['index', 'pitch', 'in-play'];
+const mockReset = jest.fn();
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
@@ -24,8 +27,8 @@ jest.mock('expo-router', () => ({
   }),
   // The game stack under the in-play screen: the overview, then the pitch screen.
   useNavigation: () => ({
-    getState: () => ({ index: 2, routes: [{ name: 'index' }, { name: 'pitch' }, { name: 'in-play' }] }),
-    reset: jest.fn(),
+    getState: () => ({ index: mockStack.length - 1, routes: mockStack.map((name) => ({ name })) }),
+    reset: mockReset,
   }),
 }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
@@ -124,6 +127,7 @@ const isSelected = (el: { props: { accessibilityState?: { selected?: boolean } }
 beforeEach(() => {
   jest.clearAllMocks();
   mockCanGoBack = true;
+  mockStack = ['index', 'pitch', 'in-play'];
   mockParams = { id: 'g1', zone_x: '1.2', zone_y: '0.5' };
 });
 
@@ -180,16 +184,66 @@ describe('InPlayScreen', () => {
     expect(sentArgs().advances.map((a: SentAdvance) => a.to_base)).toEqual([2, 3]);
   });
 
-  it('goes back two screens to the overview after the at-bat is recorded', async () => {
-    setup();
-    const utils = await render(<InPlayScreen />);
-    await tapField(utils, 100, 100);
-    await fireEvent.press(utils.getByLabelText('Single'));
-    await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+  describe('after the at-bat is recorded', () => {
+    async function confirmed() {
+      setup();
+      const utils = await render(<InPlayScreen />);
+      await tapField(utils, 100, 100);
+      await fireEvent.press(utils.getByLabelText('Single'));
+      await fireEvent.press(utils.getByLabelText('Confirm at-bat'));
+      return utils;
+    }
 
-    await act(async () => callbacks().onSuccess({ ...LIVE, pa_open: false }));
+    it('returns to the pitch screen beneath when the same half goes on', async () => {
+      await confirmed();
 
-    expect(mockDismissTo).toHaveBeenCalledWith('/game/g1');
+      await act(async () => callbacks().onSuccess({ ...LIVE, version: 6, pa_open: false }));
+
+      expect(mockDismissTo).toHaveBeenCalledTimes(1);
+      expect(mockDismissTo).toHaveBeenCalledWith('/game/g1/pitch');
+    });
+
+    it('replaces itself with the pitch screen when none is below (a deep link)', async () => {
+      mockStack = ['in-play'];
+      await confirmed();
+
+      await act(async () => callbacks().onSuccess({ ...LIVE, version: 6, pa_open: false }));
+
+      expect(mockReplace).toHaveBeenCalledWith('/game/g1/pitch');
+      expect(mockDismissTo).not.toHaveBeenCalled();
+    });
+
+    it('goes back two screens to the overview when the side is retired', async () => {
+      await confirmed();
+
+      await act(async () =>
+        callbacks().onSuccess({ ...LIVE, half: 'bottom', outs: 0, pa_open: false })
+      );
+
+      expect(mockDismissTo).toHaveBeenCalledTimes(1);
+      expect(mockDismissTo).toHaveBeenCalledWith('/game/g1');
+    });
+
+    it('goes to the overview when an end of game is suggested', async () => {
+      await confirmed();
+
+      await act(async () =>
+        callbacks().onSuccess({ ...LIVE, pa_open: false, end_reason: 'regulation' })
+      );
+
+      expect(mockDismissTo).toHaveBeenCalledWith('/game/g1');
+    });
+
+    it('opens the results when the game is over', async () => {
+      await confirmed();
+
+      await act(async () =>
+        callbacks().onSuccess({ ...LIVE, status: 'final', inning: null, half: null, batter: null })
+      );
+
+      expect(mockReplace).toHaveBeenCalledWith('/game/g1/results');
+      expect(mockDismissTo).not.toHaveBeenCalled();
+    });
   });
 
   it('records exactly one at-bat when Confirm is pressed twice in the same tick', async () => {
