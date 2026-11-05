@@ -162,10 +162,12 @@ function PitchEntry({
   // The mark, and any error, belong to one batter: the screen stays up between batters, so a mark
   // left from an in-play trip must not carry to the next one.
   const batterKey = state.batter ? `${state.inning}${state.half}:${state.batter.batting_order}:${state.batter.player_id}` : '';
-  useEffect(() => {
+  const [markBatter, setMarkBatter] = useState(batterKey);
+  if (markBatter !== batterKey) {
+    setMarkBatter(batterKey);
     setZone(null);
     setError(null);
-  }, [batterKey]);
+  }
 
   const goToOverview = useGoToOverview(gameId);
   const leaveAfterPlay = useLeaveAfterPlay(gameId);
