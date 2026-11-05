@@ -86,7 +86,8 @@ begin
            and p.placeholder_team_id is null
            and not p.light
            and exists (select 1 from public.roster_entries re
-                        where re.team_id = p_team_id and re.player_id = p.id)
+                        where re.team_id = p_team_id and re.player_id = p.id
+                           and re.deleted_at is null)
       ) then
         raise exception 'player % is not on this team''s roster', v_player using errcode = '22023';
       end if;

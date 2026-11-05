@@ -2,12 +2,12 @@
 -- Default lineups (20261105000100_default_lineups.sql, D-112).
 --
 -- Users (49000000-0000-0000-0000-0000000000NN): 01 owner, 02 scorer, 03 viewer,
--- 04 non-member. League L (49a...01), season (49b...01).
+-- 04 non-member. League M (49a...02) has rostered team 4 (49d...04). League L (49a...01), season (49b...01).
 -- Teams (49d...0N): 1 R rostered (players P1-P4 and light a1 on its roster),
 -- 2 N name_only, 3 S rostered (P5 on its roster).
 -- ============================================================
 begin;
-select plan(19);
+select plan(27);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
@@ -24,14 +24,17 @@ insert into public.league_memberships (league_id, user_id, role) values
   ('49a00000-0000-0000-0000-000000000001', '49000000-0000-0000-0000-000000000002', 'scorer'),
   ('49a00000-0000-0000-0000-000000000001', '49000000-0000-0000-0000-000000000003', 'viewer')
 on conflict (league_id, user_id) do update set role = excluded.role;
+insert into public.leagues (id, name, timezone) values
+  ('49a00000-0000-0000-0000-000000000002', 'Other League', 'UTC');
 insert into public.teams (id, league_id, name, kind) values
+  ('49d00000-0000-0000-0000-000000000004', '49a00000-0000-0000-0000-000000000002', 'O', 'rostered'),
   ('49d00000-0000-0000-0000-000000000001', '49a00000-0000-0000-0000-000000000001', 'R', 'rostered'),
   ('49d00000-0000-0000-0000-000000000002', '49a00000-0000-0000-0000-000000000001', 'N', 'name_only'),
   ('49d00000-0000-0000-0000-000000000003', '49a00000-0000-0000-0000-000000000001', 'S', 'rostered');
 insert into public.players (id, league_id, first_name, last_name)
 select format('49c00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid,
        '49a00000-0000-0000-0000-000000000001', 'P', n::text
-from generate_series(1, 5) as n;
+from generate_series(1, 6) as n;
 insert into public.players (id, league_id, first_name, last_name, light) values
   ('49c00000-0000-0000-0000-0000000000a1', '49a00000-0000-0000-0000-000000000001', 'Lefty', 'X', true);
 insert into public.roster_entries (team_id, season_id, player_id)
@@ -43,6 +46,11 @@ insert into public.roster_entries (team_id, season_id, player_id) values
    '49c00000-0000-0000-0000-0000000000a1'),
   ('49d00000-0000-0000-0000-000000000003', '49b00000-0000-0000-0000-000000000001',
    '49c00000-0000-0000-0000-000000000005');
+
+-- P6 is on team 1's roster, but the entry is soft deleted.
+insert into public.roster_entries (team_id, season_id, player_id, deleted_at)
+values ('49d00000-0000-0000-0000-000000000001', '49b00000-0000-0000-0000-000000000001',
+        '49c00000-0000-0000-0000-000000000006', now());
 
 create function pg_temp.p(n int) returns uuid language sql immutable as $$
   select format('49c00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid $$;
@@ -113,6 +121,11 @@ select throws_ok(
          from generate_series(1, 31)))$$,
   '22023', null, '31 slots are refused');
 
+select throws_ok(
+  $$select public.save_default_lineup(pg_temp.t(1), jsonb_build_array(
+      jsonb_build_object('player_id', pg_temp.p(6), 'fielding_position', 'P')))$$,
+  '22023', null, 'a player with a soft-deleted roster entry is refused');
+
 -- A direct write is denied
 select throws_ok(
   $$insert into public.team_default_lineups (team_id, league_id, slots)
@@ -131,12 +144,36 @@ select throws_ok(
       jsonb_build_object('player_id', null, 'fielding_position', null)))$$,
   '42501', null, 'a viewer is refused');
 
--- Non-member sees nothing
+-- A viewer reads an existing row; cannot clear it
+set local request.jwt.claims = '{"sub":"49000000-0000-0000-0000-000000000003","role":"authenticated"}';
+select is((select count(*)::int from public.team_default_lineups where team_id = pg_temp.t(3)),
+  1, 'a viewer reads the row');
+select throws_ok($$select public.clear_default_lineup(pg_temp.t(3))$$,
+  '42501', null, 'a viewer cannot clear');
+
+-- A scorer of league L cannot write league M's team
+set local request.jwt.claims = '{"sub":"49000000-0000-0000-0000-000000000002","role":"authenticated"}';
+select throws_ok(
+  $$select public.save_default_lineup(pg_temp.t(4), jsonb_build_array(
+      jsonb_build_object('player_id', null, 'fielding_position', null)))$$,
+  '42501', null, 'a scorer of another league cannot save');
+select throws_ok($$select public.clear_default_lineup(pg_temp.t(4))$$,
+  '42501', null, 'a scorer of another league cannot clear');
+
+-- Non-member: sees nothing and cannot write
 set local request.jwt.claims = '{"sub":"49000000-0000-0000-0000-000000000004","role":"authenticated"}';
+select throws_ok(
+  $$select public.save_default_lineup(pg_temp.t(1), jsonb_build_array(
+      jsonb_build_object('player_id', null, 'fielding_position', null)))$$,
+  '42501', null, 'a non-member cannot save');
+select throws_ok($$select public.clear_default_lineup(pg_temp.t(1))$$,
+  '42501', null, 'a non-member cannot clear');
 select is((select count(*)::int from public.team_default_lineups), 0, 'a non-member cannot select the rows');
 
 -- Clearing deletes the row
 set local request.jwt.claims = '{"sub":"49000000-0000-0000-0000-000000000001","role":"authenticated"}';
+select throws_ok($$select public.clear_default_lineup(pg_temp.t(2))$$,
+  '22023', null, 'clearing a name-only team is refused');
 select lives_ok($$select public.clear_default_lineup(pg_temp.t(1))$$, 'owner can clear');
 select is((select count(*)::int from public.team_default_lineups where team_id = pg_temp.t(1)),
   0, 'clearing deletes the row');
