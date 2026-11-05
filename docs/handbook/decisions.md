@@ -1327,6 +1327,15 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** A player with no usual position still needs a position tap before the builder moves on, and a user who wants to review a just-filled slot must reopen it.
 
+### D-107 · Appearance is a per-device setting in Settings, not per account
+*2026-11-05 · Active.*
+
+**Decision:** Settings has an Appearance control (Match device, Standard, Dark, High contrast) for every member. The choice is stored in AsyncStorage under `appearance` and read once by `AppThemeProvider`. An explicit choice overrides system detection; "Match device" keeps the earlier rule (system dark first, then system high contrast, else Standard). An unknown stored value counts as "Match device".
+
+**Why:** Screen brightness and contrast needs depend on the device and the light around it (a dugout in the sun), so someone may want Dark on a phone and Standard on a tablet.
+
+**Trade-off:** The choice does not follow a user to a new device or to the web, and there is a brief flash of the system theme at launch before the stored choice loads.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

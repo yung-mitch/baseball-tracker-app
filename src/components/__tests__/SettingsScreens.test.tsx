@@ -29,6 +29,11 @@ jest.mock('expo-router', () => ({
     canGoBack: () => mockCanGoBack,
   }),
 }));
+const mockSetAppearance = jest.fn();
+jest.mock('@/hooks/use-theme', () => ({
+  ...jest.requireActual('@/hooks/use-theme'),
+  useAppearance: () => ({ choice: 'system', setChoice: mockSetAppearance }),
+}));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 jest.mock('@/lib/auth', () => ({ useSession: jest.fn() }));
 jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
@@ -408,5 +413,20 @@ describe('MembersScreen', () => {
     setChange({ isError: true, error: { code: '42501', message: 'nope' } });
     const ui = await render(<MembersScreen />);
     expect(ui.getByText("You don't have permission to do that.")).toBeTruthy();
+  });
+});
+
+describe('Settings appearance', () => {
+  it('shows the Appearance choices to a viewer and saves a pick', async () => {
+    as('viewer');
+    mockSetAppearance.mockClear();
+    const ui = await render(<SettingsScreen />);
+    expect(ui.getByLabelText('Appearance')).toBeTruthy();
+    for (const label of ['Match device', 'Standard', 'Dark', 'High contrast']) {
+      expect(ui.getByLabelText(label)).toBeTruthy();
+    }
+    expect(ui.getByLabelText('Match device').props.accessibilityState).toMatchObject({ selected: true });
+    await fireEvent.press(ui.getByLabelText('Dark'));
+    expect(mockSetAppearance).toHaveBeenCalledWith('dark');
   });
 });

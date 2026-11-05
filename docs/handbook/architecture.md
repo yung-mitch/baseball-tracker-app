@@ -234,7 +234,7 @@ The Games tab's "+" offers up to two ways to add a game: "Schedule a game" (owne
 
 The root layout nests the providers in this order, outermost first:
 
-1. `AppThemeProvider` (`src/hooks/use-theme.ts`): reads the system contrast setting once for the whole app, so `useTheme` picks Standard, High contrast or Dark without a listener per component.
+1. `AppThemeProvider` (`src/hooks/use-theme.ts`): reads the system contrast setting once for the whole app, so `useTheme` picks Standard, High contrast or Dark without a listener per component. It also holds the per-device Appearance choice (`system`, `standard`, `dark`, `highContrast`; AsyncStorage key `appearance`, `src/lib/appearance.ts`, `useAppearance`, set in Settings): an explicit choice overrides system detection, and `system` ("Match device") keeps the system rule, dark mode first, then contrast (D-107).
 2. `AuthProvider` (`src/lib/auth.tsx`): the session and the password-reset state.
 3. `AppQueryClientProvider` (`src/lib/query-client.tsx`): the React Query cache.
 4. `LeagueProvider` (`src/lib/league-context.tsx`): memberships and the active league. It needs both the session and the query client, so it sits inside both.

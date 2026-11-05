@@ -12,7 +12,9 @@ import {
   SecondaryButton,
   TextField,
 } from '@/components/ui';
+import { useAppearance } from '@/hooks/use-theme';
 import { useSignOut } from '@/hooks/use-sign-out';
+import type { AppearanceChoice } from '@/lib/appearance';
 import { useMyProfile, useSetMyTeam, useUpdateMyProfile } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
 import {
@@ -26,6 +28,14 @@ import {
 import { resolveMyTeamId } from '@/lib/memberships';
 import { usePermissions } from '@/lib/permissions';
 import { useTeams } from '@/lib/roster-api';
+
+const APPEARANCE_OPTIONS: readonly AppearanceChoice[] = ['system', 'standard', 'dark', 'highContrast'];
+const APPEARANCE_LABELS: Record<AppearanceChoice, string> = {
+  system: 'Match device',
+  standard: 'Standard',
+  dark: 'Dark',
+  highContrast: 'High contrast',
+};
 
 /** The "My team" chip that clears the default team. */
 const NO_TEAM = 'none';
@@ -43,6 +53,8 @@ export default function SettingsScreen() {
   const [nameError, setNameError] = useState<string | null>(null);
   const [nameSaved, setNameSaved] = useState(false);
   const displayName = draftName ?? profile.data?.displayName ?? '';
+
+  const { choice: appearance, setChoice: setAppearance } = useAppearance();
 
   const sections = activeLeague ? settingsSections(perms) : NO_SETTINGS_SECTIONS;
 
@@ -71,6 +83,19 @@ export default function SettingsScreen() {
 
   return (
     <FormScreen>
+      <SectionTitle>Appearance</SectionTitle>
+      <ChipGroup
+        label="Appearance"
+        options={APPEARANCE_OPTIONS}
+        formatLabel={(c) => APPEARANCE_LABELS[c]}
+        value={appearance}
+        allowClear={false}
+        onChange={(c) => c && setAppearance(c)}
+      />
+      <ThemedText type="small" themeColor="onSurfaceVariant">
+        Saved on this device only.
+      </ThemedText>
+
       <SectionTitle>Profile</SectionTitle>
       <TextField
         label="Display name"
