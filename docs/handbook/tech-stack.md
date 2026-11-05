@@ -1,6 +1,6 @@
 # Tech stack
 
-Last verified: 2026-10-27
+Last verified: 2026-11-04 against 556bd42
 
 MLLB is one TypeScript codebase. It runs on iOS, Android and the web, and talks to a Supabase backend. This page lists what we are built on and what each piece is for. The reasons behind the bigger choices are in the [Decision log](decisions.md).
 

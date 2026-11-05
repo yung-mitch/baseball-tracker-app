@@ -1,10 +1,41 @@
 # MLLB build handoff
 
-Updated: 2026-10-27. **Read this first when resuming the build.**
+Updated: 2026-11-04. **Read this first when resuming the build.**
 
 This page covers status, process and next actions. **How the system works** lives in the handbook, `docs/handbook/`, which starts at its README. Read the handbook's `data-model.md`, `permissions.md` and `architecture.md` before you change code.
 
-## 1. Intent of the app
+## 0. Simple leagues (v2): current status
+
+**Branch `v2/simple-leagues`** (off `main`, not merged; the user decides when). Spec `docs/superpowers/specs/2026-11-04-simple-leagues-design.md`, plan `docs/superpowers/plans/2026-11-04-simple-leagues.md`, decisions D-86 to D-104. Everything below that mentions organizations, commissioners, league admins, team managers, team admins, transfers, billing or a scorer team describes **v1**. v1 lives on branch `v1/full-organizations` (pushed to `origin`); the Phase 8 history in §3 is that v1 work.
+
+**Done on this branch**
+- Roles: owner, scorer, viewer per league, nothing above a league and no team roles; a permanent original owner (`leagues.created_by`); invites at the same level or below (`20261104000100`, `20261104000200`; D-86, D-87).
+- Name-only teams, placeholder players, ad-hoc games for scorers, scoring against name-only sides (`20261104000300`, `20261104000400`; D-88 to D-91).
+- The light roster: scorers name and add a name-only side's batters, quick picks from earlier games (`20261104000500`; D-92 to D-95).
+- Placeholder-aware stats and guards (`20261104000600`; D-96, D-97); `scorer_team_id` nullable and ignored (`20261104000700`; D-91, D-102).
+- The v2 seed (two leagues, six personas, `39_seed_shape_test.sql`) and pgTAP suites `41` to `47`.
+- App: the permission mirror, league context, onboarding, Settings (including "My team"), Members, Invites, the ad-hoc new-game flow, name-only opponents on the game overview, team pages, and Home for the default team (D-98 to D-104).
+- Handbook swept for v2 (Task 12): overview glossary, testing seed logins and manual checks, permissions, architecture, data model.
+
+**Seed logins (v2, password `devtest123`, all `@example.test`)**
+- `super@`: super admin.
+- `owner@`: original owner of Riverside Rec 10U (the Riverside Rockets and four name-only opponents; two finals, two scheduled games).
+- `owner2@`: second owner of Riverside.
+- `scorer@`: scorer in Riverside, my team Rockets.
+- `viewer@`: viewer in Riverside, my team Rockets.
+- `solo@`: original owner of Hawks Spring 2026 and a viewer in Riverside.
+- `dev-test1@`, `dev-test2@`, `dev-test3@`: no league (onboarding).
+
+**Deferred (not built in v2)**
+- Deleting or restoring a league has no UI, and soft-deleted leagues and teams still grant access (the `private.*` helpers and stats views ignore `deleted_at`); fix both together.
+- Organizations, billing, team roles, transfers and the scorer team: dropped on purpose (D-86, D-91). Re-adding any means starting from `v1/full-organizations`.
+- App copy and predicate names still say "league staff" and `canManageLeague` in places; they mean owner.
+- Manual checks on a real device or browser (the checklist in `docs/handbook/testing.md`) are still open, including the v2 Settings, Members, Invites and ad-hoc flows.
+- The Phase 3 to 7 carry-overs in §5 still stand unless noted there.
+
+**Next:** the whole-branch review of v2, then the user's call on merging `v2/simple-leagues` into `main`.
+
+## 1. Intent of the app (v1 wording; v2 trims the personas)
 
 "MLLB" (Major Little League Baseball) is an Expo (SDK 57, expo-router) and Supabase app that digitizes the paper baseball scorebook for a whole league. It covers:
 - rosters and schedules;
@@ -14,7 +45,7 @@ This page covers status, process and next actions. **How the system works** live
 
 The user asked Claude to **own the design and build end to end, using best judgment**, without pausing between tasks. Claude records the decisions it makes on the user's behalf as rulings and reports them.
 
-**Personas:** super admin, commissioner, league admin, team manager, team admin (scorer), and viewer. The matrix and its refinements are in `docs/handbook/permissions.md`.
+**Personas (v1):** super admin, commissioner, league admin, team manager, team admin (scorer), and viewer. In v2 they are super admin, owner, scorer and viewer (see §0). The matrix and its refinements are in `docs/handbook/permissions.md`.
 
 **User decisions and preferences:**
 - Dev and local data may be reset freely.
@@ -62,7 +93,7 @@ The user asked Claude to **own the design and build end to end, using best judgm
   - App checks: `npx tsc --noEmit`, `npm run lint`, `npm test`.
   - Full details are in `docs/handbook/testing.md`.
 - **CI.** `.github/workflows/ci.yml` runs the `app`, `db`, `types` and `web` jobs on pushes to `main` and `feat/**` and on pull requests to `main` (D-69; see "CI" in `testing.md`). **For the user, in GitHub (Settings, Branches, rule for `main`):** require status checks to pass before merging, and select `app`, `db`, `types` and `web`.
-- **Seed logins** use password `devtest123`, all `@example.test` (the seed is a fixed script, D-79; the full table is in `docs/handbook/data-model.md`, "Seed data"):
+- **Seed logins (v1 seed, replaced in v2; the v2 logins are in §0 and `docs/handbook/data-model.md`, "Seed data")** use password `devtest123`, all `@example.test`:
   - `super@` (super admin);
   - Springfield Little League: `commish@` (owner; also Majors commissioner), `orgadmin@` (admin), `orgviewer@` (viewer);
   - Springfield Majors: `leagueadmin@`, `viewer@`; `manager.<team>@` and `scorer.<team>@` for tigers, hawks, bears, sharks and eagles;
@@ -172,13 +203,13 @@ Verification on `master`: Jest 829, pgTAP 1053, `tsc` and lint clean.
 - Shipped: My team on Home (record, live or next game, upcoming, recent results with W/L, team leaders, pitcher link; chip picker for several teams, remembered per device and checked against the league); player and team search on Stats (accent- and order-insensitive prefix matching, 2+ characters, 25 results).
 - Verification at `4b51c04`: Jest 97 suites / 2085 tests, tsc and lint clean; browser checks at 375 px as `manager.tigers@` and `commish@`. CI not read (same GitHub sign-in blocker as Phase 6).
 - Rulings: a suspended game counts as live; no "next" while live; the season picker stays above search results. Parked: act() warnings in Home tests (harmless).
-### Phase 8: organizations, role ladder, cascading invites. Tasks 1 to 7 done on `feat/organizations` (2026-11-02), not merged.
+### Phase 8 (v1, branch `v1/full-organizations`): organizations, role ladder, cascading invites. Tasks 1 to 7 done on `feat/organizations` (2026-11-02), never merged to `main`; superseded by v2 (§0).
 - Plan `docs/superpowers/plans/2026-10-28-phase8-organizations.md`. Migrations `20261028000400` to `20261028000700`. Decisions D-74 to D-80.
 - Shipped: organizations above leagues (owner, admin, viewer; effective league role); organization RPCs; invites by the ladder with caps and the team viewer-invite switch; the seed rebuilt as a fixed scripted season (three organizations, `mixed@`, `orgadmin@`, `orgviewer@`, `minors.commish@`); the organization-plus-league context; the league switcher on Home, Games and Stats; organization switching in Settings and the empty-organization state; the Organization screens (leagues, members, invites, owner-only billing), onboarding that creates an organization, the "Viewers can invite viewers" switch, and league invites by the ladder.
 - Found in the browser check and fixed: Stats spun forever for every user, because each read policy row called `is_league_member` (through the organization fold, ~0.4 ms) and `v_season_pitching` took 40 s. D-80 makes the read policies set-based (`20261028000700`); pgTAP 40 proves the same rows are readable.
 - Verification at `140ccf3`: pgTAP 41 files / 3180 tests, Jest 102 suites / 2446 tests, tsc and lint clean. Browser at 375 px: `mixed@` (Ogdenville owner, Shelbyville view-only, Springfield shows only Minors), `commish@` (switcher, Organization, Billing, Standings and Leaders, the nearly finished game ended by a walk-off home run), `orgadmin@` (no Billing; invites offer Admin and Viewer only), `orgviewer@` (view only, read-only members). CI not read.
 - Rulings: joining a league in another organization lands on the joined league; organization invites live only on the Organization screen; the browser pane suppresses `window.confirm`, so ending a game there needs `confirm` stubbed (an app limitation of the pane, not of the app). Not done: plan step 8's whole-branch review with rolled-back probes for every persona.
-## 4. Running right now: the exact next action
+## 4. Running right now: the exact next action (written for v1; see §0 for v2)
 
 **Phases 1 to 7 are merged into `main` (2026-10-28).** Verified on merged `main`: pgTAP 36 files / 2465 tests, Jest 97 suites / 2085 tests, tsc and lint clean. The GitHub Actions runs have still not been read (the browser pane needs a GitHub sign-in). **Phase 8 Tasks 1 to 7 are done on `feat/organizations`** (see §3). **Next:** plan step 8, the whole-branch review with rolled-back probes for every persona (including `mixed@`), then merge to `main`. Decisions continue at D-81.
 

@@ -1,6 +1,6 @@
 # MLLB Handbook
 
-Last verified: 2026-10-26 against d145c51
+Last verified: 2026-11-04 against 556bd42
 
 This handbook explains how the MLLB (Major Little League Baseball) app works and why it is built the way it is. It is written for people: a developer joining the project, a reviewer, or the product owner checking a decision.
 
@@ -44,6 +44,8 @@ The handbook is updated **in the same change as the code it describes**, not aft
 | makes a choice someone could reasonably question later | [Decision log](decisions.md): add an entry |
 | adds a route, a provider, a `src/lib` module, or changes a main flow | [Architecture](architecture.md) |
 | changes how to run, seed, or test anything, or adds a manual check | [Testing](testing.md) |
+| changes the seed logins or data (`supabase/seed.sql`) | [Testing](testing.md) ("Seed logins" and the manual checks) and [Data model](data-model.md) ("Seed data") |
+| adds a pgTAP file under `supabase/tests/` | [Testing](testing.md) ("What each suite covers") |
 | changes CI (`.github/workflows/ci.yml`) or the commands the root `README.md` names | [Testing](testing.md) ("CI"), and the root `README.md` |
 | introduces a new domain term | [Overview and glossary](overview.md) |
 

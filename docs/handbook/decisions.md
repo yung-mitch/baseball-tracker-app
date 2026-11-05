@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-11-04 against f6e1cda (plus 20261104000600)
+Last verified: 2026-11-04 against 556bd42
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
