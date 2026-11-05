@@ -2,7 +2,7 @@ import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { LineupBuilder } from '@/components/lineup-editor';
+import { LineupBuilder, UseDefaultLineupButton } from '@/components/lineup-editor';
 import { OTHER_LEAGUE_BODY, OTHER_LEAGUE_TITLE, ViewOnlyBadge } from '@/components/role-ui';
 import { ThemedText } from '@/components/themed-text';
 import {
@@ -25,7 +25,7 @@ import {
   type GameTeams,
 } from '@/lib/game-api';
 import { saveLineupErrorMessage, validateDraft, type LineupSlot } from '@/lib/lineup';
-import { draftFromSlots, lineupCandidates } from '@/lib/lineup-candidates';
+import { draftFromSlots, eligiblePlayerIds, lineupCandidates } from '@/lib/lineup-candidates';
 import { useLeague } from '@/lib/league-context';
 import { usePermissions } from '@/lib/permissions';
 import { usePlayers, type RosterPlayer } from '@/lib/roster-api';
@@ -69,7 +69,13 @@ export default function LineupScreen() {
     const mayEdit = canEditLineup(game.data, teamId);
     body =
       mayEdit && game.data.status === 'scheduled' ? (
-        <EditLineup gameId={id} game={game.data} teamId={teamId} saved={slots} />
+        <EditLineup
+          gameId={id}
+          game={game.data}
+          teamId={teamId}
+          saved={slots}
+          otherSaved={saved.data[teamId === game.data.homeTeamId ? game.data.awayTeamId : game.data.homeTeamId]}
+        />
       ) : (
         <ReadOnlyLineup gameId={id} game={game.data} teamId={teamId} saved={slots} mayEdit={mayEdit} />
       );
@@ -88,11 +94,13 @@ function EditLineup({
   game,
   teamId,
   saved,
+  otherSaved,
 }: {
   gameId: string;
   game: GameTeams;
   teamId: string;
   saved: LineupSlot[];
+  otherSaved: LineupSlot[] | undefined;
 }) {
   // The game's own season, never the current one: a game of another season picks from the
   // roster it is played with.
@@ -107,6 +115,7 @@ function EditLineup({
       teamId={teamId}
       saved={saved}
       candidates={lineupCandidates(players.data, game.seasonId)}
+      otherSaved={otherSaved}
     />
   );
 }
@@ -116,11 +125,13 @@ function LineupForm({
   teamId,
   saved,
   candidates,
+  otherSaved,
 }: {
   gameId: string;
   teamId: string;
   saved: LineupSlot[];
   candidates: RosterPlayer[];
+  otherSaved: LineupSlot[] | undefined;
 }) {
   const router = useRouter();
   const save = useSaveLineup(gameId, teamId);
@@ -167,6 +178,12 @@ function LineupForm({
         </ThemedText>
       ) : null}
 
+      <UseDefaultLineupButton
+        teamId={teamId}
+        value={draft}
+        onChange={setDraft}
+        eligible={eligiblePlayerIds(candidates, otherSaved)}
+      />
       <LineupBuilder candidates={candidates} value={draft} onChange={setDraft} />
 
       {save.isError ? <ErrorText>{saveLineupErrorMessage(save.error)}</ErrorText> : null}

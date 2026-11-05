@@ -8,6 +8,7 @@ import NewPlayerScreen from '@/app/(tabs)/rosters/new-player';
 import NewTeamScreen from '@/app/(tabs)/rosters/new-team';
 import TeamScreen from '@/app/(tabs)/rosters/team/[id]';
 import { LineupEditor } from '@/components/lineup-editor';
+import { useDefaultLineup } from '@/lib/default-lineup-api';
 import { useGames } from '@/lib/games-api';
 import { useLeagueDetails } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
@@ -59,6 +60,7 @@ jest.mock('@/lib/game-api', () => ({
   ...jest.requireActual('@/lib/game-api'),
   useLightRoster: jest.fn().mockReturnValue({ isPending: false, isError: false, data: [], refetch: jest.fn() }),
 }));
+jest.mock('@/lib/default-lineup-api', () => ({ useDefaultLineup: jest.fn() }));
 jest.mock('@/lib/league-api', () => ({ useLeagueDetails: jest.fn() }));
 jest.mock('@/lib/new-game-store', () => ({ ...jest.requireActual('@/lib/new-game-store'), useNewGame: jest.fn() }));
 jest.mock('@/lib/season', () => ({ ...jest.requireActual('@/lib/season'), useCurrentSeason: jest.fn() }));
@@ -105,6 +107,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockParams = { id: 'home', teamId: 'home' };
   (useGames as jest.Mock).mockReturnValue(ok([GAME]));
+  (useDefaultLineup as jest.Mock).mockReturnValue(ok(null));
   (useLeagueDetails as jest.Mock).mockReturnValue(ok({ id: 'L', name: 'Sunday League', timezone: 'America/Chicago' }));
   (useTeams as jest.Mock).mockReturnValue(ok(TEAMS));
   const roster = [
@@ -544,6 +547,37 @@ describe('New-game lineup step', () => {
     expect(row).toBeTruthy();
     expect(getByLabelText('Remove last slot').parent).toBe(row);
     expect(getByLabelText('Add player').parent).toBe(row);
+  });
+
+  describe('Use default lineup', () => {
+    const DEFAULT = [
+      { player_id: 'p1', fielding_position: 'SS' },
+      { player_id: 'gone', fielding_position: 'P' },
+    ];
+
+    it('fills the draft from the default when pressed, skipping players off the roster', async () => {
+      as('scorer');
+      (useDefaultLineup as jest.Mock).mockReturnValue(ok(DEFAULT));
+      const store = draftStore('home', 'away');
+      (useNewGame as jest.Mock).mockReturnValue(store);
+      const { getByLabelText } = await show(<LineupEditor side="home" nextHref="/new-game/confirm" />);
+
+      expect(useDefaultLineup).toHaveBeenCalledWith('home');
+      expect(store.setLineup).not.toHaveBeenCalled();
+      await fireEvent.press(getByLabelText('Use default lineup'));
+
+      const [side, slots] = store.setLineup.mock.calls[0] as [string, { player_id: string | null; fielding_position: string | null }[]];
+      expect(side).toBe('home');
+      expect(slots).toHaveLength(9);
+      expect(slots[0]).toEqual({ player_id: 'p1', fielding_position: 'SS' });
+      expect(slots[1]).toEqual({ player_id: null, fielding_position: 'P' });
+    });
+
+    it('is not rendered when the team has no default', async () => {
+      as('scorer');
+      const { queryByLabelText } = await show(<LineupEditor side="home" nextHref="/new-game/confirm" />);
+      expect(queryByLabelText('Use default lineup')).toBeNull();
+    });
   });
 
   it('still sends a user without picked teams back to step one', async () => {

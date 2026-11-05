@@ -1,4 +1,4 @@
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, View } from 'react-native';
 
@@ -21,6 +21,7 @@ import {
 } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useDefaultLineup } from '@/lib/default-lineup-api';
 import { useLightRoster } from '@/lib/game-api';
 import { pickName } from '@/lib/light-roster';
 import { usePermissions } from '@/lib/permissions';
@@ -142,6 +143,9 @@ export default function TeamScreen() {
   const light = useLightRoster(nameOnly ? id : null);
   const canAddPlayers = !nameOnly && permissions.canManageRoster(id);
   const canEditTeam = permissions.canManageTeam(id);
+  // A rostered team's default lineup, for owners and scorers (D-112); everyone else does not see it.
+  const showDefaultLineup = team !== undefined && !nameOnly && permissions.canEditDefaultLineup;
+  const defaultLineup = useDefaultLineup(showDefaultLineup ? id : null);
   const isStaff = permissions.canManageLeague;
 
   // Staff may look at any season; everyone else sees the current one. Null: the current season.
@@ -202,6 +206,20 @@ export default function TeamScreen() {
           <SecondaryButton label="Coaching staff" onPress={openStaff} />
         )}
       </View>
+      {showDefaultLineup ? (
+        <View style={styles.defaultLineup}>
+          <ThemedText type="smallBold">Default lineup</ThemedText>
+          <ThemedText type="small" themeColor="onSurfaceVariant">
+            {defaultLineup.data
+              ? 'Set. Use it in one tap when you build a game lineup.'
+              : 'Not set. Save a usual batting order to reuse it in games.'}
+          </ThemedText>
+          <SecondaryButton
+            label={defaultLineup.data ? 'Edit default lineup' : 'Set default lineup'}
+            onPress={() => router.push(`/rosters/team/${id}/default-lineup` as Href)}
+          />
+        </View>
+      ) : null}
       {showPicker ? null : seasonLabel ? (
         <ThemedText type="small" themeColor="onSurfaceVariant">
           {seasonLabel}
@@ -392,4 +410,5 @@ const styles = StyleSheet.create({
   header: { borderRadius: Spacing.sm, padding: Spacing.md, gap: Spacing.md, marginBottom: Spacing.sm },
   identity: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
+  defaultLineup: { gap: Spacing.xs, alignItems: 'flex-start' },
 });

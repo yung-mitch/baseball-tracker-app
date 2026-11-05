@@ -70,6 +70,10 @@ describe.each(TABLE)('$persona', (row) => {
     expect(p.canStartAdHocGame).toBe(row.score);
   });
 
+  it('sets a default lineup as a scorer or owner', () => {
+    expect(p.canEditDefaultLineup).toBe(row.score);
+  });
+
   it('edits a lineup only for a team that plays in the game', () => {
     expect(p.canEditLineup(GAME, OTHER)).toBe(false);
   });
@@ -100,6 +104,7 @@ describe('no league', () => {
     expect(p.canScoreGame(GAME)).toBe(false);
     expect(p.canEditLineup(GAME, HOME)).toBe(false);
     expect(p.canStartAdHocGame).toBe(false);
+    expect(p.canEditDefaultLineup).toBe(false);
     expect(p.canScheduleGames).toBe(false);
     expect(p.canOverrideRest).toBe(false);
     expect(p.canDeleteLeague).toBe(false);

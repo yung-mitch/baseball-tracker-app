@@ -4,6 +4,7 @@ import { useState } from 'react';
 import LineupScreen from '@/app/game/[id]/lineup';
 import { LineupBuilder } from '@/components/lineup-editor';
 import { confirmDestructive } from '@/lib/confirm';
+import { useDefaultLineup } from '@/lib/default-lineup-api';
 import { useGameRoster, useGameTeams, useLineupSlots, useSaveLineup } from '@/lib/game-api';
 import { emptyDraft, type DraftSlot, type LineupSlot } from '@/lib/lineup';
 import { useLeague } from '@/lib/league-context';
@@ -28,6 +29,7 @@ jest.mock('@/lib/game-api', () => ({
   useSaveLineup: jest.fn(),
   useGameRoster: jest.fn(),
 }));
+jest.mock('@/lib/default-lineup-api', () => ({ useDefaultLineup: jest.fn() }));
 jest.mock('@/lib/roster-api', () => ({
   ...jest.requireActual('@/lib/roster-api'),
   usePlayers: jest.fn(),
@@ -110,6 +112,7 @@ function setup(
 beforeEach(() => {
   jest.clearAllMocks();
   mockParams = { id: 'g1', teamId: 'away' };
+  (useDefaultLineup as jest.Mock).mockReturnValue({ data: null });
 });
 
 describe('LineupScreen', () => {
@@ -347,5 +350,49 @@ describe('auto-advance', () => {
     expect(expanded(ui, 2)).toBe(true);
     await fireEvent.press(ui.getByLabelText('Slot 2 player Cy C'));
     for (let n = 1; n <= 9; n++) expect(expanded(ui, n)).toBe(false);
+  });
+
+  describe('Use default lineup', () => {
+    const DEFAULT: DraftSlot[] = [
+      { player_id: 'a-3', fielding_position: 'P' },
+      { player_id: 'a-4', fielding_position: 'C' },
+      { player_id: 'gone', fielding_position: '1B' },
+    ];
+
+    it('fills the empty slots from the default and does not run by itself', async () => {
+      (useDefaultLineup as jest.Mock).mockReturnValue({ data: DEFAULT });
+      setup('scorer', { saved: {} });
+      const ui = await render(<LineupScreen />);
+      expect(useDefaultLineup).toHaveBeenCalledWith('away');
+      expect(ui.getByText('1. Choose a player')).toBeTruthy();
+
+      await fireEvent.press(ui.getByLabelText('Use default lineup'));
+      expect(ui.getByText('1. Pat P3 · P')).toBeTruthy();
+      expect(ui.getByText('2. Pat P4 · C')).toBeTruthy();
+      // The default's third player is not on the roster: the slot stays empty.
+      expect(ui.getByText('3. Choose a player')).toBeTruthy();
+    });
+
+    it('is not shown when the team has no default, or to a viewer', async () => {
+      setup('scorer', { saved: {} });
+      const none = await render(<LineupScreen />);
+      expect(none.queryByLabelText('Use default lineup')).toBeNull();
+
+      (useDefaultLineup as jest.Mock).mockReturnValue({ data: DEFAULT });
+      setup('viewer');
+      const viewer = await render(<LineupScreen />);
+      expect(viewer.queryByLabelText('Use default lineup')).toBeNull();
+    });
+
+    it('skips a default player already in the other lineup', async () => {
+      (useDefaultLineup as jest.Mock).mockReturnValue({ data: DEFAULT });
+      setup('scorer', {
+        saved: { away: [], home: [{ batting_order: 1, player_id: 'a-3', fielding_position: 'P' }] },
+      });
+      const ui = await render(<LineupScreen />);
+      await fireEvent.press(ui.getByLabelText('Use default lineup'));
+      expect(ui.getByText('1. Choose a player')).toBeTruthy();
+      expect(ui.getByText('2. Pat P4 · C')).toBeTruthy();
+    });
   });
 });

@@ -1,0 +1,141 @@
+import { fireEvent, render } from '@testing-library/react-native';
+
+import DefaultLineupScreen from '@/app/(tabs)/rosters/team/[id]/default-lineup';
+import { confirmDestructive } from '@/lib/confirm';
+import { useClearDefaultLineup, useDefaultLineup, useSaveDefaultLineup } from '@/lib/default-lineup-api';
+import { useLeague } from '@/lib/league-context';
+import { usePlayers, useTeams } from '@/lib/roster-api';
+import { useCurrentSeason } from '@/lib/season';
+import { leagueContext, type PersonaName } from '@/test/personas';
+
+const mockBack = jest.fn();
+
+jest.mock('expo-router', () => ({
+  Stack: { Screen: () => null },
+  useLocalSearchParams: () => ({ id: 'away' }),
+  useRouter: () => ({ back: mockBack, replace: jest.fn(), canGoBack: () => true }),
+}));
+jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
+jest.mock('@/lib/confirm', () => ({ confirmDestructive: jest.fn() }));
+jest.mock('@/lib/season', () => ({ ...jest.requireActual('@/lib/season'), useCurrentSeason: jest.fn() }));
+jest.mock('@/lib/default-lineup-api', () => ({
+  useDefaultLineup: jest.fn(),
+  useSaveDefaultLineup: jest.fn(),
+  useClearDefaultLineup: jest.fn(),
+}));
+jest.mock('@/lib/roster-api', () => ({
+  ...jest.requireActual('@/lib/roster-api'),
+  useTeams: jest.fn(),
+  usePlayers: jest.fn(),
+}));
+
+const ok = (data: unknown) => ({ isPending: false, isError: false, data, error: null, refetch: jest.fn() });
+const entry = (n: number) => ({
+  entryId: `e-${n}`,
+  playerId: `a-${n}`,
+  firstName: 'Pat',
+  lastName: `P${n}`,
+  jerseyNumber: String(n),
+  primaryPosition: null,
+  bats: null,
+  throws: null,
+  teamId: 'away',
+  seasonId: 'cur',
+  active: true,
+  activeElsewhere: false,
+});
+const TEAM = { id: 'away', name: 'Tigers', shortName: null, abbreviation: null, primaryColor: null, secondaryColor: null, kind: 'rostered' };
+
+const save = jest.fn();
+const clear = jest.fn();
+
+function setup(persona: PersonaName, { saved = null as unknown, kind = 'rostered' } = {}) {
+  (useLeague as jest.Mock).mockReturnValue(leagueContext(persona));
+  (useTeams as jest.Mock).mockReturnValue(ok([{ ...TEAM, kind }]));
+  (useCurrentSeason as jest.Mock).mockReturnValue(ok({ id: 'cur', name: '2026', leagueId: 'L' }));
+  (usePlayers as jest.Mock).mockReturnValue(ok([1, 2, 3].map(entry)));
+  (useDefaultLineup as jest.Mock).mockReturnValue(ok(saved));
+  (useSaveDefaultLineup as jest.Mock).mockReturnValue({ mutate: save, isPending: false, isError: false, error: null });
+  (useClearDefaultLineup as jest.Mock).mockReturnValue({ mutate: clear, isPending: false, isError: false, error: null });
+}
+
+beforeEach(() => jest.clearAllMocks());
+
+describe('DefaultLineupScreen', () => {
+  it('saves the chosen slots with save_default_lineup, then goes back', async () => {
+    setup('scorer');
+    const ui = await render(<DefaultLineupScreen />);
+    expect(usePlayers).toHaveBeenCalledWith('away', 'cur');
+    expect(ui.getByLabelText('Save').props.accessibilityState.disabled).toBe(true);
+
+    await fireEvent.press(ui.getByLabelText('Slot 1 player #2 Pat P2'));
+    await fireEvent.press(ui.getByLabelText('Save'));
+
+    expect(save).toHaveBeenCalledTimes(1);
+    const [vars, options] = save.mock.calls[0] as [
+      { teamId: string; slots: { player_id: string | null; fielding_position: string | null }[] },
+      { onSuccess: () => void },
+    ];
+    expect(vars.teamId).toBe('away');
+    expect(vars.slots).toHaveLength(9);
+    expect(vars.slots[0]).toEqual({ player_id: 'a-2', fielding_position: null });
+    options.onSuccess();
+    expect(mockBack).toHaveBeenCalled();
+  });
+
+  it('starts from the saved default, leaving a player off the roster empty', async () => {
+    setup('owner', {
+      saved: [
+        { player_id: 'a-1', fielding_position: 'P' },
+        { player_id: 'gone', fielding_position: 'C' },
+      ],
+    });
+    const ui = await render(<DefaultLineupScreen />);
+    expect(ui.getByText('1. Pat P1 · P')).toBeTruthy();
+    expect(ui.getByText('2. Choose a player')).toBeTruthy();
+  });
+
+  it('clears the default after a confirmation', async () => {
+    setup('scorer', { saved: [{ player_id: 'a-1', fielding_position: 'P' }] });
+    const ui = await render(<DefaultLineupScreen />);
+    await fireEvent.press(ui.getByLabelText('Clear'));
+    expect(clear).not.toHaveBeenCalled();
+    const [, onConfirm] = (confirmDestructive as jest.Mock).mock.calls[0];
+    onConfirm();
+    expect(clear).toHaveBeenCalledWith({ teamId: 'away' }, expect.anything());
+  });
+
+  it('offers no Clear when nothing is saved', async () => {
+    setup('scorer');
+    const ui = await render(<DefaultLineupScreen />);
+    expect(ui.queryByLabelText('Clear')).toBeNull();
+  });
+
+  it('shows a refused save as plain text', async () => {
+    setup('scorer');
+    (useSaveDefaultLineup as jest.Mock).mockReturnValue({
+      mutate: save,
+      isPending: false,
+      isError: true,
+      error: { code: '42501', message: 'not allowed' },
+    });
+    const ui = await render(<DefaultLineupScreen />);
+    expect(ui.getByText("You can't set this team's default lineup.")).toBeTruthy();
+    expect(ui.queryByText('not allowed')).toBeNull();
+  });
+
+  it('blocks a viewer', async () => {
+    setup('viewer');
+    const ui = await render(<DefaultLineupScreen />);
+    expect(ui.getByText("You can't set the default lineup")).toBeTruthy();
+    expect(ui.queryByLabelText('Save')).toBeNull();
+  });
+
+  it('has no default lineup for a name-only team', async () => {
+    setup('owner', { kind: 'name_only' });
+    const ui = await render(<DefaultLineupScreen />);
+    expect(ui.getByText('No default lineup')).toBeTruthy();
+    expect(ui.queryByLabelText('Save')).toBeNull();
+  });
+});

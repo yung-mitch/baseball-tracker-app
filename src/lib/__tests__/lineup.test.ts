@@ -1,5 +1,6 @@
 import { FriendlyError } from '@/lib/friendly-error';
 import {
+  applyDefaultLineup,
   emptyDraft,
   SAVE_LINEUP_FALLBACK,
   IN_OTHER_LINEUP_MESSAGE,
@@ -290,5 +291,43 @@ describe('validateLineup with a null fielding position', () => {
     if (!result.ok) {
       expect(result.errors).toEqual(['The lineup needs a pitcher (P).']);
     }
+  });
+});
+
+describe('applyDefaultLineup', () => {
+  const slot = (player_id: string | null, fielding_position: string | null): DraftSlot => ({ player_id, fielding_position });
+  const DEFAULTS = [slot('a', 'P'), slot('b', 'C'), slot('c', '1B')];
+
+  it('copies the defaults into an empty lineup, leaving ineligible players out but keeping the position', () => {
+    const result = applyDefaultLineup(emptyDraft(), DEFAULTS, new Set(['a', 'c']));
+    expect(result).toHaveLength(9);
+    expect(result.slice(0, 3)).toEqual([slot('a', 'P'), slot(null, 'C'), slot('c', '1B')]);
+    expect(result.slice(3)).toEqual(emptyDraft(6));
+  });
+
+  it('leaves filled slots alone and skips a default player already placed elsewhere', () => {
+    const current = [slot(null, null), slot('a', 'SS'), ...emptyDraft(7)];
+    const result = applyDefaultLineup(current, DEFAULTS, new Set(['a', 'b', 'c']));
+    expect(result[0]).toEqual(slot(null, 'P'));
+    expect(result[1]).toEqual(slot('a', 'SS'));
+    expect(result[2]).toEqual(slot('c', '1B'));
+  });
+
+  it('keeps the position already chosen on an empty slot', () => {
+    const current = [slot(null, '3B'), ...emptyDraft(8)];
+    expect(applyDefaultLineup(current, DEFAULTS, new Set(['a']))[0]).toEqual(slot('a', '3B'));
+  });
+
+  it('extends the lineup when the default is longer', () => {
+    const long = Array.from({ length: 11 }, (_, i) => slot(`p${i}`, 'EH'));
+    const result = applyDefaultLineup(emptyDraft(), long, new Set(long.map((s) => s.player_id as string)));
+    expect(result).toHaveLength(11);
+    expect(result[10]).toEqual(slot('p10', 'EH'));
+  });
+
+  it('does not change its input', () => {
+    const current = emptyDraft();
+    applyDefaultLineup(current, DEFAULTS, new Set(['a']));
+    expect(current).toEqual(emptyDraft());
   });
 });

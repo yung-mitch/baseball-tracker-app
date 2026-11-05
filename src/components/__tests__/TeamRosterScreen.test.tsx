@@ -2,6 +2,7 @@ import { fireEvent, render, waitFor } from '@testing-library/react-native';
 
 import NewPlayerScreen from '@/app/(tabs)/rosters/new-player';
 import TeamScreen from '@/app/(tabs)/rosters/team/[id]';
+import { useDefaultLineup } from '@/lib/default-lineup-api';
 import { useLightRoster } from '@/lib/game-api';
 import { useLeague } from '@/lib/league-context';
 import { NOT_ALLOWED_MESSAGE } from '@/lib/league-settings';
@@ -39,6 +40,7 @@ jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
 jest.mock('@/lib/season', () => ({ ...jest.requireActual('@/lib/season'), useCurrentSeason: jest.fn() }));
 jest.mock('@/lib/game-api', () => ({ ...jest.requireActual('@/lib/game-api'), useLightRoster: jest.fn() }));
+jest.mock('@/lib/default-lineup-api', () => ({ useDefaultLineup: jest.fn() }));
 jest.mock('@/lib/seasons-api', () => ({ useSeasons: jest.fn() }));
 jest.mock('@/lib/roster-api', () => ({
   ...jest.requireActual('@/lib/roster-api'),
@@ -98,6 +100,7 @@ beforeEach(() => {
   (useCreatePlayer as jest.Mock).mockReturnValue({ mutateAsync: createPlayer, isPending: false });
   roster([entry('Ace'), entry('Bench', { jerseyNumber: '9', active: false })]);
   (useLightRoster as jest.Mock).mockReturnValue(ok([]));
+  (useDefaultLineup as jest.Mock).mockReturnValue(ok(null));
 });
 
 describe.each(['viewer', 'scorer'] as const)('as %s', (persona) => {
@@ -288,6 +291,41 @@ describe('New player form', () => {
 
     expect(await ui.findByText(NOT_ALLOWED_MESSAGE)).toBeTruthy();
     expect(ui.queryByText(/row-level security/)).toBeNull();
+  });
+});
+
+describe('the default lineup section', () => {
+  it.each(['scorer', 'owner'] as const)('is offered to a %s, opening the editor', async (persona) => {
+    as(persona);
+    const ui = await render(<TeamScreen />);
+    expect(useDefaultLineup).toHaveBeenCalledWith('away');
+    expect(ui.getByText('Default lineup')).toBeTruthy();
+    await fireEvent.press(ui.getByLabelText('Set default lineup'));
+    expect(mockPush).toHaveBeenCalledWith('/rosters/team/away/default-lineup');
+  });
+
+  it('says it is set once the team has one', async () => {
+    as('scorer');
+    (useDefaultLineup as jest.Mock).mockReturnValue(ok([{ player_id: 'p-Ace', fielding_position: 'P' }]));
+    const ui = await render(<TeamScreen />);
+    expect(ui.getByLabelText('Edit default lineup')).toBeTruthy();
+  });
+
+  it('is hidden from a viewer', async () => {
+    as('viewer');
+    const ui = await render(<TeamScreen />);
+    expect(ui.queryByText('Default lineup')).toBeNull();
+    expect(ui.queryByLabelText('Set default lineup')).toBeNull();
+  });
+
+  it('is hidden on a name-only team', async () => {
+    as('owner');
+    mockParams = { id: 'walkup' };
+    (useTeams as jest.Mock).mockReturnValue(
+      ok([{ id: 'walkup', name: 'Walk-ups', shortName: null, abbreviation: null, primaryColor: null, secondaryColor: null, kind: 'name_only' }])
+    );
+    const ui = await render(<TeamScreen />);
+    expect(ui.queryByText('Default lineup')).toBeNull();
   });
 });
 

@@ -1390,6 +1390,15 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** A saved player can later leave the roster; the default is only a prefill, so the app must drop such slots when applying it. The check requires a roster entry in any season, not the current one.
 
+### D-114 · "Use default lineup" fills only what is empty, and a default may be partly filled
+*2026-11-05 · Active.*
+
+**Decision:** "Use default lineup" (new-game lineup and a scheduled game's lineup screen) shows only when the team has a default, and runs only when pressed, never on its own. `applyDefaultLineup` never changes a slot that already has a player. Each empty slot takes the default player at the same batting spot only if that player is on the offered roster (for a scheduled game also not in the other team's lineup) and not already placed anywhere in the draft; otherwise it stays empty. An empty slot with no position takes the default's position either way. A longer default extends the lineup. The default editor saves a partly filled order (at least one player; empty slots and open positions allowed, as `save_default_lineup` permits) instead of requiring the nine-player rules of a game lineup, and the editor reads the current season's roster. Owners and scorers (`canEditDefaultLineup`) see the team page's "Default lineup" card; everyone else does not.
+
+**Why:** A coach often knows only part of the order in advance, and a button that overwrote work already done would lose it. Keeping the position of a skipped player lets the scorer pick a replacement at that spot.
+
+**Trade-off:** The saved default can name someone who has left the roster, so applying it drops those slots silently; the editor shows them empty. Viewers cannot even read the default from the app, though the database lets them.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

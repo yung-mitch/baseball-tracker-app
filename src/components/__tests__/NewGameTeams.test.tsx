@@ -16,6 +16,7 @@ jest.mock('expo-router', () => ({
   useNavigation: () => ({ getState: () => ({ type: 'stack', index: 1 }), getParent: () => undefined }),
 }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/lib/default-lineup-api', () => ({ useDefaultLineup: () => ({ data: null }) }));
 jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
 jest.mock('@/lib/season', () => ({ ...jest.requireActual('@/lib/season'), useCurrentSeason: jest.fn() }));
 jest.mock('@/lib/roster-api', () => ({

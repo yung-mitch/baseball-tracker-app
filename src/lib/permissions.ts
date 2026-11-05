@@ -47,6 +47,8 @@ export type Permissions = {
   canEditLineup(game: GameRef, teamId: string): boolean;
   /** Start a game with no schedule (`create_adhoc_game`). Scorers and owners. */
   canStartAdHocGame: boolean;
+  /** Set or clear a team's default lineup (`save_default_lineup`, `clear_default_lineup`). Scorers and owners. */
+  canEditDefaultLineup: boolean;
   /** Schedule, reschedule and change the status of games. Owners. */
   canScheduleGames: boolean;
   /** Override a pitcher's rest. Owners. */
@@ -74,6 +76,7 @@ const NONE: Permissions = {
   canScoreGame: () => false,
   canEditLineup: () => false,
   canStartAdHocGame: false,
+  canEditDefaultLineup: false,
   canScheduleGames: false,
   canOverrideRest: false,
   canDeleteLeague: false,
@@ -124,6 +127,8 @@ export function computePermissions(
       inThisLeague(game) &&
       (teamId === game.homeTeamId || teamId === game.awayTeamId),
     canStartAdHocGame: isScorerOrOwner,
+    // private.is_league_scorer, as save_default_lineup and clear_default_lineup check it.
+    canEditDefaultLineup: isScorerOrOwner,
     canScheduleGames: isOwner,
     canOverrideRest: isOwner,
     // leagues_soft_delete_guard: the original owner or a super admin.

@@ -227,3 +227,59 @@ export function startGameErrorMessage(error: unknown): string {
       return START_GAME_FALLBACK;
   }
 }
+
+/**
+ * Fills a lineup in progress from a team's default lineup (D-114). Filled slots are never touched.
+ * Each empty slot takes the default player at the same batting spot only if that player is in
+ * `eligible` and is not already placed anywhere in the lineup; otherwise the slot stays empty. An
+ * empty slot with no position takes the default's position either way. The result is as long as the
+ * longer of the two, and nothing fills automatically: the caller runs this on a button press.
+ */
+export function applyDefaultLineup(
+  current: DraftSlot[],
+  defaults: readonly DraftSlot[],
+  eligible: ReadonlySet<string>
+): DraftSlot[] {
+  const used = new Set(current.flatMap((s) => (s.player_id ? [s.player_id] : [])));
+  const length = Math.max(current.length, defaults.length);
+  return Array.from({ length }, (_, i) => {
+    const slot = current[i] ?? { player_id: null, fielding_position: null };
+    if (slot.player_id) return slot;
+    const wanted = defaults[i];
+    if (!wanted) return slot;
+    const take = wanted.player_id !== null && eligible.has(wanted.player_id) && !used.has(wanted.player_id);
+    if (take && wanted.player_id) used.add(wanted.player_id);
+    return {
+      player_id: take ? wanted.player_id : null,
+      fielding_position: slot.fielding_position ?? wanted.fielding_position,
+    };
+  });
+}
+
+export const SAVE_DEFAULT_LINEUP_FALLBACK = "Couldn't save the default lineup. Check your connection and try again.";
+export const CLEAR_DEFAULT_LINEUP_FALLBACK = "Couldn't clear the default lineup. Check your connection and try again.";
+
+/**
+ * Plain text for a failed `save_default_lineup` or `clear_default_lineup`, never the database's
+ * own words: `42501` the caller may not set it, `22023` a name-only team, a repeated player, or a
+ * player who is not on the team's roster, or an invalid slot. A code-less error is shown only when
+ * it is a `FriendlyError`.
+ */
+export function defaultLineupErrorMessage(error: unknown, fallback = SAVE_DEFAULT_LINEUP_FALLBACK): string {
+  const { code, message } = codeAndMessage(error);
+  switch (code) {
+    case null:
+      return error instanceof FriendlyError && message ? message : fallback;
+    case '42501':
+      return "You can't set this team's default lineup.";
+    case '22023':
+      if (/name-only/.test(message)) return 'A team without a roster has no default lineup.';
+      if (/listed twice/.test(message)) return 'A player is in the lineup more than once.';
+      if (/not on this team's roster/.test(message)) {
+        return "A player in this lineup isn't on the team's roster any more. Pick someone else.";
+      }
+      return "That lineup isn't valid. Check every slot's player and position.";
+    default:
+      return fallback;
+  }
+}

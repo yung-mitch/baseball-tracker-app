@@ -17,8 +17,9 @@ import {
 } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { MIN_LINEUP_SLOTS, validateDraft, type DraftSlot } from '@/lib/lineup';
-import { lineupCandidates } from '@/lib/lineup-candidates';
+import { useDefaultLineup } from '@/lib/default-lineup-api';
+import { applyDefaultLineup, MIN_LINEUP_SLOTS, validateDraft, type DraftSlot } from '@/lib/lineup';
+import { eligiblePlayerIds, lineupCandidates } from '@/lib/lineup-candidates';
 import { choiceOf, MAX_BATTERS, MIN_BATTERS, useNewGame, type Side } from '@/lib/new-game-store';
 import { usePermissions } from '@/lib/permissions';
 import { POSITIONS, usePlayers, useTeams, type RosterPlayer } from '@/lib/roster-api';
@@ -212,6 +213,12 @@ function NewGameLineup({
         </ThemedText>
       ) : null}
 
+      <UseDefaultLineupButton
+        teamId={teamId}
+        value={lineup}
+        onChange={(next) => store.setLineup(side, next)}
+        eligible={eligiblePlayerIds(candidates, undefined)}
+      />
       <LineupBuilder
         candidates={candidates}
         value={lineup}
@@ -220,6 +227,33 @@ function NewGameLineup({
       />
       <PrimaryButton label="Next" disabled={errors.length > 0} onPress={() => router.push(nextHref)} />
     </FormScreen>
+  );
+}
+
+/**
+ * "Use default lineup": shown only when the team has a default (D-112). Pressing it fills the
+ * empty slots from it (`applyDefaultLineup`: filled slots and players already placed stay as they
+ * are, anyone not in `eligible` is skipped). It never runs on its own.
+ */
+export function UseDefaultLineupButton({
+  teamId,
+  value,
+  onChange,
+  eligible,
+}: {
+  teamId: string;
+  value: DraftSlot[];
+  onChange: (next: DraftSlot[]) => void;
+  eligible: ReadonlySet<string>;
+}) {
+  const defaults = useDefaultLineup(teamId);
+  if (!defaults.data) return null;
+  const slots = defaults.data;
+  return (
+    <SecondaryButton
+      label="Use default lineup"
+      onPress={() => onChange(applyDefaultLineup(value, slots, eligible))}
+    />
   );
 }
 

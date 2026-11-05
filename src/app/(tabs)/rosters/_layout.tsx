@@ -10,6 +10,7 @@ export default function RostersLayout() {
       {/* Beside team/[id].tsx, with no layout of their own: one stack for the whole tab. */}
       <Stack.Screen name="team/[id]/edit" options={{ headerLeft: backHeaderLeft, title: 'Edit team' }} />
       <Stack.Screen name="team/[id]/staff" options={{ headerLeft: backHeaderLeft, title: 'Coaching staff' }} />
+      <Stack.Screen name="team/[id]/default-lineup" options={{ headerLeft: backHeaderLeft, title: 'Default lineup' }} />
       <Stack.Screen name="players" options={{ headerLeft: backHeaderLeft, title: 'Players' }} />
       <Stack.Screen name="player/[id]" options={{ headerLeft: backHeaderLeft, title: 'Player' }} />
       <Stack.Screen name="new-team" options={{ title: 'New team', presentation: 'modal' }} />
