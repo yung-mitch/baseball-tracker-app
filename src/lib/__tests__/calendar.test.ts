@@ -1,4 +1,4 @@
-import { addMonths, monthMatrix, monthTitle, to12h, to24h } from '@/lib/calendar';
+import { addMonths, gameDay, gamesByDay, initialCalendarMonth, monthMatrix, monthTitle, to12h, to24h } from '@/lib/calendar';
 
 describe('to12h / to24h', () => {
   it.each([
@@ -55,4 +55,44 @@ describe('addMonths', () => {
 
 it('titles a month', () => {
   expect(monthTitle(2026, 11)).toBe('November 2026');
+});
+
+describe('gameDay', () => {
+  it("uses the scheduled time's date in the league zone", () => {
+    expect(gameDay({ scheduledAt: '2026-11-06T03:00:00Z', createdAt: '2026-01-01T12:00:00Z' }, 'America/Chicago')).toBe(
+      '2026-11-05'
+    );
+  });
+
+  it('falls back to the creation time with no schedule', () => {
+    expect(gameDay({ scheduledAt: null, createdAt: '2026-01-02T03:00:00Z' }, 'America/Chicago')).toBe('2026-01-01');
+  });
+});
+
+describe('gamesByDay', () => {
+  it('groups by local day, each day in time order', () => {
+    const a = { id: 'a', scheduledAt: '2026-11-05T20:00:00Z', createdAt: '2026-01-01T00:00:00Z' };
+    const b = { id: 'b', scheduledAt: '2026-11-05T15:00:00Z', createdAt: '2026-01-01T00:00:00Z' };
+    const c = { id: 'c', scheduledAt: '2026-11-07T15:00:00Z', createdAt: '2026-01-01T00:00:00Z' };
+    const days = gamesByDay([a, c, b], 'America/Chicago', gameDay);
+    expect([...days.keys()]).toEqual(['2026-11-05', '2026-11-07']);
+    expect(days.get('2026-11-05')?.map((g) => g.id)).toEqual(['b', 'a']);
+  });
+
+  it('skips games the day function places nowhere', () => {
+    const g = { scheduledAt: null, createdAt: '2026-01-01T00:00:00Z' };
+    expect(gamesByDay([g], 'UTC', () => null).size).toBe(0);
+  });
+});
+
+describe('initialCalendarMonth', () => {
+  it("opens on today's month", () => {
+    expect(initialCalendarMonth('2026-11-05', ['2026-10-01', '2026-12-01'])).toEqual({ year: 2026, month: 11 });
+    expect(initialCalendarMonth('2026-11-05', [])).toEqual({ year: 2026, month: 11 });
+  });
+
+  it("opens on the first game day's month when every game day is after today", () => {
+    expect(initialCalendarMonth('2026-11-05', ['2027-03-01', '2027-02-10'])).toEqual({ year: 2027, month: 2 });
+    expect(initialCalendarMonth('2026-11-05', ['2027-03-01'])).toEqual({ year: 2027, month: 3 });
+  });
 });

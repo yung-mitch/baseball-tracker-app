@@ -1372,6 +1372,15 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** We maintain a small calendar widget (Sunday-first only, no locale handling, no year jump other than paging by month). Setting a time takes up to three taps, and a minute other than a quarter hour needs the number field.
 
+### D-111 · The Games tab has a List / Calendar switch, and both views start on the member's own team
+*2026-11-05 · Active.*
+
+**Decision:** A List / Calendar switch sits at the top of the Games tab (one tap, not a filter, so it stays visible). The calendar (`SeasonCalendar`) is `MonthGrid` with the days that have games marked; pressing a day lists that day's games below as the same `GameRow` the list uses, and a row opens `/game/<id>`. Both views share one season and team state and the one `FilterSheet`. The team filter starts on the member's "My team" (`resolveMyTeamId(myTeamId, useTeams().data)`), in the list as well as the calendar, and counts as one active filter ("Filters · 1"); a member with no usable my team starts on every team, and clearing the chip goes to every team. Days are the league's local dates (`gameDay`): the scheduled time, else the day the game was created, since `games` has no start time column (the same fallback `sortGames` uses). The calendar opens on today's month, or the first game day's month when every game is still to come (`initialCalendarMonth`). Without a usable league zone the calendar says times can't be shown.
+
+**Why:** The calendar is the season at a glance for the team a member follows, and a list that starts on all teams while the calendar starts on one team would be confusing. A member who wants the whole league clears one chip.
+
+**Trade-off:** The list changes for members with a my team: they no longer see every game on opening. A game with no scheduled time shows on its creation day.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

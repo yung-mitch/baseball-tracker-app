@@ -1,28 +1,30 @@
 import { Stack, useRouter, type Href } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, SectionList, StyleSheet, View } from 'react-native';
+import { SectionList, StyleSheet, View } from 'react-native';
 
 import { FilterSheet } from '@/components/FilterSheet';
+import { GameRow } from '@/components/GameRow';
 import { ViewOnlyBadge } from '@/components/role-ui';
-import { TeamBadge } from '@/components/TeamBadge';
+import { SeasonCalendar } from '@/components/SeasonCalendar';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import {
+  Chip,
   ChipGroup,
   EmptyState,
-  groupedRowFrame,
   HeaderButton,
   ListError,
   LoadingState,
   PrimaryButton,
   SecondaryButton,
-  StatusPill,
 } from '@/components/ui';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
-import { useElevation, useTheme } from '@/hooks/use-theme';
-import { STATUS_LABELS, useGames, type GameListItem } from '@/lib/games-api';
+import { useTheme } from '@/hooks/use-theme';
+import { useGames, type GameListItem } from '@/lib/games-api';
 import { useLeagueDetails } from '@/lib/league-api';
+import { resolveMyTeamId } from '@/lib/memberships';
 import { usePermissions } from '@/lib/permissions';
+import { useTeams } from '@/lib/roster-api';
 import { useCurrentSeason } from '@/lib/season';
 import { seasonChipText } from '@/lib/seasons';
 import { useSeasons } from '@/lib/seasons-api';
@@ -33,95 +35,9 @@ import {
   isUsableTimeZone,
   scheduleSections,
   teamFilterOptions,
-  timeLabel,
-  UNSCHEDULED_TITLE,
   unusableTimeZoneMessage,
   type GameSection,
 } from '@/lib/schedule';
-
-/** A row's fixed height, so the list scrolls and jumps evenly (D-82). */
-const ROW_HEIGHT = 84;
-
-/** The status as a pill: the word carries the state; a live game is also filled clay. */
-function StatusChip({ status }: { status: string }) {
-  return <StatusPill label={STATUS_LABELS[status] ?? status} tone={status === 'in_progress' ? 'live' : 'neutral'} />;
-}
-
-/** One side: a small crest and the team name. */
-function TeamLine({ team, name }: { team: GameListItem['homeTeam']; name: string }) {
-  return (
-    <View style={styles.teamLine}>
-      <TeamBadge team={team} size="xs" />
-      <ThemedText type="smallBold" style={styles.flexShrink} numberOfLines={1}>
-        {name}
-      </ThemedText>
-    </View>
-  );
-}
-
-/**
- * One game, as a compact row of a grouped list: the time (hour over AM/PM) on the left, both teams
- * with the venue under them, the status pill on the right. With `timeZone` null (this device can't
- * use the league's zone) it shows no time.
- */
-function GameRow({
-  game,
-  timeZone,
-  onPress,
-  first,
-  last,
-  live,
-}: {
-  game: GameListItem;
-  timeZone: string | null;
-  onPress: () => void;
-  first: boolean;
-  last: boolean;
-  live: boolean;
-}) {
-  const theme = useTheme();
-  const { cardBorderWidth } = useElevation();
-  const status = STATUS_LABELS[game.status] ?? game.status;
-  const time = game.scheduledAt && timeZone ? timeLabel(fromUtcIso(game.scheduledAt, timeZone).time) : null;
-  const [clock, meridiem] = time ? time.split(' ') : [null, null];
-  const when = time ?? (game.scheduledAt ? null : UNSCHEDULED_TITLE);
-  const label = [`${game.awayName} at ${game.homeName}`, status, when, game.venue].filter(Boolean).join(', ');
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.row,
-        groupedRowFrame(theme, cardBorderWidth, { first, last, accent: live, pressed }),
-      ]}>
-      <View style={styles.when}>
-        {clock ? (
-          <>
-            <ThemedText type="headlineSm" style={styles.clock}>
-              {clock}
-            </ThemedText>
-            <ThemedText type="labelSm" themeColor="onSurfaceVariant">
-              {meridiem}
-            </ThemedText>
-          </>
-        ) : (
-          <ThemedText type="labelSm" themeColor="onSurfaceVariant">
-            {game.scheduledAt ? '—' : 'TBD'}
-          </ThemedText>
-        )}
-      </View>
-      <View style={styles.matchup}>
-        <TeamLine team={game.awayTeam} name={game.awayName} />
-        <TeamLine team={game.homeTeam} name={game.homeName} />
-        <ThemedText type="bodySm" themeColor="onSurfaceVariant" numberOfLines={1}>
-          {game.venue ?? ' '}
-        </ThemedText>
-      </View>
-      <StatusChip status={game.status} />
-    </Pressable>
-  );
-}
 
 type Section = GameSection & { data: GameListItem[] };
 
@@ -241,13 +157,17 @@ function GamesList({
  * season, archived ones included), as on the team roster, and everyone else sees the current
  * season. A league with no current season lists every season's games. League staff get "+",
  * which offers scheduling a game or starting an ad-hoc one (the new-game flow, scored straight
- * away).
+ * away). A List / Calendar switch shows the same games as a list or on a month grid
+ * (`SeasonCalendar`), with the same season and team filters. The team filter starts on the
+ * member's own team when they have one ("My team" in Settings; D-111).
  */
 function GamesContent() {
   const router = useRouter();
+  const theme = useTheme();
   const league = useLeagueDetails();
   // Only league staff may create games or look at other seasons; everyone else just sees the list.
-  const { canManageLeague, canScheduleGames, canStartAdHocGame, isViewerOnly } = usePermissions();
+  const permissions = usePermissions();
+  const { canManageLeague, canScheduleGames, canStartAdHocGame, isViewerOnly } = permissions;
   const currentSeason = useCurrentSeason();
   const seasons = useSeasons();
   // Null: the current season.
@@ -257,7 +177,12 @@ function GamesContent() {
   // Wait for the current season, so the list never shows every season first.
   const games = useGames(seasonId, { enabled: currentSeason.isSuccess });
   const [menuOpen, setMenuOpen] = useState(false);
-  const [teamId, setTeamId] = useState<string | null>(null);
+  // Undefined until the user picks: then the member's own team (D-111). Null: every team.
+  const [pickedTeamId, setPickedTeamId] = useState<string | null | undefined>(undefined);
+  const [view, setView] = useState<'list' | 'calendar'>('list');
+  const leagueTeams = useTeams().data;
+  const myTeamId = leagueTeams ? resolveMyTeamId(permissions.myTeamId, leagueTeams) : null;
+  const teamId = pickedTeamId === undefined ? myTeamId : pickedTeamId;
 
   const seasonList = seasons.data ?? [];
   const teams = teamFilterOptions(games.data ?? []);
@@ -288,7 +213,7 @@ function GamesContent() {
               label="Team"
               options={teams.map((t) => t.id)}
               value={pickedTeam}
-              onChange={setTeamId}
+              onChange={setPickedTeamId}
               formatLabel={(id) => teamNames.get(id) ?? id}
             />
           ) : null}
@@ -340,6 +265,19 @@ function GamesContent() {
     ) : (
       <EmptyState title="No games yet" body="Games show up here once an owner sets them up." />
     );
+  } else if (view === 'calendar') {
+    const zone = league.data.timezone;
+    body = isUsableTimeZone(zone) ? (
+      <SeasonCalendar
+        // Keyed by season: switching season reopens on that season's month.
+        key={seasonId ?? 'all'}
+        games={filterGamesByTeam(games.data, pickedTeam)}
+        timeZone={zone}
+        onOpen={(id) => router.push(`/game/${id}` as Href)}
+      />
+    ) : (
+      <EmptyState title="Times can't be shown" body={unusableTimeZoneMessage(zone)} />
+    );
   } else {
     body = (
       <GamesList
@@ -347,7 +285,7 @@ function GamesContent() {
         key={seasonId ?? 'all'}
         games={games.data}
         leagueZone={league.data.timezone}
-        teamId={teamId}
+        teamId={pickedTeam}
         refreshing={games.isRefetching}
         onRefresh={() => void games.refetch()}
         onOpen={(id) => router.push(`/game/${id}` as Href)}
@@ -366,6 +304,16 @@ function GamesContent() {
               : () => null,
         }}
       />
+      <View style={[styles.menu, styles.views]}>
+        <Chip text="List" selected={view === 'list'} accessibilityRole="radio" onPress={() => setView('list')} theme={theme} />
+        <Chip
+          text="Calendar"
+          selected={view === 'calendar'}
+          accessibilityRole="radio"
+          onPress={() => setView('calendar')}
+          theme={theme}
+        />
+      </View>
       {filters}
       {menu}
       {body}
@@ -375,7 +323,6 @@ function GamesContent() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  flexShrink: { flexShrink: 1 },
   list: {
     width: '100%',
     maxWidth: MaxContentWidth,
@@ -399,18 +346,7 @@ const styles = StyleSheet.create({
   liveDot: { width: 8, height: 8, borderRadius: Radius.full },
   header: { gap: Spacing.md },
   banner: { borderRadius: Radius.default, padding: Spacing.md, gap: Spacing.xs },
-  row: {
-    height: ROW_HEIGHT,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: Spacing.md,
-    overflow: 'hidden',
-  },
-  when: { width: 52, gap: 2 },
-  clock: { fontWeight: '700', fontSize: 16, lineHeight: 20, fontVariant: ['tabular-nums'] },
-  matchup: { flex: 1, minWidth: 0, gap: 2 },
-  teamLine: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  views: { flexDirection: 'row', gap: Spacing.sm },
 });
 
 /** The games tab: its screen. */

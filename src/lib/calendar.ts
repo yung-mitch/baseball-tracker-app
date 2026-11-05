@@ -3,6 +3,9 @@
  * zone (a calendar date has none); nothing here reads the device's clock or zone.
  */
 
+import type { GameListItem } from '@/lib/games-api';
+import { fromUtcIso } from '@/lib/schedule';
+
 export const MONTH_NAMES = [
   'January',
   'February',
@@ -59,4 +62,42 @@ export function to12h(time24: string): { hour: number; minute: number; meridiem:
 export function to24h(hour: number, minute: number, meridiem: 'AM' | 'PM'): string {
   const h = (hour % 12) + (meridiem === 'PM' ? 12 : 0);
   return `${pad(h)}:${pad(minute)}`;
+}
+
+type Timed = Pick<GameListItem, 'scheduledAt' | 'createdAt'>;
+
+/**
+ * The local date (`YYYY-MM-DD`) in `timeZone` a game sits on in the calendar: its scheduled time,
+ * else the day it was created (a game has no start time of its own; `sortGames` falls back the same way).
+ */
+export function gameDay(game: Timed, timeZone: string): string {
+  return fromUtcIso(game.scheduledAt ?? game.createdAt, timeZone).date;
+}
+
+/** The games by local day, each day's games in time order. `day` says which day a game is on (null: none). */
+export function gamesByDay<T extends Timed>(
+  games: readonly T[],
+  timeZone: string,
+  day: (g: T, tz: string) => string | null
+): Map<string, T[]> {
+  const when = (g: T) => Date.parse(g.scheduledAt ?? g.createdAt);
+  const days = new Map<string, T[]>();
+  for (const g of [...games].sort((a, b) => when(a) - when(b))) {
+    const d = day(g, timeZone);
+    if (d === null) continue;
+    const list = days.get(d);
+    if (list) list.push(g);
+    else days.set(d, [g]);
+  }
+  return days;
+}
+
+/** The month the calendar opens on: today's, or the first game day's when every game day is after today. */
+export function initialCalendarMonth(
+  today: string,
+  seasonGameDays: readonly string[]
+): { year: number; month: number } {
+  const upcomingOnly = seasonGameDays.length > 0 && seasonGameDays.every((d) => d > today);
+  const date = upcomingOnly ? [...seasonGameDays].sort()[0] : today;
+  return { year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)) };
 }

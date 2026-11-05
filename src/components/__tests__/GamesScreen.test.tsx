@@ -6,6 +6,7 @@ import type { GameListItem } from '@/lib/games-api';
 import { useGames } from '@/lib/games-api';
 import { useLeagueDetails } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
+import { useTeams } from '@/lib/roster-api';
 import { useCurrentSeason } from '@/lib/season';
 import { useSeasons } from '@/lib/seasons-api';
 import { leagueContext, type PersonaName } from '@/test/personas';
@@ -28,6 +29,7 @@ jest.mock('@/lib/games-api', () => ({ ...jest.requireActual('@/lib/games-api'), 
 jest.mock('@/lib/league-api', () => ({ useLeagueDetails: jest.fn() }));
 jest.mock('@/lib/season', () => ({ ...jest.requireActual('@/lib/season'), useCurrentSeason: jest.fn() }));
 jest.mock('@/lib/seasons-api', () => ({ useSeasons: jest.fn() }));
+jest.mock('@/lib/roster-api', () => ({ useTeams: jest.fn() }));
 
 const as = (persona: PersonaName) => (useLeague as jest.Mock).mockReturnValue(leagueContext(persona));
 const ok = (data: unknown) => ({ isPending: false, isError: false, data, error: null, refetch: jest.fn(), isRefetching: false });
@@ -82,6 +84,7 @@ beforeEach(() => {
   (useGames as jest.Mock).mockReturnValue(ok(GAMES));
   (useCurrentSeason as jest.Mock).mockReturnValue({ ...ok({ id: 's1', name: '2026', leagueId: 'L' }), isSuccess: true });
   (useSeasons as jest.Mock).mockReturnValue(ok(SEASONS));
+  (useTeams as jest.Mock).mockReturnValue(ok(['bears', 'tigers', 'hawks'].map((id) => ({ id }))));
   zone('America/Chicago');
   as('viewer');
 });
@@ -395,5 +398,118 @@ describe('the season', () => {
     expect(ui.queryByText(/Network request failed/)).toBeNull();
     await fireEvent.press(ui.getByLabelText('Try again'));
     expect(refetch).toHaveBeenCalled();
+  });
+});
+
+describe('the season calendar', () => {
+  beforeEach(() => {
+    // Only Date is faked, so "today" is 2026-03-09 in Chicago and the calendar opens on March.
+    jest.useFakeTimers({
+      now: new Date('2026-03-09T18:00:00Z'),
+      doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate',
+        'queueMicrotask', 'nextTick', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback',
+        'cancelIdleCallback', 'performance', 'hrtime'],
+    });
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('shows the month grid with game days marked, and lists a pressed day with its games', async () => {
+    const ui = await render(<GamesScreen />);
+    await fireEvent.press(ui.getByLabelText('Calendar'));
+
+    expect(ui.getByText('March 2026')).toBeTruthy();
+    expect(ui.getByLabelText('March 8, 2026, games')).toBeTruthy();
+    expect(ui.getByLabelText('March 9, 2026, games')).toBeTruthy();
+    expect(ui.getByLabelText('March 10, 2026')).toBeTruthy();
+    expect(ui.queryByLabelText(/ at /)).toBeNull();
+
+    await fireEvent.press(ui.getByLabelText('March 8, 2026, games'));
+    expect(rows(ui)).toEqual([
+      'Hawks at Tigers, Postponed, 10:00 AM',
+      'Tigers at Bears, Scheduled, 7:00 PM, Memorial Field',
+    ]);
+    await fireEvent.press(ui.getByLabelText(/^Tigers at Bears/));
+    expect(mockPush).toHaveBeenCalledWith('/game/g1');
+  });
+
+  it('says so for a day without games, and goes back to the list', async () => {
+    const ui = await render(<GamesScreen />);
+    await fireEvent.press(ui.getByLabelText('Calendar'));
+    await fireEvent.press(ui.getByLabelText('March 10, 2026'));
+    expect(ui.getByText('No games this day')).toBeTruthy();
+
+    await fireEvent.press(ui.getByLabelText('List'));
+    expect(ui.queryByText('March 2026')).toBeNull();
+    expect(rows(ui)).toHaveLength(4);
+  });
+
+  it("opens on the first game's month when every game is still to come", async () => {
+    (useGames as jest.Mock).mockReturnValue(ok([game('far', 'hawks', 'bears', '2027-03-02T18:00:00Z')]));
+    const ui = await render(<GamesScreen />);
+    await fireEvent.press(ui.getByLabelText('Calendar'));
+    expect(ui.getByText('March 2027')).toBeTruthy();
+  });
+
+  it('shares the team filter with the list', async () => {
+    const ui = await render(<GamesScreen />);
+    await fireEvent.press(ui.getByLabelText('Calendar'));
+    await fireEvent.press(ui.getByLabelText('Filters'));
+    await fireEvent.press(ui.getByLabelText('Hawks'));
+    await fireEvent.press(ui.getByLabelText('Done'));
+    // Hawks play g2 (Mar 8), g3 (Mar 9) and g4; not g1 alone, so Mar 8 stays marked via g2.
+    expect(ui.getByLabelText('March 9, 2026, games')).toBeTruthy();
+    await fireEvent.press(ui.getByLabelText('List'));
+    expect(ui.getByLabelText('Filters · 1')).toBeTruthy();
+    expect(rows(ui)).toHaveLength(3);
+  });
+
+  it("explains when this device can't use the league's zone", async () => {
+    zone('Mars/Olympus');
+    const ui = await render(<GamesScreen />);
+    await fireEvent.press(ui.getByLabelText('Calendar'));
+    expect(ui.getByText(/can't show times in the league's time zone/)).toBeTruthy();
+  });
+});
+
+describe('the team a member starts on', () => {
+  const withMyTeam = (myTeamId: string | null) => {
+    const ctx = leagueContext('viewer');
+    (useLeague as jest.Mock).mockReturnValue({ ...ctx, activeLeague: { ...ctx.activeLeague, myTeamId } });
+  };
+
+  it('is their team in the list, shown as one filter on', async () => {
+    withMyTeam('bears');
+    const ui = await render(<GamesScreen />);
+    expect(ui.getByLabelText('Filters · 1')).toBeTruthy();
+    expect(rows(ui)).toEqual([
+      'Bears at Hawks, In progress, 8:00 PM',
+      'Tigers at Bears, Scheduled, 7:00 PM, Memorial Field',
+    ]);
+  });
+
+  it('can be cleared to every team', async () => {
+    withMyTeam('bears');
+    const ui = await render(<GamesScreen />);
+    await fireEvent.press(ui.getByLabelText('Filters · 1'));
+    await fireEvent.press(ui.getByLabelText('Bears'));
+    expect(ui.getByLabelText('Filters')).toBeTruthy();
+    expect(rows(ui)).toHaveLength(4);
+  });
+
+  it('is the same in the calendar', async () => {
+    withMyTeam('bears');
+    const ui = await render(<GamesScreen />);
+    await fireEvent.press(ui.getByLabelText('Calendar'));
+    expect(ui.getByLabelText('Filters · 1')).toBeTruthy();
+  });
+
+  it('is every team for a member without one, or whose team is gone', async () => {
+    for (const mine of [null, 'deleted-team']) {
+      withMyTeam(mine);
+      const ui = await render(<GamesScreen />);
+      expect(ui.getByLabelText('Filters')).toBeTruthy();
+      expect(rows(ui)).toHaveLength(4);
+      ui.unmount();
+    }
   });
 });
