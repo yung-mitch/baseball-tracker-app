@@ -18,6 +18,12 @@ export type LineupValidation = { ok: true } | { ok: false; errors: string[] };
 /** Minimum batting slots for this pass; a ruleset may relax it later. There is no maximum. */
 export const MIN_LINEUP_SLOTS = 9;
 
+/** Shown instead of the default lineup editor (and as the team page's hint) when fewer than nine players are available. */
+export const SMALL_ROSTER_MESSAGE = `Add at least ${MIN_LINEUP_SLOTS} players to this team's roster to set a default lineup.`;
+
+/** The nine positions every lineup must fill exactly once (DH and EH are extra hitters, not fielders). */
+export const FIELDING_POSITIONS = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'] as const;
+
 /** Extra hitters may repeat freely; every other position (including DH) appears once. */
 const REPEATABLE_POSITIONS = new Set(['EH']);
 
@@ -48,8 +54,9 @@ export function validateLineup(slots: LineupSlot[]): LineupValidation {
     errors.push(`A fielding position is used more than once: ${repeated.join(', ')}.`);
   }
 
-  if (!slots.some((s) => s.fielding_position === 'P')) {
-    errors.push('The lineup needs a pitcher (P).');
+  const missing = FIELDING_POSITIONS.filter((p) => !slots.some((s) => s.fielding_position === p));
+  if (missing.length > 0) {
+    errors.push(`Every fielding position needs a player. Missing: ${missing.join(', ')}.`);
   }
 
   const orders = slots.map((s) => s.batting_order).sort((a, b) => a - b);
@@ -278,6 +285,7 @@ export function defaultLineupErrorMessage(error: unknown, fallback = SAVE_DEFAUL
       if (/not on this team's roster/.test(message)) {
         return "A player in this lineup isn't on the team's roster any more. Pick someone else.";
       }
+      if (/fielding position/.test(message)) return 'Every fielding position needs a player, once each.';
       return "That lineup isn't valid. Check every slot's player and position.";
     default:
       return fallback;

@@ -539,13 +539,14 @@ describe('New-game lineup step', () => {
     }
   });
 
-  it('keeps Add player in the slot actions row, beside Add slot and Remove last slot', async () => {
+  it('keeps Add player in the slot actions row, beside Add extra hitter', async () => {
     as('owner');
-    const { getByLabelText } = await show(<LineupEditor side="home" nextHref="/new-game/confirm" />);
+    const { getByLabelText, queryByLabelText, getByText } = await show(<LineupEditor side="home" nextHref="/new-game/confirm" />);
 
-    const row = getByLabelText('Add slot').parent;
+    const row = getByLabelText('Add extra hitter').parent;
     expect(row).toBeTruthy();
-    expect(getByLabelText('Remove last slot').parent).toBe(row);
+    expect(queryByLabelText('Remove last extra hitter')).toBeNull();
+    expect(getByText("Extra hitters bat but don't field (DH or EH).")).toBeTruthy();
     expect(getByLabelText('Add player').parent).toBe(row);
   });
 

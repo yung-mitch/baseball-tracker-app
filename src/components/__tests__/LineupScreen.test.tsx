@@ -148,7 +148,7 @@ describe('LineupScreen', () => {
     setup('scorer', { saved: {} });
     const ui = await render(<LineupScreen />);
     expect(ui.getByText(/slots still need a player and a position/)).toBeTruthy();
-    expect(ui.getByText('The lineup needs a pitcher (P).')).toBeTruthy();
+    expect(ui.getByText('Every fielding position needs a player. Missing: P, C, 1B, 2B, 3B, SS, LF, CF, RF.')).toBeTruthy();
     expect(ui.getByLabelText('Save lineup').props.accessibilityState.disabled).toBe(true);
     await fireEvent.press(ui.getByLabelText('Save lineup'));
     expect(mutate).not.toHaveBeenCalled();

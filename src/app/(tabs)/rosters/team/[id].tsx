@@ -23,6 +23,8 @@ import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useDefaultLineup } from '@/lib/default-lineup-api';
 import { useLightRoster } from '@/lib/game-api';
+import { MIN_LINEUP_SLOTS, SMALL_ROSTER_MESSAGE } from '@/lib/lineup';
+import { lineupCandidates } from '@/lib/lineup-candidates';
 import { pickName } from '@/lib/light-roster';
 import { usePermissions } from '@/lib/permissions';
 import {
@@ -153,6 +155,8 @@ export default function TeamScreen() {
   const seasonId = isStaff ? (pickedSeasonId ?? undefined) : undefined;
   const { data, isPending, isError, error, refetch, isRefetching } = useTeamRoster(id, seasonId);
   const currentSeasonId = currentSeason.data?.id ?? null;
+  // The default lineup needs nine available players in the current season (D-117); a saved one stays editable.
+  const enoughForDefault = lineupCandidates(data, currentSeasonId).length >= MIN_LINEUP_SLOTS;
   const shownSeasonId = seasonId ?? currentSeasonId;
   // Both add flows write into the current season.
   const canAddHere = canAddPlayers && shownSeasonId !== null && shownSeasonId === currentSeasonId;
@@ -209,15 +213,23 @@ export default function TeamScreen() {
       {showDefaultLineup ? (
         <View style={styles.defaultLineup}>
           <ThemedText type="smallBold">Default lineup</ThemedText>
-          <ThemedText type="small" themeColor="onSurfaceVariant">
-            {defaultLineup.data
-              ? 'Set. Use it in one tap when you build a game lineup.'
-              : 'Not set. Save a usual batting order to reuse it in games.'}
-          </ThemedText>
-          <SecondaryButton
-            label={defaultLineup.data ? 'Edit default lineup' : 'Set default lineup'}
-            onPress={() => router.push(`/rosters/team/${id}/default-lineup` as Href)}
-          />
+          {enoughForDefault || defaultLineup.data ? (
+            <>
+              <ThemedText type="small" themeColor="onSurfaceVariant">
+                {defaultLineup.data
+                  ? 'Set. Use it in one tap when you build a game lineup.'
+                  : 'Not set. Save a usual batting order to reuse it in games.'}
+              </ThemedText>
+              <SecondaryButton
+                label={defaultLineup.data ? 'Edit default lineup' : 'Set default lineup'}
+                onPress={() => router.push(`/rosters/team/${id}/default-lineup` as Href)}
+              />
+            </>
+          ) : (
+            <ThemedText type="small" themeColor="onSurfaceVariant">
+              {SMALL_ROSTER_MESSAGE}
+            </ThemedText>
+          )}
         </View>
       ) : null}
       {showPicker ? null : seasonLabel ? (
@@ -341,8 +353,12 @@ export default function TeamScreen() {
         contentContainerStyle={styles.list}
         onRefresh={() => void refetch()}
         refreshing={isRefetching}
-        ListHeaderComponent={header}
-        ListFooterComponent={addButtons}
+        ListHeaderComponent={
+          <>
+            {header}
+            {addButtons}
+          </>
+        }
         renderItem={({ item }) => {
           const canEdit = rightsOf(item).edit;
           return (
@@ -406,7 +422,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   pressed: { opacity: 0.6 },
-  footer: { paddingTop: Spacing.sm, gap: Spacing.sm },
+  footer: { paddingBottom: Spacing.sm, gap: Spacing.sm },
   header: { borderRadius: Spacing.sm, padding: Spacing.md, gap: Spacing.md, marginBottom: Spacing.sm },
   identity: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },

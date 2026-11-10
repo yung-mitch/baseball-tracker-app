@@ -294,7 +294,19 @@ describe('New player form', () => {
   });
 });
 
+const NINE_PLAYERS = Array.from({ length: 9 }, (_, i) => entry(`N${i}`, { jerseyNumber: String(i + 1) }));
+
 describe('the default lineup section', () => {
+  beforeEach(() => roster(NINE_PLAYERS));
+
+  it('shows a hint instead of the button until the roster has nine available players', async () => {
+    as('owner');
+    roster(NINE_PLAYERS.slice(0, 8));
+    const ui = await render(<TeamScreen />);
+    expect(ui.getByText("Add at least 9 players to this team's roster to set a default lineup.")).toBeTruthy();
+    expect(ui.queryByLabelText('Set default lineup')).toBeNull();
+  });
+
   it.each(['scorer', 'owner'] as const)('is offered to a %s, opening the editor', async (persona) => {
     as(persona);
     const ui = await render(<TeamScreen />);

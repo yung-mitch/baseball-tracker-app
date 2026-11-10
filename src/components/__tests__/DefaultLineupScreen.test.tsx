@@ -50,14 +50,20 @@ const entry = (n: number) => ({
 });
 const TEAM = { id: 'away', name: 'Tigers', shortName: null, abbreviation: null, primaryColor: null, secondaryColor: null, kind: 'rostered' };
 
+// A complete default: a-1..a-9 at the nine fielding positions.
+const FULL = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'].map((fielding_position, i) => ({
+  player_id: `a-${i + 1}`,
+  fielding_position,
+}));
+
 const save = jest.fn();
 const clear = jest.fn();
 
-function setup(persona: PersonaName, { saved = null as unknown, kind = 'rostered' } = {}) {
+function setup(persona: PersonaName, { saved = null as unknown, kind = 'rostered', players = 9 } = {}) {
   (useLeague as jest.Mock).mockReturnValue(leagueContext(persona));
   (useTeams as jest.Mock).mockReturnValue(ok([{ ...TEAM, kind }]));
   (useCurrentSeason as jest.Mock).mockReturnValue(ok({ id: 'cur', name: '2026', leagueId: 'L' }));
-  (usePlayers as jest.Mock).mockReturnValue(ok([1, 2, 3].map(entry)));
+  (usePlayers as jest.Mock).mockReturnValue(ok(Array.from({ length: players }, (_, i) => entry(i + 1))));
   (useDefaultLineup as jest.Mock).mockReturnValue(ok(saved));
   (useSaveDefaultLineup as jest.Mock).mockReturnValue({ mutate: save, isPending: false, isError: false, error: null });
   (useClearDefaultLineup as jest.Mock).mockReturnValue({ mutate: clear, isPending: false, isError: false, error: null });
@@ -70,12 +76,11 @@ beforeEach(() => {
 
 describe('DefaultLineupScreen', () => {
   it('saves the chosen slots with save_default_lineup, then goes back', async () => {
-    setup('scorer');
+    setup('scorer', { saved: FULL });
     const ui = await render(<DefaultLineupScreen />);
     expect(usePlayers).toHaveBeenCalledWith('away', 'cur');
-    expect(ui.getByLabelText('Save').props.accessibilityState.disabled).toBe(true);
+    expect(ui.getByLabelText('Save').props.accessibilityState.disabled).toBeFalsy();
 
-    await fireEvent.press(ui.getByLabelText('Slot 1 player #2 Pat P2'));
     await fireEvent.press(ui.getByLabelText('Save'));
 
     expect(save).toHaveBeenCalledTimes(1);
@@ -85,7 +90,7 @@ describe('DefaultLineupScreen', () => {
     ];
     expect(vars.teamId).toBe('away');
     expect(vars.slots).toHaveLength(9);
-    expect(vars.slots[0]).toEqual({ player_id: 'a-2', fielding_position: null });
+    expect(vars.slots).toEqual(FULL);
     options.onSuccess();
     expect(mockBack).toHaveBeenCalled();
   });
@@ -102,12 +107,27 @@ describe('DefaultLineupScreen', () => {
     expect(ui.getByText('2. Choose a player')).toBeTruthy();
   });
 
-  it('shows no lineup problems for a partly filled draft, and says when saved players left', async () => {
+  it('keeps Save disabled for a new default until every fielding position is filled', async () => {
+    setup('scorer');
+    const ui = await render(<DefaultLineupScreen />);
+    expect(ui.getByLabelText('Save').props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(ui.getByLabelText('Slot 1 player #2 Pat P2'));
+    expect(ui.getByLabelText('Save').props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(ui.getByLabelText('Save'));
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('shows a message, not the editor, when the roster has fewer than nine players', async () => {
+    setup('scorer', { players: 8 });
+    const ui = await render(<DefaultLineupScreen />);
+    expect(ui.getByText("Add at least 9 players to this team's roster to set a default lineup.")).toBeTruthy();
+    expect(ui.queryByLabelText('Save')).toBeNull();
+  });
+
+  it('shows the lineup problems for a partly filled draft, and says when saved players left', async () => {
     setup('owner', { saved: [{ player_id: 'gone', fielding_position: 'P' }, { player_id: 'a-1', fielding_position: null }] });
     const ui = await render(<DefaultLineupScreen />);
-    expect(ui.queryByText(/still need a player and a position/)).toBeNull();
-    expect(ui.queryByText(/needs a pitcher/)).toBeNull();
-    expect(ui.queryByText(/at least 9 players/)).toBeNull();
+    expect(ui.getByText(/slots still need a player and a position/)).toBeTruthy();
     expect(ui.getByText("1 saved player is no longer on this team's roster. Pick someone for that slot.")).toBeTruthy();
   });
 
@@ -120,9 +140,8 @@ describe('DefaultLineupScreen', () => {
 
   it('goes to the team when the screen has no stack history, not back to another tab', async () => {
     mockStackIndex = 0;
-    setup('scorer');
+    setup('scorer', { saved: FULL });
     const ui = await render(<DefaultLineupScreen />);
-    await fireEvent.press(ui.getByLabelText('Slot 1 player #2 Pat P2'));
     await fireEvent.press(ui.getByLabelText('Save'));
     (save.mock.calls[0][1] as { onSuccess: () => void }).onSuccess();
     expect(mockBack).not.toHaveBeenCalled();

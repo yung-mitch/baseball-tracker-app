@@ -55,9 +55,9 @@ describe('validateLineup', () => {
     expect(validateLineup(long)).toEqual({ ok: true });
   });
 
-  it('fails when there is no pitcher', () => {
+  it('names the fielding position that is missing', () => {
     const slots = NINE.map((s) => (s.fielding_position === 'P' ? { ...s, fielding_position: 'DH' } : s));
-    expect(errorsOf(slots)).toEqual(['The lineup needs a pitcher (P).']);
+    expect(errorsOf(slots)).toEqual(['Every fielding position needs a player. Missing: P.']);
   });
 
   it('fails on a duplicate player', () => {
@@ -67,7 +67,10 @@ describe('validateLineup', () => {
 
   it('fails on a duplicate fielding position', () => {
     const slots = NINE.map((s) => (s.batting_order === 2 ? { ...s, fielding_position: 'SS' } : s));
-    expect(errorsOf(slots)).toEqual(['A fielding position is used more than once: SS.']);
+    expect(errorsOf(slots)).toEqual([
+      'A fielding position is used more than once: SS.',
+      'Every fielding position needs a player. Missing: 2B.',
+    ]);
   });
 
   it('allows multiple extra hitters but only one designated hitter', () => {
@@ -105,13 +108,23 @@ describe('validateLineup', () => {
     const eight = NINE.slice(0, 8).map((s) =>
       s.batting_order === 8 ? { ...s, fielding_position: 'P' } : s
     );
-    expect(errorsOf(eight)).toEqual(['The lineup needs at least 9 players.']);
+    expect(errorsOf(eight)).toEqual([
+      'The lineup needs at least 9 players.',
+      'Every fielding position needs a player. Missing: C.',
+    ]);
   });
 
-  it('fails on an empty lineup with the count and pitcher errors', () => {
+  it('fails on an empty lineup with the count and position errors', () => {
     const errors = errorsOf([]);
     expect(errors).toContain('The lineup needs at least 9 players.');
-    expect(errors).toContain('The lineup needs a pitcher (P).');
+    expect(errors).toContain('Every fielding position needs a player. Missing: P, C, 1B, 2B, 3B, SS, LF, CF, RF.');
+  });
+
+  it('lists several missing positions in one message', () => {
+    const slots = NINE.map((s) =>
+      s.fielding_position === 'C' ? { ...s, fielding_position: 'DH' } : s.fielding_position === 'LF' ? { ...s, fielding_position: 'EH' } : s
+    );
+    expect(errorsOf(slots)).toEqual(['Every fielding position needs a player. Missing: C, LF.']);
   });
 
   it('reports every problem, not just the first', () => {
@@ -128,7 +141,7 @@ describe('validateLineup', () => {
         'The lineup needs at least 9 players.',
         'A player is in the lineup more than once.',
         'A fielding position is used more than once: SS.',
-        'The lineup needs a pitcher (P).',
+        'Every fielding position needs a player. Missing: P, C, 1B, 2B, 3B, LF, RF.',
         'The batting order must run 1, 2, 3 with no gaps or repeats.',
       ])
     );
@@ -280,7 +293,7 @@ describe('createGameErrorMessage', () => {
 });
 
 describe('validateLineup with a null fielding position', () => {
-  it('does not count unset positions as a repeat, and still needs a pitcher', () => {
+  it('does not count unset positions as a repeat, and still needs every position', () => {
     const slots = Array.from({ length: 9 }, (_, i) => ({
       batting_order: i + 1,
       player_id: `p${i}`,
@@ -289,7 +302,7 @@ describe('validateLineup with a null fielding position', () => {
     const result = validateLineup(slots);
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.errors).toEqual(['The lineup needs a pitcher (P).']);
+      expect(result.errors).toEqual(['Every fielding position needs a player. Missing: P, C, 1B, 2B, 3B, SS, LF, CF, RF.']);
     }
   });
 });

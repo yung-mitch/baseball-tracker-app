@@ -24,6 +24,8 @@ import {
   defaultLineupErrorMessage,
   emptyDraft,
   MIN_LINEUP_SLOTS,
+  SMALL_ROSTER_MESSAGE,
+  validateDraft,
   type DraftSlot,
 } from '@/lib/lineup';
 import { lineupCandidates } from '@/lib/lineup-candidates';
@@ -83,13 +85,13 @@ export default function DefaultLineupScreen() {
   } else if (players.isError) {
     body = <ListError message="Could not load the roster." onRetry={() => void players.refetch()} />;
   } else {
-    body = (
-      <DefaultLineupForm
-        teamId={id}
-        saved={saved.data ?? null}
-        candidates={lineupCandidates(players.data, season.data.id)}
-      />
-    );
+    const candidates = lineupCandidates(players.data, season.data.id);
+    body =
+      candidates.length < MIN_LINEUP_SLOTS ? (
+        <EmptyState title="Roster too small" body={SMALL_ROSTER_MESSAGE} />
+      ) : (
+        <DefaultLineupForm teamId={id} saved={saved.data ?? null} candidates={candidates} />
+      );
   }
 
   return (
@@ -131,8 +133,8 @@ function DefaultLineupForm({
     const offered = new Set(candidates.map((p) => p.playerId));
     return (saved ?? []).filter((slot) => slot.player_id !== null && !offered.has(slot.player_id)).length;
   });
-  // A default may be partly filled (D-114); it needs at least one player to be worth saving.
-  const hasPlayer = draft.some((slot) => slot.player_id !== null);
+  // A default follows the same rule as a game lineup (D-116): all nine fielding positions, once each.
+  const valid = validateDraft(draft).errors.length === 0;
   const busy = save.isPending || clear.isPending;
 
   const done = useGoBackOr(`/rosters/team/${teamId}` as Href);
@@ -150,8 +152,8 @@ function DefaultLineupForm({
   return (
     <FormScreen>
       <ThemedText themeColor="onSurfaceVariant">
-        Pick the usual batting order. Using it in a game fills only empty slots, and skips anyone who
-        is not available.
+        Pick the usual batting order, with a player at each fielding position. Using it in a game fills
+        only empty slots, and skips anyone who is not available.
       </ThemedText>
       {candidates.length === 0 ? (
         <ThemedText themeColor="onSurfaceVariant">
@@ -167,7 +169,7 @@ function DefaultLineupForm({
         </ThemedText>
       ) : null}
 
-      <LineupBuilder candidates={candidates} value={draft} onChange={setDraft} showProblems={false} />
+      <LineupBuilder candidates={candidates} value={draft} onChange={setDraft} />
 
       {save.isError ? <ErrorText>{defaultLineupErrorMessage(save.error)}</ErrorText> : null}
       {clear.isError ? (
@@ -175,7 +177,7 @@ function DefaultLineupForm({
       ) : null}
       <PrimaryButton
         label="Save"
-        disabled={!hasPlayer || clear.isPending}
+        disabled={!valid || clear.isPending}
         loading={save.isPending}
         onPress={() => run((options) => save.mutate({ teamId, slots: draft }, options))}
       />

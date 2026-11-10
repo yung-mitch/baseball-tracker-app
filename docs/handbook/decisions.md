@@ -1391,6 +1391,7 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 **Trade-off:** A saved player can later leave the roster; the default is only a prefill, so the app must drop such slots when applying it. The check requires a roster entry in any season, not the current one.
 
 ### D-114 · "Use default lineup" fills only what is empty, and a default may be partly filled
+*Partly superseded by D-116: a default must now be complete.*
 *2026-11-05 · Active.*
 
 **Decision:** "Use default lineup" (new-game lineup and a scheduled game's lineup screen) shows only when the team has a default, and runs only when pressed, never on its own. `applyDefaultLineup` never changes a slot that already has a player. Each empty slot takes the default player at the same batting spot only if that player is on the offered roster (for a scheduled game also not in the other team's lineup) and not already placed anywhere in the draft; otherwise it stays empty. An empty slot with no position takes the default's position either way. A longer default extends the lineup. The default editor saves a partly filled order (at least one player; empty slots and open positions allowed, as `save_default_lineup` permits) instead of requiring the nine-player rules of a game lineup, and the editor reads the current season's roster. Owners and scorers (`canEditDefaultLineup`) see the team page's "Default lineup" card; everyone else does not.
@@ -1407,6 +1408,33 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 **Why:** The end-of-game screen replaced the scoring screens, so Back there had nowhere sensible to go; a finished game's overview is a normal parent, and a results screen with no Back and no gesture was a dead end there. The default fills the draft from outside the builder, which cannot see that the open slot changed.
 
 **Trade-off:** A `?ended=1` URL reopened later still hides Back (Home leaves it). The builder loses any per-slot open state on each use of the default.
+
+### D-116 · Every lineup fills the nine fielding positions once; the database enforces it for defaults only
+*2026-11-09 · Active.*
+
+**Decision:** `validateLineup` requires each of P, C, 1B, 2B, 3B, SS, LF, CF and RF exactly once, listing the missing ones in one message ("Every fielding position needs a player. Missing: C, LF."); DH appears at most once, EH may repeat. It applies to new-game lineups, a scheduled game's lineup and the default lineup (whose Save is disabled until the draft is valid). Name-only sides skip it as before. In the database, `save_default_lineup` enforces the rule (every slot filled, nine positions, no repeats but EH). `save_lineup` and `start_game` are unchanged (`start_game` still needs a P).
+
+**Why:** A scorebook lineup with no catcher or shortstop cannot be scored sensibly. The default lineup is new data written only through one RPC, so it could be tightened cheaply.
+
+**Trade-off:** Game lineups are enforced by the app only: dozens of pgTAP fixtures and the service role write short lineups through `save_lineup` or direct inserts, so tightening those would mean rewriting them all. A client that bypasses the app can still start a game with fewer positions.
+
+### D-117 · The default lineup needs a roster of nine, and its entry point is hidden below that
+*2026-11-09 · Active.*
+
+**Decision:** The default-lineup screen shows "Add at least 9 players to this team's roster to set a default lineup." instead of the editor when the team has fewer than `MIN_LINEUP_SLOTS` available (active, live, current-season) players. The team page shows the same text instead of the button, unless a default is already saved (it stays editable).
+
+**Why:** With fewer than nine players the nine positions cannot be filled, so the editor could never be saved.
+
+**Trade-off:** The team page counts the roster of the season it shows, which for staff browsing another season is a loose proxy for the current one.
+
+### D-118 · "Add extra hitter" replaces "Add slot"; removing needs more than nine
+*2026-11-09 · Active.*
+
+**Decision:** The lineup builder's buttons read "Add extra hitter" and "Remove last extra hitter"; the remove button shows only with more than nine slots, and a hint says "Extra hitters bat but don't field (DH or EH)." The name-only "Add batter" control on the game overview is a different thing and is unchanged.
+
+**Why:** "Slot" was jargon, and a disabled Remove at nine slots invited taps that did nothing.
+
+**Trade-off:** None beyond the longer labels.
 
 ### D-120 · Tapping blank space closes the keyboard through one shared wrapper
 *2026-11-09 · Active.*

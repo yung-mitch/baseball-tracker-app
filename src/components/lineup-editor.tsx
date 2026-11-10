@@ -269,7 +269,7 @@ export function UseDefaultLineupButton({
  * `candidates` and a position, plus adding and removing slots and the lineup's problems
  * (`validateDraft`). Used by the new-game flow and by a scheduled game's lineup screen, each of
  * which passes the candidates of the game's own season (`lineupCandidates`). `extraActions` sit
- * in the same row as Add slot and Remove last slot (the new-game flow's Add player).
+ * in the same row as Add extra hitter and Remove last extra hitter (the new-game flow's Add player).
  */
 export function LineupBuilder({
   candidates,
@@ -429,14 +429,15 @@ export function LineupBuilder({
       })}
 
       <View style={styles.actions}>
-        <PrimaryButton label="Add slot" onPress={addSlot} />
-        <PrimaryButton
-          label="Remove last slot"
-          disabled={value.length <= MIN_LINEUP_SLOTS}
-          onPress={removeLastSlot}
-        />
+        <PrimaryButton label="Add extra hitter" onPress={addSlot} />
+        {value.length > MIN_LINEUP_SLOTS ? (
+          <PrimaryButton label="Remove last extra hitter" onPress={removeLastSlot} />
+        ) : null}
         {extraActions}
       </View>
+      <ThemedText type="small" themeColor="onSurfaceVariant">
+        Extra hitters bat but don&apos;t field (DH or EH).
+      </ThemedText>
 
       {showProblems && errors.length > 0 ? (
         <View style={styles.errors}>
