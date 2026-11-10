@@ -1,7 +1,7 @@
 import { fireEvent, render } from '@testing-library/react-native';
 
 import AwayLineup from '@/app/new-game/lineup-away';
-import NewGameTeams from '@/app/new-game/teams';
+import NewGameTeams, { NEEDS_ROSTER_MESSAGE } from '@/app/new-game/teams';
 import { NewGameProvider, useNewGame } from '@/lib/new-game-store';
 import { useLeague } from '@/lib/league-context';
 import { usePlayers, useTeams } from '@/lib/roster-api';
@@ -86,16 +86,26 @@ describe('the teams step', () => {
     expect(ui.getByText('Pick two different teams.')).toBeTruthy();
   });
 
-  it('is open to a scorer, with an empty league needing only the typed names', async () => {
-    (useTeams as jest.Mock).mockReturnValue({ isPending: false, isError: false, data: [] });
+  it('is open to a scorer, and needs a rostered team on at least one side', async () => {
     const ui = await render(
       <NewGameProvider>
         <NewGameTeams />
       </NewGameProvider>
     );
+    // Two typed names: nothing to score from.
     await fireEvent.changeText(ui.getByLabelText('Home team name'), 'A');
     await fireEvent.changeText(ui.getByLabelText('Away team name'), 'B');
+    expect(ui.getByLabelText('Next').props.accessibilityState.disabled).toBe(true);
+    expect(ui.getByText(NEEDS_ROSTER_MESSAGE)).toBeTruthy();
+
+    // A name-only team from the list is no better.
+    await fireEvent.press(ui.getByLabelText('Home team Tigers'));
+    expect(ui.getByLabelText('Next').props.accessibilityState.disabled).toBe(true);
+
+    // A rostered team on one side lifts the block.
+    await fireEvent.press(ui.getByLabelText('Home team Rockets'));
     expect(ui.getByLabelText('Next').props.accessibilityState.disabled).toBeFalsy();
+    expect(ui.queryByText(NEEDS_ROSTER_MESSAGE)).toBeNull();
   });
 });
 
@@ -110,7 +120,7 @@ describe('the lineup step', () => {
     );
     expect(ui.getByText('Batters')).toBeTruthy();
     expect(ui.getByLabelText('Batters count').props.accessibilityValue).toEqual({ text: '9' });
-    expect(ui.queryByLabelText('Add slot')).toBeNull();
+    expect(ui.queryByLabelText('Add extra hitter')).toBeNull();
     expect(ui.queryByLabelText('Add player')).toBeNull();
     expect(ui.queryByLabelText('Batting slot 1')).toBeNull();
 
@@ -141,7 +151,7 @@ describe('the lineup step', () => {
         <AwayLineup />
       </NewGameProvider>
     );
-    expect(ui.getByLabelText('Add slot')).toBeTruthy();
+    expect(ui.getByLabelText('Add extra hitter')).toBeTruthy();
     expect(ui.queryByText('Batters')).toBeNull();
     expect(ui.queryByLabelText('Add player')).toBeNull();
   });

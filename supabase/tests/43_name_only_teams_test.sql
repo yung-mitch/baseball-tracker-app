@@ -5,7 +5,7 @@
 -- 03 viewer, 04 owner of another league.
 -- ============================================================
 begin;
-select plan(32);
+select plan(33);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
@@ -90,9 +90,12 @@ select is((select home_team_id from public.games where id = (select id from t43 
   '43a00000-0000-0000-0000-000000000001'::uuid, 'typing tigers reuses Tigers');
 select is((select count(*)::int from public.teams where league_id = (select id from t43 where k = 'L1') and lower(name) = 'bears'), 1,
   'Bears is reused, not duplicated');
-insert into t43 select 'g3', public.create_adhoc_game(p_season => (select id from t43 where k = 'S1'),
-  p_home_name => 'Foxes', p_away_name => 'Owls');
-select is((select count(*)::int from public.teams where kind = 'name_only' and name in ('Foxes','Owls')), 2, 'both sides name-only works');
+select throws_ok($$select public.create_adhoc_game(p_season => (select id from t43 where k = 'S1'),
+  p_home_name => 'Foxes', p_away_name => 'Owls')$$,
+  '22023', 'a game needs at least one team with a roster', 'two typed new names (no roster) are refused');
+select throws_ok($$select public.create_adhoc_game(p_season => (select id from t43 where k = 'S1'),
+  p_home_team => (select id from public.teams where name = 'Wolves' and kind = 'name_only'), p_away_name => 'Owls')$$,
+  '22023', 'a game needs at least one team with a roster', 'a name_only team plus a new name is refused');
 select throws_ok($$select public.create_adhoc_game(p_season => (select id from t43 where k = 'S1'),
   p_home_team => '43a00000-0000-0000-0000-000000000001', p_home_name => 'X', p_away_name => 'Y')$$,
   '22023', null, 'a side with both a team and a name is refused');

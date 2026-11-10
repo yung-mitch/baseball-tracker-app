@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { DismissKeyboard } from '@/components/DismissKeyboard';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { inputFont, MIN_TOUCH, SecondaryButton } from '@/components/ui';
@@ -42,6 +43,7 @@ export default function SignInScreen() {
 
   return (
     <ThemedView style={styles.root}>
+      <DismissKeyboard style={styles.dismiss}>
       <SafeAreaView style={styles.safeArea}>
         <ThemedText type="title">Sign in</ThemedText>
         <TextInput
@@ -102,12 +104,14 @@ export default function SignInScreen() {
           onPress={() => router.push(SIGN_UP)}
         />
       </SafeAreaView>
+      </DismissKeyboard>
     </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, alignItems: 'center' },
+  dismiss: { alignItems: 'center' },
   safeArea: {
     flex: 1,
     width: '100%',

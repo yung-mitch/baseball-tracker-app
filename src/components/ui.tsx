@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { DismissKeyboard } from '@/components/DismissKeyboard';
 import { resolveFont, ThemedText } from '@/components/themed-text';
 import { FontFamily, MaxContentWidth, Radius, Spacing, Touch, Type } from '@/constants/theme';
 import { useElevation, useTheme } from '@/hooks/use-theme';
@@ -536,14 +537,16 @@ export function FormScreen({ children }: PropsWithChildren) {
     <KeyboardAvoidingView
       style={[styles.flex, { backgroundColor: theme.surface }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView
-        style={styles.flex}
-        contentContainerStyle={styles.form}
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag">
-        {children}
-      </ScrollView>
+      <DismissKeyboard>
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={styles.form}
+          contentInsetAdjustmentBehavior="automatic"
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag">
+          {children}
+        </ScrollView>
+      </DismissKeyboard>
     </KeyboardAvoidingView>
   );
 }

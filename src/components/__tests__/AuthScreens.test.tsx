@@ -1,4 +1,5 @@
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { Keyboard } from 'react-native';
 
 import ForgotPasswordScreen from '@/app/(auth)/forgot-password';
 import SignInScreen from '@/app/(auth)/sign-in';
@@ -62,6 +63,24 @@ describe('SignInScreen links', () => {
 
     await fireEvent.press(getByLabelText('Forgot password?'));
     expect(mockPush).toHaveBeenLastCalledWith('/forgot-password');
+  });
+});
+
+describe('tapping away from the text fields', () => {
+  it('dismisses the keyboard on sign-in', async () => {
+    const spy = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+    const ui = await render(<SignInScreen />);
+    await fireEvent.press(ui.getByTestId('dismiss-keyboard'));
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it('dismisses the keyboard on sign-up', async () => {
+    const spy = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+    const ui = await render(<SignUpScreen />);
+    await fireEvent.press(ui.getByTestId('dismiss-keyboard'));
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
   });
 });
 

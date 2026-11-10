@@ -112,6 +112,10 @@ function TeamChoice({
 
 const TEAMS_LOAD_ERROR = "Couldn't load the teams. Check your connection and try again.";
 
+/** Shown when neither side is a rostered team: a game needs a roster to score from. */
+export const NEEDS_ROSTER_MESSAGE =
+  "Pick at least one of your league's teams — a game needs a roster to score.";
+
 const picked = (c: SideChoice): boolean => c.teamId !== null || normalizeTeamName(c.name) !== '';
 
 export default function NewGameTeams() {
@@ -128,6 +132,11 @@ export default function NewGameTeams() {
     (home.teamId !== null || away.teamId !== null
       ? home.teamId === away.teamId
       : normalizeTeamName(home.name) === normalizeTeamName(away.name));
+
+  // Both sides name-only (typed, or a name-only team from the list) has no roster to score from.
+  const hasRoster = (c: SideChoice) =>
+    c.teamId !== null && (data ?? []).some((t) => t.id === c.teamId && t.kind === 'rostered');
+  const needsRoster = picked(home) && picked(away) && !hasRoster(home) && !hasRoster(away);
 
   let body;
   if (isPending) {
@@ -161,6 +170,7 @@ export default function NewGameTeams() {
           onType={onType}
         />
         {same ? <ErrorText>{SAME_TEAM_MESSAGE}</ErrorText> : null}
+        {needsRoster && !same ? <ErrorText>{NEEDS_ROSTER_MESSAGE}</ErrorText> : null}
         <ThemedText type="small" themeColor="onSurfaceVariant">
           {[sideLabel(away, data), sideLabel(home, data)].every(Boolean)
             ? `${sideLabel(away, data)} at ${sideLabel(home, data)}`
@@ -168,7 +178,7 @@ export default function NewGameTeams() {
         </ThemedText>
         <PrimaryButton
           label="Next"
-          disabled={!picked(home) || !picked(away) || same}
+          disabled={!picked(home) || !picked(away) || same || needsRoster}
           onPress={() => router.push('/new-game/lineup-away')}
         />
       </FormScreen>

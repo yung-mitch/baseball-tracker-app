@@ -1408,6 +1408,24 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** A `?ended=1` URL reopened later still hides Back (Home leaves it). The builder loses any per-slot open state on each use of the default.
 
+### D-120 · Tapping blank space closes the keyboard through one shared wrapper
+*2026-11-09 · Active.*
+
+**Decision:** `DismissKeyboard` (`src/components/DismissKeyboard.tsx`) is a full-size `Pressable` that calls `Keyboard.dismiss()` when a tap reaches it, which on web blurs the focused input. `FormScreen` wraps its scroll view in it, so every form (sign-up, forgot password, new team, new player in both stacks, add to roster) gets the behaviour; the sign-in screen wraps its content directly. Inputs and buttons take their own taps first, and the scroll view keeps `keyboardShouldPersistTaps="handled"`, so a button still fires on the first tap with the keyboard up.
+
+**Why:** Sign-in and the player forms gave no way to put the keyboard away except the device's own control, which hid the buttons below.
+
+**Trade-off:** The wrapper is not an accessibility element (`accessible={false}`), so screen readers skip it.
+
+### D-121 · An ad-hoc game needs at least one rostered team, in the app and in the database
+*2026-11-09 · Active.*
+
+**Decision:** The new-game teams step disables Next, with "Pick at least one of your league's teams — a game needs a roster to score.", when neither side is a rostered team (a typed name that matches a rostered team selects it, so it counts). `create_adhoc_game` also refuses (`22023`) a game whose two resolved teams are both `name_only` (migration `20261109000100`). The scheduled-game screen is unchanged (it picks existing teams).
+
+**Why:** A game of two name-only sides has no lineup to build and nothing a scorer can pick from, so it could be created but not scored.
+
+**Trade-off:** A league with no rostered team yet cannot start an ad-hoc game until one is created. Games already created with two name-only sides keep working; `start_game` is not changed.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions
