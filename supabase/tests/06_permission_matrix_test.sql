@@ -110,6 +110,60 @@ insert into public.games (id, league_id, season_id, home_team_id, away_team_id, 
    '06c00000-0000-0000-0000-00000000000a', '06d00000-0000-0000-0000-000000000001',
    '06d00000-0000-0000-0000-000000000002', '{}'::jsonb);
 
+-- Nine-position rule (D-122): start_game needs each of P C 1B 2B 3B SS LF CF RF in a rostered
+-- side's lineup. pg_temp.topup() gives every scheduled game's lineup that has a P (a lineup with
+-- none stays short, for the "no pitcher" checks) filler players, rostered on the team for the
+-- game's season, at the positions it leaves open. They bat after the lineup's own players.
+create function pg_temp.topup() returns void language plpgsql security definer
+set search_path = public, pg_temp as $$
+declare
+  r         record;
+  v_missing text[];
+  v_pid     uuid;
+  i         int;
+begin
+  for r in
+    select s.game_id, s.team_id, g.league_id, g.season_id, max(s.batting_order) as mo,
+           array_agg(s.fielding_position) as pos
+      from public.lineup_slots s join public.games g on g.id = s.game_id
+     where s.fielding_position is not null and g.status = 'scheduled'
+     group by s.game_id, s.team_id, g.league_id, g.season_id
+    having bool_or(s.fielding_position = 'P')
+  loop
+    v_missing := private.missing_fielding_positions(r.pos);
+    for i in 1 .. cardinality(v_missing) loop
+      select p.id into v_pid from public.players p
+       where p.league_id = r.league_id and p.first_name = 'Filler' and p.last_name = r.team_id::text || '/' || i;
+      if v_pid is null then
+        insert into public.players (league_id, first_name, last_name)
+        values (r.league_id, 'Filler', r.team_id::text || '/' || i) returning id into v_pid;
+      end if;
+      if not exists (select 1 from public.roster_entries re
+                      where re.team_id = r.team_id and re.season_id = r.season_id and re.player_id = v_pid) then
+        insert into public.roster_entries (team_id, season_id, player_id) values (r.team_id, r.season_id, v_pid);
+      end if;
+      insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+      values (r.game_id, r.team_id, r.mo + i, v_pid, v_missing[i]);
+    end loop;
+  end loop;
+end;
+$$;
+-- This file's scoring scripts are written for a short batting order (the cycle wraps after the
+-- named players), so the fillers leave the lineup again once the game has started: they only
+-- satisfy start_game's check. The scoring engine reads the batting order from lineup_slots.
+create function pg_temp.untopup() returns trigger language plpgsql security definer
+set search_path = public, pg_temp as $$
+begin
+  if old.status = 'scheduled' and new.status = 'in_progress' then
+    delete from public.lineup_slots s using public.players p
+     where s.game_id = new.id and s.player_id = p.id and p.first_name = 'Filler';
+  end if;
+  return null;
+end;
+$$;
+create trigger zz_untopup after update of status on public.games
+  for each row execute function pg_temp.untopup();
+
 insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
 select g, t, o, p::uuid, pos
 from (values ('06f00000-0000-0000-0000-000000000001'::uuid), ('06f00000-0000-0000-0000-000000000003'::uuid)) gs(g)
@@ -119,6 +173,7 @@ cross join (values
   ('06d00000-0000-0000-0000-000000000002'::uuid, 1, '06e00000-0000-0000-0000-000000000021', 'P'),
   ('06d00000-0000-0000-0000-000000000002'::uuid, 2, '06e00000-0000-0000-0000-000000000022', 'C')
 ) s(t, o, p, pos);
+select pg_temp.topup();
 
 -- Run one statement as the caller and return how many rows it touched.
 create function pg_temp.n_rows(p_sql text) returns int language plpgsql as $$

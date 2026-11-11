@@ -586,20 +586,39 @@ select x.t, '16c00000-0000-0000-0000-000000000001',
   from (values ('16d00000-0000-0000-0000-000000000001'::uuid, 2), ('16d00000-0000-0000-0000-000000000002'::uuid, 3),
                ('16d00000-0000-0000-0000-000000000002'::uuid, 4), ('16d00000-0000-0000-0000-000000000002'::uuid, 5),
                ('16d00000-0000-0000-0000-000000000002'::uuid, 6)) as x(t, n);
+-- A lineup fills all nine positions (D-122): pg_temp.fill(team, slots) adds filler players
+-- (T1: P31 on, T2: P41 on, rostered above) at the positions slots leaves open.
+insert into public.players (id, league_id, first_name, last_name)
+select format('16e00000-0000-0000-0000-0000000000%s', n)::uuid, '16a00000-0000-0000-0000-000000000001', 'F', n::text
+  from unnest(array[31,32,33,34,35,36,37,38,41,42,43,44,45,46,47,48]) as n;
+insert into public.roster_entries (team_id, season_id, player_id)
+select case when n < 40 then '16d00000-0000-0000-0000-000000000001' else '16d00000-0000-0000-0000-000000000002' end::uuid,
+       '16c00000-0000-0000-0000-000000000001',
+       format('16e00000-0000-0000-0000-0000000000%s', n)::uuid
+  from unnest(array[31,32,33,34,35,36,37,38,41,42,43,44,45,46,47,48]) as n;
+create function pg_temp.fill(p_team int, p_slots jsonb) returns jsonb language sql as $$
+  select p_slots || coalesce(jsonb_agg(jsonb_build_object(
+           'batting_order', jsonb_array_length(p_slots) + m.i,
+           'player_id', format('16e00000-0000-0000-0000-0000000000%s', p_team * 10 + 20 + m.i),
+           'fielding_position', m.pos) order by m.i), '[]'::jsonb)
+    from (select row_number() over () as i, pos
+            from unnest(private.missing_fielding_positions(array(
+                   select e ->> 'fielding_position' from jsonb_array_elements(p_slots) e))) as pos) m
+$$;
 set local role authenticated;
 
 set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000008","role":"authenticated"}';
 select lives_ok(
   $$select public.save_lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000002',
-     '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000004","fielding_position":"C"},
+     pg_temp.fill(2, '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000004","fielding_position":"C"},
        {"batting_order":2,"player_id":"16e00000-0000-0000-0000-000000000005","fielding_position":"P"},
-       {"batting_order":3,"player_id":"16e00000-0000-0000-0000-000000000006","fielding_position":"SS"}]')$$,
+       {"batting_order":3,"player_id":"16e00000-0000-0000-0000-000000000006","fielding_position":"SS"}]'))$$,
   'SAV awayadm: the away team admin replaces the away lineup');
 select is(pg_temp.lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000002'),
-  '1:04:C,2:05:P,3:06:SS', 'SAV awayadm: the away lineup is exactly the new one');
+  '1:04:C,2:05:P,3:06:SS,4:41:1B,5:42:2B,6:43:3B,7:44:LF,8:45:CF,9:46:RF', 'SAV awayadm: the away lineup is exactly the new one');
 select lives_ok(
   $$select public.save_lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000001',
-     '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000002","fielding_position":"P"}]')$$,
+     pg_temp.fill(1, '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000002","fielding_position":"P"}]'))$$,
   'SAV awayadm: a scorer saves the home lineup too (either lineup, since 20261104000100)');
 select throws_ok(
   $$select public.save_lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000002',
@@ -640,7 +659,7 @@ select throws_ok(
   '22023', 'player 16e00000-0000-0000-0000-000000000009 is not active on this team''s roster in the game''s season',
   'SAV awayadm: a player from another league is refused (not on the team''s roster)');
 select is(pg_temp.lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000002'),
-  '1:04:C,2:05:P,3:06:SS', 'SAV awayadm: after every failure the previous lineup is intact');
+  '1:04:C,2:05:P,3:06:SS,4:41:1B,5:42:2B,6:43:3B,7:44:LF,8:45:CF,9:46:RF', 'SAV awayadm: after every failure the previous lineup is intact');
 select throws_ok(
   $$select public.save_lineup('16f00000-0000-0000-0000-000000000009', '16d00000-0000-0000-0000-000000000002',
      '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000004","fielding_position":"C"}]')$$,
@@ -655,26 +674,26 @@ select throws_ok(
 set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000006","role":"authenticated"}';
 select lives_ok(
   $$select public.save_lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000002',
-     '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000003","fielding_position":"P"}]')$$,
+     pg_temp.fill(2, '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000003","fielding_position":"P"}]'))$$,
   'SAV tadmin: a home-team scorer replaces the away lineup');
 select is(pg_temp.lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000002'),
-  '1:03:P', 'SAV tadmin: the away lineup is the new one');
+  '1:03:P,2:41:C,3:42:1B,4:43:2B,5:44:3B,6:45:SS,7:46:LF,8:47:CF,9:48:RF', 'SAV tadmin: the away lineup is the new one');
 
 set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000005","role":"authenticated"}';
 select lives_ok(
   $$select public.save_lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000001',
-     '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000001","fielding_position":"SS"},
-       {"batting_order":2,"player_id":"16e00000-0000-0000-0000-000000000002","fielding_position":"P"}]')$$,
+     pg_temp.fill(1, '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000001","fielding_position":"SS"},
+       {"batting_order":2,"player_id":"16e00000-0000-0000-0000-000000000002","fielding_position":"P"}]'))$$,
   'SAV mgr: the home manager saves the home lineup');
 set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000003","role":"authenticated"}';
 select lives_ok(
   $$select public.save_lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000001',
-     '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000002","fielding_position":"P"}]')$$,
+     pg_temp.fill(1, '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000002","fielding_position":"P"}]'))$$,
   'SAV ladmin: a league admin saves the home lineup');
 set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000001","role":"authenticated"}';
 select lives_ok(
   $$select public.save_lineup('16f00000-0000-0000-0000-000000000011', '16d00000-0000-0000-0000-000000000001',
-     '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000001","fielding_position":"P"}]')$$,
+     pg_temp.fill(1, '[{"batting_order":1,"player_id":"16e00000-0000-0000-0000-000000000001","fielding_position":"P"}]'))$$,
   'SAV super: a super admin saves the home lineup');
 set local request.jwt.claims = '{"sub":"16000000-0000-0000-0000-000000000002","role":"authenticated"}';
 select throws_ok(

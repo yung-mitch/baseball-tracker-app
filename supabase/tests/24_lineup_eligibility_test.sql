@@ -98,6 +98,14 @@ select case when n <= 4 then '24d00000-0000-0000-0000-000000000001'::uuid
        '24b00000-0000-0000-0000-000000000001',
        format('24c00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid
 from generate_series(1, 8) as n;
+-- Filler players for the nine-position rule (D-122): P21 to P28 on T1, P31 to P38 on T2 (season 1).
+insert into public.players (id, league_id, first_name, last_name)
+select format('24c00000-0000-0000-0000-0000000000%s', t * 10 + 10 + n)::uuid, '24a00000-0000-0000-0000-000000000001', 'F', (t * 10 + 10 + n)::text
+  from generate_series(1, 2) as t, generate_series(1, 8) as n;
+insert into public.roster_entries (team_id, season_id, player_id)
+select format('24d00000-0000-0000-0000-00000000000%s', t)::uuid, '24b00000-0000-0000-0000-000000000001',
+       format('24c00000-0000-0000-0000-0000000000%s', t * 10 + 10 + n)::uuid
+  from generate_series(1, 2) as t, generate_series(1, 8) as n;
 insert into public.roster_entries (team_id, season_id, player_id) values
   ('24d00000-0000-0000-0000-000000000001', '24b00000-0000-0000-0000-000000000002', '24c00000-0000-0000-0000-000000000001'),
   ('24d00000-0000-0000-0000-000000000002', '24b00000-0000-0000-0000-000000000002', '24c00000-0000-0000-0000-000000000005');
@@ -129,7 +137,8 @@ create function pg_temp.p(p_n int) returns text language sql immutable as $$
   select format('24c00000-0000-0000-0000-0000000000%s', lpad(p_n::text, 2, '0'));
 $$;
 -- save_lineup on game G<g> for team T<t> with players at positions, e.g. '{1:P,2:C}' as
--- array[1, 2] and array['P', 'C'] (batting order follows the array).
+-- array[1, 2] and array['P', 'C'] (batting order follows the array). A non-empty list
+-- is topped up with filler players at the positions it leaves open (D-122).
 create function pg_temp.save(p_g int, p_t int, p_players int[], p_positions text[]) returns void
 language sql as $$
   select public.save_lineup(
@@ -137,7 +146,13 @@ language sql as $$
     format('24d00000-0000-0000-0000-0000000000%s', lpad(p_t::text, 2, '0'))::uuid,
     coalesce((select jsonb_agg(jsonb_build_object('batting_order', i, 'player_id', pg_temp.p(p_players[i]),
                                                   'fielding_position', p_positions[i]) order by i)
-                from generate_subscripts(p_players, 1) as i), '[]'::jsonb));
+                from generate_subscripts(p_players, 1) as i), '[]'::jsonb)
+    || coalesce((select jsonb_agg(jsonb_build_object('batting_order', cardinality(p_players) + f.i,
+                                                     'player_id', pg_temp.p((p_t * 10 + 10 + f.i)::int),
+                                                     'fielding_position', f.pos) order by f.i)
+                   from (select row_number() over () as i, pos
+                           from unnest(private.missing_fielding_positions(p_positions)) as pos) f
+                  where cardinality(p_positions) > 0), '[]'::jsonb));
 $$;
 create function pg_temp.start(p_g int) returns jsonb language sql as $$
   select public.start_game(format('24e00000-0000-0000-0000-0000000000%s', lpad(p_g::text, 2, '0'))::uuid);
@@ -232,7 +247,8 @@ select throws_ok($$select pg_temp.save(2, 1, array[9], array['P'])$$,
   '22023', null, 'SAV mgr: a player on no roster is refused');
 select throws_ok($$select pg_temp.save(2, 1, array[6], array['P'])$$,
   '22023', null, 'SAV mgr: a player on the other team''s roster is refused');
-select is(pg_temp.lineup(2, 1), '1:02:P', 'SAV mgr: the refused saves left the lineup as it was');
+select is(pg_temp.lineup(2, 1), '1:02:P,2:21:C,3:22:1B,4:23:2B,5:24:3B,6:25:SS,7:26:LF,8:27:CF,9:28:RF',
+  'SAV mgr: the refused saves left the lineup as it was');
 
 set local request.jwt.claims = '{"sub":"24000000-0000-0000-0000-000000000006","role":"authenticated"}';
 select throws_ok($$select pg_temp.save(2, 2, array[2], array['P'])$$,
@@ -263,8 +279,8 @@ reset request.jwt.claims;
 insert into public.roster_entries (team_id, season_id, player_id)
 values ('24d00000-0000-0000-0000-000000000002', '24b00000-0000-0000-0000-000000000001', pg_temp.p(3)::uuid);
 insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position) values
-  ('24e00000-0000-0000-0000-000000000002', '24d00000-0000-0000-0000-000000000001', 2, pg_temp.p(3)::uuid, 'C'),
-  ('24e00000-0000-0000-0000-000000000002', '24d00000-0000-0000-0000-000000000002', 2, pg_temp.p(3)::uuid, 'C');
+  ('24e00000-0000-0000-0000-000000000002', '24d00000-0000-0000-0000-000000000001', 20, pg_temp.p(3)::uuid, 'EH'),
+  ('24e00000-0000-0000-0000-000000000002', '24d00000-0000-0000-0000-000000000002', 20, pg_temp.p(3)::uuid, 'EH');
 set local role authenticated;
 
 set local request.jwt.claims = '{"sub":"24000000-0000-0000-0000-000000000005","role":"authenticated"}';
@@ -391,6 +407,47 @@ insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fie
   ('24e00000-0000-0000-0000-000000000007', '24d00000-0000-0000-0000-000000000002', 1, pg_temp.p(6)::uuid, 'P'),
   ('24e00000-0000-0000-0000-000000000008', '24d00000-0000-0000-0000-000000000001', 1, pg_temp.p(2)::uuid, 'P'),
   ('24e00000-0000-0000-0000-000000000008', '24d00000-0000-0000-0000-000000000002', 1, pg_temp.p(6)::uuid, 'P');
+-- Nine-position rule (D-122): start_game needs each of P C 1B 2B 3B SS LF CF RF in a rostered
+-- side's lineup. pg_temp.topup() gives the lineup of each of p_games (scheduled) that has a P (a lineup with
+-- none stays short, for the "no pitcher" checks) filler players, rostered on the team for the
+-- game's season, at the positions it leaves open. They bat after the lineup's own players.
+create function pg_temp.topup(p_games uuid[]) returns void language plpgsql security definer
+set search_path = public, pg_temp as $$
+declare
+  r         record;
+  v_missing text[];
+  v_pid     uuid;
+  i         int;
+begin
+  for r in
+    select s.game_id, s.team_id, g.league_id, g.season_id, max(s.batting_order) as mo,
+           array_agg(s.fielding_position) as pos
+      from public.lineup_slots s join public.games g on g.id = s.game_id
+     where s.fielding_position is not null and g.status = 'scheduled'
+       and s.game_id = any(p_games)
+     group by s.game_id, s.team_id, g.league_id, g.season_id
+    having bool_or(s.fielding_position = 'P')
+  loop
+    v_missing := private.missing_fielding_positions(r.pos);
+    for i in 1 .. cardinality(v_missing) loop
+      select p.id into v_pid from public.players p
+       where p.league_id = r.league_id and p.first_name = 'Filler' and p.last_name = r.team_id::text || '/' || i;
+      if v_pid is null then
+        insert into public.players (league_id, first_name, last_name)
+        values (r.league_id, 'Filler', r.team_id::text || '/' || i) returning id into v_pid;
+      end if;
+      if not exists (select 1 from public.roster_entries re
+                      where re.team_id = r.team_id and re.season_id = r.season_id and re.player_id = v_pid) then
+        insert into public.roster_entries (team_id, season_id, player_id) values (r.team_id, r.season_id, v_pid);
+      end if;
+      insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+      values (r.game_id, r.team_id, r.mo + i, v_pid, v_missing[i]);
+    end loop;
+  end loop;
+end;
+$$;
+
+select pg_temp.topup(array['24e00000-0000-0000-0000-000000000007', '24e00000-0000-0000-0000-000000000008']::uuid[]);
 -- G8 is started with a plain status update below. Since 20261026000100 that
 -- needs start_game's checks to hold (games_start_guard): valid lineups, above,
 -- and a live game_start event.

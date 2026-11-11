@@ -65,12 +65,53 @@ select pg_temp.g(x.n), '44a00000-0000-0000-0000-000000000001', '44b00000-0000-00
 from (values (1, 1, 2, '2026-06-10'), (2, 2, 3, '2026-06-11'), (3, 1, 3, '2026-06-11'),
              (4, 1, 2, '2026-06-12'), (5, 2, 3, '2026-06-12')) as x(n, h, a, d);
 
+
+-- Nine-position rule (D-122): start_game needs each of P C 1B 2B 3B SS LF CF RF in a rostered
+-- side's lineup. pg_temp.topup() gives every scheduled game's lineup that has a P (a lineup with
+-- none stays short, for the "no pitcher" checks) filler players, rostered on the team for the
+-- game's season, at the positions it leaves open. They bat after the lineup's own players.
+create function pg_temp.topup() returns void language plpgsql security definer
+set search_path = public, pg_temp as $$
+declare
+  r         record;
+  v_missing text[];
+  v_pid     uuid;
+  i         int;
+begin
+  for r in
+    select s.game_id, s.team_id, g.league_id, g.season_id, max(s.batting_order) as mo,
+           array_agg(s.fielding_position) as pos
+      from public.lineup_slots s join public.games g on g.id = s.game_id
+     where s.fielding_position is not null and g.status = 'scheduled'
+     group by s.game_id, s.team_id, g.league_id, g.season_id
+    having bool_or(s.fielding_position = 'P')
+  loop
+    v_missing := private.missing_fielding_positions(r.pos);
+    for i in 1 .. cardinality(v_missing) loop
+      select p.id into v_pid from public.players p
+       where p.league_id = r.league_id and p.first_name = 'Filler' and p.last_name = r.team_id::text || '/' || i;
+      if v_pid is null then
+        insert into public.players (league_id, first_name, last_name)
+        values (r.league_id, 'Filler', r.team_id::text || '/' || i) returning id into v_pid;
+      end if;
+      if not exists (select 1 from public.roster_entries re
+                      where re.team_id = r.team_id and re.season_id = r.season_id and re.player_id = v_pid) then
+        insert into public.roster_entries (team_id, season_id, player_id) values (r.team_id, r.season_id, v_pid);
+      end if;
+      insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+      values (r.game_id, r.team_id, r.mo + i, v_pid, v_missing[i]);
+    end loop;
+  end loop;
+end;
+$$;
+
 insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
 select pg_temp.g(gs.g), pg_temp.t(1), x.o, pg_temp.p(x.p), x.pos
 from (values (1), (3)) as gs(g)
 cross join (values (1, 1, 'P'), (2, 2, 'C'), (3, 3, '1B'), (4, 4, 'SS')) as x(o, p, pos)
 union all
 select pg_temp.g(4), pg_temp.t(1), 1, pg_temp.p(3), '1B';
+select pg_temp.topup();
 
 -- Throw the outcomes in order, as the current caller; the last state.
 create function pg_temp.throw(p_g int, p_outcomes text[]) returns jsonb language plpgsql as $$

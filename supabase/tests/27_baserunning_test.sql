@@ -129,6 +129,61 @@ create function pg_temp.t(p_n int) returns uuid language sql immutable as $$
   select format('27d00000-0000-0000-0000-0000000000%s', lpad(p_n::text, 2, '0'))::uuid;
 $$;
 
+
+-- Nine-position rule (D-122): start_game needs each of P C 1B 2B 3B SS LF CF RF in a rostered
+-- side's lineup. pg_temp.topup() gives every scheduled game's lineup that has a P (a lineup with
+-- none stays short, for the "no pitcher" checks) filler players, rostered on the team for the
+-- game's season, at the positions it leaves open. They bat after the lineup's own players.
+create function pg_temp.topup() returns void language plpgsql security definer
+set search_path = public, pg_temp as $$
+declare
+  r         record;
+  v_missing text[];
+  v_pid     uuid;
+  i         int;
+begin
+  for r in
+    select s.game_id, s.team_id, g.league_id, g.season_id, max(s.batting_order) as mo,
+           array_agg(s.fielding_position) as pos
+      from public.lineup_slots s join public.games g on g.id = s.game_id
+     where s.fielding_position is not null and g.status = 'scheduled'
+     group by s.game_id, s.team_id, g.league_id, g.season_id
+    having bool_or(s.fielding_position = 'P')
+  loop
+    v_missing := private.missing_fielding_positions(r.pos);
+    for i in 1 .. cardinality(v_missing) loop
+      select p.id into v_pid from public.players p
+       where p.league_id = r.league_id and p.first_name = 'Filler' and p.last_name = r.team_id::text || '/' || i;
+      if v_pid is null then
+        insert into public.players (league_id, first_name, last_name)
+        values (r.league_id, 'Filler', r.team_id::text || '/' || i) returning id into v_pid;
+      end if;
+      if not exists (select 1 from public.roster_entries re
+                      where re.team_id = r.team_id and re.season_id = r.season_id and re.player_id = v_pid) then
+        insert into public.roster_entries (team_id, season_id, player_id) values (r.team_id, r.season_id, v_pid);
+      end if;
+      insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+      values (r.game_id, r.team_id, r.mo + i, v_pid, v_missing[i]);
+    end loop;
+  end loop;
+end;
+$$;
+-- This file's scoring scripts are written for a short batting order (the cycle wraps after the
+-- named players), so the fillers leave the lineup again once the game has started: they only
+-- satisfy start_game's check. The scoring engine reads the batting order from lineup_slots.
+create function pg_temp.untopup() returns trigger language plpgsql security definer
+set search_path = public, pg_temp as $$
+begin
+  if old.status = 'scheduled' and new.status = 'in_progress' then
+    delete from public.lineup_slots s using public.players p
+     where s.game_id = new.id and s.player_id = p.id and p.first_name = 'Filler';
+  end if;
+  return null;
+end;
+$$;
+create trigger zz_untopup after update of status on public.games
+  for each row execute function pg_temp.untopup();
+
 insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
 select pg_temp.g(x.g), pg_temp.t(x.t), x.o, pg_temp.p(x.p), x.pos
 from (values (1), (2), (3), (4), (6)) as gs(g)
@@ -138,6 +193,7 @@ cross join lateral (values
 union all
 select pg_temp.g(5), pg_temp.t(1), x.o, pg_temp.p(x.p), x.pos
 from (values (1, 1, 'P'), (2, 2, 'C'), (3, 3, '1B')) as x(o, p, pos);
+select pg_temp.topup();
 
 -- Advance rows: a safe move, and a runner put out.
 create function pg_temp.safe(p_r int, p_from int, p_to int) returns jsonb language sql immutable as $$
@@ -217,7 +273,8 @@ $$;
 create function pg_temp.lineup(p_g int, p_t int) returns text language sql security definer as $$
   select coalesce(string_agg(format('%s:%s:%s', s.batting_order, right(s.player_id::text, 2), s.fielding_position),
                              ',' order by s.batting_order), '')
-    from public.lineup_slots s where s.game_id = pg_temp.g(p_g) and s.team_id = pg_temp.t(p_t);
+    from public.lineup_slots s join public.players pl on pl.id = s.player_id
+   where s.game_id = pg_temp.g(p_g) and s.team_id = pg_temp.t(p_t) and pl.first_name <> 'Filler';  -- not the start_game fillers (D-122)
 $$;
 -- Remember a value for the rest of the transaction.
 create function pg_temp.keep(p_name text, p_value text) returns text language sql as $$

@@ -197,6 +197,8 @@ describe('saveLineupErrorMessage', () => {
     ['22023', 'unknown fielding position XX', INVALID_SLOTS],
     ['22023', 'batting order 1 is used twice', INVALID_SLOTS],
     ['22023', 'player 16e00000 is listed twice', 'A player is in the lineup more than once.'],
+    ['22023', 'every fielding position needs a player; missing: C, LF', 'Every fielding position (P, C, 1B, 2B, 3B, SS, LF, CF, RF) needs exactly one player.'],
+    ['22023', 'a fielding position is used more than once', 'Every fielding position (P, C, 1B, 2B, 3B, SS, LF, CF, RF) needs exactly one player.'],
     [
       '22023',
       "player 24c00000 is not active on this team's roster in the game's season",
@@ -241,6 +243,7 @@ describe('startGameErrorMessage', () => {
       "This game can't be started: it isn't scheduled any more. Refresh to see its status.",
     ],
     ['22023', 'team x has no pitcher in the lineup', 'Both lineups need a pitcher (P) before the game can start.'],
+    ['22023', 'team x lineup is missing fielding positions: C, LF', 'Both lineups need all nine fielding positions filled before the game can start.'],
     [
       '55000',
       "player p in team t's lineup is not active on its roster this season; fix the lineup first",

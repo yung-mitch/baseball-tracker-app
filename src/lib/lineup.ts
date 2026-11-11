@@ -123,6 +123,10 @@ export const IN_OTHER_LINEUP_MESSAGE =
   "A player in this lineup is already in the other team's lineup. Pick someone else.";
 export const SEASON_ARCHIVED_LINEUP_MESSAGE =
   "This game's season is archived, so its lineups can't change and it can't be started.";
+export const NINE_POSITIONS_MESSAGE =
+  'Every fielding position (P, C, 1B, 2B, 3B, SS, LF, CF, RF) needs exactly one player.';
+export const START_NINE_POSITIONS_MESSAGE =
+  'Both lineups need all nine fielding positions filled before the game can start.';
 export const STALE_LINEUP_START_MESSAGE =
   'A lineup has a player who left the roster or is in both lineups. Fix the lineups, then start the game.';
 
@@ -154,6 +158,7 @@ export function saveLineupErrorMessage(error: unknown): string {
         : 'Lineups can be changed only while the game is scheduled. This game has started or been moved.';
     case '22023':
       if (/listed twice/.test(message)) return 'A player is in the lineup more than once.';
+      if (/every fielding position|used more than once/.test(message)) return NINE_POSITIONS_MESSAGE;
       if (/not active on this team's roster/.test(message)) return NOT_ON_ROSTER_MESSAGE;
       if (/other team's lineup/.test(message)) return IN_OTHER_LINEUP_MESSAGE;
       return "That lineup isn't valid. Check every slot has one player and one position.";
@@ -229,6 +234,7 @@ export function startGameErrorMessage(error: unknown): string {
       return "This game can't be started: it isn't scheduled any more. Refresh to see its status.";
     case '22023':
       if (message.includes(REST_REASON_PHRASE)) return REST_REASON_MESSAGE;
+      if (/missing fielding positions/.test(message)) return START_NINE_POSITIONS_MESSAGE;
       return 'Both lineups need a pitcher (P) before the game can start.';
     default:
       return START_GAME_FALLBACK;

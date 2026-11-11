@@ -118,6 +118,60 @@ from (values
   (6, '33a00000-0000-0000-0000-000000000003', 3, 4, 5,
    ((pg_temp.today() - 1) + time '12:00') at time zone 'America/Los_Angeles')) as x(g, league, s, h, a, at);
 
+-- Nine-position rule (D-122): start_game needs each of P C 1B 2B 3B SS LF CF RF in a rostered
+-- side's lineup. pg_temp.topup() gives every scheduled game's lineup that has a P (a lineup with
+-- none stays short, for the "no pitcher" checks) filler players, rostered on the team for the
+-- game's season, at the positions it leaves open. They bat after the lineup's own players.
+create function pg_temp.topup() returns void language plpgsql security definer
+set search_path = public, pg_temp as $$
+declare
+  r         record;
+  v_missing text[];
+  v_pid     uuid;
+  i         int;
+begin
+  for r in
+    select s.game_id, s.team_id, g.league_id, g.season_id, max(s.batting_order) as mo,
+           array_agg(s.fielding_position) as pos
+      from public.lineup_slots s join public.games g on g.id = s.game_id
+     where s.fielding_position is not null and g.status = 'scheduled'
+     group by s.game_id, s.team_id, g.league_id, g.season_id
+    having bool_or(s.fielding_position = 'P')
+  loop
+    v_missing := private.missing_fielding_positions(r.pos);
+    for i in 1 .. cardinality(v_missing) loop
+      select p.id into v_pid from public.players p
+       where p.league_id = r.league_id and p.first_name = 'Filler' and p.last_name = r.team_id::text || '/' || i;
+      if v_pid is null then
+        insert into public.players (league_id, first_name, last_name)
+        values (r.league_id, 'Filler', r.team_id::text || '/' || i) returning id into v_pid;
+      end if;
+      if not exists (select 1 from public.roster_entries re
+                      where re.team_id = r.team_id and re.season_id = r.season_id and re.player_id = v_pid) then
+        insert into public.roster_entries (team_id, season_id, player_id) values (r.team_id, r.season_id, v_pid);
+      end if;
+      insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+      values (r.game_id, r.team_id, r.mo + i, v_pid, v_missing[i]);
+    end loop;
+  end loop;
+end;
+$$;
+-- This file's scoring scripts are written for a short batting order (the cycle wraps after the
+-- named players), so the fillers leave the lineup again once the game has started: they only
+-- satisfy start_game's check. The scoring engine reads the batting order from lineup_slots.
+create function pg_temp.untopup() returns trigger language plpgsql security definer
+set search_path = public, pg_temp as $$
+begin
+  if old.status = 'scheduled' and new.status = 'in_progress' then
+    delete from public.lineup_slots s using public.players p
+     where s.game_id = new.id and s.player_id = p.id and p.first_name = 'Filler';
+  end if;
+  return null;
+end;
+$$;
+create trigger zz_untopup after update of status on public.games
+  for each row execute function pg_temp.untopup();
+
 -- G4's lineups wait for P8's transfer to C.
 create function pg_temp.lineup(p_g int) returns void language sql as $$
   insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
@@ -130,6 +184,7 @@ create function pg_temp.lineup(p_g int) returns void language sql as $$
   cross join lateral (values (gm.home_team_id), (gm.away_team_id)) as tm(team_id)
   cross join (values (1, 'P'), (2, 'C'), (3, '1B'), (4, 'SS')) as o(o, pos)
   where gm.id = pg_temp.g(p_g);
+  select pg_temp.topup();
 $$;
 select pg_temp.lineup(n) from (values (1), (2), (3), (5), (6)) v(n);
 
@@ -406,8 +461,8 @@ select is(pg_temp.elig(18), 'null/null/null/true', 'ELIG: "never pitched is avai
 select is(pg_temp.elig(21), format('null/null/%s/true', pg_temp.today() - 1),
   'ELIG: a starter who threw no pitch has not pitched and is available');
 select is((select count(*)::int || '/' || count(*) filter (where season_id = pg_temp.s(4))::int
-             from public.v_pitcher_eligibility where league_id = '33a00000-0000-0000-0000-000000000003'), '8/0',
-  'ELIG: one row per active roster entry; an archived season has none');
+             from public.v_pitcher_eligibility where league_id = '33a00000-0000-0000-0000-000000000003'), '18/0',
+  'ELIG: one row per active roster entry (the start_game fillers included); an archived season has none');
 
 -- ============================================================
 -- VIS

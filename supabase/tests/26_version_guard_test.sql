@@ -97,6 +97,15 @@ select case when n <= 6 then '26d00000-0000-0000-0000-000000000001'::uuid
        format('26c00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid
 from generate_series(1, 12) as n;
 
+-- Filler players for the nine-position rule (D-122): P21 to P28 on T1, P31 to P38 on T2.
+insert into public.players (id, league_id, first_name, last_name)
+select format('26c00000-0000-0000-0000-0000000000%s', t * 10 + 10 + n)::uuid, '26a00000-0000-0000-0000-000000000001', 'F', (t * 10 + 10 + n)::text
+  from generate_series(1, 2) as t, generate_series(1, 8) as n;
+insert into public.roster_entries (team_id, season_id, player_id)
+select format('26d00000-0000-0000-0000-00000000000%s', t)::uuid, '26b00000-0000-0000-0000-000000000001',
+       format('26c00000-0000-0000-0000-0000000000%s', t * 10 + 10 + n)::uuid
+  from generate_series(1, 2) as t, generate_series(1, 8) as n;
+
 insert into public.games (id, league_id, season_id, home_team_id, away_team_id)
 select format('26e00000-0000-0000-0000-0000000000%s', lpad(n::text, 2, '0'))::uuid,
        '26a00000-0000-0000-0000-000000000001', '26b00000-0000-0000-0000-000000000001',
@@ -114,6 +123,45 @@ create function pg_temp.t(p_n int) returns uuid language sql immutable as $$
   select format('26d00000-0000-0000-0000-0000000000%s', lpad(p_n::text, 2, '0'))::uuid;
 $$;
 
+-- Nine-position rule (D-122): start_game needs each of P C 1B 2B 3B SS LF CF RF in a rostered
+-- side's lineup. pg_temp.topup() gives every scheduled game's lineup that has a P (a lineup with
+-- none stays short, for the "no pitcher" checks) filler players, rostered on the team for the
+-- game's season, at the positions it leaves open. They bat after the lineup's own players.
+create function pg_temp.topup() returns void language plpgsql security definer
+set search_path = public, pg_temp as $$
+declare
+  r         record;
+  v_missing text[];
+  v_pid     uuid;
+  i         int;
+begin
+  for r in
+    select s.game_id, s.team_id, g.league_id, g.season_id, max(s.batting_order) as mo,
+           array_agg(s.fielding_position) as pos
+      from public.lineup_slots s join public.games g on g.id = s.game_id
+     where s.fielding_position is not null and g.status = 'scheduled'
+     group by s.game_id, s.team_id, g.league_id, g.season_id
+    having bool_or(s.fielding_position = 'P')
+  loop
+    v_missing := private.missing_fielding_positions(r.pos);
+    for i in 1 .. cardinality(v_missing) loop
+      select p.id into v_pid from public.players p
+       where p.league_id = r.league_id and p.first_name = 'Filler' and p.last_name = r.team_id::text || '/' || i;
+      if v_pid is null then
+        insert into public.players (league_id, first_name, last_name)
+        values (r.league_id, 'Filler', r.team_id::text || '/' || i) returning id into v_pid;
+      end if;
+      if not exists (select 1 from public.roster_entries re
+                      where re.team_id = r.team_id and re.season_id = r.season_id and re.player_id = v_pid) then
+        insert into public.roster_entries (team_id, season_id, player_id) values (r.team_id, r.season_id, v_pid);
+      end if;
+      insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+      values (r.game_id, r.team_id, r.mo + i, v_pid, v_missing[i]);
+    end loop;
+  end loop;
+end;
+$$;
+
 insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
 select pg_temp.g(x.g), pg_temp.t(x.t), x.o, pg_temp.p(x.p), x.pos
 from (values
@@ -121,6 +169,7 @@ from (values
   (1, 2, 1, 7, 'P'), (1, 2, 2, 8, 'C'), (1, 2, 3, 9, '1B'),
   (2, 1, 1, 1, 'P'), (2, 1, 2, 2, 'C'), (2, 1, 3, 3, '1B'),
   (2, 2, 1, 7, 'P'), (2, 2, 2, 8, 'C'), (2, 2, 3, 9, '1B')) as x(g, t, o, p, pos);
+select pg_temp.topup();
 
 -- Read as postgres, whatever the caller's RLS shows.
 create function pg_temp.v(p_g int) returns bigint language sql security definer as $$
@@ -147,10 +196,16 @@ create function pg_temp.lineup(p_g int, p_t int) returns text language sql secur
                              ',' order by s.batting_order), '')
     from public.lineup_slots s where s.game_id = pg_temp.g(p_g) and s.team_id = pg_temp.t(p_t);
 $$;
--- Slots from (order, player number, position) triples.
-create function pg_temp.mk(p_o int[], p_p int[], p_pos text[]) returns jsonb language sql immutable as $$
+-- Slots from (order, player number, position) triples, topped up to nine positions (D-122) with
+-- the filler players of the first player's team (T1 P21 on, T2 P31 on).
+create function pg_temp.mk(p_o int[], p_p int[], p_pos text[]) returns jsonb language sql stable as $$
   select jsonb_agg(jsonb_build_object('batting_order', u.o, 'player_id', pg_temp.p(u.p), 'fielding_position', u.pos)
                    order by u.o)
+         || coalesce((select jsonb_agg(jsonb_build_object('batting_order', cardinality(p_o) + f.i,
+                                  'player_id', pg_temp.p(case when p_p[1] <= 6 then 20 else 30 end + f.i::int),
+                                  'fielding_position', f.pos) order by f.i)
+                        from (select row_number() over () as i, pos
+                                from unnest(private.missing_fielding_positions(p_pos)) as pos) f), '[]'::jsonb)
     from unnest(p_o, p_p, p_pos) as u(o, p, pos);
 $$;
 -- Remember a value for the rest of the transaction.
@@ -424,14 +479,14 @@ select lives_ok(
   $$select public.save_lineup(pg_temp.g(2), pg_temp.t(1),
       pg_temp.mk(array[1, 2, 3], array[1, 2, 4], array['P', 'C', '1B']), pg_temp.kept('t1')::jsonb)$$,
   'LIN mgr: a save whose expected slots match the stored lineup succeeds');
-select is(pg_temp.lineup(2, 1), '1:01:P,2:02:C,3:04:1B', 'LIN: the new lineup is stored');
+select is(pg_temp.lineup(2, 1), '1:01:P,2:02:C,3:04:1B,4:21:2B,5:22:3B,6:23:SS,7:24:LF,8:25:CF,9:26:RF', 'LIN: the new lineup is stored');
 
 set local request.jwt.claims = '{"sub":"26000000-0000-0000-0000-000000000006","role":"authenticated"}';
 select throws_ok(
   $$select public.save_lineup(pg_temp.g(2), pg_temp.t(1),
       pg_temp.mk(array[1, 2, 3], array[1, 2, 5], array['P', 'C', '1B']), pg_temp.kept('t1')::jsonb)$$,
   '40001', 'lineup changed', 'LIN adm: a save from the lineup before that one is refused');
-select is(pg_temp.lineup(2, 1), '1:01:P,2:02:C,3:04:1B', 'LIN: the stored lineup is unchanged');
+select is(pg_temp.lineup(2, 1), '1:01:P,2:02:C,3:04:1B,4:21:2B,5:22:3B,6:23:SS,7:24:LF,8:25:CF,9:26:RF', 'LIN: the stored lineup is unchanged');
 
 select throws_ok(
   $$select public.save_lineup(pg_temp.g(2), pg_temp.t(1),
@@ -449,7 +504,7 @@ select lives_ok(
       (select jsonb_agg(e order by (e ->> 'batting_order')::int desc)
          from jsonb_array_elements(pg_temp.slots(2, 1)) e))$$,
   'LIN adm: the matching set in another order saves');
-select is(pg_temp.lineup(2, 1), '1:01:P,2:02:C,3:05:1B', 'LIN: the team admin''s lineup is stored');
+select is(pg_temp.lineup(2, 1), '1:01:P,2:02:C,3:05:1B,4:21:2B,5:22:3B,6:23:SS,7:24:LF,8:25:CF,9:26:RF', 'LIN: the team admin''s lineup is stored');
 
 select lives_ok(
   $$select public.save_lineup(pg_temp.g(2), pg_temp.t(1),
@@ -465,7 +520,7 @@ select lives_ok(
   $$select public.save_lineup(pg_temp.g(2), pg_temp.t(2),
       pg_temp.mk(array[1, 2, 3], array[7, 8, 10], array['P', 'C', '1B']), pg_temp.kept('t2')::jsonb)$$,
   'LIN mgr: one team''s saves never block the other team''s');
-select is(pg_temp.lineup(2, 2), '1:07:P,2:08:C,3:10:1B', 'LIN: T2''s lineup is stored');
+select is(pg_temp.lineup(2, 2), '1:07:P,2:08:C,3:10:1B,4:31:2B,5:32:3B,6:33:SS,7:34:LF,8:35:CF,9:36:RF', 'LIN: T2''s lineup is stored');
 
 -- League staff: stale is refused, current saves.
 set local request.jwt.claims = '{"sub":"26000000-0000-0000-0000-000000000002","role":"authenticated"}';
@@ -501,7 +556,7 @@ select lives_ok(
   $$select public.save_lineup(pg_temp.g(2), pg_temp.t(2),
       pg_temp.mk(array[1, 2, 3], array[7, 8, 12], array['P', 'C', '1B']), pg_temp.slots(2, 2))$$,
   'LIN super: and saves from the current set');
-select is(pg_temp.lineup(2, 2), '1:07:P,2:08:C,3:12:1B', 'LIN: the super admin''s lineup is stored');
+select is(pg_temp.lineup(2, 2), '1:07:P,2:08:C,3:12:1B,4:31:2B,5:32:3B,6:33:SS,7:34:LF,8:35:CF,9:36:RF', 'LIN: the super admin''s lineup is stored');
 
 -- The permission check still comes first.
 set local request.jwt.claims = '{"sub":"26000000-0000-0000-0000-000000000004","role":"authenticated"}';
@@ -516,7 +571,7 @@ set local request.jwt.claims = '{"sub":"26000000-0000-0000-0000-000000000007","r
 select throws_ok(
   $$select public.save_lineup(pg_temp.g(2), pg_temp.t(1), '[]'::jsonb, '[]'::jsonb)$$,
   '42501', null, 'LIN omgr: and a viewer (was the other team''s manager), for T1''s lineup');
-select is(pg_temp.lineup(2, 1), '1:01:P,2:02:C,3:03:1B', 'LIN: T1''s lineup is unchanged by the refusals');
+select is(pg_temp.lineup(2, 1), '1:01:P,2:02:C,3:03:1B,4:21:2B,5:22:3B,6:23:SS,7:24:LF,8:25:CF,9:26:RF', 'LIN: T1''s lineup is unchanged by the refusals');
 
 select * from finish();
 rollback;

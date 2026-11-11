@@ -87,12 +87,53 @@ select pg_temp.g(x.g), '32a00000-0000-0000-0000-000000000001', pg_temp.s(), pg_t
        '2026-03-01 18:00+00'::timestamptz + make_interval(days => x.g)
 from (values (1, 1, 2), (2, 2, 1), (3, 3, 1), (4, 1, 3), (5, 2, 3), (6, 3, 2), (7, 1, 2)) as x(g, h, a);
 
+
+-- Nine-position rule (D-122): start_game needs each of P C 1B 2B 3B SS LF CF RF in a rostered
+-- side's lineup. pg_temp.topup() gives every scheduled game's lineup that has a P (a lineup with
+-- none stays short, for the "no pitcher" checks) filler players, rostered on the team for the
+-- game's season, at the positions it leaves open. They bat after the lineup's own players.
+create function pg_temp.topup() returns void language plpgsql security definer
+set search_path = public, pg_temp as $$
+declare
+  r         record;
+  v_missing text[];
+  v_pid     uuid;
+  i         int;
+begin
+  for r in
+    select s.game_id, s.team_id, g.league_id, g.season_id, max(s.batting_order) as mo,
+           array_agg(s.fielding_position) as pos
+      from public.lineup_slots s join public.games g on g.id = s.game_id
+     where s.fielding_position is not null and g.status = 'scheduled'
+     group by s.game_id, s.team_id, g.league_id, g.season_id
+    having bool_or(s.fielding_position = 'P')
+  loop
+    v_missing := private.missing_fielding_positions(r.pos);
+    for i in 1 .. cardinality(v_missing) loop
+      select p.id into v_pid from public.players p
+       where p.league_id = r.league_id and p.first_name = 'Filler' and p.last_name = r.team_id::text || '/' || i;
+      if v_pid is null then
+        insert into public.players (league_id, first_name, last_name)
+        values (r.league_id, 'Filler', r.team_id::text || '/' || i) returning id into v_pid;
+      end if;
+      if not exists (select 1 from public.roster_entries re
+                      where re.team_id = r.team_id and re.season_id = r.season_id and re.player_id = v_pid) then
+        insert into public.roster_entries (team_id, season_id, player_id) values (r.team_id, r.season_id, v_pid);
+      end if;
+      insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
+      values (r.game_id, r.team_id, r.mo + i, v_pid, v_missing[i]);
+    end loop;
+  end loop;
+end;
+$$;
+
 insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fielding_position)
 select gm.id, tm.team_id, o.o, pg_temp.p((right(tm.team_id::text, 2)::int - 1) * 4 + o.o), o.pos
 from public.games gm
 cross join lateral (values (gm.home_team_id), (gm.away_team_id)) as tm(team_id)
 cross join (values (1, 'P'), (2, 'C'), (3, '1B'), (4, 'SS')) as o(o, pos)
 where gm.season_id = pg_temp.s() and gm.id <> pg_temp.g(5);
+select pg_temp.topup();
 
 -- n strikeouts, three called strikes each.
 create function pg_temp.ks(p_g int, p_n int) returns void language plpgsql as $$
@@ -336,6 +377,7 @@ insert into public.lineup_slots (game_id, team_id, batting_order, player_id, fie
 select pg_temp.g(8), pg_temp.t(x.t), o.o, pg_temp.p((x.t - 1) * 4 + o.o), o.pos
 from (values (1), (3)) as x(t)
 cross join (values (1, 'P'), (2, 'C'), (3, '1B'), (4, 'SS')) as o(o, pos);
+select pg_temp.topup();
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"32000000-0000-0000-0000-000000000002","role":"authenticated"}';
 select lives_ok($$select public.start_game(pg_temp.g(8)); select pg_temp.ks(8, 3); select pg_temp.hrs(8, 1);

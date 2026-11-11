@@ -1410,7 +1410,7 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 **Trade-off:** A `?ended=1` URL reopened later still hides Back (Home leaves it). The builder loses any per-slot open state on each use of the default.
 
 ### D-116 · Every lineup fills the nine fielding positions once; the database enforces it for defaults only
-*2026-11-09 · Active.*
+*2026-11-09 · Superseded in part by D-122: game lineups are now enforced in the database too.*
 
 **Decision:** `validateLineup` requires each of P, C, 1B, 2B, 3B, SS, LF, CF and RF exactly once, listing the missing ones in one message ("Every fielding position needs a player. Missing: C, LF."); DH appears at most once, EH may repeat. It applies to new-game lineups, a scheduled game's lineup and the default lineup (whose Save is disabled until the draft is valid). Name-only sides skip it as before. In the database, `save_default_lineup` enforces the rule (every slot filled, nine positions, no repeats but EH). `save_lineup` and `start_game` are unchanged (`start_game` still needs a P).
 
@@ -1453,6 +1453,15 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 **Why:** A game of two name-only sides has no lineup to build and nothing a scorer can pick from, so it could be created but not scored.
 
 **Trade-off:** A league with no rostered team yet cannot start an ad-hoc game until one is created. Games already created with two name-only sides keep working; `start_game` is not changed.
+
+### D-122 · The database enforces the nine fielding positions on game lineups too
+*2026-11-11 · Active. Supersedes the "defaults only" part of D-116.*
+
+**Decision:** `save_lineup` and `start_game` reuse `private.missing_fielding_positions` (migration `20261110000100`). `save_lineup` refuses a non-empty lineup for a rostered team that lacks any of P, C, 1B, 2B, 3B, SS, LF, CF, RF or repeats a position other than EH (`22023`); `[]` still clears. `start_game` refuses a rostered side whose stored lineup lacks any of the nine (`22023`), after the existing pitcher check. Name-only sides (null positions, placeholders) are exempt in both. The app maps the new messages to plain text (`NINE_POSITIONS_MESSAGE`, `START_NINE_POSITIONS_MESSAGE`). The pgTAP fixtures that saved or inserted short lineups were rewritten to full nine-position lineups; none of the checks was weakened.
+
+**Why:** D-116 left game lineups to the app only, so a client that skipped the app (or a direct insert by a scorer) could still start a game with no catcher or shortstop. The cost that justified waiting, rewriting the fixtures, is now paid.
+
+**Trade-off:** Fixtures need nine rostered players per side. Files that write short lineups directly use a `pg_temp.topup()` helper (and, where scoring scripts depend on a four-man batting cycle, a trigger that drops the fillers again after `start_game`), so those fixtures keep the original batting order. A direct insert into `lineup_slots` by the service role or a persona is still unchecked until `start_game`, as before.
 
 ## Sources
 
