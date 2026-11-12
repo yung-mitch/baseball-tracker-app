@@ -200,6 +200,22 @@ Run `npx expo start --web`, sign in as `owner@example.test` and `viewer@example.
 - **Line endings (`types`).** On Windows, git can check files out with CRLF, and the generated file has LF. The job strips carriage returns from both sides before diffing, so only real differences fail. Locally, a CRLF working copy of `database.types.ts` is harmless.
 - **Time zones.** Nothing to set: the zone-sensitive tests choose theirs through `jest.timezone-env.js` (see "Time zones" above).
 
+## Deploying
+
+`.github/workflows/deploy.yml` (named `Deploy`) publishes production by hand. It never runs on a push.
+
+1. Open the repository's **Actions** tab, choose **Deploy**, then **Run workflow** on `main`. It has no inputs: it always deploys the tip of `main`.
+2. Three jobs run in order, and a failure stops the rest: `guard`, then `migrate` (`supabase db push --db-url "$PROD_DB_URL" --yes`, never with the seed), then `web` (`npm ci`, `npm run build:web` with the production URL and anon key, `npx wrangler deploy`). Runs queue behind each other (`concurrency: deploy-production`) rather than cancelling.
+3. Account setup and the five secrets (`PROD_SUPABASE_URL`, `PROD_SUPABASE_ANON_KEY`, `PROD_DB_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`) are in the production runbook (`production.md`).
+
+| `guard` failure | Meaning and fix |
+|---|---|
+| `Deploys run only from main` | The run was started on another branch. Run it again and pick `main`. |
+| `CI for this commit has not passed` | No `CI` run for that commit has finished green: it failed, is still running, or never ran. Fix or wait, then rerun. |
+| `Missing secret: NAME` | That repository secret is empty or absent. Add it under Settings, Secrets and variables, Actions. Only the name is printed, never a value. |
+
+`scripts/deploy-guard.sh <ref> <conclusion> <status>` holds the branch and CI checks, so it can be tried without GitHub: `bash scripts/deploy-guard.sh refs/heads/main success completed` exits 0; any other ref, conclusion or status exits 1.
+
 ## Troubleshooting
 
 | Symptom | Cause and fix |
