@@ -158,7 +158,7 @@ const failed = (failure: RecoveryFailure): RecoveryResult => ({
 export const EXCHANGE_TIMEOUT_MS = 30_000;
 
 /** Resolves like `promise`, or rejects after `ms`. */
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error('timed out')), ms);
