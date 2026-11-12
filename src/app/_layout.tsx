@@ -77,7 +77,7 @@ function ThemedRoot() {
 }
 
 function RootNavigator() {
-  const { session, loading: authLoading, passwordRecovery } = useSession();
+  const { session, loading: authLoading, passwordRecovery, emailConfirmation } = useSession();
   const { activeLeague, loading: membershipsLoading, error } = useLeague();
   // Outfit and Public Sans. A font that fails to load falls back to the system font, never a hang.
   const [fontsLoaded, fontError] = useFonts(APP_FONTS);
@@ -87,6 +87,7 @@ function RootNavigator() {
     authLoading: authLoading || !fontsReady,
     signedIn: !!session,
     passwordRecovery: !!passwordRecovery,
+    emailConfirmation: !!emailConfirmation,
     membershipsLoading,
     membershipsError: !!error,
     hasActiveLeague: !!activeLeague,
@@ -133,6 +134,9 @@ function RootNavigator() {
       </Stack.Protected>
       <Stack.Protected guard={gate === 'recovery'}>
         <Stack.Screen name="reset-password" />
+      </Stack.Protected>
+      <Stack.Protected guard={gate === 'confirmation'}>
+        <Stack.Screen name="confirm-email" />
       </Stack.Protected>
       <Stack.Protected guard={gate === 'signed-out'}>
         <Stack.Screen name="(auth)/sign-in" />

@@ -4,6 +4,7 @@ const base = {
   authLoading: false,
   signedIn: true,
   passwordRecovery: false,
+  emailConfirmation: false,
   membershipsLoading: false,
   membershipsError: false,
   hasActiveLeague: true,
@@ -37,5 +38,12 @@ describe('routeGate', () => {
     expect(routeGate({ ...base, passwordRecovery: true, authLoading: true })).toBe('recovery');
     expect(routeGate({ ...base, passwordRecovery: true, hasActiveLeague: false })).toBe('recovery');
     expect(routeGate({ ...base, passwordRecovery: true, membershipsLoading: true })).toBe('recovery');
+  });
+  it('shows the confirmation screen while a confirmation link is handled', () => {
+    expect(routeGate({ ...base, emailConfirmation: true, signedIn: false })).toBe('confirmation');
+    expect(routeGate({ ...base, emailConfirmation: true, authLoading: true })).toBe('confirmation');
+  });
+  it('puts a reset link before a confirmation link', () => {
+    expect(routeGate({ ...base, passwordRecovery: true, emailConfirmation: true })).toBe('recovery');
   });
 });

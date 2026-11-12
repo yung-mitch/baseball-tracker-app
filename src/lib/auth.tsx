@@ -11,7 +11,15 @@ import {
 } from 'react';
 import { Platform } from 'react-native';
 
-import { parseRecoveryLink, RESET_PASSWORD_PATH, type RecoveryLink } from '@/lib/auth-redirect';
+import {
+  CONFIRM_EMAIL_PATH,
+  parseConfirmationLink,
+  parseRecoveryLink,
+  RESET_PASSWORD_PATH,
+  type AuthLink,
+  type RecoveryLink,
+} from '@/lib/auth-redirect';
+import { handleConfirmationLink } from '@/lib/confirmation-links';
 import { queryClient } from '@/lib/query-client';
 import { handleRecoveryLink, type RecoveryResult } from '@/lib/recovery-links';
 import { supabase } from '@/lib/supabase';
@@ -25,13 +33,28 @@ import { supabase } from '@/lib/supabase';
  */
 export type PasswordRecovery = { status: 'verifying' } | NonNullable<RecoveryResult>;
 
+/**
+ * A sign-up confirmation link being handled (src/lib/confirmation-links.ts), until its outcome
+ * has been shown:
+ * - `verifying`: the link's code is being exchanged,
+ * - `confirmed`: the email is confirmed but this device is not signed in by the link (asked for
+ *   elsewhere, already used, or someone already signed in); the user signs in themselves,
+ * - `failed`: the link could not be used; `message` is fixed app wording.
+ * A link that signs the user in ends the confirmation at once (null), so the app takes over.
+ */
+export type EmailConfirmation =
+  | { status: 'verifying' }
+  | { status: 'confirmed' }
+  | { status: 'failed'; message: string };
+
 type AuthContextValue = {
   session: Session | null;
   loading: boolean;
   signIn(email: string, password: string): Promise<void>;
   /**
    * Creates an account. With email confirmations off a session comes back and the auth listener
-   * signs the user in; otherwise `needsEmailConfirmation` is true and they must confirm first.
+   * signs the user in; otherwise `needsEmailConfirmation` is true and they must confirm first,
+   * with a link that opens the app's confirm-email screen.
    */
   signUp(
     email: string,
@@ -49,6 +72,12 @@ type AuthContextValue = {
   updatePassword(password: string): Promise<void>;
   /** Leaves the reset screen without changing the password. */
   endPasswordRecovery(): void;
+  /** Non-null while a confirmation link is being handled; the root layout then shows its screen. */
+  emailConfirmation: EmailConfirmation | null;
+  /** Leaves the confirm-email screen. */
+  endEmailConfirmation(): void;
+  /** Emails the sign-up confirmation link again, to the same confirm-email screen. */
+  resendConfirmation(email: string): Promise<void>;
   signOut(): Promise<void>;
 };
 
@@ -57,6 +86,11 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 /** The URL the reset email sends the user back to, e.g. `baseballscoringapp://reset-password`. */
 export function passwordResetRedirectUrl(): string {
   return Linking.createURL(RESET_PASSWORD_PATH);
+}
+
+/** The URL the sign-up confirmation email sends the user back to. */
+export function confirmEmailRedirectUrl(): string {
+  return Linking.createURL(CONFIRM_EMAIL_PATH);
 }
 
 /** One hand-over of a URL to the app: the launch URL (seq 0) or a later `url` event. */
@@ -91,6 +125,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [passwordRecovery, setPasswordRecovery] = useState<PasswordRecovery | null>(null);
+  const [emailConfirmation, setEmailConfirmation] = useState<EmailConfirmation | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -139,17 +174,32 @@ export function AuthProvider({ children }: PropsWithChildren) {
   // new-password form, and no other code link could succeed. While verifying, the exchange under
   // way spends this device's only reachable verifier; once ready, the user is signed in, so any
   // code link would be refused.
+  //
+  // A delivery that is not a reset link may be a sign-up confirmation link (confirmation-links.ts),
+  // the two never overlap. A confirmation link is ignored while one is verifying (the same reason
+  // as above), and while a reset is verifying or ready: it must not race the reset's exchange for
+  // this device's verifier, nor touch the recovery session. A reset link never touches a
+  // confirmation; the route gate shows the reset first.
   const delivery = useLinkDeliveries();
   const [seenDelivery, setSeenDelivery] = useState<LinkDelivery | null>(null);
   const [pendingLink, setPendingLink] = useState<{ link: RecoveryLink } | null>(null);
+  const [pendingConfirmation, setPendingConfirmation] = useState<{ link: AuthLink } | null>(null);
   if (delivery !== seenDelivery) {
-    // Adjusting state while rendering, so the reset screen shows at once.
+    // Adjusting state while rendering, so the reset (or confirmation) screen shows at once.
     setSeenDelivery(delivery);
+    const recoveryInProgress = passwordRecovery !== null && passwordRecovery.status !== 'failed';
     const link = delivery ? parseRecoveryLink(delivery.url) : null;
-    const inProgress = passwordRecovery !== null && passwordRecovery.status !== 'failed';
-    if (link && !inProgress) {
+    const confirmation = delivery && !link ? parseConfirmationLink(delivery.url) : null;
+    if (link && !recoveryInProgress) {
       setPendingLink({ link });
       setPasswordRecovery({ status: 'verifying' });
+    } else if (
+      confirmation &&
+      !recoveryInProgress &&
+      emailConfirmation?.status !== 'verifying'
+    ) {
+      setPendingConfirmation({ link: confirmation });
+      setEmailConfirmation({ status: 'verifying' });
     }
   }
   useEffect(() => {
@@ -162,6 +212,18 @@ export function AuthProvider({ children }: PropsWithChildren) {
       setPasswordRecovery((current) => (current?.status === 'verifying' ? result : current))
     );
   }, [pendingLink]);
+  useEffect(() => {
+    if (!pendingConfirmation) return;
+    clearAuthParamsFromAddressBar();
+    // Not cancelled when another link arrives, as for a reset link.
+    void handleConfirmationLink(pendingConfirmation.link, supabase.auth).then((result) =>
+      // Only while still verifying: the user may have left the spinner. Signed in, the
+      // confirmation ends and the app takes over.
+      setEmailConfirmation((current) =>
+        current?.status !== 'verifying' ? current : result.status === 'signed-in' ? null : result
+      )
+    );
+  }, [pendingConfirmation]);
 
   const signIn = useCallback(async (email: string, password: string) => {
     const { error } = await supabase.auth.signInWithPassword({ email, password });
@@ -173,7 +235,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const { data, error } = await supabase.auth.signUp({
       email: email.trim(),
       password,
-      options: { data: { display_name: displayName.trim() } },
+      options: {
+        data: { display_name: displayName.trim() },
+        emailRedirectTo: confirmEmailRedirectUrl(),
+      },
     });
     if (error) throw error;
     return { needsEmailConfirmation: !data.session };
@@ -194,12 +259,24 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   const endPasswordRecovery = useCallback(() => setPasswordRecovery(null), []);
 
+  const endEmailConfirmation = useCallback(() => setEmailConfirmation(null), []);
+
+  const resendConfirmation = useCallback(async (email: string) => {
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: email.trim(),
+      options: { emailRedirectTo: confirmEmailRedirectUrl() },
+    });
+    if (error) throw error;
+  }, []);
+
   const signOut = useCallback(async () => {
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
     // Nothing cached for this user may be shown to the next one.
     queryClient.clear();
     setPasswordRecovery(null);
+    setEmailConfirmation(null);
   }, []);
 
   const value = useMemo(
@@ -212,6 +289,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
       passwordRecovery,
       updatePassword,
       endPasswordRecovery,
+      emailConfirmation,
+      endEmailConfirmation,
+      resendConfirmation,
       signOut,
     }),
     [
@@ -223,6 +303,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
       passwordRecovery,
       updatePassword,
       endPasswordRecovery,
+      emailConfirmation,
+      endEmailConfirmation,
+      resendConfirmation,
       signOut,
     ]
   );

@@ -51,6 +51,7 @@ jest.mock('@/lib/supabase', () => ({
       setSession: jest.fn(),
       updateUser: jest.fn(),
       signOut: jest.fn(),
+      resend: jest.fn(),
     },
   },
 }));
@@ -65,6 +66,7 @@ const auth = supabase.auth as unknown as {
   setSession: jest.Mock;
   updateUser: jest.Mock;
   signOut: jest.Mock;
+  resend: jest.Mock;
 };
 
 type SessionValue = ReturnType<typeof useSession>;
@@ -97,6 +99,7 @@ beforeEach(async () => {
     error: null,
   });
   auth.updateUser.mockResolvedValue({ data: {}, error: null });
+  auth.resend.mockResolvedValue({ data: {}, error: null });
   mockLinkingUrl = null;
   mockUrlListeners.clear();
   // The handled-reset-link memory lives in AsyncStorage (the in-memory mock).
@@ -135,7 +138,7 @@ describe('AuthProvider', () => {
     await expect(ref.current!.signIn('a@b.co', 'bad')).rejects.toThrow('Invalid login');
   });
 
-  it('signUp passes the trimmed display name as user metadata and reports a session', async () => {
+  it('signUp passes the trimmed display name, the confirm-email redirect, and reports a session', async () => {
     const { ref, ui } = setup();
     const { getByText } = await render(ui);
     await waitFor(() => getByText('ready'));
@@ -148,8 +151,12 @@ describe('AuthProvider', () => {
     expect(auth.signUp).toHaveBeenCalledWith({
       email: 'a@b.co',
       password: 'secret1',
-      options: { data: { display_name: 'Pat Coach' } },
+      options: {
+        data: { display_name: 'Pat Coach' },
+        emailRedirectTo: 'baseballscoringapp://confirm-email',
+      },
     });
+    expect(auth.signUp.mock.calls[0][0].options.emailRedirectTo).toMatch(/\/confirm-email$/);
     expect(result).toEqual({ needsEmailConfirmation: false });
   });
 
@@ -635,6 +642,161 @@ describe('password recovery links', () => {
 
     await act(async () => ref.current?.endPasswordRecovery());
     expect(ref.current?.passwordRecovery).toBeNull();
+  });
+});
+
+/** The URL a PKCE sign-up confirmation email redirects to. */
+function confirmLink(code = CODE) {
+  return `baseballscoringapp://confirm-email?code=${code}`;
+}
+
+describe('sign-up confirmation links', () => {
+  it('has no confirmation in progress without a link', async () => {
+    const { ref, ui } = setup();
+    const { getByText } = await render(ui);
+    await waitFor(() => getByText('ready'));
+
+    expect(ref.current?.emailConfirmation).toBeNull();
+  });
+
+  it('signed out: exchanges the code, then ends the confirmation once signed in', async () => {
+    let resolve!: (v: unknown) => void;
+    auth.exchangeCodeForSession.mockReturnValue(new Promise((r) => (resolve = r)));
+    mockLinkingUrl = confirmLink();
+    const { ref, ui } = setup();
+    await render(ui);
+
+    expect(ref.current?.emailConfirmation).toEqual({ status: 'verifying' });
+    await waitFor(() => expect(auth.exchangeCodeForSession).toHaveBeenCalledWith(CODE));
+
+    await act(async () => resolve({ data: { session: { user: { id: 'u1' } } }, error: null }));
+    expect(ref.current?.emailConfirmation).toBeNull();
+    expect(ref.current?.passwordRecovery).toBeNull();
+  });
+
+  it('reports a link asked for on another device as confirmed', async () => {
+    auth.exchangeCodeForSession.mockResolvedValue({
+      data: { user: null, session: null },
+      error: {
+        name: 'AuthPKCECodeVerifierMissingError',
+        code: 'pkce_code_verifier_not_found',
+        message: 'PKCE code verifier not found in storage.',
+      },
+    });
+    mockLinkingUrl = confirmLink();
+    const { ref, ui } = setup();
+    await render(ui);
+
+    await waitFor(() => expect(ref.current?.emailConfirmation).toEqual({ status: 'confirmed' }));
+  });
+
+  it('a reset link does not touch the confirmation', async () => {
+    mockLinkingUrl = resetLink();
+    const { ref, ui } = setup();
+    await render(ui);
+
+    await waitFor(() => expect(ref.current?.passwordRecovery).toEqual({ status: 'ready' }));
+    expect(ref.current?.emailConfirmation).toBeNull();
+  });
+
+  it('a confirmation link does not touch a password reset in progress', async () => {
+    mockLinkingUrl = resetLink();
+    const { ref, ui } = setup();
+    await render(ui);
+    await waitFor(() => expect(ref.current?.passwordRecovery).toEqual({ status: 'ready' }));
+
+    await openLink(confirmLink('22222222-2222-4222-8222-222222222222'));
+    await act(async () => {});
+
+    expect(ref.current?.passwordRecovery).toEqual({ status: 'ready' });
+    expect(ref.current?.emailConfirmation).toBeNull();
+    expect(auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not start a second exchange while the first one runs', async () => {
+    let resolve!: (v: unknown) => void;
+    auth.exchangeCodeForSession.mockReturnValue(new Promise((r) => (resolve = r)));
+    mockLinkingUrl = confirmLink();
+    const { ref, ui } = setup();
+    await render(ui);
+    await waitFor(() => expect(auth.exchangeCodeForSession).toHaveBeenCalledTimes(1));
+
+    await openLink(confirmLink());
+    await act(async () => {});
+    expect(ref.current?.emailConfirmation).toEqual({ status: 'verifying' });
+
+    await act(async () => resolve({ data: { session: { user: { id: 'u1' } } }, error: null }));
+    expect(ref.current?.emailConfirmation).toBeNull();
+    expect(auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports an error link in fixed wording, without any exchange', async () => {
+    mockLinkingUrl =
+      'baseballscoringapp://confirm-email#error=access_denied&error_code=otp_expired&error_description=Call+555-0100';
+    const { ref, ui } = setup();
+    await render(ui);
+
+    await waitFor(() =>
+      expect(ref.current?.emailConfirmation).toEqual({
+        status: 'failed',
+        message:
+          'This confirmation link is invalid or has expired. Sign in with your email and password to get a new one.',
+      })
+    );
+    expect(JSON.stringify(ref.current?.emailConfirmation)).not.toContain('555');
+    expect(auth.exchangeCodeForSession).not.toHaveBeenCalled();
+  });
+
+  it('endEmailConfirmation leaves the confirmation, and a late result does not bring it back', async () => {
+    let resolve!: (v: unknown) => void;
+    auth.exchangeCodeForSession.mockReturnValue(new Promise((r) => (resolve = r)));
+    mockLinkingUrl = confirmLink();
+    const { ref, ui } = setup();
+    await render(ui);
+    await waitFor(() => expect(auth.exchangeCodeForSession).toHaveBeenCalledTimes(1));
+
+    await act(async () => ref.current?.endEmailConfirmation());
+    expect(ref.current?.emailConfirmation).toBeNull();
+
+    await act(async () => resolve({ data: {}, error: { code: 'flow_state_not_found' } }));
+    expect(ref.current?.emailConfirmation).toBeNull();
+  });
+
+  it('resendConfirmation resends the sign-up email to the trimmed address', async () => {
+    const { ref, ui } = setup();
+    const { getByText } = await render(ui);
+    await waitFor(() => getByText('ready'));
+
+    await act(async () => {
+      await ref.current?.resendConfirmation(' a@b.co ');
+    });
+
+    expect(auth.resend).toHaveBeenCalledWith({
+      type: 'signup',
+      email: 'a@b.co',
+      options: { emailRedirectTo: 'baseballscoringapp://confirm-email' },
+    });
+  });
+
+  it('resendConfirmation throws when supabase returns an error', async () => {
+    auth.resend.mockResolvedValue({ data: {}, error: new Error('rate limited') });
+    const { ref, ui } = setup();
+    const { getByText } = await render(ui);
+    await waitFor(() => getByText('ready'));
+
+    await expect(ref.current!.resendConfirmation('a@b.co')).rejects.toThrow('rate limited');
+  });
+
+  it('signOut clears the confirmation', async () => {
+    mockLinkingUrl = 'baseballscoringapp://confirm-email#error=access_denied';
+    const { ref, ui } = setup();
+    await render(ui);
+    await waitFor(() => expect(ref.current?.emailConfirmation?.status).toBe('failed'));
+
+    await act(async () => {
+      await ref.current?.signOut();
+    });
+    expect(ref.current?.emailConfirmation).toBeNull();
   });
 });
 
