@@ -1,4 +1,10 @@
-import { appPathOf, parseRecoveryLink, RESET_PASSWORD_PATH } from '@/lib/auth-redirect';
+import {
+  appPathOf,
+  CONFIRM_EMAIL_PATH,
+  parseConfirmationLink,
+  parseRecoveryLink,
+  RESET_PASSWORD_PATH,
+} from '@/lib/auth-redirect';
 
 const CODE = '0b8f6c2e-4a1d-4c3b-9e7f-2a6d5c4b3a21';
 
@@ -122,5 +128,39 @@ describe('parseRecoveryLink', () => {
 
   it('names the reset route', () => {
     expect(RESET_PASSWORD_PATH).toBe('/reset-password');
+  });
+});
+
+describe('parseConfirmationLink', () => {
+  it('names the confirmation route', () => {
+    expect(CONFIRM_EMAIL_PATH).toBe('/confirm-email');
+  });
+
+  it('reads the one-time code of a web or app-scheme confirmation link', () => {
+    expect(parseConfirmationLink('http://localhost:8081/confirm-email?code=abc')).toEqual({
+      kind: 'code',
+      code: 'abc',
+    });
+    expect(parseConfirmationLink('baseballscoringapp://confirm-email?code=abc')).toEqual({
+      kind: 'code',
+      code: 'abc',
+    });
+  });
+
+  it('reads an expired-link error from the fragment', () => {
+    expect(
+      parseConfirmationLink(
+        'https://app.example.com/confirm-email#error=access_denied&error_code=otp_expired'
+      )
+    ).toEqual({ kind: 'error', expired: true });
+  });
+
+  it('ignores the reset route, and the two flows never cross', () => {
+    expect(parseConfirmationLink('http://localhost:8081/reset-password?code=abc')).toBeNull();
+    expect(parseRecoveryLink('http://localhost:8081/confirm-email?code=abc')).toBeNull();
+  });
+
+  it('ignores token links: no session is ever built from a URL', () => {
+    expect(parseConfirmationLink('http://localhost:8081/confirm-email?access_token=x')).toBeNull();
   });
 });

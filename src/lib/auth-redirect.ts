@@ -1,17 +1,20 @@
 /**
- * Reading the link a password-reset email sends the user back to the app with.
+ * Reading the link an auth email (password reset, sign-up confirmation) sends the user back to
+ * the app with.
  *
  * Supabase Auth runs the PKCE flow (`flowType: 'pkce'` in src/lib/supabase.ts). Asking for a
  * reset stores a one-time code verifier on this device; the email link, once verified by Auth,
- * redirects to the `redirectTo` URL (the app's `/reset-password` route) with either
+ * redirects to the `redirectTo` URL (the app's `/reset-password` route; `/confirm-email` for the
+ * sign-up confirmation link, which carries a code or error the same way) with either
  * - a one-time code in the query: `?code=…`, which only the device holding the verifier can
  *   exchange for a session (see src/lib/recovery-links.ts), or
  * - an error, e.g. `#error=access_denied&error_code=otp_expired&error_description=…` (query or
  *   fragment).
  *
  * Anyone can craft such a link, so this module only reads facts out of it:
- * - only a URL whose app route is exactly `/reset-password` counts; any other URL is an
- *   ordinary deep link and is ignored,
+ * - only a URL whose app route is exactly the flow's own route counts (`/reset-password` for the
+ *   reset parser, `/confirm-email` for the confirmation parser, never each other's); any other
+ *   URL is an ordinary deep link and is ignored,
  * - the code is read from the query only. Tokens (`access_token`, `refresh_token`, as the
  *   implicit flow sent them) are never read: no session is ever built from a URL,
  * - an error is reduced to "expired or not"; its text is never kept, so it can never be shown.
@@ -20,11 +23,17 @@
 /** The app route a password-reset email links to. */
 export const RESET_PASSWORD_PATH = '/reset-password';
 
-export type RecoveryLink =
-  /** A one-time PKCE auth code, to exchange for a recovery session. */
+/** The app route a sign-up confirmation email links to. */
+export const CONFIRM_EMAIL_PATH = '/confirm-email';
+
+export type AuthLink =
+  /** A one-time PKCE auth code, to exchange for a session. */
   | { kind: 'code'; code: string }
   /** Auth refused the email link (e.g. used or expired); `expired` keys the fixed wording. */
   | { kind: 'error'; expired: boolean };
+
+/** A password-reset link; the same shape as any auth email link. */
+export type RecoveryLink = AuthLink;
 
 function decode(value: string): string {
   try {
@@ -68,12 +77,12 @@ export function appPathOf(url: string): string | null {
 }
 
 /**
- * The reset link a URL carries, or null when it carries none (any other URL, including a
- * reset-path URL with neither a code nor an error). An error wins over a code, so a link with
- * both is never exchanged.
+ * The link a URL carries for the given app route, or null when it carries none (any other URL,
+ * including a URL on that route with neither a code nor an error). An error wins over a code, so
+ * a link with both is never exchanged.
  */
-export function parseRecoveryLink(url: string): RecoveryLink | null {
-  if (appPathOf(url) !== RESET_PASSWORD_PATH) return null;
+function parseAuthLink(url: string, path: string): AuthLink | null {
+  if (appPathOf(url) !== path) return null;
 
   const hashAt = url.indexOf('#');
   const beforeHash = hashAt === -1 ? url : url.slice(0, hashAt);
@@ -88,4 +97,14 @@ export function parseRecoveryLink(url: string): RecoveryLink | null {
     }
   }
   return query.code ? { kind: 'code', code: query.code } : null;
+}
+
+/** The reset link a URL carries, or null when it carries none. */
+export function parseRecoveryLink(url: string): RecoveryLink | null {
+  return parseAuthLink(url, RESET_PASSWORD_PATH);
+}
+
+/** The sign-up confirmation link a URL carries, or null when it carries none. */
+export function parseConfirmationLink(url: string): AuthLink | null {
+  return parseAuthLink(url, CONFIRM_EMAIL_PATH);
 }
