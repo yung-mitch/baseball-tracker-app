@@ -1,6 +1,6 @@
 # Tech stack
 
-Last verified: 2026-11-04 against 556bd42
+Last verified: 2026-11-12 against d45f489
 
 MLLB is one TypeScript codebase. It runs on iOS, Android and the web, and talks to a Supabase backend. This page lists what we are built on and what each piece is for. The reasons behind the bigger choices are in the [Decision log](decisions.md).
 
@@ -65,7 +65,7 @@ Local ports: API 54321, DB 54322, Studio 54323, Mailpit 54324.
 | ESLint 9 + `eslint-config-expo` | Linting: `npm run lint`. |
 | Jest 29 + `jest-expo` + React Native Testing Library | Unit tests for pure logic and render tests for screens: `npm test`. `jest.setup.js` swaps in the AsyncStorage mock. `jest.timezone-env.js` is a test environment a file can pick in its docblock to run with the process time zone set elsewhere (the schedule tests use `Asia/Tokyo`); it extends `@react-native/jest-preset`'s environment, which is declared as a dev dependency at the version `jest-expo` uses (0.86.3). |
 | pgTAP (via `npx supabase test db`) | Database tests in `supabase/tests/`, including the permission matrix for every persona. |
-| Wrangler 4 (`wrangler`, pinned) | Cloudflare's CLI. `npm run build:web` exports the static web app to `dist/`; `npx wrangler dev` serves it locally with no account; `npx wrangler deploy` publishes it. |
+| Wrangler 4 (`wrangler`, pinned) | Cloudflare's CLI. `npm run build:web` exports the static web app to `dist/`; `npx wrangler dev` serves it locally with no account. Production deploys go through the Deploy workflow (the [Testing](testing.md) page, "Deploying"), not a manual `npx wrangler deploy`. |
 | Node.js | v24. On Windows, if an MSI upgrade fails (error 1603), install the ZIP build instead. |
 
 How to run all of it is on the [Testing](testing.md) page.
@@ -86,9 +86,20 @@ How to run all of it is on the [Testing](testing.md) page.
 
 The web app is the static Expo export (`app.json` `web.output: "static"`), served by a **Cloudflare Worker with static assets** (not Pages: it is Cloudflare's current recommendation for new static sites). `wrangler.jsonc` names it `mllb-web`, points `assets.directory` at `./dist` and has no Worker script. `not_found_handling` is `single-page-application`: any path with no pre-rendered HTML file, such as `/game/<uuid>`, gets `index.html`, and expo-router resolves the route on the client. Expo only writes `[id].html` template files for dynamic routes (the app has no `generateStaticParams`), which the asset server never matches to a real id, so the fallback is what makes deep links and refreshes work. `.wrangler/` (local state) is git-ignored.
 
+### Production services and where their secrets live
+
+| Piece | What it is | Where its secrets live |
+|---|---|---|
+| Supabase Free project | Postgres, Auth, REST and Realtime for production (D-124) | Project URL, anon key and session-pooler URL in GitHub secrets `PROD_SUPABASE_URL`, `PROD_SUPABASE_ANON_KEY`, `PROD_DB_URL`. The anon key is public by design (it ships in the web bundle); the database URL holds the password. |
+| Cloudflare | Hosts `mllb-web` and the keep-alive Worker; later the domain (D-125) | GitHub secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. The keep-alive's anon key is a Worker secret set with `wrangler secret put`. |
+| GitHub Actions | `Deploy` (manual) and `Backup` (nightly) workflows | Repository secrets above, plus `BACKUP_PASSPHRASE` (also stored offline by the owner). |
+| Resend | Sends sign-up, reset and other Auth emails from the domain | Its SMTP key lives only in Supabase's SMTP settings. |
+
+No production value is ever written to a file in the repository: `.env.example` is only a template and `.env.development` is the local stack. Setup is in the [Production runbook](production.md).
+
 ## Sources
 
 - `package.json`, `app.json`, `tsconfig.json`, `eslint.config.js`, `jest.setup.js`, `jest.timezone-env.js`
 - `src/lib/supabase.ts`, `src/lib/query-client.tsx`, `src/lib/ids.ts`
 - `supabase/config.toml`
-- `wrangler.jsonc`
+- `wrangler.jsonc`, `workers/keep-alive/`, `.github/workflows/deploy.yml`, `.github/workflows/backup.yml`

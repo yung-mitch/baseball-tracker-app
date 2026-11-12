@@ -22,7 +22,10 @@ echo "Resetting the local database without the seed..."
 npx --yes supabase@2.122.0 db reset --no-seed
 
 echo "Restoring data..."
-pg_restore --data-only --disable-triggers --no-owner --dbname "$LOCAL_DB" "$dump"
+# A few errors are normal (for example Supabase-owned objects); report them but still print counts.
+if ! pg_restore --data-only --disable-triggers --no-owner --dbname "$LOCAL_DB" "$dump"; then
+  echo "WARNING: pg_restore reported errors; check the row counts below." >&2
+fi
 
 echo "Row counts:"
 psql "$LOCAL_DB" -v ON_ERROR_STOP=1 -c "

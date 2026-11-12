@@ -40,7 +40,8 @@ jobs:
       - name: Encrypt
         run: |
           out="mllb-$(date -u +%F).dump.gpg"
-          gpg --batch --symmetric --cipher-algo AES256 --passphrase "$BACKUP_PASSPHRASE" -o "$out" mllb.dump
+          # The passphrase goes in on stdin, not argv, so it never shows in the process list.
+          printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 -o "$out" mllb.dump
           echo "BACKUP_FILE=$out" >> "$GITHUB_ENV"
       # Only the encrypted file is uploaded; the plaintext dump stays on the runner.
       - uses: actions/upload-artifact@v4

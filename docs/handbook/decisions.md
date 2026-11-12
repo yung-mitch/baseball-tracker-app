@@ -1,6 +1,6 @@
 # Decision log
 
-Last verified: 2026-11-04 against 556bd42
+Last verified: 2026-11-12 against d45f489
 
 This page records the significant decisions behind MLLB: what we chose, why, and what it costs. Read it before you undo something that looks odd. There was usually a reason.
 
@@ -1471,6 +1471,89 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 **Why:** PKCE ties the code to the device that signed up, and people often open the email on a phone after signing up on a laptop. Treating that as success matches what happened server-side, and reusing the reset machinery keeps one set of safety rules.
 
 **Trade-off:** On another device the user must sign in by hand. Without a handled-link memory a replayed link can only ever report "confirmed". A link tapped mid-reset does nothing until tapped again.
+
+## Web pilot hosting
+
+### D-124 · Supabase Free with a keep-alive, not Pro, a self-hosted VPS or another host
+*2026-11-12 · Active.*
+
+**Decision:** Production runs on a Supabase **Free** project in a US region, kept awake by a small scheduled Worker (D-128). The alternatives considered were Supabase Pro, a self-hosted Supabase on a VPS, and other backend hosts.
+
+**Why:** The pilot is 10 to 50 people and the budget is $10 a month or less. Free costs nothing and is the same Postgres, Auth and Realtime the app already runs on locally, so nothing in the app changes. A VPS would make the product owner the operator of Postgres, backups, upgrades and TLS; other hosts would mean porting the schema, row-level security and Realtime.
+
+**Trade-off:** Free has no point-in-time recovery, a small database, and pauses an idle project, which the keep-alive only works around. If it stops working, the fallback is Pro (roughly $25 a month).
+
+### D-125 · Cloudflare, not Vercel
+*2026-11-12 · Active.*
+
+**Decision:** The web app is hosted on Cloudflare (a Worker with static assets, the registrar and DNS for the domain, and the keep-alive cron).
+
+**Why:** Vercel's Hobby plan forbids commercial use, and this app is meant to become a business. Cloudflare's free tier allows it and gives hosting, DNS, the registrar and cron in one account.
+
+**Trade-off:** Wrangler and Cloudflare's dashboard are new tools to learn; the product owner keeps one more account and token.
+
+### D-126 · Workers static assets with a single-page fallback
+*2026-11-12 · Active.*
+
+**Decision:** `wrangler.jsonc` serves `./dist` through Workers static assets with `not_found_handling: "single-page-application"` and no Worker script. It is a Worker, not Cloudflare Pages.
+
+**Why:** Cloudflare steers new static sites to Workers. The fallback is needed because the Expo static export has no HTML file for dynamic routes such as `/game/<id>`; without it a refresh or a shared game link would 404.
+
+**Trade-off:** No server-side redirects or headers without adding a Worker script. A real 404 page is never shown; unknown paths render the app's own not-found route.
+
+### D-127 · Deploys are manual, from `main`, after green CI
+*2026-11-12 · Active.*
+
+**Decision:** The `Deploy` workflow runs only on `workflow_dispatch`. A `guard` job refuses any ref but `main`, any commit without a successful `CI` run, and any missing secret. Migrations apply before the web build, and runs queue rather than cancel.
+
+**Why:** Production holds real pilot data and the product owner wants to choose when it changes (an anti-goal in the spec is a deploy because a branch was merged). Migrating first means a failed migration stops the deploy before the new app code is published.
+
+**Trade-off:** A merge to `main` does nothing by itself; someone must press the button. A migration that succeeds followed by a failed web build leaves the new schema with the old app, so migrations must stay backwards compatible with the previous app version.
+
+### D-128 · The keep-alive runs on a Cloudflare cron, not GitHub Actions
+*2026-11-12 · Active.*
+
+**Decision:** `workers/keep-alive` (`mllb-keep-alive`) has a cron trigger (`0 12 */3 * *`) that makes one anon-key REST request to Supabase. The anon key is a Worker secret and the URL a variable, both set by the owner.
+
+**Why:** GitHub disables scheduled workflows after 60 days without repository activity, which is exactly a quiet pilot. A Cloudflare cron has no such rule and costs nothing.
+
+**Trade-off:** It relies on Supabase's current rule for pausing inactive projects, and it is a second thing the owner deploys by hand.
+
+### D-129 · Backups are encrypted, kept 30 days, and stored only as GitHub artifacts
+*2026-11-12 · Active.*
+
+**Decision:** The `Backup` workflow runs nightly, dumps the `public`, `auth` and `private` schemas with `pg_dump -Fc`, encrypts the dump with symmetric `gpg` (AES256, passphrase from a secret, passed on stdin so it is not in the process list) and uploads only the `.gpg` file as an artifact with 30-day retention.
+
+**Why:** Free has no backups the owner can download. The dump holds user emails and password hashes, so it must never sit unencrypted. A GitHub artifact needs no extra service or account.
+
+**Trade-off:** The backups live only in GitHub: losing the repository or account loses them too, and a lost passphrase makes them unreadable. Occasional offline copies and a restore drill (the runbook) cover that.
+
+### D-130 · Workflows connect through the session pooler
+*2026-11-12 · Active.*
+
+**Decision:** `PROD_DB_URL` is the Supabase **session pooler** connection string, used for both `supabase db push` and `pg_dump`.
+
+**Why:** The direct database host is IPv6-only on the Free plan and GitHub-hosted runners have no IPv6. The session pooler (unlike the transaction pooler) keeps session state, which migrations and `pg_dump` need.
+
+**Trade-off:** The password must be percent-encoded in the URL, and the pooler has its own connection limit.
+
+### D-131 · No seed data in production
+*2026-11-12 · Active.*
+
+**Decision:** The deploy applies migrations only. `supabase/seed.sql`, with its `@example.test` accounts and shared test password, is never run against production, and `db push` is never given `--include-seed`.
+
+**Why:** The seed's logins and password are published in the repository. On a public site they would be open accounts.
+
+**Trade-off:** A new production project is empty: the first user signs up, creates the league, and can be made a super admin by SQL.
+
+### D-132 · Restoring loads data only, with no owner
+*2026-11-12 · Active.*
+
+**Decision:** `scripts/restore-backup.sh` resets the local database without the seed (so the schema comes from the migrations), then loads the dump with `pg_restore --data-only --disable-triggers --no-owner`. If `pg_restore` reports errors the script warns on stderr and still prints row counts.
+
+**Why:** The local schema already exists, so only rows are needed. `--no-owner` stops ownership statements for Supabase's production roles failing locally, and `--disable-triggers` lets rows load in any order.
+
+**Trade-off:** It checks that the data restores, not that a production project can be rebuilt from scratch. A few error messages can be harmless; the row counts, compared with production, are the check.
 
 ## Sources
 

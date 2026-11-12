@@ -91,7 +91,8 @@ export default function SignInScreen() {
             {resend.message ? (
               <ThemedText
                 style={resend.failed ? { color: theme.error } : undefined}
-                accessibilityRole={resend.failed ? 'alert' : undefined}>
+                accessibilityRole={resend.failed ? 'alert' : undefined}
+                accessibilityLiveRegion={resend.failed ? undefined : 'polite'}>
                 {resend.message}
               </ThemedText>
             ) : null}

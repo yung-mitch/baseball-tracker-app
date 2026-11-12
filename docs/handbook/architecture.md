@@ -1,6 +1,6 @@
 # Architecture
 
-Last verified: 2026-11-04 against 556bd42
+Last verified: 2026-11-12 against d45f489
 
 This page explains how the MLLB app is put together: the parts of the system, where code lives, how screens are routed, how state flows, and how the main features work end to end. Terms such as "plate appearance" or "light roster" are defined on the [Overview and glossary](overview.md) page. Tables and database functions are described on the [Data model](data-model.md) page, and who may do what on the [Permissions](permissions.md) page.
 
@@ -43,7 +43,25 @@ The app's job is to collect input, show the server's state, and make good sugges
 
 ### Production topology
 
-In production the web build is static files on Cloudflare (`wrangler.jsonc`), talking straight to the hosted Supabase project. Two small pieces keep that project healthy:
+In production the web build is static files on Cloudflare (`wrangler.jsonc`), talking straight to the hosted Supabase project. The [Production runbook](production.md) sets it all up.
+
+```mermaid
+flowchart LR
+  Browser["Browser"]
+  subgraph CF["Cloudflare"]
+    Web["mllb-web Worker: static files"]
+    KA["mllb-keep-alive Worker: cron"]
+  end
+  SB["Supabase Free project: Auth, REST, Realtime, Postgres"]
+  GH["GitHub Actions: Deploy and Backup"]
+  Browser -- "page and script files" --> Web
+  Browser -- "sign-in, data, live updates" --> SB
+  KA -- "ping every 3 days" --> SB
+  GH -- "migrations, nightly dump (session pooler)" --> SB
+  GH -- "wrangler deploy" --> Web
+```
+
+Two small pieces keep that project healthy:
 
 - **Keep-alive Worker** (`workers/keep-alive`, name `mllb-keep-alive`). A Cloudflare cron trigger (`0 12 */3 * *`) runs `ping`, one anon-key `GET /rest/v1/leagues?select=id&limit=1` against Supabase. The Free plan pauses idle projects; RLS may return no rows, but the query still counts as activity. A non-2xx answer throws, so Cloudflare logs the failure. The owner deploys it by hand with `npx wrangler deploy` from that folder.
 - **Backup workflow** (`.github/workflows/backup.yml`). GitHub Actions connects to Supabase through the session pooler (`PROD_DB_URL`), dumps and encrypts the database nightly. See "Restoring a backup" on the [Testing](testing.md) page.
@@ -80,7 +98,7 @@ In production the web build is static files on Cloudflare (`wrangler.jsonc`), ta
 | `confirmation-links.ts` | Uses a sign-up confirmation link: signs the person in when this device can, otherwise reports the email as confirmed; fixed error wording. |
 | `recovery-links.ts` | Uses a reset link safely: the checks before exchanging the code, the handled-link memory, the timeout, and the fixed error wording. |
 | `auth-validation.ts` | Form checks for email (blank, then a minimal shape: one @, a dot in the domain, no spaces; also used for the billing email), password and display name. |
-| `route-gate.ts` | The pure decision of which part of the app the root layout shows (loading, signed out, recovery, error, onboarding, app). |
+| `route-gate.ts` | The pure decision of which part of the app the root layout shows (loading, signed out, recovery, confirmation, error, onboarding, app). |
 | `league-switcher.ts` | Pure label for the league switcher (`leagueRoleLabel`: Original owner, Owner, Scorer, Viewer, or Super admin for a league reached without a membership row). |
 
 **League context and permissions**

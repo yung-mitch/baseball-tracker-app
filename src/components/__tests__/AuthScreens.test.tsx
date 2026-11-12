@@ -359,7 +359,8 @@ describe('resending the confirmation email', () => {
     await fireEvent.press(ui.getByLabelText('Resend email'));
 
     await waitFor(() => expect(resendConfirmation).toHaveBeenCalledWith('pat@example.test'));
-    expect(await ui.findByText('Sent. Check your inbox.')).toBeTruthy();
+    const sent = await ui.findByText('Sent. Check your inbox.');
+    expect(sent.props.accessibilityLiveRegion).toBe('polite');
   });
 
   it('sign-up: shows fixed wording, not the server text, when the resend fails', async () => {
@@ -400,7 +401,8 @@ describe('resending the confirmation email', () => {
 
     await fireEvent.press(ui.getByLabelText('Resend confirmation email'));
     await waitFor(() => expect(resendConfirmation).toHaveBeenCalledWith('pat@example.test'));
-    expect(await ui.findByText('Sent. Check your inbox.')).toBeTruthy();
+    const sent = await ui.findByText('Sent. Check your inbox.');
+    expect(sent.props.accessibilityLiveRegion).toBe('polite');
   });
 
   it('sign-in: shows fixed wording when the resend fails', async () => {

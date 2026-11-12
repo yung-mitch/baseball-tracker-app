@@ -160,8 +160,9 @@ site_url = "http://127.0.0.1:3000"
 # external_url = ""
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
 # Only the app's password-reset and confirm-email screens are listed (see
-# passwordResetRedirectUrl and confirmEmailRedirectUrl in src/lib/auth.tsx): the app scheme for dev/production builds, Expo Go on this machine, and the
-# web dev server. Restart Supabase (npx supabase stop && npx supabase start) after changing this.
+# passwordResetRedirectUrl and confirmEmailRedirectUrl in src/lib/auth.tsx): the app scheme for
+# dev/production builds, Expo Go on this machine, and the web dev server. Restart Supabase
+# (npx supabase stop && npx supabase start) after changing this.
 # A redirectTo that matches nothing here silently falls back to site_url.
 #
 # Auth runs the PKCE flow (src/lib/supabase.ts): the email link redirects here with only a
@@ -179,7 +180,7 @@ site_url = "http://127.0.0.1:3000"
 # To test on a phone over the LAN (or with `npx expo start --tunnel`), add the EXACT URL that
 # Expo Go shows, e.g. "exp://192.168.1.23:8081/--/reset-password", locally and do not commit it.
 # A hosted project's allow-list must not contain any exp:// entry at all, only the app scheme
-# and the real web origin's /reset-password.
+# and the real web origin's /reset-password and /confirm-email.
 #
 # Sign-up: the confirmation email redirects to the app's /confirm-email screen (see
 # confirmEmailRedirectUrl in src/lib/auth.tsx), so it has the same four entries as reset-password.

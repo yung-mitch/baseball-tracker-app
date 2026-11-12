@@ -1,6 +1,6 @@
 # Testing
 
-Last verified: 2026-11-04 against 556bd42
+Last verified: 2026-11-12 against d45f489
 
 This page covers how to run the app locally, how to run every test suite, how to write new tests, and what still has to be checked by hand.
 
@@ -139,6 +139,8 @@ A link opened in another browser or device confirms the address but does not sig
 
 These have only been verified in code and tests, never on a real device or browser. Check them before a release:
 
+- [ ] **Sign-up confirmation round trip** (D-123). Not run locally (it needs the Docker stack, and Docker was unavailable). With `enable_confirmations = true` (see "Testing sign-up confirmation"): sign up, open the Mailpit link in the same browser and land signed in; open it again and see "Email confirmed"; open it in another browser and see "Email confirmed" with a sign-in button; resend from both the "Check your email" view and sign-in.
+- [ ] **Deep-link refresh in a browser** (D-126). On the deployed web build (or `npx wrangler dev` after `npm run build:web`), open a game URL such as `/game/<id>` directly and refresh it: the app loads the game rather than a 404.
 - [ ] The password-reset round trip on iOS, Android and Expo Go (web: passed 2026-10-27, including the "different from the old password" refusal; device check still open; web only so far) and the web build. On native, this includes the app being killed while the user is in their mail app (the verifier must survive a cold start).
 - [ ] Android re-delivering an already-used reset link when the app is reopened from Recents: it must not reopen the reset form.
 - [ ] Switching league resets the tabs, with NativeTabs on a device.
@@ -206,7 +208,7 @@ Run `npx expo start --web`, sign in as `owner@example.test` and `viewer@example.
 
 1. Open the repository's **Actions** tab, choose **Deploy**, then **Run workflow** on `main`. It has no inputs: it always deploys the tip of `main`.
 2. Three jobs run in order, and a failure stops the rest: `guard`, then `migrate` (`supabase db push --db-url "$PROD_DB_URL" --yes`, never with the seed), then `web` (`npm ci`, `npm run build:web` with the production URL and anon key, `npx wrangler deploy`). Runs queue behind each other (`concurrency: deploy-production`) rather than cancelling.
-3. Account setup and the five secrets (`PROD_SUPABASE_URL`, `PROD_SUPABASE_ANON_KEY`, `PROD_DB_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`) are in the production runbook (`production.md`).
+3. Account setup and the five secrets (`PROD_SUPABASE_URL`, `PROD_SUPABASE_ANON_KEY`, `PROD_DB_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`) are in the [production runbook](production.md).
 
 | `guard` failure | Meaning and fix |
 |---|---|
@@ -224,7 +226,7 @@ To check that a backup restores:
 
 1. Download the artifact from the run's page under the Actions tab and unzip it.
 2. Start Docker Desktop, then run `bash scripts/restore-backup.sh path/to/mllb-YYYY-MM-DD.dump.gpg`. `gpg` asks for the passphrase; it is never an argument.
-3. The script decrypts to a temporary folder, runs `supabase db reset --no-seed` on the local stack, loads the data with `pg_restore --data-only --disable-triggers`, and prints the row counts of `leagues`, `games`, `players` and `auth.users`. Compare them with production.
+3. The script decrypts to a temporary folder, runs `supabase db reset --no-seed` on the local stack, loads the data with `pg_restore --data-only --disable-triggers --no-owner` (a non-zero exit only prints a warning; D-132), and prints the row counts of `leagues`, `games`, `players` and `auth.users`. Compare them with production.
 
 The script overwrites the local database, so run it only on a stack you can lose. It needs `gpg`, `pg_restore` and `psql` (version 17) on the path.
 
@@ -241,5 +243,5 @@ The script overwrites the local database, so run it only on a stack you can lose
 ## Sources
 
 - `package.json` (scripts), `jest.setup.js`, `jest.timezone-env.js`, `supabase/config.toml`, `supabase/seed.sql`
-- `.github/workflows/backup.yml`, `scripts/restore-backup.sh`
+- `.github/workflows/deploy.yml`, `.github/workflows/backup.yml`, `scripts/deploy-guard.sh`, `scripts/restore-backup.sh`
 - `supabase/tests/`, `src/lib/__tests__/`, `src/components/__tests__/`, `src/test/personas.ts`

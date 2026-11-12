@@ -60,7 +60,9 @@ export default function SignUpScreen() {
           then sign in.
         </ThemedText>
         {resend.failed ? <ErrorText>{resend.message}</ErrorText> : null}
-        {resend.sent ? <ThemedText>{resend.message}</ThemedText> : null}
+        {resend.sent ? (
+          <ThemedText accessibilityLiveRegion="polite">{resend.message}</ThemedText>
+        ) : null}
         <PrimaryButton label="Back to sign in" onPress={backToSignIn} />
         <SecondaryButton
           label="Resend email"

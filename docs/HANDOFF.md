@@ -1,8 +1,18 @@
 # MLLB build handoff
 
-Updated: 2026-11-04. **Read this first when resuming the build.**
+Updated: 2026-11-12. **Read this first when resuming the build.**
 
 This page covers status, process and next actions. **How the system works** lives in the handbook, `docs/handbook/`, which starts at its README. Read the handbook's `data-model.md`, `permissions.md` and `architecture.md` before you change code.
+
+## 0a. Web pilot hosting: current status
+
+**Branch `feat/web-pilot-hosting`.** Spec `docs/superpowers/specs/2026-11-12-web-pilot-hosting-design.md`, decisions D-123 to D-132, runbook `docs/handbook/production.md`.
+
+**Built (Tasks 1 to 8):** the sign-up confirmation link flow (`/confirm-email`, resend; D-123), Cloudflare Worker static-assets config (`wrangler.jsonc`, `npm run build:web`), the manual `Deploy` workflow with its guard, the nightly encrypted `Backup` workflow, `scripts/restore-backup.sh`, the keep-alive Worker (`workers/keep-alive`), and the production runbook.
+
+**Not done, and only the product owner can do it:** every step in the runbook (Supabase project, GitHub and Cloudflare secrets, first deploy, Auth settings, keep-alive deploy, domain, Resend, restore drill). Claude never handles the keys. The sign-up confirmation round trip and the deep-link refresh are unchecked in the Testing page's manual checks.
+
+**Next:** review of the branch, then the product owner's call on merging to `main` and working through the runbook.
 
 ## 0. Simple leagues (v2): current status
 
