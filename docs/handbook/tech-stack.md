@@ -65,6 +65,7 @@ Local ports: API 54321, DB 54322, Studio 54323, Mailpit 54324.
 | ESLint 9 + `eslint-config-expo` | Linting: `npm run lint`. |
 | Jest 29 + `jest-expo` + React Native Testing Library | Unit tests for pure logic and render tests for screens: `npm test`. `jest.setup.js` swaps in the AsyncStorage mock. `jest.timezone-env.js` is a test environment a file can pick in its docblock to run with the process time zone set elsewhere (the schedule tests use `Asia/Tokyo`); it extends `@react-native/jest-preset`'s environment, which is declared as a dev dependency at the version `jest-expo` uses (0.86.3). |
 | pgTAP (via `npx supabase test db`) | Database tests in `supabase/tests/`, including the permission matrix for every persona. |
+| Wrangler 4 (`wrangler`, pinned) | Cloudflare's CLI. `npm run build:web` exports the static web app to `dist/`; `npx wrangler dev` serves it locally with no account; `npx wrangler deploy` publishes it. |
 | Node.js | v24. On Windows, if an MSI upgrade fails (error 1603), install the ZIP build instead. |
 
 How to run all of it is on the [Testing](testing.md) page.
@@ -81,8 +82,13 @@ How to run all of it is on the [Testing](testing.md) page.
 - `supabase/config.toml` is the local backend configuration. The auth redirect allow-list holds exact URLs only. Developers add their own LAN or tunnel Expo URL locally and don't commit it. A hosted project must never list `exp://` URLs.
 - `app.json`: scheme `baseballscoringapp`, typed routes on, React Compiler on.
 
+## Web hosting
+
+The web app is the static Expo export (`app.json` `web.output: "static"`), served by a **Cloudflare Worker with static assets** (not Pages: it is Cloudflare's current recommendation for new static sites). `wrangler.jsonc` names it `mllb-web`, points `assets.directory` at `./dist` and has no Worker script. `not_found_handling` is `single-page-application`: any path with no pre-rendered HTML file, such as `/game/<uuid>`, gets `index.html`, and expo-router resolves the route on the client. Expo only writes `[id].html` template files for dynamic routes (the app has no `generateStaticParams`), which the asset server never matches to a real id, so the fallback is what makes deep links and refreshes work. `.wrangler/` (local state) is git-ignored.
+
 ## Sources
 
 - `package.json`, `app.json`, `tsconfig.json`, `eslint.config.js`, `jest.setup.js`, `jest.timezone-env.js`
 - `src/lib/supabase.ts`, `src/lib/query-client.tsx`, `src/lib/ids.ts`
 - `supabase/config.toml`
+- `wrangler.jsonc`

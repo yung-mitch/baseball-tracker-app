@@ -50,3 +50,6 @@ example
 # Supabase local stack
 supabase/.branches
 supabase/.temp
+
+# Wrangler local state
+.wrangler/
