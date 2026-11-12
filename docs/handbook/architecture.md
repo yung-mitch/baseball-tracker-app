@@ -41,6 +41,13 @@ flowchart LR
 
 The app's job is to collect input, show the server's state, and make good suggestions (for example, which runners probably advanced on a single). The few rules the app does apply itself, such as cancelling a run that would score on a third out, are applied before sending; the server still refuses anything impossible.
 
+### Production topology
+
+In production the web build is static files on Cloudflare (`wrangler.jsonc`), talking straight to the hosted Supabase project. Two small pieces keep that project healthy:
+
+- **Keep-alive Worker** (`workers/keep-alive`, name `mllb-keep-alive`). A Cloudflare cron trigger (`0 12 */3 * *`) runs `ping`, one anon-key `GET /rest/v1/leagues?select=id&limit=1` against Supabase. The Free plan pauses idle projects; RLS may return no rows, but the query still counts as activity. A non-2xx answer throws, so Cloudflare logs the failure. The owner deploys it by hand with `npx wrangler deploy` from that folder.
+- **Backup workflow** (`.github/workflows/backup.yml`). GitHub Actions connects to Supabase through the session pooler (`PROD_DB_URL`), dumps and encrypts the database nightly. See "Restoring a backup" on the [Testing](testing.md) page.
+
 ## Code map
 
 ### Top-level folders
@@ -506,5 +513,6 @@ The same pattern is used elsewhere: Rosters hides "+" and add-player controls, `
 - `src/components/ui.tsx`, `src/components/role-ui.tsx`, `src/components/TeamBadge.tsx`, `src/components/league/*.tsx`
 - `src/lib/team.ts`, `src/lib/team-api.ts`, `src/lib/roster.ts`
 - `src/hooks/use-reset-tabs-on-league-switch.ts`, `src/hooks/use-color-scheme.web.ts`
+- `workers/keep-alive/*`, `.github/workflows/backup.yml`, `wrangler.jsonc`
 - `src/constants/theme.ts`, `app.json`, `tsconfig.json`, `jest.setup.js`, `supabase/config.toml`
 - `supabase/migrations/20261016000100_scoring_rpcs.sql`, `supabase/migrations/20261023000200_role_based_access.sql`, `supabase/migrations/20261023000300_league_membership_rpcs.sql`

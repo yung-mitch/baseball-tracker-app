@@ -1,0 +1,51 @@
+name: Backup
+
+# Nightly encrypted dump of production, kept as a workflow artifact for 30 days.
+# Restore with scripts/restore-backup.sh (see the Testing page, "Restoring a backup").
+on:
+  schedule:
+    - cron: "30 7 * * *"
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      PROD_DB_URL: ${{ secrets.PROD_DB_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Required secrets are set
+        run: |
+          missing=0
+          for name in PROD_DB_URL BACKUP_PASSPHRASE; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing secret: $name"
+              missing=1
+            fi
+          done
+          exit "$missing"
+      # The runner's default client is older than the server (Postgres 17); pg_dump must not be older.
+      - name: Install postgresql-client-17
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-17
+      # Auth is included so restored accounts still sign in.
+      - name: Dump
+        run: pg_dump "$PROD_DB_URL" -Fc --schema=public --schema=auth --schema=private -f mllb.dump
+      - name: Encrypt
+        run: |
+          out="mllb-$(date -u +%F).dump.gpg"
+          gpg --batch --symmetric --cipher-algo AES256 --passphrase "$BACKUP_PASSPHRASE" -o "$out" mllb.dump
+          echo "BACKUP_FILE=$out" >> "$GITHUB_ENV"
+      # Only the encrypted file is uploaded; the plaintext dump stays on the runner.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mllb-backup
+          path: ${{ env.BACKUP_FILE }}
+          retention-days: 30
+          if-no-files-found: error

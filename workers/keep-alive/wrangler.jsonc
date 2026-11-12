@@ -1,0 +1,9 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "mllb-keep-alive",
+  "main": "index.ts",
+  "compatibility_date": "2026-11-12",
+  "triggers": { "crons": ["0 12 */3 * *"] },
+  // The owner sets the real URL and runs `wrangler secret put SUPABASE_ANON_KEY`.
+  "vars": { "SUPABASE_URL": "" }
+}

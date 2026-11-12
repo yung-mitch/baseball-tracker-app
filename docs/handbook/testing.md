@@ -216,6 +216,18 @@ Run `npx expo start --web`, sign in as `owner@example.test` and `viewer@example.
 
 `scripts/deploy-guard.sh <ref> <conclusion> <status>` holds the branch and CI checks, so it can be tried without GitHub: `bash scripts/deploy-guard.sh refs/heads/main success completed` exits 0; any other ref, conclusion or status exits 1.
 
+## Restoring a backup
+
+`.github/workflows/backup.yml` (named `Backup`) runs nightly at 07:30 UTC and on demand. It dumps the `public`, `auth` and `private` schemas of production with `pg_dump -Fc` (client 17, matching the server), encrypts the dump with `gpg` (AES256, symmetric, passphrase from the `BACKUP_PASSPHRASE` secret) and uploads only the `.gpg` file as an artifact kept for 30 days. Auth is included so restored accounts still sign in. If the dump hits permission errors on Supabase-owned objects in `auth`, switch that schema to `--data-only`.
+
+To check that a backup restores:
+
+1. Download the artifact from the run's page under the Actions tab and unzip it.
+2. Start Docker Desktop, then run `bash scripts/restore-backup.sh path/to/mllb-YYYY-MM-DD.dump.gpg`. `gpg` asks for the passphrase; it is never an argument.
+3. The script decrypts to a temporary folder, runs `supabase db reset --no-seed` on the local stack, loads the data with `pg_restore --data-only --disable-triggers`, and prints the row counts of `leagues`, `games`, `players` and `auth.users`. Compare them with production.
+
+The script overwrites the local database, so run it only on a stack you can lose. It needs `gpg`, `pg_restore` and `psql` (version 17) on the path.
+
 ## Troubleshooting
 
 | Symptom | Cause and fix |
@@ -229,4 +241,5 @@ Run `npx expo start --web`, sign in as `owner@example.test` and `viewer@example.
 ## Sources
 
 - `package.json` (scripts), `jest.setup.js`, `jest.timezone-env.js`, `supabase/config.toml`, `supabase/seed.sql`
+- `.github/workflows/backup.yml`, `scripts/restore-backup.sh`
 - `supabase/tests/`, `src/lib/__tests__/`, `src/components/__tests__/`, `src/test/personas.ts`
