@@ -344,6 +344,21 @@ describe('ConfirmEmailScreen', () => {
   });
 });
 
+describe('ConfirmEmailScreen failed state with a session', () => {
+  it('offers Continue instead of Back to sign in', async () => {
+    (useSession as jest.Mock).mockReturnValue({
+      emailConfirmation: { status: 'failed', message: 'This confirmation link is invalid.' },
+      session: { user: { id: 'u1' } },
+      endEmailConfirmation,
+    });
+    const ui = await render(<ConfirmEmailScreen />);
+
+    expect(ui.queryByLabelText('Back to sign in')).toBeNull();
+    await fireEvent.press(ui.getByLabelText('Continue'));
+    expect(endEmailConfirmation).toHaveBeenCalled();
+  });
+});
+
 describe('resending the confirmation email', () => {
   it('sign-up: resends to the entered address and says it was sent', async () => {
     signUp.mockResolvedValue({ needsEmailConfirmation: true });

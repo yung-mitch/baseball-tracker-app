@@ -44,7 +44,10 @@ export default function ConfirmEmailScreen() {
     <Shell>
       <ThemedText type="title">Confirm email</ThemedText>
       <ErrorText>{emailConfirmation.message}</ErrorText>
-      <PrimaryButton label="Back to sign in" onPress={endEmailConfirmation} />
+      <PrimaryButton
+        label={session ? 'Continue' : 'Back to sign in'}
+        onPress={endEmailConfirmation}
+      />
     </Shell>
   );
 }

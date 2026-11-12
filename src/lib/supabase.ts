@@ -72,9 +72,10 @@ const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY!
 // links itself on web too (detectSessionInUrl off), so there is one code
 // path: src/lib/auth-redirect.ts and src/lib/recovery-links.ts.
 //
-// Sign-up: email confirmations are off (supabase/config.toml). If they are
-// turned on, the confirmation link also arrives with `?code=` and needs its
-// own handler; none exists yet.
+// Sign-up: when email confirmations are on (production), the confirmation
+// link also arrives with `?code=`. src/lib/confirmation-links.ts reads it and
+// the confirm-email screen exchanges it; they are off in supabase/config.toml
+// locally.
 export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
   auth: {
     storage: Platform.OS === 'web' ? undefined : new LargeSecureStore(),

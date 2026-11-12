@@ -3,7 +3,7 @@
   "name": "mllb-keep-alive",
   "main": "index.ts",
   "compatibility_date": "2026-11-12",
-  "triggers": { "crons": ["0 12 */3 * *"] },
-  // The owner sets the real URL and runs `wrangler secret put SUPABASE_ANON_KEY`.
-  "vars": { "SUPABASE_URL": "" }
+  "triggers": { "crons": ["0 12 */3 * *"] }
+  // No "vars": `wrangler deploy` would overwrite a dashboard value. The owner stores both
+  // SUPABASE_URL and SUPABASE_ANON_KEY with `npx wrangler secret put <NAME>`.
 }

@@ -10,6 +10,8 @@ on:
 jobs:
   backup:
     runs-on: ubuntu-latest
+    # The Environment limits these secrets to main; the schedule runs on main.
+    environment: production
     permissions:
       contents: read
     env:

@@ -1513,7 +1513,7 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 ### D-128 · The keep-alive runs on a Cloudflare cron, not GitHub Actions
 *2026-11-12 · Active.*
 
-**Decision:** `workers/keep-alive` (`mllb-keep-alive`) has a cron trigger (`0 12 */3 * *`) that makes one anon-key REST request to Supabase. The anon key is a Worker secret and the URL a variable, both set by the owner.
+**Decision:** `workers/keep-alive` (`mllb-keep-alive`) has a cron trigger (`0 12 */3 * *`) that makes one anon-key REST request to Supabase. Both the anon key and the URL are Worker secrets (`wrangler secret put`), set by the owner; `wrangler.jsonc` has no `vars`, because a redeploy would overwrite a dashboard value.
 
 **Why:** GitHub disables scheduled workflows after 60 days without repository activity, which is exactly a quiet pilot. A Cloudflare cron has no such rule and costs nothing.
 
@@ -1549,11 +1549,20 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 ### D-132 · Restoring loads data only, with no owner
 *2026-11-12 · Active.*
 
-**Decision:** `scripts/restore-backup.sh` resets the local database without the seed (so the schema comes from the migrations), then loads the dump with `pg_restore --data-only --disable-triggers --no-owner`. If `pg_restore` reports errors the script warns on stderr and still prints row counts.
+**Decision:** `scripts/restore-backup.sh` resets the local database without the seed (so the schema comes from the migrations), then loads the dump with `pg_restore --data-only --disable-triggers --no-owner`, connecting as the local `supabase_admin` role (password `postgres`) because `--disable-triggers` needs a superuser and the local `postgres` role is not one. If `pg_restore` reports errors the script warns on stderr and still prints row counts.
 
 **Why:** The local schema already exists, so only rows are needed. `--no-owner` stops ownership statements for Supabase's production roles failing locally, and `--disable-triggers` lets rows load in any order.
 
-**Trade-off:** It checks that the data restores, not that a production project can be rebuilt from scratch. A few error messages can be harmless; the row counts, compared with production, are the check.
+**Trade-off:** It checks that the data restores, not that a production project can be rebuilt from scratch. A few error messages can be harmless; the row counts, compared with production, are the check. The counts include `profiles` and `league_memberships` so a restore where triggers stayed on (the sign-up trigger fills `profiles`, then the `profiles` load fails) shows up as a mismatch.
+
+### D-133 · Deploy and backup secrets live in a `production` Environment limited to `main`
+*2026-11-12 · Active.*
+
+**Decision:** The five deploy secrets and `BACKUP_PASSPHRASE` are GitHub **Environment** secrets of an Environment named `production` whose deployment branches are restricted to `main`. The `guard`, `migrate` and `web` jobs of `deploy.yml` and the `backup` job of `backup.yml` declare `environment: production`.
+
+**Why:** `workflow_dispatch` runs the `deploy.yml` of whichever branch it is started on, and repository-level secrets are readable by any workflow, so a branch could edit out the guard or print the secrets. An Environment's branch rule is enforced by GitHub before a job starts and cannot be edited out by the branch. The scheduled backup runs on the default branch, which the rule allows.
+
+**Trade-off:** Setup has one more step, and a workflow that needs a secret on another branch cannot get it. Anyone who can push to `main` can still reach the secrets, so `main` should stay protected.
 
 ## Sources
 

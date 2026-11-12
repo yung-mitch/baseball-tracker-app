@@ -1,10 +1,10 @@
 # Production runbook
 
-Last verified: 2026-11-12 against d45f489
+Last verified: 2026-11-12 against 38314f1
 
 This page is the step-by-step guide to putting MLLB on the internet as a web pilot and keeping it running. The product owner runs every step. It uses placeholders such as `<web URL>` and `<domain>`; it never contains a real key, password or address, and neither should anything you add. **Claude never handles these keys:** you type them into GitHub, Cloudflare and Supabase yourself.
 
-How the pieces fit is on the [Architecture](architecture.md) page ("Production topology"), the reasons for each choice are in the [Decision log](decisions.md) (D-124 to D-132), and the commands the workflows run are on the [Testing](testing.md) page ("Deploying" and "Restoring a backup").
+How the pieces fit is on the [Architecture](architecture.md) page ("Production topology"), the reasons for each choice are in the [Decision log](decisions.md) (D-124 to D-133), and the commands the workflows run are on the [Testing](testing.md) page ("Deploying" and "Restoring a backup").
 
 Steps 1 to 7 work on the free `*.workers.dev` address and need no domain. Step 8 (buying the domain) is the one gated step. Do the steps in order.
 
@@ -15,28 +15,29 @@ Steps 1 to 7 work on the free `*.workers.dev` address and need no domain. Step 8
 
 ## 2. Put the Supabase values in GitHub secrets
 
-In the GitHub repository open **Settings, Secrets and variables, Actions, New repository secret** and add:
+First create the Environment that holds every deploy secret (D-133). In the GitHub repository open **Settings, Environments, New environment**, name it `production`, and under **Deployment branches and tags** choose **Selected branches and tags** and add `main`. Then, inside that Environment, use **Add environment secret** (not repository secrets) for each of:
 
 | Secret | Where the value comes from |
 |---|---|
 | `PROD_SUPABASE_URL` | Supabase project, **Project Settings, API**: the project URL. |
-| `PROD_SUPABASE_ANON_KEY` | The same page: the `anon` public key. |
+| `PROD_SUPABASE_ANON_KEY` | The same page. Newer projects show **API Keys** with a publishable key and a secret key, plus legacy `anon` and `service_role` keys. Copy the `anon` or publishable public key. Never copy the secret or `service_role` key. The keep-alive (step 7) sends this key as both `apikey` and `Authorization: Bearer`; if a publishable key is rejected as a Bearer token, use the legacy `anon` key. |
 | `PROD_DB_URL` | Supabase, **Connect, Session pooler**: the connection string, with your database password in place of the password placeholder. |
 
 Two details matter for `PROD_DB_URL`:
 - Use the **session pooler** string, not the direct connection. GitHub's runners reach IPv4 only, and the direct host is IPv6-only on the Free plan (D-130).
-- **Percent-encode the password** if it has characters such as `@`, `:`, `/`, `#` or `%` (for example `@` becomes `%40`). The Supabase CLI refuses a URL with an unencoded password. The easiest fix is a password made only of letters and digits.
+- **Percent-encode the password** if it has characters such as `@`, `:`, `/`, `#` or `%` (for example `@` becomes `%40`). Otherwise the connection string may be misparsed or fail. The easiest fix is a password made only of letters and digits.
 
 ## 3. Set up Cloudflare
 
 1. Create a Cloudflare account (the Free plan is enough).
 2. Create an API token: **My Profile, API Tokens, Create Token**, template **Edit Cloudflare Workers**. Copy the token once; Cloudflare shows it only at creation.
 3. Copy your **Account ID** (shown on the Workers and Pages overview page).
-4. Add them as the secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+4. Add them as secrets of the `production` Environment: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+5. A new account may need its `workers.dev` subdomain claimed before a non-interactive `wrangler deploy` works: open **Workers and Pages** once in the dashboard and accept the subdomain prompt.
 
 ## 4. Add the backup passphrase
 
-Choose a long passphrase. Store it **offline as well as in a password manager** (printed and kept somewhere safe is fine): without it every backup is unreadable, and nobody can recover it. Add it as the secret `BACKUP_PASSPHRASE`.
+Choose a long passphrase. Store it **offline as well as in a password manager** (printed and kept somewhere safe is fine): without it every backup is unreadable, and nobody can recover it. Add it as the `production` Environment secret `BACKUP_PASSPHRASE`. The backup also reads `PROD_DB_URL` from that Environment; the scheduled run uses `main`, which the Environment allows.
 
 ## 5. First deploy
 
@@ -44,7 +45,7 @@ Choose a long passphrase. Store it **offline as well as in a password manager** 
 2. The `migrate` job applies every migration to the empty project, with no seed (D-131). The `web` job builds the app with the production URL and key and publishes it.
 3. When it finishes the app is live at `mllb-web.<account>.workers.dev`. This is the `<web URL>` used below.
 
-If `guard` reports `Missing secret: NAME`, add that secret and run it again.
+If `guard` reports `Missing secret: NAME`, add that secret to the `production` Environment and run it again. A run started from any branch other than `main` is refused by the Environment before any job starts.
 
 ## 6. Configure Supabase Auth
 
@@ -63,7 +64,7 @@ The Free plan pauses a project after a week without activity. A small Cloudflare
 
 1. In a terminal: `cd workers/keep-alive`, then `npx wrangler deploy`. Sign in to Cloudflare in the browser if asked.
 2. Run `npx wrangler secret put SUPABASE_ANON_KEY` and paste the anon key when asked.
-3. Set `SUPABASE_URL` to the project URL: in the Cloudflare dashboard open **Workers and Pages, mllb-keep-alive, Settings, Variables and Secrets** and edit the value. Do not commit it to `wrangler.jsonc`.
+3. Run `npx wrangler secret put SUPABASE_URL` and paste the project URL. Both are secrets, not `vars`, so a later `wrangler deploy` never wipes them (D-128).
 4. Check the first run in the dashboard (**mllb-keep-alive, Logs**) after the next 12:00 UTC trigger. A failing ping is logged as an error.
 
 ## 8. Buy the domain
@@ -79,7 +80,7 @@ Buy the domain through the Cloudflare registrar (**Domain Registration**). This 
 
 1. Create a Resend account and add `<domain>`. Resend lists DNS records; add them in Cloudflare (**DNS, Records**) and wait for Resend to show the domain as verified.
 2. Create an **SMTP** API key in Resend and copy it.
-3. In Supabase open **Authentication, SMTP Settings**, switch on custom SMTP and enter: host `smtp.resend.com`, port `465`, username `resend`, password the key from the previous step, sender `no-reply@<domain>`.
+3. In Supabase open **Authentication, Emails, SMTP Settings**, switch on custom SMTP and enter: host `smtp.resend.com`, port `465`, username `resend`, password the key from the previous step, sender `no-reply@<domain>`.
 
 ## 11. Optional: make yourself a super admin
 

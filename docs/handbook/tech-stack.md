@@ -90,9 +90,9 @@ The web app is the static Expo export (`app.json` `web.output: "static"`), serve
 
 | Piece | What it is | Where its secrets live |
 |---|---|---|
-| Supabase Free project | Postgres, Auth, REST and Realtime for production (D-124) | Project URL, anon key and session-pooler URL in GitHub secrets `PROD_SUPABASE_URL`, `PROD_SUPABASE_ANON_KEY`, `PROD_DB_URL`. The anon key is public by design (it ships in the web bundle); the database URL holds the password. |
-| Cloudflare | Hosts `mllb-web` and the keep-alive Worker; later the domain (D-125) | GitHub secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. The keep-alive's anon key is a Worker secret set with `wrangler secret put`. |
-| GitHub Actions | `Deploy` (manual) and `Backup` (nightly) workflows | Repository secrets above, plus `BACKUP_PASSPHRASE` (also stored offline by the owner). |
+| Supabase Free project | Postgres, Auth, REST and Realtime for production (D-124) | Project URL, anon key and session-pooler URL in secrets of the GitHub `production` Environment (D-133): `PROD_SUPABASE_URL`, `PROD_SUPABASE_ANON_KEY`, `PROD_DB_URL`. The anon key is public by design (it ships in the web bundle); the database URL holds the password. |
+| Cloudflare | Hosts `mllb-web` and the keep-alive Worker; later the domain (D-125) | `production` Environment secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. The keep-alive's URL and anon key are Worker secrets set with `wrangler secret put`. |
+| GitHub Actions | `Deploy` (manual) and `Backup` (nightly) workflows | The `production` Environment (deployment branches limited to `main`) holds the secrets above, plus `BACKUP_PASSPHRASE` (also stored offline by the owner). |
 | Resend | Sends sign-up, reset and other Auth emails from the domain | Its SMTP key lives only in Supabase's SMTP settings. |
 
 No production value is ever written to a file in the repository: `.env.example` is only a template and `.env.development` is the local stack. Setup is in the [Production runbook](production.md).

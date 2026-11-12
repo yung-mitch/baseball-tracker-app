@@ -208,25 +208,25 @@ Run `npx expo start --web`, sign in as `owner@example.test` and `viewer@example.
 
 1. Open the repository's **Actions** tab, choose **Deploy**, then **Run workflow** on `main`. It has no inputs: it always deploys the tip of `main`.
 2. Three jobs run in order, and a failure stops the rest: `guard`, then `migrate` (`supabase db push --db-url "$PROD_DB_URL" --yes`, never with the seed), then `web` (`npm ci`, `npm run build:web` with the production URL and anon key, `npx wrangler deploy`). Runs queue behind each other (`concurrency: deploy-production`) rather than cancelling.
-3. Account setup and the five secrets (`PROD_SUPABASE_URL`, `PROD_SUPABASE_ANON_KEY`, `PROD_DB_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`) are in the [production runbook](production.md).
+3. Account setup, the `production` Environment (limited to `main`; D-133) and the five secrets it holds (`PROD_SUPABASE_URL`, `PROD_SUPABASE_ANON_KEY`, `PROD_DB_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`) are in the [production runbook](production.md).
 
 | `guard` failure | Meaning and fix |
 |---|---|
 | `Deploys run only from main` | The run was started on another branch. Run it again and pick `main`. |
 | `CI for this commit has not passed` | No `CI` run for that commit has finished green: it failed, is still running, or never ran. Fix or wait, then rerun. |
-| `Missing secret: NAME` | That repository secret is empty or absent. Add it under Settings, Secrets and variables, Actions. Only the name is printed, never a value. |
+| `Missing secret: NAME` | That secret is empty or absent. Add it as a secret of the `production` Environment under Settings, Environments, not as a repository secret. Only the name is printed, never a value. |
 
 `scripts/deploy-guard.sh <ref> <conclusion> <status>` holds the branch and CI checks, so it can be tried without GitHub: `bash scripts/deploy-guard.sh refs/heads/main success completed` exits 0; any other ref, conclusion or status exits 1.
 
 ## Restoring a backup
 
-`.github/workflows/backup.yml` (named `Backup`) runs nightly at 07:30 UTC and on demand. It dumps the `public`, `auth` and `private` schemas of production with `pg_dump -Fc` (client 17, matching the server), encrypts the dump with `gpg` (AES256, symmetric, passphrase from the `BACKUP_PASSPHRASE` secret) and uploads only the `.gpg` file as an artifact kept for 30 days. Auth is included so restored accounts still sign in. If the dump hits permission errors on Supabase-owned objects in `auth`, switch that schema to `--data-only`.
+`.github/workflows/backup.yml` (named `Backup`) runs nightly at 07:30 UTC and on demand. It dumps the `public`, `auth` and `private` schemas of production with `pg_dump -Fc` (client 17, matching the server), encrypts the dump with `gpg` (AES256, symmetric, passphrase from the `BACKUP_PASSPHRASE` secret; both it and `PROD_DB_URL` come from the `production` Environment) and uploads only the `.gpg` file as an artifact kept for 30 days. Auth is included so restored accounts still sign in. If the dump hits permission errors on Supabase-owned objects in `auth`, switch that schema to `--data-only`.
 
 To check that a backup restores:
 
 1. Download the artifact from the run's page under the Actions tab and unzip it.
 2. Start Docker Desktop, then run `bash scripts/restore-backup.sh path/to/mllb-YYYY-MM-DD.dump.gpg`. `gpg` asks for the passphrase; it is never an argument.
-3. The script decrypts to a temporary folder, runs `supabase db reset --no-seed` on the local stack, loads the data with `pg_restore --data-only --disable-triggers --no-owner` (a non-zero exit only prints a warning; D-132), and prints the row counts of `leagues`, `games`, `players` and `auth.users`. Compare them with production.
+3. The script decrypts to a temporary folder, runs `supabase db reset --no-seed` on the local stack, loads the data with `pg_restore --data-only --disable-triggers --no-owner` connected as the local `supabase_admin` role, since `--disable-triggers` needs a superuser (a non-zero exit only prints a warning; D-132), and prints the row counts of `leagues`, `games`, `players`, `profiles`, `league_memberships` and `auth.users`. Compare them with production.
 
 The script overwrites the local database, so run it only on a stack you can lose. It needs `gpg`, `pg_restore` and `psql` (version 17) on the path.
 

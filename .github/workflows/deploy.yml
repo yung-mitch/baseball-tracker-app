@@ -10,6 +10,7 @@ concurrency:
 jobs:
   guard:
     runs-on: ubuntu-latest
+    environment: production
     permissions:
       contents: read
       actions: read
@@ -43,6 +44,7 @@ jobs:
   migrate:
     needs: guard
     runs-on: ubuntu-latest
+    environment: production
     permissions:
       contents: read
     steps:
@@ -60,6 +62,7 @@ jobs:
   web:
     needs: migrate
     runs-on: ubuntu-latest
+    environment: production
     permissions:
       contents: read
     steps:
