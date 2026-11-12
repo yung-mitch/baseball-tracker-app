@@ -143,7 +143,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
       setLoading(false);
       // supabase-js reports the recovery session when the reset link's code is exchanged.
       if (event === 'PASSWORD_RECOVERY') setPasswordRecovery({ status: 'ready' });
-      if (event === 'SIGNED_OUT') setPasswordRecovery(null);
+      if (event === 'SIGNED_OUT') {
+        setPasswordRecovery(null);
+        setEmailConfirmation(null);
+      }
     });
 
     supabase.auth

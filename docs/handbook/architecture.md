@@ -52,7 +52,7 @@ The app's job is to collect input, show the server's state, and make good sugges
 | `src/components/__tests__/` | Screen and component tests (Jest with React Native Testing Library). |
 | `src/lib/` | Everything that is not a screen: the Supabase client, auth, league context, permissions, data-access hooks, and pure logic. |
 | `src/lib/__tests__/` | Unit tests for `src/lib`, including the handbook check (`handbook.test.ts`). |
-| `src/hooks/` | Small React hooks: theme (`useTheme`, `useThemeName`, `useElevation`, `useHighContrast`: Dark in dark mode, High contrast when the system asks for more contrast, else Standard) and color scheme, sign-out, the tab reset on league switch, and `useLiveGame` (the Realtime subscription of a live game). |
+| `src/hooks/` | Small React hooks: theme (`useTheme`, `useThemeName`, `useElevation`, `useHighContrast`: Dark in dark mode, High contrast when the system asks for more contrast, else Standard) and color scheme, sign-out, resending the sign-up confirmation email (`useResendConfirmation`), the tab reset on league switch, and `useLiveGame` (the Realtime subscription of a live game). |
 | `src/constants/theme.ts` | The Ballpark Tradition design tokens (D-81): `Colors` (every color role for the `standard`, `highContrast` and `dark` themes, copied from the design system's `tokens.json`, plus three app-derived roles: `onPrimaryFill`, `onTrophyGold`, `dividerOnPrimaryFill`), `Elevation` (card shadow and border width per theme), `FontFamily` and `fontFor`, the `Type` styles, `Spacing` (the 8px scale: `xxs` 2 … `xxxl` 64), `Radius`, `Touch` (48 and 64), `MaxContentWidth`. `src/constants/fonts.ts` lists the font files. |
 | `src/test/personas.ts` | Role fixtures for screen tests, mirroring the v2 seed: `superAdmin`, `originalOwner`, `owner`, `scorer`, `viewer` (the scorer and viewer default to the home team) and `soloViewer`, plus `SOLO_USER` / `soloContext` for the two-league user. `leagueContext(persona)` is what a test feeds a mocked `useLeague()`. |
 | `supabase/migrations/` | The database schema as SQL, applied in file-name order. |
@@ -70,6 +70,7 @@ The app's job is to collect input, show the server's state, and make good sugges
 | `database.types.ts` | Types generated from the database schema. |
 | `auth.tsx` | `AuthProvider` / `useSession`: the session, sign-in, sign-up, password reset, sign-out, and clearing the cache when the user changes. |
 | `auth-redirect.ts` | Reads a password-reset link: is it the `/reset-password` route, and does it carry a `?code=` or an error. |
+| `confirmation-links.ts` | Uses a sign-up confirmation link: signs the person in when this device can, otherwise reports the email as confirmed; fixed error wording. |
 | `recovery-links.ts` | Uses a reset link safely: the checks before exchanging the code, the handled-link memory, the timeout, and the fixed error wording. |
 | `auth-validation.ts` | Form checks for email (blank, then a minimal shape: one @, a dot in the domain, no spaces; also used for the billing email), password and display name. |
 | `route-gate.ts` | The pure decision of which part of the app the root layout shows (loading, signed out, recovery, error, onboarding, app). |
@@ -159,6 +160,7 @@ The app uses expo-router: each file under `src/app/` is a route, and each `_layo
 | `index.tsx` | Redirects to `/home`. The root layout registers it only for users with an active league; everyone else sees onboarding. |
 | `(auth)/sign-in`, `(auth)/sign-up`, `(auth)/forgot-password` | The signed-out screens. |
 | `reset-password.tsx` | Choose a new password after opening a reset link. |
+| `confirm-email.tsx` | Where the sign-up confirmation link lands: a spinner while the link is checked, then "Email confirmed" (Sign in, or Continue when signed in) or why the link failed. |
 | `onboarding/` (`index`, `create-league`, `join`) | For a signed-in user in no league: "Create a league" (`create-league`: league name and time zone, one `create_league` call; the creator becomes the league's original owner) or "Join with an invite code" (`join`). |
 | `(tabs)/` | The five bottom tabs (native tabs), Home first. |
 | `(tabs)/home/` | Stack: `index` (the first tab. Anyone with a default team ("My team" in Settings; D-72, D-100) sees it first: `TeamHomeSection` for that one team (no chip row), the header card (badge, name, W-L-T, rank, streak, RS, RA; opens `/stats/team/[id]`), "Live now" or "Next game", "Upcoming", "Recent results" (each row starts with the team's own W, L or T), "Team leaders" (rows open `/stats/player/[id]`) and a "Pitcher availability" button (`/stats/pitchers?teamId=…`); see [Team Home and league search](#team-home-and-league-search-data-flow). Owners, and anyone with no team, also get the league sections: "Live now" (in progress, then suspended games, whose row reads "Suspended"), "Today", "Coming up" and "Recent results" for the current season, by the league's local days; rows show both team badges and the score, or W/L for a forfeit, and open `/game/[id]`; empty state "No games this week"; owners get a "Schedule a game" shortcut to `/games/schedule-game` and a "Needs attention" section after Today: past scheduled games never started and postponed games dated today or earlier, which nobody else sees (D-71)). Data: `useGames` and `useGameTotals` (`games-api.ts`, key `['game-totals', leagueId, seasonId]`, from `v_game_totals`), grouped by `groupHomeGames` (`src/lib/home.ts`); pull-to-refresh refetches both. Play in a live game (pitch, ball in play, runner event, substitution, undo) invalidates only game totals (`invalidateGameTotals`), since season stats count final and forfeited games only; ending a game, status moves, schedule, season and team changes also call `invalidateGameDerived` (`stats-api.ts`), which marks totals, standings and every stats query stale. `src/app/index.tsx` sends signed-in users here (D-65). |
@@ -178,7 +180,9 @@ The root layout computes one value with `routeGate()` (`src/lib/route-gate.ts`) 
 flowchart TD
   A["App opens or state changes"] --> B{"Reset link being handled?"}
   B -- yes --> R["recovery: reset-password screen"]
-  B -- no --> C{"Stored session still loading?"}
+  B -- no --> B2{"Confirmation link being handled?"}
+  B2 -- yes --> R2["confirmation: confirm-email screen"]
+  B2 -- no --> C{"Stored session still loading?"}
   C -- yes --> L["loading: splash screen stays up"]
   C -- no --> D{"Signed in?"}
   D -- no --> S["signed-out: sign-in, sign-up, forgot-password"]
@@ -194,6 +198,7 @@ flowchart TD
 Points worth knowing:
 
 - **A reset link wins over everything**, so neither onboarding nor the tabs can appear before the new password is chosen.
+- **A confirmation link comes next**, before the signed-in check, so the `confirm-email` screen can be seen by a signed-in user (its button then reads "Continue"). `emailConfirmation` is cleared on sign-out.
 - **The splash screen stays up** until the first decision is not "loading", so nobody sees a flash of the wrong screen. A later loading state (a sign-in, a Retry) shows a spinner instead.
 - **A failed background refresh does not block the app** when a league is already in hand. Only a user with no league and a failed load sees the error screen, which is never routed past silently.
 - **A super admin in no league** gets onboarding like anyone else (the database has no leagues to reach).
@@ -285,7 +290,7 @@ Supabase Realtime streams database changes to subscribed clients. Since `2026102
 1. `(auth)/sign-up.tsx` checks the form with `validateSignUp` (`auth-validation.ts`).
 2. `signUp` in `auth.tsx` calls `supabase.auth.signUp` with the display name in the user metadata.
 3. A database trigger (`handle_new_user`) creates the user's profile and copies the display name into it.
-4. Email confirmations are off (`supabase/config.toml`), so a session comes back at once. The auth listener stores it, `LeagueProvider` finds no leagues, and the gate shows onboarding. If confirmations were turned on, the screen would show "check your email" instead; the link handler for that does not exist yet.
+4. Email confirmations are off (`supabase/config.toml`), so a session comes back at once. The auth listener stores it, `LeagueProvider` finds no leagues, and the gate shows onboarding. If confirmations are on (production; local Supabase leaves them off), the screen shows "check your email" instead; see [Sign-up confirmation](#sign-up-confirmation-pkce).
 
 ### Sign-in
 
@@ -335,6 +340,15 @@ Step by step:
 Every failure is shown in fixed app wording; no text from the link or the server is ever displayed.
 
 **Known limit: only the newest email on the requesting device works.** The app does not send a flow id, so supabase-js keeps one "current" verifier per device, belonging to the newest reset request. Opening an older email uses up that verifier, so the newest email then fails too; a failed second request also spends it. A link opened on another device always fails ("request a new link, then open the most recent email on the device where you asked for it"). The user's remedy is always the same: request a new link and open the newest email on that device.
+
+### Sign-up confirmation (PKCE)
+
+With confirmations on, `signUp` passes `emailRedirectTo` (`confirmEmailRedirectUrl()`, the app's `/confirm-email` URL, on the same allow-list in `supabase/config.toml` as the reset URL) and the sign-up screen shows "Check your email". Auth confirms the address when the link is opened, then redirects to the app with a one-time `?code=`.
+
+1. **Link arrives.** `parseConfirmationLink` (`auth-redirect.ts`) accepts only the `/confirm-email` route. `emailConfirmation` becomes `verifying` and the gate shows `confirm-email`. **A confirmation link opened while a password reset is in progress is ignored**; the user taps it again afterwards.
+2. **Handled by `handleConfirmationLink`** (`confirmation-links.ts`): someone already signed in is never replaced (result `confirmed`); an unreadable stored session exchanges nothing; otherwise the code is exchanged (30 s limit). Success signs this device in: the state clears and the gate moves on to onboarding or the app. A code that cannot be exchanged (the link was opened on another device, was spent or expired) still ends `confirmed`, because the email is confirmed server-side. There is no handled-link memory: opening the link again just shows "Email confirmed". Only a link carrying an error, or an unexpected failure, ends `failed`.
+3. **Screen.** `confirm-email.tsx` shows "Email confirmed" with the user told to sign in, or the fixed failure wording; its button calls `endEmailConfirmation`.
+4. **Resend.** The "Check your email" view has "Resend email". Sign-in shows "Confirm your email first. Check your inbox for the link." with "Resend confirmation email" when `signIn` fails with `email_not_confirmed`. Both go through `useResendConfirmation` (`resendConfirmation` in `auth.tsx`, `supabase.auth.resend`) and show only fixed wording ("Sent. Check your inbox." or "Couldn't send the email. Try again in a minute."), never the server's text.
 
 ### Onboarding: create a league or join with a code
 

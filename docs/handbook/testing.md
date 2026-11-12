@@ -124,6 +124,17 @@ Points to know:
 - **Expo Go on a phone over your LAN:** add your exact URL, for example `exp://192.168.1.20:8081/--/reset-password`, to `additional_redirect_urls` in `supabase/config.toml` **locally only**. Don't commit it. Then restart the backend with `npx supabase stop && npx supabase start`.
 - An automated end-to-end check of the server side of this flow was run during the PKCE work. It wasn't committed: it's a throwaway script run against the local stack. It showed four things: the link carries only a code, a second client can't use the code, the requesting client can, and a replay fails. Re-create it if you change the flow.
 
+## Testing sign-up confirmation
+
+Local Supabase has confirmations off. To try the flow:
+
+1. Set `enable_confirmations = true` under `[auth.email]` in `supabase/config.toml` and restart the backend (`npx supabase stop && npx supabase start`). Revert it afterwards.
+2. Run `npm run web`, create an account, then open Mailpit (http://127.0.0.1:54324) and open the confirmation link in the **same browser**. You land signed in on onboarding.
+3. Open the same link again: the screen reads "Email confirmed" and its button goes to sign-in.
+4. Try "Resend email" on the "Check your email" view, and sign in before confirming to see "Confirm your email first" with "Resend confirmation email".
+
+A link opened in another browser or device confirms the address but does not sign in (PKCE); you see "Email confirmed". The link's `redirect_to` must be the `/confirm-email` URL; if it fell back to the site URL, the URL is missing from `additional_redirect_urls`.
+
 ## Manual checks still needed
 
 These have only been verified in code and tests, never on a real device or browser. Check them before a release:

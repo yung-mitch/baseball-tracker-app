@@ -4,8 +4,10 @@ import { Keyboard } from 'react-native';
 import ForgotPasswordScreen from '@/app/(auth)/forgot-password';
 import SignInScreen from '@/app/(auth)/sign-in';
 import SignUpScreen from '@/app/(auth)/sign-up';
+import ConfirmEmailScreen from '@/app/confirm-email';
 import ResetPasswordScreen from '@/app/reset-password';
 import { useSession } from '@/lib/auth';
+import { CONFIRMED_MESSAGE } from '@/lib/confirmation-links';
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
@@ -29,6 +31,8 @@ const requestPasswordReset = jest.fn();
 const updatePassword = jest.fn();
 const endPasswordRecovery = jest.fn();
 const signOut = jest.fn();
+const endEmailConfirmation = jest.fn();
+const resendConfirmation = jest.fn();
 
 function recovering(passwordRecovery: unknown, session: unknown = { user: { id: 'u1' } }) {
   (useSession as jest.Mock).mockReturnValue({
@@ -43,8 +47,15 @@ function recovering(passwordRecovery: unknown, session: unknown = { user: { id: 
 beforeEach(() => {
   jest.clearAllMocks();
   mockCanGoBack = true;
-  (useSession as jest.Mock).mockReturnValue({ signIn, signUp, requestPasswordReset });
+  (useSession as jest.Mock).mockReturnValue({
+    signIn,
+    signUp,
+    requestPasswordReset,
+    resendConfirmation,
+  });
   signUp.mockReset();
+  signIn.mockReset();
+  resendConfirmation.mockReset();
   requestPasswordReset.mockReset();
   signUp.mockResolvedValue({ needsEmailConfirmation: false });
   requestPasswordReset.mockResolvedValue(undefined);
@@ -284,5 +295,136 @@ describe('ResetPasswordScreen', () => {
 
     await fireEvent.press(ui.getByLabelText('Continue'));
     expect(endPasswordRecovery).toHaveBeenCalled();
+  });
+});
+
+describe('ConfirmEmailScreen', () => {
+  function confirming(emailConfirmation: unknown, session: unknown = null) {
+    (useSession as jest.Mock).mockReturnValue({
+      emailConfirmation,
+      session,
+      endEmailConfirmation,
+    });
+  }
+
+  it('shows a spinner while the link is checked', async () => {
+    confirming({ status: 'verifying' });
+    const ui = await render(<ConfirmEmailScreen />);
+
+    expect(ui.getByLabelText('Loading')).toBeTruthy();
+  });
+
+  it('says the email is confirmed and offers Sign in', async () => {
+    confirming({ status: 'confirmed' });
+    const ui = await render(<ConfirmEmailScreen />);
+
+    expect(ui.getByText('Email confirmed')).toBeTruthy();
+    expect(ui.getByText(CONFIRMED_MESSAGE)).toBeTruthy();
+    await fireEvent.press(ui.getByLabelText('Sign in'));
+    expect(endEmailConfirmation).toHaveBeenCalled();
+  });
+
+  it('offers Continue instead when a session exists', async () => {
+    confirming({ status: 'confirmed' }, { user: { id: 'u1' } });
+    const ui = await render(<ConfirmEmailScreen />);
+
+    expect(ui.queryByLabelText('Sign in')).toBeNull();
+    await fireEvent.press(ui.getByLabelText('Continue'));
+    expect(endEmailConfirmation).toHaveBeenCalled();
+  });
+
+  it('explains a link that did not work and goes back to sign in', async () => {
+    confirming({ status: 'failed', message: 'This confirmation link is invalid.' });
+    const ui = await render(<ConfirmEmailScreen />);
+
+    expect(ui.getByText('Confirm email')).toBeTruthy();
+    expect(ui.getByText('This confirmation link is invalid.')).toBeTruthy();
+    await fireEvent.press(ui.getByLabelText('Back to sign in'));
+    expect(endEmailConfirmation).toHaveBeenCalled();
+  });
+});
+
+describe('resending the confirmation email', () => {
+  it('sign-up: resends to the entered address and says it was sent', async () => {
+    signUp.mockResolvedValue({ needsEmailConfirmation: true });
+    resendConfirmation.mockResolvedValue(undefined);
+    const ui = await render(<SignUpScreen />);
+    await fireEvent.changeText(ui.getByLabelText('Name'), 'Pat Coach');
+    await fireEvent.changeText(ui.getByLabelText('Email'), 'pat@example.test');
+    await fireEvent.changeText(ui.getByLabelText('Password'), 'secret1');
+    await fireEvent.changeText(ui.getByLabelText('Confirm password'), 'secret1');
+    await fireEvent.press(ui.getByLabelText('Create account', { exact: true }));
+    await ui.findByText('Check your email');
+
+    await fireEvent.press(ui.getByLabelText('Resend email'));
+
+    await waitFor(() => expect(resendConfirmation).toHaveBeenCalledWith('pat@example.test'));
+    expect(await ui.findByText('Sent. Check your inbox.')).toBeTruthy();
+  });
+
+  it('sign-up: shows fixed wording, not the server text, when the resend fails', async () => {
+    signUp.mockResolvedValue({ needsEmailConfirmation: true });
+    resendConfirmation.mockRejectedValue(new Error('email rate limit exceeded'));
+    const ui = await render(<SignUpScreen />);
+    await fireEvent.changeText(ui.getByLabelText('Name'), 'Pat Coach');
+    await fireEvent.changeText(ui.getByLabelText('Email'), 'pat@example.test');
+    await fireEvent.changeText(ui.getByLabelText('Password'), 'secret1');
+    await fireEvent.changeText(ui.getByLabelText('Confirm password'), 'secret1');
+    await fireEvent.press(ui.getByLabelText('Create account', { exact: true }));
+    await ui.findByText('Check your email');
+
+    await fireEvent.press(ui.getByLabelText('Resend email'));
+
+    expect(
+      await ui.findByText("Couldn't send the email. Try again in a minute.")
+    ).toBeTruthy();
+    expect(ui.queryByText(/rate limit/)).toBeNull();
+  });
+
+  async function signInUnconfirmed(ui: Awaited<ReturnType<typeof render>>) {
+    signIn.mockRejectedValue(Object.assign(new Error('Email not confirmed'), { code: 'email_not_confirmed' }));
+    await fireEvent.changeText(ui.getByPlaceholderText('Email'), ' pat@example.test ');
+    await fireEvent.changeText(ui.getByPlaceholderText('Password'), 'secret1');
+    await fireEvent.press(ui.getByRole('button', { name: 'Sign in' }));
+  }
+
+  it('sign-in: an unconfirmed email gets guidance and a resend button', async () => {
+    resendConfirmation.mockResolvedValue(undefined);
+    const ui = await render(<SignInScreen />);
+    await signInUnconfirmed(ui);
+
+    expect(
+      await ui.findByText('Confirm your email first. Check your inbox for the link.')
+    ).toBeTruthy();
+    expect(ui.queryByText('Email not confirmed')).toBeNull();
+
+    await fireEvent.press(ui.getByLabelText('Resend confirmation email'));
+    await waitFor(() => expect(resendConfirmation).toHaveBeenCalledWith('pat@example.test'));
+    expect(await ui.findByText('Sent. Check your inbox.')).toBeTruthy();
+  });
+
+  it('sign-in: shows fixed wording when the resend fails', async () => {
+    resendConfirmation.mockRejectedValue(new Error('boom'));
+    const ui = await render(<SignInScreen />);
+    await signInUnconfirmed(ui);
+    await ui.findByText('Confirm your email first. Check your inbox for the link.');
+
+    await fireEvent.press(ui.getByLabelText('Resend confirmation email'));
+
+    expect(
+      await ui.findByText("Couldn't send the email. Try again in a minute.")
+    ).toBeTruthy();
+    expect(ui.queryByText('boom')).toBeNull();
+  });
+
+  it('sign-in: other errors show their message and no resend button', async () => {
+    signIn.mockRejectedValue(new Error('Invalid login credentials'));
+    const ui = await render(<SignInScreen />);
+    await fireEvent.changeText(ui.getByPlaceholderText('Email'), 'pat@example.test');
+    await fireEvent.changeText(ui.getByPlaceholderText('Password'), 'secret1');
+    await fireEvent.press(ui.getByRole('button', { name: 'Sign in' }));
+
+    expect(await ui.findByText('Invalid login credentials')).toBeTruthy();
+    expect(ui.queryByLabelText('Resend confirmation email')).toBeNull();
   });
 });

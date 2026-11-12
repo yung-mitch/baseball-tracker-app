@@ -1463,6 +1463,15 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** Fixtures need nine rostered players per side. Files that write short lineups directly use a `pg_temp.topup()` helper (and, where scoring scripts depend on a four-man batting cycle, a trigger that drops the fillers again after `start_game`), so those fixtures keep the original batting order. A direct insert into `lineup_slots` by the service role or a persona is still unchecked until `start_game`, as before.
 
+### D-123 · Sign-up confirmation links are PKCE links handled like reset links; a link opened on another device confirms but does not sign in
+*2026-11-12 · Active.*
+
+**Decision:** The sign-up confirmation email redirects to `/confirm-email` with a one-time `?code=`, handled like a reset link: its own gate value (`'confirmation'`), a spinner screen, a timed exchange and fixed error wording. Unlike a reset, the link's purpose is already served when it arrives (Auth confirms the address first), so a code that cannot be exchanged (another device, spent, expired) ends "Email confirmed, sign in" rather than an error, a signed-in user is never swapped, and there is no handled-link memory. A confirmation link opened during a password reset is ignored. Resend is offered from the "Check your email" view and from sign-in on `email_not_confirmed`.
+
+**Why:** PKCE ties the code to the device that signed up, and people often open the email on a phone after signing up on a laptop. Treating that as success matches what happened server-side, and reusing the reset machinery keeps one set of safety rules.
+
+**Trade-off:** On another device the user must sign in by hand. Without a handled-link memory a replayed link can only ever report "confirmed". A link tapped mid-reset does nothing until tapped again.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

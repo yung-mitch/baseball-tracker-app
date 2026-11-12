@@ -7,6 +7,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { ErrorText, FormScreen, PrimaryButton, SecondaryButton, TextField } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { useResendConfirmation } from '@/hooks/use-resend-confirmation';
 import { useSession } from '@/lib/auth';
 import { MAX_DISPLAY_NAME_LENGTH, validateSignUp } from '@/lib/auth-validation';
 import { goBackOr } from '@/lib/nav';
@@ -16,6 +17,7 @@ const SIGN_IN = '/sign-in' as Href;
 export default function SignUpScreen() {
   const { signUp } = useSession();
   const router = useRouter();
+  const resend = useResendConfirmation();
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -57,7 +59,14 @@ export default function SignUpScreen() {
           We sent a confirmation link to {email.trim()}. Open it to finish creating your account,
           then sign in.
         </ThemedText>
+        {resend.failed ? <ErrorText>{resend.message}</ErrorText> : null}
+        {resend.sent ? <ThemedText>{resend.message}</ThemedText> : null}
         <PrimaryButton label="Back to sign in" onPress={backToSignIn} />
+        <SecondaryButton
+          label="Resend email"
+          onPress={() => resend.resend(email.trim())}
+          loading={resend.resending}
+        />
       </Shell>
     );
   }

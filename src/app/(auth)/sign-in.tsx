@@ -8,6 +8,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { inputFont, MIN_TOUCH, SecondaryButton } from '@/components/ui';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { useResendConfirmation } from '@/hooks/use-resend-confirmation';
 import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/lib/auth';
 
@@ -22,14 +23,21 @@ export default function SignInScreen() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const resend = useResendConfirmation();
 
   async function onSubmit() {
     setError(null);
+    setUnconfirmed(false);
     setSubmitting(true);
     try {
       await signIn(email.trim(), password);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Sign in failed');
+      if ((e as { code?: unknown } | null)?.code === 'email_not_confirmed') {
+        setUnconfirmed(true);
+      } else {
+        setError(e instanceof Error ? e.message : 'Sign in failed');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -74,6 +82,26 @@ export default function SignInScreen() {
           <ThemedText style={{ color: theme.error }} accessibilityRole="alert">
             {error}
           </ThemedText>
+        ) : null}
+        {unconfirmed ? (
+          <>
+            <ThemedText style={{ color: theme.error }} accessibilityRole="alert">
+              Confirm your email first. Check your inbox for the link.
+            </ThemedText>
+            {resend.message ? (
+              <ThemedText
+                style={resend.failed ? { color: theme.error } : undefined}
+                accessibilityRole={resend.failed ? 'alert' : undefined}>
+                {resend.message}
+              </ThemedText>
+            ) : null}
+            <SecondaryButton
+              label="Resend confirmation email"
+              loading={resend.resending}
+              disabled={submitting}
+              onPress={() => resend.resend(email.trim())}
+            />
+          </>
         ) : null}
         <Pressable
           accessibilityRole="button"

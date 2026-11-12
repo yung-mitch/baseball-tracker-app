@@ -798,5 +798,19 @@ describe('sign-up confirmation links', () => {
     });
     expect(ref.current?.emailConfirmation).toBeNull();
   });
+
+  it('a SIGNED_OUT event ends the confirmation', async () => {
+    mockLinkingUrl = 'baseballscoringapp://confirm-email#error=access_denied';
+    const { ref, ui } = setup();
+    await render(ui);
+    await waitFor(() => expect(ref.current?.emailConfirmation?.status).toBe('failed'));
+    const listener = auth.onAuthStateChange.mock.calls[0][0] as (
+      event: string,
+      session: unknown
+    ) => void;
+
+    await act(async () => listener('SIGNED_OUT', null));
+    expect(ref.current?.emailConfirmation).toBeNull();
+  });
 });
 
