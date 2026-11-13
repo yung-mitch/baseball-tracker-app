@@ -1564,6 +1564,15 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** Setup has one more step, and a workflow that needs a secret on another branch cannot get it. Anyone who can push to `main` can still reach the secrets, so `main` should stay protected.
 
+### D-134 · The tap-away keyboard dismiss ignores presses that land on a text field
+*2026-11-13 · Active.*
+
+**Decision:** `DismissKeyboard` (`src/components/DismissKeyboard.tsx`) calls `Keyboard.dismiss()` only when the press target is not an `INPUT`, `TEXTAREA`, `SELECT` or contenteditable element.
+
+**Why:** On web, a click inside a field bubbles to the wrapping `Pressable`. Its `onPress` ran `Keyboard.dismiss()`, which blurred the field about 12 ms after it took focus, so no form on the hosted site could be typed into. Found on the first hosted smoke test; local native runs never showed it.
+
+**Trade-off:** It relies on the web press event carrying the DOM element as `target`. On native `target` is not a DOM element, so the check does nothing and taps dismiss as before.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions
