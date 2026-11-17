@@ -1573,6 +1573,20 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** It relies on the web press event carrying the DOM element as `target`. On native `target` is not a DOM element, so the check does nothing and taps dismiss as before.
 
+## Sign-in options
+
+### D-135 · Google and GitHub sign-in through Supabase Auth, web only, returning to the sign-in screen
+*2026-11-17 · Active.*
+
+**Decision:** The sign-in and sign-up screens offer "Continue with Google" and "Continue with GitHub" (`OAuthButtons`), on web only. `signInWithProvider` calls `supabase.auth.signInWithOAuth` with `redirectTo` set to the app's `/sign-in` URL. The browser goes to the provider, and Auth redirects back to `/sign-in` with a one-time PKCE `?code=` (or an error), which `handleOAuthLink` (`src/lib/oauth-links.ts`) exchanges with the same rules as a confirmation link: never replace a signed-in user, fail closed on an unreadable session, time-limited exchange, fixed failure wording. The first provider sign-in creates the account; `handle_new_user` (migration `20261117000100`) names the profile from `full_name`, `name` or `user_name` when no form `display_name` exists. Only the basic email and profile scopes are requested.
+
+- **Account linking** is Supabase's default: an OAuth sign-in joins an existing account only when both email addresses are verified. Otherwise a second account is created, accepted for the pilot.
+- **Native apps** get no buttons. They would need `expo-web-browser`, a deep-link return and, on iOS, Sign in with Apple (App Store rule 4.8 whenever Google is offered). Deferred until native ships.
+
+**Why:** Fewer passwords to remember lowers sign-up friction for coaches and parents. Returning to `/sign-in` reuses the signed-out gate, so there is no new route or gate value. Reusing the PKCE link machinery keeps one set of safety rules.
+
+**Trade-off:** Possible duplicate accounts when a GitHub email is unverified. Each provider needs its own OAuth app and secret per Supabase project, and the `/sign-in` URL on every redirect allow-list. A user who cancels at the provider sees the generic failure line, not the reason.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

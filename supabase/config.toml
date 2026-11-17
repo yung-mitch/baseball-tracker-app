@@ -197,6 +197,8 @@ additional_redirect_urls = [
   "exp://127.0.0.1:8081/--/confirm-email",
   "exp://localhost:8081/--/confirm-email",
   "http://localhost:8081/confirm-email",
+  # Google / GitHub sign-in returns to the sign-in screen (oauthRedirectUrl, D-135). Web only.
+  "http://localhost:8081/sign-in",
 ]
 # How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
 jwt_expiry = 3600
@@ -369,6 +371,28 @@ url = ""
 # If enabled, the nonce check will be skipped. Required for local sign in with Google auth.
 skip_nonce_check = false
 # If enabled, it will allow the user to successfully authenticate when the provider does not return an email address.
+email_optional = false
+
+# Google and GitHub sign-in (D-135). Off locally: enabling one needs your own OAuth app whose
+# callback is http://127.0.0.1:54321/auth/v1/callback, with its client ID set here and the secret
+# in supabase/.env (never committed). See docs/handbook/testing.md, "Manual checks still needed".
+[auth.external.google]
+enabled = false
+client_id = ""
+secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
+redirect_uri = ""
+url = ""
+# Local sign-in with Google needs the nonce check skipped.
+skip_nonce_check = true
+email_optional = false
+
+[auth.external.github]
+enabled = false
+client_id = ""
+secret = "env(SUPABASE_AUTH_EXTERNAL_GITHUB_SECRET)"
+redirect_uri = ""
+url = ""
+skip_nonce_check = false
 email_optional = false
 
 # Allow Solana wallet holders to sign in to your project via the Sign in with Solana (SIWS, EIP-4361) standard.

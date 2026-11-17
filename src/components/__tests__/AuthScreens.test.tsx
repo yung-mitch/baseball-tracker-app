@@ -21,6 +21,7 @@ jest.mock('expo-router', () => ({
     replace: mockReplace,
     canGoBack: () => mockCanGoBack,
   }),
+  useGlobalSearchParams: () => ({}),
 }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 jest.mock('@/lib/auth', () => ({ useSession: jest.fn() }));

@@ -13,13 +13,16 @@ import { Platform } from 'react-native';
 
 import {
   CONFIRM_EMAIL_PATH,
+  OAUTH_CALLBACK_PATH,
   parseConfirmationLink,
+  parseOAuthLink,
   parseRecoveryLink,
   RESET_PASSWORD_PATH,
   type AuthLink,
   type RecoveryLink,
 } from '@/lib/auth-redirect';
 import { handleConfirmationLink } from '@/lib/confirmation-links';
+import { handleOAuthLink, type OAuthProvider } from '@/lib/oauth-links';
 import { queryClient } from '@/lib/query-client';
 import { handleRecoveryLink, type RecoveryResult } from '@/lib/recovery-links';
 import { supabase } from '@/lib/supabase';
@@ -46,6 +49,14 @@ export type EmailConfirmation =
   | { status: 'verifying' }
   | { status: 'confirmed' }
   | { status: 'failed'; message: string };
+
+/**
+ * A Google or GitHub sign-in returning to the sign-in screen (src/lib/oauth-links.ts):
+ * - `verifying`: the returned code is being exchanged,
+ * - `failed`: the user cancelled or the code could not be used; `message` is fixed app wording.
+ * Success ends it at once (null); the auth listener signs the user in.
+ */
+export type OAuthSignIn = { status: 'verifying' } | { status: 'failed'; message: string };
 
 type AuthContextValue = {
   session: Session | null;
@@ -78,6 +89,15 @@ type AuthContextValue = {
   endEmailConfirmation(): void;
   /** Emails the sign-up confirmation link again, to the same confirm-email screen. */
   resendConfirmation(email: string): Promise<void>;
+  /**
+   * Signs in (or signs up, on first use) with Google or GitHub. Web only: the browser leaves for
+   * the provider and comes back to the sign-in screen, where `oauthSignIn` tracks the result.
+   */
+  signInWithProvider(provider: OAuthProvider): Promise<void>;
+  /** Non-null while a provider sign-in's return is handled, or after it failed. */
+  oauthSignIn: OAuthSignIn | null;
+  /** Clears a failed provider sign-in's message. */
+  endOAuthSignIn(): void;
   signOut(): Promise<void>;
 };
 
@@ -91,6 +111,11 @@ export function passwordResetRedirectUrl(): string {
 /** The URL the sign-up confirmation email sends the user back to. */
 export function confirmEmailRedirectUrl(): string {
   return Linking.createURL(CONFIRM_EMAIL_PATH);
+}
+
+/** The URL a Google or GitHub sign-in returns to: the sign-in screen. */
+export function oauthRedirectUrl(): string {
+  return Linking.createURL(OAUTH_CALLBACK_PATH);
 }
 
 /** One hand-over of a URL to the app: the launch URL (seq 0) or a later `url` event. */
@@ -126,6 +151,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [loading, setLoading] = useState(true);
   const [passwordRecovery, setPasswordRecovery] = useState<PasswordRecovery | null>(null);
   const [emailConfirmation, setEmailConfirmation] = useState<EmailConfirmation | null>(null);
+  const [oauthSignIn, setOAuthSignIn] = useState<OAuthSignIn | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -183,16 +209,22 @@ export function AuthProvider({ children }: PropsWithChildren) {
   // as above), and while a reset is verifying or ready: it must not race the reset's exchange for
   // this device's verifier, nor touch the recovery session. A reset link never touches a
   // confirmation; the route gate shows the reset first.
+  //
+  // A provider sign-in's return (oauth-links.ts) lands on /sign-in, which neither of the others
+  // uses. It is ignored while any of the three is verifying, or while a reset is ready, for the
+  // same reasons: one verifier exchange at a time, and never touch a recovery session.
   const delivery = useLinkDeliveries();
   const [seenDelivery, setSeenDelivery] = useState<LinkDelivery | null>(null);
   const [pendingLink, setPendingLink] = useState<{ link: RecoveryLink } | null>(null);
   const [pendingConfirmation, setPendingConfirmation] = useState<{ link: AuthLink } | null>(null);
+  const [pendingOAuth, setPendingOAuth] = useState<{ link: AuthLink } | null>(null);
   if (delivery !== seenDelivery) {
     // Adjusting state while rendering, so the reset (or confirmation) screen shows at once.
     setSeenDelivery(delivery);
     const recoveryInProgress = passwordRecovery !== null && passwordRecovery.status !== 'failed';
     const link = delivery ? parseRecoveryLink(delivery.url) : null;
     const confirmation = delivery && !link ? parseConfirmationLink(delivery.url) : null;
+    const oauth = delivery && !link && !confirmation ? parseOAuthLink(delivery.url) : null;
     if (link && !recoveryInProgress) {
       setPendingLink({ link });
       setPasswordRecovery({ status: 'verifying' });
@@ -203,6 +235,14 @@ export function AuthProvider({ children }: PropsWithChildren) {
     ) {
       setPendingConfirmation({ link: confirmation });
       setEmailConfirmation({ status: 'verifying' });
+    } else if (
+      oauth &&
+      !recoveryInProgress &&
+      emailConfirmation?.status !== 'verifying' &&
+      oauthSignIn?.status !== 'verifying'
+    ) {
+      setPendingOAuth({ link: oauth });
+      setOAuthSignIn({ status: 'verifying' });
     }
   }
   useEffect(() => {
@@ -227,6 +267,27 @@ export function AuthProvider({ children }: PropsWithChildren) {
       )
     );
   }, [pendingConfirmation]);
+  useEffect(() => {
+    if (!pendingOAuth) return;
+    clearAuthParamsFromAddressBar();
+    void handleOAuthLink(pendingOAuth.link, supabase.auth).then((result) =>
+      setOAuthSignIn((current) =>
+        current?.status !== 'verifying' ? current : result.status === 'signed-in' ? null : result
+      )
+    );
+  }, [pendingOAuth]);
+
+  const signInWithProvider = useCallback(async (provider: OAuthProvider) => {
+    setOAuthSignIn(null);
+    // On web supabase-js stores the PKCE verifier, then sends the browser to the provider.
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider,
+      options: { redirectTo: oauthRedirectUrl() },
+    });
+    if (error) throw error;
+  }, []);
+
+  const endOAuthSignIn = useCallback(() => setOAuthSignIn(null), []);
 
   const signIn = useCallback(async (email: string, password: string) => {
     const { error } = await supabase.auth.signInWithPassword({ email, password });
@@ -280,6 +341,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     queryClient.clear();
     setPasswordRecovery(null);
     setEmailConfirmation(null);
+    setOAuthSignIn(null);
   }, []);
 
   const value = useMemo(
@@ -295,6 +357,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
       emailConfirmation,
       endEmailConfirmation,
       resendConfirmation,
+      signInWithProvider,
+      oauthSignIn,
+      endOAuthSignIn,
       signOut,
     }),
     [
@@ -309,6 +374,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
       emailConfirmation,
       endEmailConfirmation,
       resendConfirmation,
+      signInWithProvider,
+      oauthSignIn,
+      endOAuthSignIn,
       signOut,
     ]
   );

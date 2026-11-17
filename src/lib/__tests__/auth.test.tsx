@@ -3,6 +3,7 @@ import { act, render, waitFor } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
 import { AuthProvider, useSession } from '@/lib/auth';
+import { OAUTH_FAILED_MESSAGE } from '@/lib/oauth-links';
 import { queryClient } from '@/lib/query-client';
 import { supabase } from '@/lib/supabase';
 
@@ -52,6 +53,7 @@ jest.mock('@/lib/supabase', () => ({
       updateUser: jest.fn(),
       signOut: jest.fn(),
       resend: jest.fn(),
+      signInWithOAuth: jest.fn(),
     },
   },
 }));
@@ -67,6 +69,7 @@ const auth = supabase.auth as unknown as {
   updateUser: jest.Mock;
   signOut: jest.Mock;
   resend: jest.Mock;
+  signInWithOAuth: jest.Mock;
 };
 
 type SessionValue = ReturnType<typeof useSession>;
@@ -100,6 +103,7 @@ beforeEach(async () => {
   });
   auth.updateUser.mockResolvedValue({ data: {}, error: null });
   auth.resend.mockResolvedValue({ data: {}, error: null });
+  auth.signInWithOAuth.mockResolvedValue({ data: {}, error: null });
   mockLinkingUrl = null;
   mockUrlListeners.clear();
   // The handled-reset-link memory lives in AsyncStorage (the in-memory mock).
@@ -814,3 +818,80 @@ describe('sign-up confirmation links', () => {
   });
 });
 
+/** The URL a Google or GitHub sign-in returns to. */
+function oauthLink(query = `code=${CODE}`) {
+  return `baseballscoringapp://sign-in?${query}`;
+}
+
+describe('provider (Google / GitHub) sign-in', () => {
+  it('starts the provider redirect back to the sign-in screen', async () => {
+    const { ref, ui } = setup();
+    const { getByText } = await render(ui);
+    await waitFor(() => getByText('ready'));
+
+    await act(async () => ref.current?.signInWithProvider('github'));
+    expect(auth.signInWithOAuth).toHaveBeenCalledWith({
+      provider: 'github',
+      options: { redirectTo: 'baseballscoringapp://sign-in' },
+    });
+  });
+
+  it('throws when the provider redirect cannot start', async () => {
+    auth.signInWithOAuth.mockResolvedValue({ data: {}, error: new Error('provider disabled') });
+    const { ref, ui } = setup();
+    const { getByText } = await render(ui);
+    await waitFor(() => getByText('ready'));
+
+    await act(async () => {
+      await expect(ref.current!.signInWithProvider('google')).rejects.toThrow('provider disabled');
+    });
+  });
+
+  it('exchanges the returned code, then ends once signed in', async () => {
+    let resolve!: (v: unknown) => void;
+    auth.exchangeCodeForSession.mockReturnValue(new Promise((r) => (resolve = r)));
+    mockLinkingUrl = oauthLink();
+    const { ref, ui } = setup();
+    await render(ui);
+
+    expect(ref.current?.oauthSignIn).toEqual({ status: 'verifying' });
+    await waitFor(() => expect(auth.exchangeCodeForSession).toHaveBeenCalledWith(CODE));
+
+    await act(async () => resolve({ data: { session: { user: { id: 'u1' } } }, error: null }));
+    expect(ref.current?.oauthSignIn).toBeNull();
+    expect(ref.current?.emailConfirmation).toBeNull();
+    expect(ref.current?.passwordRecovery).toBeNull();
+  });
+
+  it('a cancelled sign-in fails with fixed wording, and can be cleared', async () => {
+    mockLinkingUrl = oauthLink('error=access_denied&error_description=user+said+no');
+    const { ref, ui } = setup();
+    await render(ui);
+
+    await waitFor(() => expect(ref.current?.oauthSignIn?.status).toBe('failed'));
+    expect(ref.current?.oauthSignIn).toEqual({ status: 'failed', message: OAUTH_FAILED_MESSAGE });
+    expect(auth.exchangeCodeForSession).not.toHaveBeenCalled();
+
+    await act(async () => ref.current?.endOAuthSignIn());
+    expect(ref.current?.oauthSignIn).toBeNull();
+  });
+
+  it('the plain sign-in screen URL starts nothing', async () => {
+    mockLinkingUrl = 'baseballscoringapp://sign-in';
+    const { ref, ui } = setup();
+    const { getByText } = await render(ui);
+    await waitFor(() => getByText('ready'));
+
+    expect(ref.current?.oauthSignIn).toBeNull();
+    expect(auth.exchangeCodeForSession).not.toHaveBeenCalled();
+  });
+
+  it('a reset link is never taken for a provider sign-in', async () => {
+    mockLinkingUrl = resetLink();
+    const { ref, ui } = setup();
+    await render(ui);
+
+    await waitFor(() => expect(ref.current?.passwordRecovery).toEqual({ status: 'ready' }));
+    expect(ref.current?.oauthSignIn).toBeNull();
+  });
+});

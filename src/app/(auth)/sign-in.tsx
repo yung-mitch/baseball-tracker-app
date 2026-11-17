@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, TextInput } from 'react-nativ
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DismissKeyboard } from '@/components/DismissKeyboard';
+import { OAuthButtons } from '@/components/OAuthButtons';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { inputFont, MIN_TOUCH, SecondaryButton } from '@/components/ui';
@@ -127,6 +128,7 @@ export default function SignInScreen() {
           style={styles.link}>
           <ThemedText style={{ color: theme.primary, fontWeight: '600' }}>Forgot password?</ThemedText>
         </Pressable>
+        <OAuthButtons disabled={submitting} />
         <SecondaryButton
           label="Create account"
           disabled={submitting}

@@ -108,3 +108,14 @@ export function parseRecoveryLink(url: string): RecoveryLink | null {
 export function parseConfirmationLink(url: string): AuthLink | null {
   return parseAuthLink(url, CONFIRM_EMAIL_PATH);
 }
+
+/**
+ * The app route a Google or GitHub sign-in returns to (src/lib/oauth-links.ts). It is the sign-in
+ * screen itself, which the signed-out gate already shows, so no extra route or gate is needed.
+ */
+export const OAUTH_CALLBACK_PATH = '/sign-in';
+
+/** The OAuth sign-in result a URL carries, or null when it carries none. */
+export function parseOAuthLink(url: string): AuthLink | null {
+  return parseAuthLink(url, OAUTH_CALLBACK_PATH);
+}

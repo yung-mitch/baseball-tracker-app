@@ -52,11 +52,27 @@ If `guard` reports `Missing secret: NAME`, add that secret to the `production` E
 In Supabase, **Authentication, URL Configuration**:
 
 1. Set the **Site URL** to `<web URL>`.
-2. Set the **Redirect URLs** to exactly these two and nothing else: `<web URL>/reset-password` and `<web URL>/confirm-email`. Add no `exp://` entry and no wildcard.
+2. Set the **Redirect URLs** to exactly these three and nothing else: `<web URL>/reset-password`, `<web URL>/confirm-email` and `<web URL>/sign-in` (the Google / GitHub return, D-135). Add no `exp://` entry and no wildcard.
 
 Then, under **Authentication, Sign In / Providers, Email**, turn **Confirm email** on.
 
 Until step 10 the project uses Supabase's built-in mailer, which allows only a few emails per hour. That is enough to test, not enough for a pilot.
+
+### Google and GitHub sign-in
+
+Both providers send the user back to Supabase first, at the **callback URL** `https://<project-ref>.supabase.co/auth/v1/callback` (shown on each provider's page in Supabase, **Authentication, Sign In / Providers**). Each Supabase project (production, and any other you run) needs its own entries.
+
+**Google**
+1. In Google Cloud Console create (or pick) a project, then **APIs and Services, OAuth consent screen**: user type External, app name, support email, logo optional, the privacy policy URL, and the scopes `openid`, `.../auth/userinfo.email` and `.../auth/userinfo.profile` only. With only these scopes Google does not require app verification. Publish the app (out of "Testing"), or only listed test users can sign in.
+2. **Credentials, Create credentials, OAuth client ID**: type Web application; **Authorized JavaScript origins** `<web URL>`; **Authorized redirect URIs** the Supabase callback URL.
+3. In Supabase, **Sign In / Providers, Google**: enable it and paste the client ID and secret.
+
+**GitHub**
+1. On GitHub, **Settings, Developer settings, OAuth Apps, New OAuth App**: homepage URL `<web URL>`, **Authorization callback URL** the Supabase callback URL.
+2. Generate a client secret.
+3. In Supabase, **Sign In / Providers, GitHub**: enable it and paste the client ID and secret.
+
+When the domain changes (step 9), update Google's JavaScript origin and GitHub's homepage URL too; the callback URL stays the same.
 
 ## 7. Deploy the keep-alive Worker
 
@@ -74,7 +90,7 @@ Buy the domain through the Cloudflare registrar (**Domain Registration**). This 
 ## 9. Attach the domain
 
 1. In Cloudflare open **Workers and Pages, mllb-web, Settings, Domains and Routes, Add, Custom domain** and enter `app.<domain>`.
-2. Repeat step 6 with `https://app.<domain>` as the new `<web URL>`: the site URL and the two redirect URLs.
+2. Repeat step 6 with `https://app.<domain>` as the new `<web URL>`: the site URL, the three redirect URLs, and the Google and GitHub app URLs.
 
 ## 10. Set up Resend (email)
 
@@ -95,6 +111,7 @@ where id = (select id from auth.users where email = '<your email>');
 
 - [ ] Sign up with a real email, open the confirmation link and land in the app.
 - [ ] Reset a password with a real email.
+- [ ] Sign in with Google and with GitHub; each lands in the app (onboarding for a new account).
 - [ ] Open a game's URL directly in a browser and refresh it; it must not show a 404.
 - [ ] Open a live game on two devices and watch a change on one appear on the other.
 

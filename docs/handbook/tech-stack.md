@@ -51,7 +51,7 @@ flowchart LR
 |---|---|---|
 | Supabase CLI | 2.122 when last checked, run with `npx supabase`. **Not pinned** in `package.json`, so `npx` may resolve a different version on another machine. | Runs the whole backend locally in Docker; applies migrations, seeds and pgTAP tests; generates TypeScript types. |
 | Postgres | 17 (`supabase/config.toml`) | The system of record. **The database is the authority on permissions**: row-level security (RLS) policies, `private.*` helper functions and RPC functions enforce every rule. See [Permissions](permissions.md). |
-| Supabase Auth | bundled | Email and password accounts, sign-up, and password reset by email (PKCE). Email confirmations are off locally. |
+| Supabase Auth | bundled | Email and password accounts, sign-up, and password reset by email (PKCE). Google and GitHub sign-in on web (OAuth, PKCE; D-135). Email confirmations are off locally. |
 | PostgREST | bundled | The HTTP API that supabase-js calls for table access and `rpc()` calls. |
 | Mailpit | bundled (local only) | Catches outgoing auth emails locally: http://127.0.0.1:54324 |
 

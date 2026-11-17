@@ -324,7 +324,7 @@ These run automatically; no one calls them directly.
 | Function | Fires on | What it does |
 |---|---|---|
 | `set_updated_at` | Before update on every table with `updated_at` | Sets `updated_at = now()`. |
-| `handle_new_user` | After insert on `auth.users` (trigger `on_auth_user_created`) | Creates the `profiles` row, with `display_name` from sign-up metadata or the email's local part. |
+| `handle_new_user` | After insert on `auth.users` (trigger `on_auth_user_created`) | Creates the `profiles` row. `display_name` is the first non-blank of the metadata's `display_name` (the email sign-up form), `full_name` (Google), `name`, `user_name` (GitHub), then the email's local part, then `'Player'`; trimmed (the [trim set](#conventions)) and cut to 60 characters (since `20261117000100`, D-135). |
 | `profiles_display_name_guard` | Before update of `profiles.display_name` | Trims the name (the [trim set](#conventions)) and requires 1 to 60 characters (`22023`). |
 | `game_events_append_only` | Before update on `game_events` | Refuses any change except `undone_at` (`23514`). |
 | `game_events_bump_version` | After insert, or update of `undone_at`, on `game_events` (trigger of the same name) | Adds one to the game's `games.state_version` (an update that leaves `undone_at` as it was does nothing). So a start, a pitch, a ball in play, a free base, a substitution, an undo, the end and a reopen all move the version, whichever path wrote them (D-47). Security definer; applies to everyone, the service role included. Its update of `games` runs one trigger level down, which is how `games_update_guard` tells it from a client's write. |
@@ -552,6 +552,7 @@ Migrations run in file-name order. The v1 entries (organizations, team roles, bi
 | `20261109000300_lineup_fielding_positions.sql` | Default lineups must fill the nine fielding positions once (D-116): `save_default_lineup` refuses empty slots, missing and repeated positions; helper `private.missing_fielding_positions`. |
 | `20261109000100_adhoc_game_needs_roster.sql` | `create_adhoc_game` refuses a game whose two resolved sides are both `name_only` (`22023`), D-121. Same signature and grants; no new objects. |
 | `20261110000100_game_lineups_nine_positions.sql` | Game lineups must fill the nine fielding positions once (D-122): `save_lineup` refuses a non-empty rostered lineup with a missing or repeated (other than EH) position, and `start_game` refuses a rostered side whose stored lineup is missing any. Name-only sides and `[]` are exempt. Same signatures and grants; no new objects. |
+| `20261117000100_oauth_display_name.sql` | Google and GitHub sign-ups (D-135): `handle_new_user` falls back from the form's `display_name` to the provider's `full_name`, `name` or `user_name`, then the email's local part, then `'Player'`, trimmed and cut to 60 characters. Same trigger and grants; no new objects. |
 
 ## How to change the schema
 

@@ -3,6 +3,7 @@ import { useState, type PropsWithChildren } from 'react';
 import { StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { OAuthButtons } from '@/components/OAuthButtons';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { ErrorText, FormScreen, PrimaryButton, SecondaryButton, TextField } from '@/components/ui';
@@ -116,6 +117,7 @@ export default function SignUpScreen() {
       />
       {error ? <ErrorText>{error}</ErrorText> : null}
       <PrimaryButton label="Create account" onPress={onSubmit} loading={submitting} />
+      <OAuthButtons disabled={submitting} />
       <SecondaryButton
         label="I already have an account"
         onPress={backToSignIn}
