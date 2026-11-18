@@ -432,6 +432,11 @@ authorization_url_path = "/oauth/consent"
 # Allow dynamic client registration
 allow_dynamic_registration = false
 
+# Email invites (D-143). Only signed-in callers; their own session makes the invites.
+# Secrets: RESEND_API_KEY, INVITE_FROM_EMAIL, APP_WEB_URL (supabase/functions/.env locally).
+[functions.send-invite-emails]
+verify_jwt = true
+
 [edge_runtime]
 enabled = true
 # Supported request policies: `oneshot`, `per_worker`.

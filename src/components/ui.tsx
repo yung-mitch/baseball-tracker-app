@@ -1,5 +1,5 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import type { PropsWithChildren, ReactNode } from 'react';
+import { useState, type PropsWithChildren, type ReactNode, type Ref } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -372,7 +372,7 @@ export function TextField({
   label,
   error,
   ...input
-}: TextInputProps & { label: string; error?: string | null }) {
+}: TextInputProps & { label: string; error?: string | null; ref?: Ref<TextInput> }) {
   const theme = useTheme();
   return (
     <View style={styles.fieldTight}>
@@ -443,6 +443,117 @@ export function ChipGroup<T extends string>({
         })}
       </View>
     </View>
+  );
+}
+
+/**
+ * Single-choice dropdown (D-137): for settings choices with more than two options, where a row of
+ * chips would wrap. Same contract as `ChipGroup`. The field shows the current choice; pressing it
+ * opens a sheet of options, and picking one closes it. With `allowClear`, a "None" row clears.
+ */
+export function SelectField<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  allowClear = false,
+  formatLabel,
+  placeholder = 'Choose…',
+  disabled,
+}: {
+  label: string;
+  options: readonly T[];
+  value: T | null;
+  onChange: (next: T | null) => void;
+  allowClear?: boolean;
+  formatLabel?: (option: T) => string;
+  placeholder?: string;
+  disabled?: boolean;
+}) {
+  const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  const text = (option: T) => (formatLabel ? formatLabel(option) : option);
+  const current = value === null ? null : text(value);
+  const pick = (next: T | null) => {
+    setOpen(false);
+    onChange(next);
+  };
+  return (
+    <View style={styles.fieldTight}>
+      <ThemedText type="labelSm" themeColor="onSurfaceVariant">
+        {label}
+      </ThemedText>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${label}: ${current ?? 'none chosen'}`}
+        accessibilityHint="Opens the list of choices"
+        accessibilityState={{ disabled: !!disabled, expanded: open }}
+        disabled={disabled}
+        onPress={() => setOpen(true)}
+        style={({ pressed }) => [
+          styles.input,
+          styles.select,
+          { backgroundColor: theme.surfaceContainerLowest, borderColor: theme.outline },
+          disabled && { backgroundColor: theme.surfaceVariant },
+          pressed && pressedStyle,
+        ]}>
+        <ThemedText
+          numberOfLines={1}
+          style={[inputFont, styles.flex, { color: current === null ? theme.onSurfaceVariant : theme.onSurface }]}>
+          {current ?? placeholder}
+        </ThemedText>
+        <MaterialIcons name="expand-more" size={24} color={theme.onSurfaceVariant} aria-hidden />
+      </Pressable>
+      <Sheet visible={open} title={label} onClose={() => setOpen(false)}>
+        <View accessibilityRole="radiogroup" accessibilityLabel={label}>
+          {allowClear ? (
+            <SelectRow text="None" selected={value === null} onPress={() => pick(null)} theme={theme} />
+          ) : null}
+          {options.map((option) => (
+            <SelectRow
+              key={option}
+              text={text(option)}
+              // Like ChipGroup: a formatted option is announced by its text, a raw one with the label.
+              accessibilityLabel={formatLabel ? text(option) : `${label} ${option}`}
+              selected={option === value}
+              onPress={() => pick(option)}
+              theme={theme}
+            />
+          ))}
+        </View>
+      </Sheet>
+    </View>
+  );
+}
+
+function SelectRow({
+  text,
+  selected,
+  onPress,
+  theme,
+  accessibilityLabel,
+}: {
+  text: string;
+  selected: boolean;
+  onPress: () => void;
+  theme: ReturnType<typeof useTheme>;
+  accessibilityLabel?: string;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityLabel={accessibilityLabel ?? text}
+      accessibilityState={{ checked: selected, selected }}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.selectRow,
+        { borderBottomColor: theme.chalkLine },
+        selected && { backgroundColor: theme.surfaceContainer },
+        pressed && { opacity: 0.7 },
+      ]}>
+      <ThemedText style={[styles.flex, selected && { fontWeight: '700' }]}>{text}</ThemedText>
+      {selected ? <MaterialIcons name="check" size={22} color={theme.primary} aria-hidden /> : null}
+    </Pressable>
   );
 }
 
@@ -614,6 +725,16 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     paddingHorizontal: Spacing.md - 4,
     paddingVertical: Spacing.sm,
+  },
+  select: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  selectRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    minHeight: MIN_TOUCH,
+    paddingHorizontal: Spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderRadius: Radius.sm,
   },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   chip: {

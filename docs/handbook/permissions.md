@@ -49,8 +49,10 @@ From the simple leagues spec (`docs/superpowers/specs/2026-11-04-simple-leagues-
 | Demote or remove the original owner | ✖ | ✖ | ✖ | ✖ | ✖ | ✖ |
 | Delete or restore the league | ✔ | ✔ | ✖ | ✖ | ✖ | ✖ |
 | Set your own default team (`my_team_id`) | – | ✔ | ✔ | ✔ | ✔ | ✖ |
+| Keep your own pitcher watchlist (`pitcher_watchlist`, private to you; D-142) | ✔ | ✔ | ✔ | ✔ | ✔ | ✖ |
+| See what an open invite code is for (`invite_preview`: league name and role, signed out too; D-143) | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
 
-Every cell is checked persona by persona in `06_permission_matrix_test.sql`; the role RPCs and the original-owner guard in `41_simple_roles_test.sql`; the light-roster row (scorer allowed, viewer refused) in `45_light_roster_test.sql`. The invite ladder is in `42_simple_invites_test.sql` (see [Invites](#invites)).
+Every cell is checked persona by persona in `06_permission_matrix_test.sql`; the role RPCs and the original-owner guard in `41_simple_roles_test.sql`; the light-roster row (scorer allowed, viewer refused) in `45_light_roster_test.sql`. The invite ladder is in `42_simple_invites_test.sql` (see [Invites](#invites)). The watchlist row is in `51_pitcher_watchlist_test.sql`, and emailed invites and the preview in `52_email_invites_test.sql`.
 
 ### How the database refines the matrix
 
@@ -135,6 +137,8 @@ An invite is a short code that grants one league role (`owner`, `scorer` or `vie
 **Creating.** `create_invite(p_league, p_role, p_max_uses default 1, p_expires_in default '14 days')` returns `(id, code)`. It checks the role (`22023`), the limits for everyone (1 to 500 uses; an expiry of more than zero and at most 90 days; `22023`), that the league is live (`P0002`), the ladder (`42501`), and at most 20 open invites per creator (unrevoked, unexpired, not used up; `22023`, under a lock on the creator's profile row). The code is 8 random characters from an alphabet without `0`, `O`, `1` or `I`.
 
 **Redeeming.** `redeem_invite` matches the code case-insensitively, ignoring surrounding spaces, and locks the invite so two people cannot take the last use at once. It refuses, with `22023`, a code that is unknown, revoked, expired, used up, for a deleted league, or whose **creator can no longer issue that role** (demoted below it, or removed from the league; checked again at redemption by `private.invite_creator_can_grant`). A redemption **adds a league membership** (or raises the role) and touches nothing else: `my_team_id` is left alone. It **never demotes**: if the person already holds the role or a higher one, nothing changes, the use is not counted and the result says `changed: false`. It returns `{league_id, role, changed}`.
+
+**Emailed invites (D-143).** `create_email_invites(p_league, p_role, p_emails, p_expires_in)` makes one single-use invite per address through `create_invite`, so the ladder and the 20-open-invite cap are exactly the same; the `send-invite-emails` Edge Function calls it with the caller's own session (never the service role) and then emails each link. Such an invite is bound to its address (`invites.email`): `redeem_invite` refuses it with `22023` "this invite is for a different email address" unless the caller's account has that email **and** it is confirmed. `invite_preview` is the only invite function `anon` may call; it names the league and role of an open invite and nothing else.
 
 **Revoking.** `revoke_invite` sets `revoked_at` and is allowed for the invite's creator and for any owner of the league (super admins included); a scorer cannot revoke an owner's invite (`42501`). Revoking twice keeps the first time.
 

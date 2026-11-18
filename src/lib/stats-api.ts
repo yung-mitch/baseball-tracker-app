@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 
 import { fullName } from '@/lib/format';
 import { displayPlayerName } from '@/lib/light-roster';
@@ -644,6 +644,56 @@ export function usePitcherEligibility(seasonId: string | null, teamId?: string |
         availableToday: r.available_today === true,
       }));
     },
+  });
+}
+
+export const pitcherWatchlistKey = (leagueId: string) => ['pitcher-watchlist', leagueId] as const;
+
+/** The players this member starred in the active league (D-142), as a set of player ids. */
+export function usePitcherWatchlist() {
+  const leagueId = useActiveLeagueId();
+  return useQuery({
+    queryKey: pitcherWatchlistKey(leagueId ?? ''),
+    enabled: leagueId !== null,
+    queryFn: async (): Promise<Set<string>> => {
+      const { data, error } = await supabase
+        .from('pitcher_watchlist')
+        .select('player_id')
+        .eq('league_id', leagueId ?? '');
+      if (error) throw error;
+      return new Set(data.map((r) => r.player_id as string));
+    },
+  });
+}
+
+/**
+ * Stars or unstars a player for this member (D-142). The star shows at once and is put back if
+ * the server refuses.
+ */
+export function useToggleWatch() {
+  const leagueId = useActiveLeagueId();
+  const queryClient = useQueryClient();
+  const key = pitcherWatchlistKey(leagueId ?? '');
+  return useMutation({
+    mutationFn: async ({ playerId, watch }: { playerId: string; watch: boolean }) => {
+      if (!leagueId) throw new Error('No active league.');
+      const { error } = watch
+        ? await supabase.from('pitcher_watchlist').insert({ league_id: leagueId, player_id: playerId })
+        : await supabase.from('pitcher_watchlist').delete().eq('league_id', leagueId).eq('player_id', playerId);
+      // A second tap racing the first: the star is already there.
+      if (error && error.code !== '23505') throw error;
+    },
+    onMutate: async ({ playerId, watch }) => {
+      await queryClient.cancelQueries({ queryKey: key });
+      const before = queryClient.getQueryData<Set<string>>(key);
+      const next = new Set(before ?? []);
+      if (watch) next.add(playerId);
+      else next.delete(playerId);
+      queryClient.setQueryData(key, next);
+      return { before };
+    },
+    onError: (_e, _v, context) => queryClient.setQueryData(key, context?.before),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
   });
 }
 

@@ -4,7 +4,7 @@ import PitchersScreen from '@/app/(tabs)/stats/pitchers';
 import { useLeague } from '@/lib/league-context';
 import { useTeams } from '@/lib/roster-api';
 import { useCurrentSeason } from '@/lib/season';
-import { usePitcherEligibility } from '@/lib/stats-api';
+import { usePitcherEligibility, usePitcherWatchlist, useToggleWatch } from '@/lib/stats-api';
 import { leagueContext, type PersonaName } from '@/test/personas';
 
 const mockPush = jest.fn();
@@ -24,7 +24,12 @@ jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
 jest.mock('@/lib/roster-api', () => ({ useTeams: jest.fn() }));
 jest.mock('@/lib/season', () => ({ ...jest.requireActual('@/lib/season'), useCurrentSeason: jest.fn() }));
-jest.mock('@/lib/stats-api', () => ({ usePitcherEligibility: jest.fn() }));
+jest.mock('@/lib/stats-api', () => ({
+  usePitcherEligibility: jest.fn(),
+  usePitcherWatchlist: jest.fn(),
+  useToggleWatch: jest.fn(),
+}));
+const toggleWatch = jest.fn();
 
 const as = (persona: PersonaName) => (useLeague as jest.Mock).mockReturnValue(leagueContext(persona));
 const ok = (data: unknown) => ({ isPending: false, isError: false, isSuccess: true, data, error: null, refetch: jest.fn() });
@@ -52,6 +57,8 @@ beforeEach(() => {
   (useTeams as jest.Mock).mockReturnValue(ok(TEAMS));
   (useCurrentSeason as jest.Mock).mockReturnValue(ok({ id: 's1', name: '2026', leagueId: 'L' }));
   (usePitcherEligibility as jest.Mock).mockReturnValue(ok(ROWS));
+  (usePitcherWatchlist as jest.Mock).mockReturnValue(ok(new Set<string>()));
+  (useToggleWatch as jest.Mock).mockReturnValue({ mutate: toggleWatch, isError: false });
   as('viewer');
 });
 
@@ -65,10 +72,10 @@ it('groups pitchers into Available today and Resting for a viewer', async () => 
   expect(ui.getByText('Last threw 60 pitches on Sun, Apr 5, 2026')).toBeTruthy();
   // Never pitched shows as available.
   expect(ui.getByText('Bo Fresh')).toBeTruthy();
-  expect(ui.getByText('Never pitched')).toBeTruthy();
+  expect(ui.getAllByText('Never pitched')).toHaveLength(2);
   expect(ui.getByText('Di Back')).toBeTruthy();
-  // A non-pitcher is listed only with a team filter.
-  expect(ui.queryByText('Cy Fielder')).toBeNull();
+  // Every rostered player is listed, not only pitchers (D-142).
+  expect(ui.getByText('Cy Fielder')).toBeTruthy();
   expect(usePitcherEligibility).toHaveBeenLastCalledWith('s1', null);
 });
 
@@ -83,6 +90,47 @@ it('lists a whole team once the team filter is set', async () => {
   expect(ui.getByLabelText('Filters · 1')).toBeTruthy();
   expect(ui.queryByLabelText('Team')).toBeNull();
   expect(ui.getByText('Cy Fielder')).toBeTruthy();
+});
+
+describe('watchlist', () => {
+  it('stars and unstars a player, for any member', async () => {
+    (usePitcherWatchlist as jest.Mock).mockReturnValue(ok(new Set(['d'])));
+    const ui = await render(<PitchersScreen />);
+
+    await fireEvent.press(ui.getByLabelText('Add Bo Fresh to your watchlist'));
+    expect(toggleWatch).toHaveBeenLastCalledWith({ playerId: 'b', watch: true });
+    await fireEvent.press(ui.getByLabelText('Remove Di Back from your watchlist'));
+    expect(toggleWatch).toHaveBeenLastCalledWith({ playerId: 'd', watch: false });
+    // Starring never opens the player.
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('lists starred players first', async () => {
+    (usePitcherWatchlist as jest.Mock).mockReturnValue(ok(new Set(['c'])));
+    const ui = await render(<PitchersScreen />);
+    const names = ui.getAllByLabelText(/^(Bo Fresh|Cy Fielder|Di Back),/).map((n) => n.props.accessibilityLabel.split(',')[0]);
+    expect(names).toEqual(['Cy Fielder', 'Bo Fresh', 'Di Back']);
+  });
+
+  it('shows only starred players with "Watchlist only"', async () => {
+    (usePitcherWatchlist as jest.Mock).mockReturnValue(ok(new Set(['a'])));
+    const ui = await render(<PitchersScreen />);
+    await fireEvent.press(ui.getByLabelText(/^Filters/));
+    await fireEvent(ui.getByLabelText('Watchlist only'), 'valueChange', true);
+    await fireEvent.press(ui.getByLabelText('Done'));
+
+    expect(ui.getByLabelText('Filters · 1')).toBeTruthy();
+    expect(ui.getByText('Ann Rest')).toBeTruthy();
+    expect(ui.queryByText('Bo Fresh')).toBeNull();
+  });
+
+  it('explains an empty watchlist', async () => {
+    const ui = await render(<PitchersScreen />);
+    await fireEvent.press(ui.getByLabelText(/^Filters/));
+    await fireEvent(ui.getByLabelText('Watchlist only'), 'valueChange', true);
+    await fireEvent.press(ui.getByLabelText('Done'));
+    expect(ui.getByText('Your watchlist is empty')).toBeTruthy();
+  });
 });
 
 it('starts filtered when opened from a team page, ignoring an unknown team', async () => {
@@ -114,7 +162,7 @@ it('shows a loading state', async () => {
 it('says when nobody is listed', async () => {
   (usePitcherEligibility as jest.Mock).mockReturnValue(ok([]));
   const ui = await render(<PitchersScreen />);
-  expect(ui.getByText('No pitchers yet')).toBeTruthy();
+  expect(ui.getByText('No players yet')).toBeTruthy();
 });
 
 it('shows the fallback, never raw server text, and retries', async () => {

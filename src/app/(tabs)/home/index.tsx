@@ -119,6 +119,15 @@ function HomeContent() {
       groups.live.length + groups.today.length + groups.upcoming.length + groups.recent.length + attention.length === 0;
     body = (
       <>
+        {canManageLeague && leagueTeams && leagueTeams.length === 0 ? (
+          // A brand-new league: the first thing an owner needs is a team (D-139).
+          <EmptyState
+            title="No teams yet"
+            body="Create your first team, then add its players."
+            actionLabel="Create a team"
+            onAction={() => router.push('/rosters/new-team' as Href)}
+          />
+        ) : null}
         {timeZone === null ? (
           <View
             accessible

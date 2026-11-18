@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Card, SectionTitle } from '@/components/league/settings-ui';
 import { ThemedText } from '@/components/themed-text';
 import {
-  ChipGroup,
+  SelectField,
   ErrorText,
   FormScreen,
   ListError,
@@ -84,7 +84,7 @@ export default function SettingsScreen() {
   return (
     <FormScreen>
       <SectionTitle>Appearance</SectionTitle>
-      <ChipGroup
+      <SelectField
         label="Appearance"
         options={APPEARANCE_OPTIONS}
         formatLabel={(c) => APPEARANCE_LABELS[c]}
@@ -139,7 +139,7 @@ export default function SettingsScreen() {
 
       {activeLeague ? (
         <>
-          <ChipGroup
+          <SelectField
             label="My team"
             options={[NO_TEAM, ...(teams.data ?? []).map((t) => t.id)]}
             formatLabel={(id) => (id === NO_TEAM ? 'None' : (teams.data ?? []).find((t) => t.id === id)?.name ?? id)}

@@ -5,7 +5,9 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet } from 'react-native';
 
+import { ConfirmHost } from '@/components/ConfirmHost';
 import { MembershipsError } from '@/components/league/MembershipsError';
+import { PendingInviteRedirect } from '@/components/PendingInviteRedirect';
 import { ThemedView } from '@/components/themed-view';
 import { LoadingState } from '@/components/ui';
 import { APP_FONTS } from '@/constants/fonts';
@@ -69,6 +71,7 @@ function ThemedRoot() {
             {/* Pine headers in every theme: light status-bar content. */}
             <StatusBar style="light" />
             <RootNavigator />
+            <ConfirmHost />
           </ThemeProvider>
         </LeagueProvider>
       </AppQueryClientProvider>
@@ -117,33 +120,40 @@ function RootNavigator() {
   // Never route silently when the leagues could not be loaded.
   if (gate === 'error') return <MembershipsError />;
 
+  const signedIn = gate === 'app' || gate === 'onboarding';
   return (
-    <Stack screenOptions={{ headerShown: false }}>
-      {/* index first: it sends the user to Home. */}
-      <Stack.Protected guard={gate === 'app'}>
-        <Stack.Screen name="index" />
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="league" />
-      </Stack.Protected>
-      <Stack.Protected guard={gate === 'app'}>
-        <Stack.Screen name="game/[id]" />
-        <Stack.Screen name="new-game" options={{ presentation: 'modal' }} />
-      </Stack.Protected>
-      <Stack.Protected guard={gate === 'onboarding'}>
-        <Stack.Screen name="onboarding" />
-      </Stack.Protected>
-      <Stack.Protected guard={gate === 'recovery'}>
-        <Stack.Screen name="reset-password" />
-      </Stack.Protected>
-      <Stack.Protected guard={gate === 'confirmation'}>
-        <Stack.Screen name="confirm-email" />
-      </Stack.Protected>
-      <Stack.Protected guard={gate === 'signed-out'}>
-        <Stack.Screen name="(auth)/sign-in" />
-        <Stack.Screen name="(auth)/sign-up" />
-        <Stack.Screen name="(auth)/forgot-password" />
-      </Stack.Protected>
-    </Stack>
+    <>
+      {/* Back to a join link opened while signed out (D-143). */}
+      {signedIn ? <PendingInviteRedirect /> : null}
+      <Stack screenOptions={{ headerShown: false }}>
+        {/* index first: it sends the user to Home. */}
+        <Stack.Protected guard={gate === 'app'}>
+          <Stack.Screen name="index" />
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="league" />
+        </Stack.Protected>
+        <Stack.Protected guard={gate === 'app'}>
+          <Stack.Screen name="game/[id]" />
+          <Stack.Screen name="new-game" options={{ presentation: 'modal' }} />
+        </Stack.Protected>
+        <Stack.Protected guard={gate === 'onboarding'}>
+          <Stack.Screen name="onboarding" />
+        </Stack.Protected>
+        <Stack.Protected guard={gate === 'recovery'}>
+          <Stack.Screen name="reset-password" />
+        </Stack.Protected>
+        <Stack.Protected guard={gate === 'confirmation'}>
+          <Stack.Screen name="confirm-email" />
+        </Stack.Protected>
+        <Stack.Protected guard={gate === 'signed-out'}>
+          <Stack.Screen name="(auth)/sign-in" />
+          <Stack.Screen name="(auth)/sign-up" />
+          <Stack.Screen name="(auth)/forgot-password" />
+        </Stack.Protected>
+        {/* A join link (D-143): open whether signed in or not. Last, so it is never the first screen. */}
+        <Stack.Screen name="join" />
+      </Stack>
+    </>
   );
 }
 

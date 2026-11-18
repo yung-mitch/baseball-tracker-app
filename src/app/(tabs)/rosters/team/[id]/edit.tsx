@@ -1,7 +1,8 @@
 import { useLocalSearchParams, type Href } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { ColorField } from '@/components/ColorField';
 import { NoAccess } from '@/components/role-ui';
 import { TeamBadge } from '@/components/TeamBadge';
 import { ThemedText } from '@/components/themed-text';
@@ -11,12 +12,10 @@ import {
   FormScreen,
   ListError,
   LoadingState,
-  MIN_TOUCH,
   PrimaryButton,
   TextField,
 } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 import { usePermissions } from '@/lib/permissions';
 import { useTeams, type Team } from '@/lib/roster-api';
 import {
@@ -25,7 +24,6 @@ import {
   MAX_ABBREVIATION_LENGTH,
   MAX_SHORT_NAME_LENGTH,
   MAX_TEAM_NAME_LENGTH,
-  TEAM_PALETTE,
   teamErrorMessage,
   validateTeamInput,
   type TeamInput,
@@ -41,66 +39,6 @@ const toForm = (team: Team): TeamInput => ({
   primaryColor: team.primaryColor ?? '',
   secondaryColor: team.secondaryColor ?? '',
 });
-
-/** Palette chips plus a hex field for one team colour. "None" (or a blank hex) clears it. */
-function ColorField({
-  label,
-  value,
-  error,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  error?: string;
-  onChange: (next: string) => void;
-}) {
-  const theme = useTheme();
-  const current = value.trim().toUpperCase();
-  const chips = [{ name: 'None', hex: '' }, ...TEAM_PALETTE];
-  return (
-    <View style={styles.field}>
-      <ThemedText type="smallBold">{label}</ThemedText>
-      <View style={styles.swatches} accessibilityRole="radiogroup">
-        {chips.map((chip) => {
-          const selected = chip.hex === current;
-          return (
-            <Pressable
-              key={chip.name}
-              accessibilityRole="radio"
-              accessibilityLabel={`${label} ${chip.name}`}
-              accessibilityState={{ selected }}
-              hitSlop={4}
-              onPress={() => onChange(chip.hex)}
-              style={({ pressed }) => [
-                styles.swatch,
-                {
-                  backgroundColor: chip.hex || theme.surfaceContainer,
-                  borderColor: selected ? theme.onSurface : 'transparent',
-                },
-                pressed && styles.pressed,
-              ]}>
-              {chip.hex ? null : (
-                <ThemedText type="small" themeColor="onSurfaceVariant">
-                  None
-                </ThemedText>
-              )}
-            </Pressable>
-          );
-        })}
-      </View>
-      <TextField
-        label={`${label} hex`}
-        value={value}
-        onChangeText={onChange}
-        placeholder="#1F6FEB"
-        autoCapitalize="characters"
-        autoCorrect={false}
-        maxLength={7}
-        error={error}
-      />
-    </View>
-  );
-}
 
 function TeamEditForm({ team }: { team: Team }) {
   const goBack = useGoBackOr(`/rosters/team/${team.id}` as Href);
@@ -234,17 +172,5 @@ export default function TeamEditScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  field: { gap: Spacing.sm },
   preview: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
-  swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
-  swatch: {
-    minWidth: MIN_TOUCH,
-    height: MIN_TOUCH,
-    borderRadius: Spacing.sm,
-    borderWidth: 3,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.xs,
-  },
-  pressed: { opacity: 0.6 },
 });

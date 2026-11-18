@@ -89,7 +89,7 @@ it('shows standings, home/away and leaders to a viewer, on the current season', 
   expect(within(bears).getByText('.750')).toBeTruthy();
   expect(ui.getByText('1.5')).toBeTruthy();
   // Home and away records live in the Form column set.
-  await fireEvent.press(ui.getByRole('tab', { name: 'Form' }));
+  await fireEvent.press(ui.getByRole('tab', { name: 'Streak & splits' }));
   expect(within(ui.getByLabelText(/^Bears, rank 1/)).getByText('1-0-0')).toBeTruthy();
   expect(within(ui.getByLabelText(/^Bears, rank 1/)).getByText('2-1-0')).toBeTruthy();
   expect(ui.getByText('STRK')).toBeTruthy();

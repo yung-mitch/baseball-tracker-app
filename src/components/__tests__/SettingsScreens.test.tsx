@@ -16,6 +16,7 @@ import { useLeague } from '@/lib/league-context';
 import type { LeagueMember } from '@/lib/memberships';
 import { useTeams } from '@/lib/roster-api';
 import { leagueContext, type PersonaName } from '@/test/personas';
+import { choose, openSelect } from '@/test/select-field';
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
@@ -184,14 +185,14 @@ describe('SettingsScreen', () => {
         as(persona);
         const ui = await render(<SettingsScreen />);
 
-        expect(ui.getByLabelText('My team')).toBeTruthy();
+        await openSelect(ui, 'My team');
         expect(ui.getByLabelText('None')).toBeTruthy();
         expect(ui.getByLabelText('Rockets')).toBeTruthy();
         expect(ui.getByLabelText('Comets')).toBeTruthy();
 
         await fireEvent.press(ui.getByLabelText('Comets'));
         expect(setMyTeam).toHaveBeenLastCalledWith('away');
-        await fireEvent.press(ui.getByLabelText('None'));
+        await choose(ui, 'My team', 'None');
         expect(setMyTeam).toHaveBeenLastCalledWith(null);
       }
     );
@@ -199,6 +200,7 @@ describe('SettingsScreen', () => {
     it('shows the current default team as selected', async () => {
       as('scorer'); // default team "home"
       const ui = await render(<SettingsScreen />);
+      await openSelect(ui, 'My team');
       expect(ui.getByLabelText('Rockets').props.accessibilityState).toMatchObject({ selected: true });
       expect(ui.getByLabelText('None').props.accessibilityState).toMatchObject({ selected: false });
     });
@@ -210,6 +212,7 @@ describe('SettingsScreen', () => {
         isError: false,
       });
       const ui = await render(<SettingsScreen />);
+      await openSelect(ui, 'My team');
       expect(ui.getByLabelText('None').props.accessibilityState).toMatchObject({ selected: true });
     });
 
@@ -278,11 +281,11 @@ describe('MembersScreen', () => {
     expect(ui.getByText('Viewers')).toBeTruthy();
     expect(ui.getByText('cara@x.io')).toBeTruthy();
 
-    await fireEvent.press(ui.getByLabelText('Role for Sam Scorer Viewer'));
+    await choose(ui, 'Role for Sam Scorer', 'Role for Sam Scorer Viewer');
     expect(changeMutate).toHaveBeenCalledWith({ kind: 'league-role', userId: 's1', role: 'viewer' });
 
     // An owner can be demoted too (but never the original owner).
-    await fireEvent.press(ui.getByLabelText('Role for Olga Owner Scorer'));
+    await choose(ui, 'Role for Olga Owner', 'Role for Olga Owner Scorer');
     expect(changeMutate).toHaveBeenLastCalledWith({ kind: 'league-role', userId: 'o2', role: 'scorer' });
 
     await fireEvent.press(ui.getByLabelText('Remove from league: Vic Viewer'));
@@ -308,7 +311,7 @@ describe('MembersScreen', () => {
     expect(ui.queryByLabelText(/^Leave league/)).toBeNull();
     expect(ui.queryByLabelText(/^Role for Cara Creator/)).toBeNull();
     // They still manage everyone else.
-    expect(ui.getByLabelText('Role for Olga Owner Scorer')).toBeTruthy();
+    expect(ui.getByLabelText(/^Role for Olga Owner: /)).toBeTruthy();
   });
 
   it('asks before granting the owner role, and grants only on confirm', async () => {
@@ -316,7 +319,7 @@ describe('MembersScreen', () => {
     confirm.mockImplementationOnce(() => {}); // Cancel.
     const ui = await render(<MembersScreen />);
 
-    await fireEvent.press(ui.getByLabelText('Role for Vic Viewer Owner'));
+    await choose(ui, 'Role for Vic Viewer', 'Role for Vic Viewer Owner');
     expect(confirm).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'Make Vic Viewer an owner?', confirmLabel: 'Make owner' }),
       expect.any(Function)
@@ -324,14 +327,14 @@ describe('MembersScreen', () => {
     expect(changeMutate).not.toHaveBeenCalled();
 
     // Confirmed (the default mock runs onConfirm).
-    await fireEvent.press(ui.getByLabelText('Role for Vic Viewer Owner'));
+    await choose(ui, 'Role for Vic Viewer', 'Role for Vic Viewer Owner');
     expect(changeMutate).toHaveBeenCalledWith({ kind: 'league-role', userId: 'v1', role: 'owner' });
   });
 
   it('does not ask before a lower role', async () => {
     const ui = await render(<MembersScreen />);
 
-    await fireEvent.press(ui.getByLabelText('Role for Vic Viewer Scorer'));
+    await choose(ui, 'Role for Vic Viewer', 'Role for Vic Viewer Scorer');
     expect(confirmDestructive).not.toHaveBeenCalled();
     expect(changeMutate).toHaveBeenCalledWith({ kind: 'league-role', userId: 'v1', role: 'scorer' });
   });
@@ -341,6 +344,7 @@ describe('MembersScreen', () => {
     const chips = (prefix: string) =>
       ui.getAllByLabelText(new RegExp(`^${prefix} `)).map((chip) => chip.props.accessibilityLabel);
 
+    await openSelect(ui, 'Role for Sam Scorer');
     expect(chips('Role for Sam Scorer')).toEqual([
       'Role for Sam Scorer Owner',
       'Role for Sam Scorer Scorer',
@@ -367,7 +371,7 @@ describe('MembersScreen', () => {
     (useSession as jest.Mock).mockReturnValue({ session: { user: { id: 'o2' } }, signOut });
     const ui = await render(<MembersScreen />);
 
-    await fireEvent.press(ui.getByLabelText('Role for Olga Owner Scorer'));
+    await choose(ui, 'Role for Olga Owner', 'Role for Olga Owner Scorer');
     expect(confirmDestructive).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'Change your own role?' }),
       expect.any(Function)
@@ -421,7 +425,7 @@ describe('Settings appearance', () => {
     as('viewer');
     mockSetAppearance.mockClear();
     const ui = await render(<SettingsScreen />);
-    expect(ui.getByLabelText('Appearance')).toBeTruthy();
+    await openSelect(ui, 'Appearance');
     for (const label of ['Match device', 'Standard', 'Dark', 'High contrast']) {
       expect(ui.getByLabelText(label)).toBeTruthy();
     }

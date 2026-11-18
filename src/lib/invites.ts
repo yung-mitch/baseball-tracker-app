@@ -21,6 +21,8 @@ export type InviteRow = {
   use_count: number;
   revoked_at: string | null;
   created_at: string;
+  /** Set for an emailed invite: only that address can use it (D-143). */
+  email?: string | null;
 };
 
 export type InviteStatus = 'active' | 'expired' | 'used up' | 'revoked';

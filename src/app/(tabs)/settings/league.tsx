@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Card, SectionTitle } from '@/components/league/settings-ui';
 import { ThemedText } from '@/components/themed-text';
 import {
-  ChipGroup,
+  SelectField,
   ErrorText,
   FormScreen,
   ListError,
@@ -113,7 +113,7 @@ export default function LeagueSettingsScreen() {
         autoCapitalize="words"
         maxLength={MAX_LEAGUE_NAME_LENGTH}
       />
-      <ChipGroup
+      <SelectField
         label="Time zone"
         options={TIMEZONE_LABELS}
         value={form.zoneLabel}

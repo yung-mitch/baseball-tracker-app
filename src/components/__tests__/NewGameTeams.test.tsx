@@ -107,6 +107,43 @@ describe('the teams step', () => {
     expect(ui.getByLabelText('Next').props.accessibilityState.disabled).toBeFalsy();
     expect(ui.queryByText(NEEDS_ROSTER_MESSAGE)).toBeNull();
   });
+
+  it('offers an owner "Create a team" when no side has a roster, for the home side', async () => {
+    as('owner');
+    const ui = await render(
+      <NewGameProvider>
+        <NewGameTeams />
+      </NewGameProvider>
+    );
+    expect(ui.queryByText('Create a team')).toBeNull();
+    await fireEvent.changeText(ui.getByLabelText('Home team name'), 'A');
+    await fireEvent.changeText(ui.getByLabelText('Away team name'), 'B');
+
+    await fireEvent.press(ui.getByText('Create a team'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/new-game/new-team', params: { side: 'home' } });
+  });
+
+  it('offers an owner "Create a team" up front when the league has no rostered team', async () => {
+    (useTeams as jest.Mock).mockReturnValue({ isPending: false, isError: false, data: [TEAMS[1]] });
+    as('owner');
+    const ui = await render(
+      <NewGameProvider>
+        <NewGameTeams />
+      </NewGameProvider>
+    );
+    expect(ui.getByText('Create a team')).toBeTruthy();
+  });
+
+  it('tells a scorer to ask an owner when the league has no rostered team', async () => {
+    (useTeams as jest.Mock).mockReturnValue({ isPending: false, isError: false, data: [TEAMS[1]] });
+    const ui = await render(
+      <NewGameProvider>
+        <NewGameTeams />
+      </NewGameProvider>
+    );
+    expect(ui.queryByText('Create a team')).toBeNull();
+    expect(ui.getByText('Your league has no team with a roster yet. Ask an owner to create one.')).toBeTruthy();
+  });
 });
 
 describe('the lineup step', () => {

@@ -26,6 +26,7 @@ import {
 } from '@/lib/roster';
 import { NO_LEAGUE_MESSAGE, requireSeasonScope, useCurrentSeason, type Season } from '@/lib/season';
 import { supabase } from '@/lib/supabase';
+import { TEAM_NAME_MESSAGE, validateTeamInput } from '@/lib/team';
 
 export { POSITIONS, type Bats, type Position, type Throws } from '@/lib/roster';
 
@@ -368,7 +369,13 @@ export function usePlayer(playerId: string): UseQueryResult<PlayerDetails | null
   });
 }
 
-export type CreateTeamInput = { name: string; shortName?: string };
+export type CreateTeamInput = {
+  name: string;
+  shortName?: string;
+  abbreviation?: string;
+  primaryColor?: string;
+  secondaryColor?: string;
+};
 
 /** Creates a team in the active league. */
 export function useCreateTeam() {
@@ -376,15 +383,18 @@ export function useCreateTeam() {
   const leagueId = useActiveLeagueId();
 
   return useMutation({
-    mutationFn: async ({ name, shortName }: CreateTeamInput) => {
+    mutationFn: async (input: CreateTeamInput) => {
       if (!leagueId) throw new FriendlyError(NO_LEAGUE_MESSAGE);
-      const id = newId();
-      const { error } = await supabase.from('teams').insert({
-        id,
-        league_id: leagueId,
-        name: name.trim(),
-        short_name: shortName?.trim() || null,
+      const checked = validateTeamInput({
+        name: input.name,
+        shortName: input.shortName ?? '',
+        abbreviation: input.abbreviation ?? '',
+        primaryColor: input.primaryColor ?? '',
+        secondaryColor: input.secondaryColor ?? '',
       });
+      if (checked.errors) throw new FriendlyError(Object.values(checked.errors)[0] ?? TEAM_NAME_MESSAGE);
+      const id = newId();
+      const { error } = await supabase.from('teams').insert({ id, league_id: leagueId, ...checked.values });
       if (error) throw error;
       return id;
     },

@@ -24,6 +24,7 @@ export default function NewGameLayout() {
         <Stack.Screen name="lineup-home" options={{ title: 'Home lineup' }} />
         <Stack.Screen name="confirm" options={{ title: 'Review' }} />
         <Stack.Screen name="new-player" options={{ title: 'New player', presentation: 'modal' }} />
+        <Stack.Screen name="new-team" options={{ title: 'New team', presentation: 'modal' }} />
       </Stack>
     </NewGameProvider>
   );

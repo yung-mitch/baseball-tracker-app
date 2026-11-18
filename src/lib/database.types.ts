@@ -293,14 +293,14 @@ isOneToOne: true
                   ]
                 },"invites": {
                   Row: {
-                    "code": string,"created_at": string,"created_by": string | null,"expires_at": string,"id": string,"league_id": string,"max_uses": number,"revoked_at": string | null,"role": string,"use_count": number
+                    "code": string,"created_at": string,"created_by": string | null,"email": string | null,"expires_at": string,"id": string,"league_id": string,"max_uses": number,"revoked_at": string | null,"role": string,"use_count": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"created_at"?: string,"created_by"?: string | null,"expires_at"?: string,"id"?: string,"league_id": string,"max_uses"?: number,"revoked_at"?: string | null,"role": string,"use_count"?: number
+                    "code": string,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"expires_at"?: string,"id"?: string,"league_id": string,"max_uses"?: number,"revoked_at"?: string | null,"role": string,"use_count"?: number
                   }
                   Update: {
-                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"expires_at"?: string,"id"?: string,"league_id"?: string,"max_uses"?: number,"revoked_at"?: string | null,"role"?: string,"use_count"?: number
+                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"expires_at"?: string,"id"?: string,"league_id"?: string,"max_uses"?: number,"revoked_at"?: string | null,"role"?: string,"use_count"?: number
                   }
                   Relationships: [
                     {
@@ -485,6 +485,32 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_team_season_stats"
       referencedColumns: ["team_id"]
+    }
+                  ]
+                },"pitcher_watchlist": {
+                  Row: {
+                    "created_at": string,"league_id": string,"player_id": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"league_id": string,"player_id": string,"user_id"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"league_id"?: string,"player_id"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "pitcher_watchlist_league_id_fkey"
+      columns: ["league_id"]
+isOneToOne: false
+      referencedRelation: "leagues"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pitcher_watchlist_player_id_fkey"
+      columns: ["player_id"]
+isOneToOne: false
+      referencedRelation: "players"
+      referencedColumns: ["id"]
     }
                   ]
                 },"pitches": {
@@ -1250,7 +1276,7 @@ isOneToOne: false
                   ]
                 },"v_invites": {
                   Row: {
-                    "code": string,"created_at": string,"created_by": string | null,"created_by_name": string | null,"expires_at": string,"id": string,"league_id": string,"max_uses": number,"revoked_at": string | null,"role": string,"use_count": number
+                    "code": string,"created_at": string,"created_by": string | null,"created_by_name": string | null,"email": string | null,"expires_at": string,"id": string,"league_id": string,"max_uses": number,"revoked_at": string | null,"role": string,"use_count": number
                   }
                   ComputedFields: never
                   Relationships: [
@@ -1794,6 +1820,11 @@ isOneToOne: false
 "create_adhoc_game":
 { Args: { "p_away_name"?: string,"p_away_team"?: string,"p_home_name"?: string,"p_home_team"?: string,"p_season": string,"p_venue"?: string }; Returns: string
                            },
+"create_email_invites":
+{ Args: { "p_emails": (string)[],"p_expires_in"?: string,"p_league": string,"p_role": string }; Returns: {
+              "code": string,"email": string,"id": string
+            }[]
+                           },
 "create_invite":
 { Args: { "p_expires_in"?: string,"p_league": string,"p_max_uses"?: number,"p_role": string }; Returns: {
               "code": string,"id": string
@@ -1812,6 +1843,9 @@ isOneToOne: false
                            },
 "get_game_state":
 { Args: { "p_game_id": string }; Returns: Json
+                           },
+"invite_preview":
+{ Args: { "p_code": string }; Returns: Json
                            },
 "league_members":
 { Args: { "p_league": string }; Returns: {

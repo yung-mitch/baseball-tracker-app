@@ -5,6 +5,7 @@ const expoConfig = require("eslint-config-expo/flat");
 module.exports = defineConfig([
   expoConfig,
   {
-    ignores: ["dist/*"],
+    // Edge Function entry points run on Deno; see tsconfig.json.
+    ignores: ["dist/*", "supabase/functions/*/index.ts"],
   }
 ]);

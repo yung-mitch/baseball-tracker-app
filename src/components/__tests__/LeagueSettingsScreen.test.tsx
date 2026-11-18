@@ -4,6 +4,7 @@ import LeagueSettingsScreen from '@/app/(tabs)/settings/league';
 import { useLeagueDetails, useUpdateLeague } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
 import { leagueContext, type PersonaName } from '@/test/personas';
+import { choose, openSelect } from '@/test/select-field';
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('@/lib/supabase', () => ({ supabase: {} }));
@@ -58,11 +59,12 @@ describe.each(['owner', 'originalOwner'] as const)('as %s', (persona) => {
     expect(
       ui.getByText('Changing the time zone moves the local time shown for games already scheduled.')
     ).toBeTruthy();
+    await openSelect(ui, 'Time zone');
     expect(ui.getByLabelText('Time zone Central').props.accessibilityState).toMatchObject({
       selected: true,
     });
     await fireEvent.changeText(ui.getByLabelText('League name'), 'Monday League');
-    await fireEvent.press(ui.getByLabelText('Time zone Mountain'));
+    await choose(ui, 'Time zone', 'Time zone Mountain');
     await fireEvent.press(ui.getByLabelText('Save'));
 
     await waitFor(() =>
@@ -91,6 +93,7 @@ it('shows an unlisted zone under Other and refuses an unknown zone', async () =>
   details('Europe/London');
   const ui = await render(<LeagueSettingsScreen />);
 
+  await openSelect(ui, 'Time zone');
   expect(ui.getByLabelText('Time zone Other').props.accessibilityState).toMatchObject({
     selected: true,
   });

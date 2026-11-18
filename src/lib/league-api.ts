@@ -192,6 +192,56 @@ export function useCreateInvite() {
   });
 }
 
+export type EmailSendResult = { email: string; status: 'sent' | 'failed' };
+
+/** Fixed text for a send that did not reach the server or came back without a usable answer. */
+export const SEND_INVITES_FAILED_MESSAGE = 'Could not send the invites. Check your connection and try again.';
+
+/**
+ * Emails one single-use, email-bound invite per address through the `send-invite-emails` Edge
+ * Function (D-143). Resolves with each address's outcome; a refusal (not allowed, the open-invite
+ * cap, a bad address) rejects with the function's fixed text.
+ */
+export function useSendInviteEmails() {
+  const queryClient = useQueryClient();
+  const leagueId = useActiveLeagueId();
+  return useMutation({
+    mutationFn: async (input: { role: LeagueRole; emails: string[] }): Promise<EmailSendResult[]> => {
+      const { data, error } = await supabase.functions.invoke('send-invite-emails', {
+        body: { leagueId: requireLeague(leagueId), role: input.role, emails: input.emails },
+      });
+      if (error) {
+        // A non-2xx answer carries the function's own fixed text in its body.
+        const context = (error as { context?: { json?: () => Promise<unknown> } }).context;
+        const body = context?.json ? await context.json().catch(() => null) : null;
+        const text = (body as { error?: unknown } | null)?.error;
+        throw new FriendlyError(typeof text === 'string' ? text : SEND_INVITES_FAILED_MESSAGE);
+      }
+      const results = (data as { results?: unknown } | null)?.results;
+      if (!Array.isArray(results)) throw new FriendlyError(SEND_INVITES_FAILED_MESSAGE);
+      return results as EmailSendResult[];
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: invitesKey(leagueId ?? '') }),
+  });
+}
+
+export type InvitePreview = { leagueName: string; role: LeagueRole; forEmail: boolean };
+
+/** What an open invite is for, signed in or not (`invite_preview`); null when it is not open. */
+export function useInvitePreview(code: string | null) {
+  return useQuery({
+    queryKey: ['invite-preview', code ?? ''],
+    enabled: !!code,
+    queryFn: async (): Promise<InvitePreview | null> => {
+      const { data, error } = await supabase.rpc('invite_preview', { p_code: code ?? '' });
+      if (error) throw error;
+      const row = data as { league_name?: unknown; role?: unknown; for_email?: unknown } | null;
+      if (!row || typeof row.league_name !== 'string' || typeof row.role !== 'string') return null;
+      return { leagueName: row.league_name, role: row.role as LeagueRole, forEmail: row.for_email === true };
+    },
+  });
+}
+
 export function useRevokeInvite() {
   const queryClient = useQueryClient();
   const leagueId = useActiveLeagueId();

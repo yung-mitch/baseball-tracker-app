@@ -1,4 +1,4 @@
-import { Stack, useRouter } from 'expo-router';
+import { Stack, useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -11,6 +11,7 @@ import {
   LoadingState,
   MIN_TOUCH,
   PrimaryButton,
+  SecondaryButton,
   TextField,
 } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -19,6 +20,7 @@ import { friendlyLoadError } from '@/lib/friendly-error';
 import { SAME_TEAM_MESSAGE } from '@/lib/lineup';
 import { choiceOf, useNewGame, type Side } from '@/lib/new-game-store';
 import { useGoBackOr } from '@/lib/nav';
+import { usePermissions } from '@/lib/permissions';
 import { useTeams, type Team } from '@/lib/roster-api';
 import { matchTeamByName, normalizeTeamName, sideLabel, type SideChoice } from '@/lib/team-pick';
 
@@ -122,6 +124,7 @@ export default function NewGameTeams() {
   const router = useRouter();
   const goBack = useGoBackOr('/games');
   const store = useNewGame();
+  const { canManageLeague } = usePermissions();
   const { data, isPending, isError, error, refetch } = useTeams();
 
   const home = choiceOf(store, 'home');
@@ -137,6 +140,8 @@ export default function NewGameTeams() {
   const hasRoster = (c: SideChoice) =>
     c.teamId !== null && (data ?? []).some((t) => t.id === c.teamId && t.kind === 'rostered');
   const needsRoster = picked(home) && picked(away) && !hasRoster(home) && !hasRoster(away);
+  // No team to score from at all: offer to create one up front (D-139).
+  const noRosteredTeam = !!data && !data.some((t) => t.kind === 'rostered');
 
   let body;
   if (isPending) {
@@ -171,6 +176,23 @@ export default function NewGameTeams() {
         />
         {same ? <ErrorText>{SAME_TEAM_MESSAGE}</ErrorText> : null}
         {needsRoster && !same ? <ErrorText>{NEEDS_ROSTER_MESSAGE}</ErrorText> : null}
+        {canManageLeague && (needsRoster || noRosteredTeam) ? (
+          <SecondaryButton
+            label="Create a team"
+            onPress={() =>
+              router.push({
+                pathname: '/new-game/new-team',
+                // Fill the side that has no roster yet; home when neither does.
+                params: { side: hasRoster(home) ? 'away' : 'home' },
+              } as unknown as Href)
+            }
+          />
+        ) : null}
+        {noRosteredTeam && !canManageLeague ? (
+          <ThemedText type="small" themeColor="onSurfaceVariant">
+            Your league has no team with a roster yet. Ask an owner to create one.
+          </ThemedText>
+        ) : null}
         <ThemedText type="small" themeColor="onSurfaceVariant">
           {[sideLabel(away, data), sideLabel(home, data)].every(Boolean)
             ? `${sideLabel(away, data)} at ${sideLabel(home, data)}`

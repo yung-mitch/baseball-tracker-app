@@ -23,6 +23,7 @@ import { leagueContext, type PersonaName } from '@/test/personas';
 
 const mockBack = jest.fn();
 let mockParams: Record<string, string> = {};
+const mockPush = jest.fn();
 
 jest.mock('expo-router', () => ({
   Stack: {
@@ -34,7 +35,7 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
   // A form opened from another screen: its stack has history, so Back goes back.
   useNavigation: () => ({ getState: () => ({ type: 'stack', index: 1 }), getParent: () => undefined }),
-  useRouter: () => ({ back: mockBack, replace: jest.fn(), push: jest.fn(), canGoBack: () => true }),
+  useRouter: () => ({ back: mockBack, replace: jest.fn(), push: mockPush, canGoBack: () => true }),
 }));
 // The real schedule hooks run, so the test sees the row the form sends to the database.
 jest.mock('@/lib/supabase', () => ({ supabase: { from: jest.fn() } }));
@@ -308,6 +309,15 @@ it('shows friendly text, not the database message, when the insert is refused', 
   expect(await ui.findByText('Only owners can change the schedule.')).toBeTruthy();
   expect(ui.queryByText(/row-level security/)).toBeNull();
   expect(mockBack).not.toHaveBeenCalled();
+});
+
+it.each([0, 1])('offers "Create a team" when the league has %i team(s)', async (count) => {
+  (useTeams as jest.Mock).mockReturnValue(ok(TEAMS.slice(0, count)));
+  const ui = await show(<ScheduleGameRoute />);
+
+  expect(ui.getByText('Add teams first')).toBeTruthy();
+  await fireEvent.press(ui.getByText('Create a team'));
+  expect(mockPush).toHaveBeenCalledWith('/games/new-team');
 });
 
 it('has a Cancel button in the header', async () => {

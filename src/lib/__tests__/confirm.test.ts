@@ -1,6 +1,6 @@
 import { Alert, Platform } from 'react-native';
 
-import { confirmAction, confirmDestructive } from '@/lib/confirm';
+import { confirmAction, confirmDestructive, registerConfirmHost } from '@/lib/confirm';
 
 const OPTIONS = { title: 'Title', message: 'Message', confirmLabel: 'Go' };
 
@@ -42,7 +42,38 @@ describe.each([
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
-  it("uses the browser's confirm on web", () => {
+  it('hands the request to the in-app dialog on web when one is mounted', () => {
+    Platform.OS = 'web';
+    const browserConfirm = jest.fn();
+    Object.defineProperty(window, 'confirm', { value: browserConfirm, configurable: true });
+    const host = jest.fn();
+    const unregister = registerConfirmHost(host);
+    const onConfirm = jest.fn();
+
+    confirm(OPTIONS, onConfirm);
+    unregister();
+
+    expect(browserConfirm).not.toHaveBeenCalled();
+    expect(host).toHaveBeenCalledWith({ ...OPTIONS, style, onConfirm });
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('keeps the newer dialog when an older one unregisters', () => {
+    Platform.OS = 'web';
+    const first = jest.fn();
+    const second = jest.fn();
+    const unregisterFirst = registerConfirmHost(first);
+    const unregisterSecond = registerConfirmHost(second);
+    unregisterFirst();
+
+    confirm(OPTIONS, jest.fn());
+    unregisterSecond();
+
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to the browser's confirm on web when no dialog is mounted", () => {
     Platform.OS = 'web';
     const browserConfirm = jest.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
     Object.defineProperty(window, 'confirm', { value: browserConfirm, configurable: true });

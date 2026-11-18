@@ -269,6 +269,26 @@ describe('New player form', () => {
     expect(ui.getByLabelText('Close')).toBeTruthy();
   });
 
+  it('"Save and add another" saves, empties the form and stays open', async () => {
+    createPlayer.mockResolvedValue({ id: 'p-1' });
+    const ui = await render(<NewPlayerScreen />);
+
+    await fireEvent.changeText(ui.getByLabelText('First name'), 'Ann');
+    await fireEvent.changeText(ui.getByLabelText('Last name'), 'Lee');
+    await fireEvent.changeText(ui.getByLabelText('Jersey number (optional)'), '7');
+    await fireEvent.press(ui.getByLabelText('Save and add another'));
+
+    expect(await ui.findByText('Added Ann Lee. Enter the next player.')).toBeTruthy();
+    expect(createPlayer).toHaveBeenCalledWith(
+      expect.objectContaining({ teamId: 'away', firstName: 'Ann', lastName: 'Lee', jerseyNumber: '7' })
+    );
+    expect(mockBack).not.toHaveBeenCalled();
+    expect(ui.getByLabelText('First name').props.value).toBe('');
+    expect(ui.getByLabelText('Jersey number (optional)').props.value).toBe('');
+    // No errors on the empty form until the next save.
+    expect(ui.queryByText('Enter a first name of 1 to 40 characters.')).toBeNull();
+  });
+
   it('keeps Save on after an ordinary failure, so the user can retry', async () => {
     createPlayer.mockRejectedValue(new Error('Network request failed'));
     const ui = await render(<NewPlayerScreen />);

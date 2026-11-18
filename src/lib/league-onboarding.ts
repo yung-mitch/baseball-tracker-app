@@ -102,7 +102,15 @@ function friendlyText(error: ErrorLike): string | null {
 export const INVALID_CODE_MESSAGE = 'That code is invalid, expired or used up';
 
 /** redeem_invite raises 22023 for every code that cannot be used. */
+/** An email invite opened by an account with another (or an unconfirmed) email (D-143). */
+export const WRONG_EMAIL_INVITE_MESSAGE =
+  'This invite was sent to a different email address. Sign in with that address, or ask for a new invite.';
+
 export function redeemErrorMessage(error: ErrorLike): string {
+  const message = error && typeof error.message === 'string' ? error.message : '';
+  if (errorCode(error) === '22023' && message === 'this invite is for a different email address') {
+    return WRONG_EMAIL_INVITE_MESSAGE;
+  }
   if (errorCode(error) === '22023') return INVALID_CODE_MESSAGE;
   return friendlyText(error) ?? 'Could not join the league.';
 }

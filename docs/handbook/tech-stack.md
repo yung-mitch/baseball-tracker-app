@@ -38,7 +38,8 @@ flowchart LR
 | expo-secure-store + AsyncStorage + aes-js | — | `LargeSecureStore` (`src/lib/supabase.ts`) keeps the session on native. Secure Store caps each value at about 2 KB, so it holds only a random AES-256 key, and the encrypted session lives in AsyncStorage. The web uses supabase-js's default storage. |
 | react-native-get-random-values | 1.11 | A secure random source for the AES key and for client-generated UUIDs (`src/lib/ids.ts`). |
 | expo-linking | 57 | Builds and receives deep links: the password-reset redirect, and the app scheme `baseballscoringapp`. |
-| react-native-svg | 15 | The strike zone, field and diamond graphics used in scoring. |
+| react-native-svg | 15 | The strike zone, field and diamond graphics used in scoring, the team colour spectrum (D-138) and invite QR codes. |
+| qrcode | 1.5 | Builds the module matrix of an invite's QR code; `QrCode` draws it with react-native-svg (D-143). Pure JavaScript, no native code. |
 | expo-clipboard | 57 | Copying invite codes. |
 | expo-font + `@expo-google-fonts/outfit`, `@expo-google-fonts/public-sans` | font 57, Google Fonts 0.4 | The design system's two families (D-81): Outfit (display, weights 600-800) and Public Sans (body, 400-800), bundled from npm and loaded with `useFonts` in the root layout (`src/constants/fonts.ts`). The `expo-font` config plugin is listed in `app.json`. Each weight is its own family on Android, so `ThemedText` maps `fontFamily` plus `fontWeight` to the file (`fontFor` in `theme.ts`). |
 | `@expo/vector-icons` | 15 | Material icons on the web tab bar and in-game controls (back, undo, menu, close). Native tabs use the platform symbols. |
@@ -53,6 +54,7 @@ flowchart LR
 | Postgres | 17 (`supabase/config.toml`) | The system of record. **The database is the authority on permissions**: row-level security (RLS) policies, `private.*` helper functions and RPC functions enforce every rule. See [Permissions](permissions.md). |
 | Supabase Auth | bundled | Email and password accounts, sign-up, and password reset by email (PKCE). Google and GitHub sign-in on web (OAuth, PKCE; D-135). Email confirmations are off locally. |
 | PostgREST | bundled | The HTTP API that supabase-js calls for table access and `rpc()` calls. |
+| Edge Functions | bundled (Deno) | `send-invite-emails` (`supabase/functions/`): makes emailed invites as the caller and sends them through Resend (D-143). `verify_jwt` on. Its Deno entry `index.ts` is excluded from the app's `tsc` and lint; the logic in `handler.ts` is checked and tested. |
 | Mailpit | bundled (local only) | Catches outgoing auth emails locally: http://127.0.0.1:54324 |
 
 Local ports: API 54321, DB 54322, Studio 54323, Mailpit 54324.
@@ -93,7 +95,7 @@ The web app is the static Expo export (`app.json` `web.output: "static"`), serve
 | Supabase Free project | Postgres, Auth, REST and Realtime for production (D-124) | Project URL, anon key and session-pooler URL in secrets of the GitHub `production` Environment (D-133): `PROD_SUPABASE_URL`, `PROD_SUPABASE_ANON_KEY`, `PROD_DB_URL`. The anon key is public by design (it ships in the web bundle); the database URL holds the password. |
 | Cloudflare | Hosts `mllb-web` and the keep-alive Worker; later the domain (D-125) | `production` Environment secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. The keep-alive's URL and anon key are Worker secrets set with `wrangler secret put`. |
 | GitHub Actions | `Deploy` (manual) and `Backup` (nightly) workflows | The `production` Environment (deployment branches limited to `main`) holds the secrets above, plus `BACKUP_PASSPHRASE` (also stored offline by the owner). |
-| Resend | Sends sign-up, reset and other Auth emails from the domain | Its SMTP key lives only in Supabase's SMTP settings. |
+| Resend | Sends sign-up, reset and other Auth emails from the domain, and invite emails (D-143) | Its SMTP key lives only in Supabase's SMTP settings; the invite function's API key, sender and app URL are Supabase Edge Function secrets (`RESEND_API_KEY`, `INVITE_FROM_EMAIL`, `APP_WEB_URL`). |
 
 No production value is ever written to a file in the repository: `.env.example` is only a template and `.env.development` is the local stack. Setup is in the [Production runbook](production.md).
 
