@@ -28,6 +28,8 @@ jest.mock('expo-router', () => {
     DefaultTheme: {},
   };
 });
+// After sign-in it may route to a kept join link; covered in JoinScreen.test.tsx.
+jest.mock('@/components/PendingInviteRedirect', () => ({ PendingInviteRedirect: () => null }));
 jest.mock('expo-splash-screen', () => ({
   preventAutoHideAsync: jest.fn(),
   hide: () => mockHide(),
@@ -97,6 +99,8 @@ describe('root layout gate', () => {
       'screen:(auth)/sign-in',
       'screen:(auth)/sign-up',
       'screen:(auth)/forgot-password',
+      // A join link is open to everyone (D-143).
+      'screen:join',
     ]);
     expect(mockHide).toHaveBeenCalled();
   });
@@ -104,7 +108,7 @@ describe('root layout gate', () => {
   it('signed in with no league: onboarding only, never the tabs', async () => {
     setState(signedIn, {});
     const ui = await render(<RootLayout />);
-    expect(texts(ui)).toEqual(['screen:onboarding']);
+    expect(texts(ui)).toEqual(['screen:onboarding', 'screen:join']);
     expect(mockHide).toHaveBeenCalled();
   });
 
@@ -117,6 +121,7 @@ describe('root layout gate', () => {
       'screen:league',
       'screen:game/[id]',
       'screen:new-game',
+      'screen:join',
     ]);
   });
 
@@ -131,7 +136,7 @@ describe('root layout gate', () => {
     for (const session of [signedIn, { session: null, loading: false }, { session: null, loading: true }]) {
       setState({ ...session, passwordRecovery: { status: 'verifying' } }, { activeLeague: league });
       const ui = await render(<RootLayout />);
-      expect(texts(ui)).toEqual(['screen:reset-password']);
+      expect(texts(ui)).toEqual(['screen:reset-password', 'screen:join']);
       await ui.unmount();
     }
     expect(mockHide).toHaveBeenCalled();
@@ -140,7 +145,7 @@ describe('root layout gate', () => {
   it('does not let onboarding swallow a reset of a user with no league', async () => {
     setState({ ...signedIn, passwordRecovery: { status: 'ready' } }, {});
     const ui = await render(<RootLayout />);
-    expect(texts(ui)).toEqual(['screen:reset-password']);
+    expect(texts(ui)).toEqual(['screen:reset-password', 'screen:join']);
   });
 
   it('shows a spinner, not a blank screen, when loading again after the splash is gone', async () => {

@@ -66,13 +66,14 @@ describe('cold load', () => {
     expect(app.getPathname()).toBe('/rosters');
   });
 
-  it('saving a new team leaves the form for Rosters', async () => {
+  it("saving a new team opens the new team's roster", async () => {
+    mockCreate.mockResolvedValueOnce('t1');
     const app = renderRouter(routes, { initialUrl: '/rosters/new-team' });
     await app;
     await settle(() => fireEvent.changeText(screen.getByLabelText('Team name'), 'Hawks'));
     await settle(() => fireEvent.press(screen.getByRole('button', { name: 'Save' })));
-    expect(mockCreate).toHaveBeenCalled();
-    expect(app.getPathname()).toBe('/rosters');
+    expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({ name: 'Hawks' }));
+    expect(app.getPathname()).toBe('/rosters/team/t1');
   });
 
   it('saving a team edit leaves the form for the team', async () => {

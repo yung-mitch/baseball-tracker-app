@@ -12,6 +12,7 @@ import { redeemInvite, useCreateLeague } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
 import { FriendlyError } from '@/lib/friendly-error';
 import { LEAGUE_RELOAD_FAILED_MESSAGE } from '@/lib/league-onboarding';
+import { choose } from '@/test/select-field';
 
 const mockPush = jest.fn();
 const mockDismissTo = jest.fn();
@@ -80,7 +81,7 @@ describe('create a league (onboarding)', () => {
   it('asks for the league name and a timezone, and nothing about an organization', async () => {
     const ui = await render(<OnboardingCreateLeague />);
     expect(ui.getByLabelText('League name')).toBeTruthy();
-    expect(ui.getByLabelText('Timezone Eastern')).toBeTruthy();
+    expect(ui.getByLabelText('Timezone: Eastern')).toBeTruthy();
     expect(ui.queryByLabelText('Organization name')).toBeNull();
   });
 
@@ -112,7 +113,7 @@ describe('create a league (onboarding)', () => {
     const ui = await render(<OnboardingCreateLeague />);
     await fill(ui, 'West');
 
-    await fireEvent.press(ui.getByLabelText('Timezone Pacific'));
+    await choose(ui, 'Timezone', 'Timezone Pacific');
     await fireEvent.press(ui.getByLabelText('Create league'));
     await waitFor(() =>
       expect(createLeagueMutate).toHaveBeenLastCalledWith(
@@ -120,7 +121,7 @@ describe('create a league (onboarding)', () => {
       )
     );
 
-    await fireEvent.press(ui.getByLabelText('Timezone Other'));
+    await choose(ui, 'Timezone', 'Timezone Other');
     await fireEvent.press(ui.getByLabelText('Create league'));
     expect(ui.getByText('Enter a timezone, for example America/Chicago.')).toBeTruthy();
 
@@ -137,7 +138,7 @@ describe('create a league (onboarding)', () => {
     createLeagueMutate.mockRejectedValue({ code: '22023', message: 'unknown timezone: Mars/Base' });
     const ui = await render(<OnboardingCreateLeague />);
     await fill(ui, 'X');
-    await fireEvent.press(ui.getByLabelText('Timezone Other'));
+    await choose(ui, 'Timezone', 'Timezone Other');
     await fireEvent.changeText(ui.getByLabelText('Timezone name'), 'Mars/Base');
     await fireEvent.press(ui.getByLabelText('Create league'));
 

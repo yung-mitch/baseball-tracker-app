@@ -21,14 +21,37 @@ const rows = [
   row({ playerId: 'e', name: 'Al', lastPitchedOn: '2026-04-02', eligibleOn: '2026-04-02', availableToday: false }),
 ];
 
-it('lists players who have pitched or are rostered as P when no team is set', () => {
-  const board = pitcherBoard(rows, null);
-  expect(board.available.map((r) => r.playerId)).toEqual(['b', 'd']);
+it('lists every active player with no filter, not only pitchers', () => {
+  const board = pitcherBoard(rows, { teamId: null });
+  expect(board.available.map((r) => r.playerId)).toEqual(['b', 'c', 'd']);
   expect(board.resting.map((r) => r.playerId)).toEqual(['e', 'a']);
 });
 
 it('lists every player of the filtered team', () => {
-  const board = pitcherBoard(rows, 't1');
+  const board = pitcherBoard(rows, { teamId: 't1' });
   expect(board.available.map((r) => r.playerId)).toEqual(['b', 'c']);
   expect(board.resting.map((r) => r.playerId)).toEqual(['e', 'a']);
+});
+
+it('puts starred players first in each group', () => {
+  const board = pitcherBoard(rows, { teamId: null, watched: new Set(['d', 'a']) });
+  expect(board.available.map((r) => r.playerId)).toEqual(['d', 'b', 'c']);
+  expect(board.resting.map((r) => r.playerId)).toEqual(['a', 'e']);
+});
+
+it('shows only starred players with the watchlist filter, combined with a team', () => {
+  const watched = new Set(['d', 'a', 'c']);
+  expect(pitcherBoard(rows, { teamId: null, watched, watchlistOnly: true }).available.map((r) => r.playerId)).toEqual([
+    'c',
+    'd',
+  ]);
+  const t1 = pitcherBoard(rows, { teamId: 't1', watched, watchlistOnly: true });
+  expect(t1.available.map((r) => r.playerId)).toEqual(['c']);
+  expect(t1.resting.map((r) => r.playerId)).toEqual(['a']);
+});
+
+it('shows nobody for the watchlist filter with nothing starred', () => {
+  const board = pitcherBoard(rows, { teamId: null, watchlistOnly: true });
+  expect(board.available).toEqual([]);
+  expect(board.resting).toEqual([]);
 });

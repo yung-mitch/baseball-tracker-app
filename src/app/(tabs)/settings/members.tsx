@@ -4,7 +4,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { Card, Pill, PillRow, SectionTitle } from '@/components/league/settings-ui';
 import { NoAccess } from '@/components/role-ui';
 import { ThemedText } from '@/components/themed-text';
-import { ChipGroup, ErrorText, ListError, LoadingState, SecondaryButton } from '@/components/ui';
+import { SelectField, ErrorText, ListError, LoadingState, SecondaryButton } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/lib/auth';
@@ -185,7 +185,7 @@ function MemberRow({
       </PillRow>
       {actions.roles.length > 0 ? (
         <View style={busy ? styles.busy : undefined}>
-          <ChipGroup
+          <SelectField
             label={`Role for ${name}`}
             options={labels}
             value={roleLabel(current)}

@@ -405,9 +405,7 @@ function InPlayForm({
   return (
     <View style={styles.flex}>
       <ScrollView style={styles.flex} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
-        {resultGroup('Hits', HITS, true)}
-        {resultGroup('Outs and other', OUTS_AND_OTHER, false)}
-
+        {/* Where the ball went comes first: it is what the scorer saw first (D-141). */}
         <View style={[styles.fieldCard, { backgroundColor: theme.surfaceContainerLowest, borderColor: theme.chalkLine, borderWidth: cardBorderWidth }]}>
           <View style={styles.fieldHead}>
             <SectionLabel>Where did it go</SectionLabel>
@@ -474,6 +472,9 @@ function InPlayForm({
             </View>
           )}
         </View>
+
+        {resultGroup('Hits', HITS, true)}
+        {resultGroup('Outs and other', OUTS_AND_OTHER, false)}
 
         <View style={styles.group}>
           <SectionLabel>{chosen ? `Runners · filled in for ${articled(chosen.spoken)}` : 'Runners'}</SectionLabel>

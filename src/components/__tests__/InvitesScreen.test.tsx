@@ -5,10 +5,12 @@ import { Share } from 'react-native';
 import InvitesScreen from '@/app/(tabs)/settings/invites';
 import { useSession } from '@/lib/auth';
 import { confirmDestructive } from '@/lib/confirm';
+import { FriendlyError } from '@/lib/friendly-error';
 import type { InviteRow } from '@/lib/invites';
-import { useCreateInvite, useInvites, useRevokeInvite } from '@/lib/league-api';
+import { useCreateInvite, useInvites, useRevokeInvite, useSendInviteEmails } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
 import { leagueContext, type PersonaName } from '@/test/personas';
+import { choose, openSelect } from '@/test/select-field';
 
 const mockBack = jest.fn();
 const mockReplace = jest.fn();
@@ -26,6 +28,7 @@ jest.mock('@/lib/league-api', () => ({
   useInvites: jest.fn(),
   useCreateInvite: jest.fn(),
   useRevokeInvite: jest.fn(),
+  useSendInviteEmails: jest.fn(),
 }));
 
 const as = (persona: PersonaName) => (useLeague as jest.Mock).mockReturnValue(leagueContext(persona));
@@ -55,6 +58,7 @@ const INVITES: InviteRow[] = [
 ];
 
 const createInvite = jest.fn();
+const sendEmails = jest.fn();
 const revokeMutate = jest.fn();
 
 beforeEach(() => {
@@ -69,6 +73,7 @@ beforeEach(() => {
     refetch: jest.fn(),
   });
   (useCreateInvite as jest.Mock).mockReturnValue({ mutateAsync: createInvite, isPending: false });
+  (useSendInviteEmails as jest.Mock).mockReturnValue({ mutateAsync: sendEmails, isPending: false });
   (useRevokeInvite as jest.Mock).mockReturnValue({
     mutate: revokeMutate,
     isPending: false,
@@ -113,9 +118,9 @@ describe('InvitesScreen', () => {
     await fireEvent.press(ui.getByLabelText('Create invite'));
     expect(ui.getByText('Choose a role.')).toBeTruthy();
 
-    await fireEvent.press(ui.getByLabelText('Role Scorer'));
+    await choose(ui, 'Role', 'Role Scorer');
     await fireEvent.changeText(ui.getByLabelText('Max uses'), '3');
-    await fireEvent.press(ui.getByLabelText('Expires in 30 days'));
+    await choose(ui, 'Expires in', 'Expires in 30 days');
     await fireEvent.press(ui.getByLabelText('Create invite'));
 
     await waitFor(() =>
@@ -142,6 +147,7 @@ describe('InvitesScreen', () => {
     as(persona);
     const ui = await render(<InvitesScreen />);
     await fireEvent.press(ui.getByLabelText('New invite'));
+    await openSelect(ui, 'Role');
 
     for (const role of ['Owner', 'Scorer', 'Viewer']) {
       if ((roles as readonly string[]).includes(role)) {
@@ -169,7 +175,7 @@ describe('InvitesScreen', () => {
     (Clipboard.setStringAsync as jest.Mock).mockRejectedValueOnce(new Error('denied'));
     const ui = await render(<InvitesScreen />);
     await fireEvent.press(ui.getByLabelText('New invite'));
-    await fireEvent.press(ui.getByLabelText('Role Viewer'));
+    await choose(ui, 'Role', 'Role Viewer');
     await fireEvent.press(ui.getByLabelText('Create invite'));
     await ui.findByLabelText('Invite code NEWC0DE9');
 
@@ -182,7 +188,7 @@ describe('InvitesScreen', () => {
   it('validates max uses', async () => {
     const ui = await render(<InvitesScreen />);
     await fireEvent.press(ui.getByLabelText('New invite'));
-    await fireEvent.press(ui.getByLabelText('Role Viewer'));
+    await choose(ui, 'Role', 'Role Viewer');
     await fireEvent.changeText(ui.getByLabelText('Max uses'), '0');
     await fireEvent.press(ui.getByLabelText('Create invite'));
 
@@ -194,7 +200,7 @@ describe('InvitesScreen', () => {
     createInvite.mockRejectedValue({ code: '42501', message: 'not allowed' });
     const ui = await render(<InvitesScreen />);
     await fireEvent.press(ui.getByLabelText('New invite'));
-    await fireEvent.press(ui.getByLabelText('Role Viewer'));
+    await choose(ui, 'Role', 'Role Viewer');
     await fireEvent.press(ui.getByLabelText('Create invite'));
 
     expect(await ui.findByText("You don't have permission to do that.")).toBeTruthy();
@@ -204,10 +210,59 @@ describe('InvitesScreen', () => {
     createInvite.mockRejectedValue({ code: '22023', message: 'you may have at most 20 open invites' });
     const ui = await render(<InvitesScreen />);
     await fireEvent.press(ui.getByLabelText('New invite'));
-    await fireEvent.press(ui.getByLabelText('Role Viewer'));
+    await choose(ui, 'Role', 'Role Viewer');
     await fireEvent.press(ui.getByLabelText('Create invite'));
 
     expect(await ui.findByText(/at most 20 open invites/)).toBeTruthy();
+  });
+
+  describe('invite by email', () => {
+    it('sends each address once with the chosen role and lists the outcome', async () => {
+      sendEmails.mockResolvedValue([
+        { email: 'pat@x.io', status: 'sent' },
+        { email: 'sam@x.io', status: 'failed' },
+      ]);
+      const ui = await render(<InvitesScreen />);
+
+      await fireEvent.changeText(ui.getByLabelText('Email addresses'), 'Pat@x.io, sam@x.io\npat@x.io');
+      await fireEvent.press(ui.getByLabelText('Send invites'));
+      expect(ui.getByText('Choose a role.')).toBeTruthy();
+      expect(sendEmails).not.toHaveBeenCalled();
+
+      await choose(ui, 'Role for these invites', 'Role for these invites Viewer');
+      await fireEvent.press(ui.getByLabelText('Send invites'));
+
+      await waitFor(() => expect(sendEmails).toHaveBeenCalledWith({ role: 'viewer', emails: ['pat@x.io', 'sam@x.io'] }));
+      expect(await ui.findByText('Sent to pat@x.io.')).toBeTruthy();
+      expect(ui.getByText("Couldn't send to sam@x.io. Check the addresses and try again.")).toBeTruthy();
+      // What failed stays in the box to send again.
+      expect(ui.getByLabelText('Email addresses').props.value).toBe('sam@x.io');
+    });
+
+    it('names what is not an address and sends nothing', async () => {
+      const ui = await render(<InvitesScreen />);
+      await fireEvent.changeText(ui.getByLabelText('Email addresses'), 'pat@x.io, nope');
+      await fireEvent.press(ui.getByLabelText('Send invites'));
+      expect(ui.getByText('Not an email address: nope')).toBeTruthy();
+      expect(sendEmails).not.toHaveBeenCalled();
+    });
+
+    it('needs an address', async () => {
+      const ui = await render(<InvitesScreen />);
+      await fireEvent.press(ui.getByLabelText('Send invites'));
+      expect(ui.getByText('Enter at least one email address.')).toBeTruthy();
+    });
+
+    it("shows the function's fixed text when it refuses", async () => {
+      sendEmails.mockRejectedValue(new FriendlyError("You can't send that invite."));
+      as('viewer');
+      const ui = await render(<InvitesScreen />);
+      // A viewer has one role to give: no role choice.
+      expect(ui.queryByLabelText(/^Role for these invites/)).toBeNull();
+      await fireEvent.changeText(ui.getByLabelText('Email addresses'), 'pat@x.io');
+      await fireEvent.press(ui.getByLabelText('Send invites'));
+      expect(await ui.findByText("You can't send that invite.")).toBeTruthy();
+    });
   });
 
   it('shows a way back when there is no active league', async () => {

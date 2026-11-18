@@ -22,6 +22,8 @@ First create the Environment that holds every deploy secret (D-133). In the GitH
 | `PROD_SUPABASE_URL` | Supabase project, **Project Settings, API**: the project URL. |
 | `PROD_SUPABASE_ANON_KEY` | The same page. Newer projects show **API Keys** with a publishable key and a secret key, plus legacy `anon` and `service_role` keys. Copy the `anon` or publishable public key. Never copy the secret or `service_role` key. The keep-alive (step 7) sends this key as both `apikey` and `Authorization: Bearer`; if a publishable key is rejected as a Bearer token, use the legacy `anon` key. |
 | `PROD_DB_URL` | Supabase, **Connect, Session pooler**: the connection string, with your database password in place of the password placeholder. |
+| `PROD_PROJECT_REF` | The project's reference id: the `<ref>` in `https://<ref>.supabase.co`. Used to deploy the Edge Function (D-143). |
+| `SUPABASE_ACCESS_TOKEN` | supabase.com, **Account, Access Tokens, Generate new token**. Lets the deploy push the Edge Function. Until it and `PROD_PROJECT_REF` are set, the deploy's `functions` job only warns and email invites stay off. |
 
 Two details matter for `PROD_DB_URL`:
 - Use the **session pooler** string, not the direct connection. GitHub's runners reach IPv4 only, and the direct host is IPv6-only on the Free plan (D-130).
@@ -42,7 +44,7 @@ Choose a long passphrase. Store it **offline as well as in a password manager** 
 ## 5. First deploy
 
 1. Open **Actions, Deploy, Run workflow** on `main`. The `guard` job refuses any other branch, and a commit whose CI has not passed.
-2. The `migrate` job applies every migration to the empty project, with no seed (D-131). The `web` job builds the app with the production URL and key and publishes it.
+2. The `migrate` job applies every migration to the empty project, with no seed (D-131). The `web` job builds the app with the production URL and key and publishes it. The `functions` job deploys the `send-invite-emails` Edge Function once `SUPABASE_ACCESS_TOKEN` and `PROD_PROJECT_REF` are set, and only warns before that (see "Email invites" under step 10).
 3. When it finishes the app is live at `mllb-web.<account>.workers.dev`. This is the `<web URL>` used below.
 
 If `guard` reports `Missing secret: NAME`, add that secret to the `production` Environment and run it again. A run started from any branch other than `main` is refused by the Environment before any job starts.
@@ -98,6 +100,19 @@ Buy the domain through the Cloudflare registrar (**Domain Registration**). This 
 2. Create an **SMTP** API key in Resend and copy it.
 3. In Supabase open **Authentication, Emails, SMTP Settings**, switch on custom SMTP and enter: host `smtp.resend.com`, port `465`, username `resend`, password the key from the previous step, sender `no-reply@<domain>`.
 
+### Email invites (D-143)
+
+Invite emails go out from the `send-invite-emails` Edge Function through Resend's HTTP API (not SMTP).
+
+1. In Resend create an **API key** with sending access (it can be the same account and domain as above).
+2. In Supabase open **Edge Functions, Secrets** (or run `npx supabase secrets set --project-ref <ref> NAME=value`) and add:
+   - `RESEND_API_KEY`: the key from step 1;
+   - `INVITE_FROM_EMAIL`: the sender, for example `MLLB <no-reply@<domain>>` (a verified Resend domain);
+   - `APP_WEB_URL`: the web app's address with no trailing slash, for example `<web URL>`. Invite links are `<APP_WEB_URL>/join?code=…`.
+3. Add `PROD_PROJECT_REF` and `SUPABASE_ACCESS_TOKEN` to the `production` Environment (step 2), then run the Deploy workflow: its `functions` job deploys the function.
+
+Until all three secrets are set the function answers "Email invites are not set up yet." Code invites and QR codes work without it. Before a domain exists, Resend's test sender only delivers to the Resend account's own address.
+
 ## 11. Optional: make yourself a super admin
 
 A super admin sees every league (see [Permissions](permissions.md)). After you have signed up, run this in the Supabase **SQL Editor**, replacing the address:
@@ -112,6 +127,7 @@ where id = (select id from auth.users where email = '<your email>');
 - [ ] Sign up with a real email, open the confirmation link and land in the app.
 - [ ] Reset a password with a real email.
 - [ ] Sign in with Google and with GitHub; each lands in the app (onboarding for a new account).
+- [ ] Send an email invite to yourself; the link opens `/join`, and joining works (see [Testing](testing.md), "Email invites and join links").
 - [ ] Open a game's URL directly in a browser and refresh it; it must not show a 404.
 - [ ] Open a live game on two devices and watch a change on one appear on the other.
 

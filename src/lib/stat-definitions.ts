@@ -48,7 +48,7 @@ export const STAT_DEFINITIONS: Record<string, StatDefinition> = {
 export const STANDINGS_GROUPS = [
   { id: 'record', label: 'Record', columns: ['W', 'L', 'T', 'PCT', 'GB'], widths: [36, 36, 36, 52, 44] },
   { id: 'runs', label: 'Runs', columns: ['RS', 'RA', 'DIFF'], widths: [60, 60, 68] },
-  { id: 'form', label: 'Form', columns: ['STRK', 'HOME', 'AWAY'], widths: [56, 66, 66] },
+  { id: 'splits', label: 'Streak & splits', columns: ['STRK', 'HOME', 'AWAY'], widths: [56, 66, 66] },
 ] as const;
 
 export type StandingsGroupId = (typeof STANDINGS_GROUPS)[number]['id'];

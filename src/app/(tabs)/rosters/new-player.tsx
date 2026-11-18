@@ -1,8 +1,17 @@
 import { Stack, useLocalSearchParams, type Href } from 'expo-router';
 import { useRef, useState } from 'react';
+import { type TextInput } from 'react-native';
 
 import { NoAccess } from '@/components/role-ui';
-import { ChipGroup, ErrorText, FormScreen, HeaderButton, TextField } from '@/components/ui';
+import { ThemedText } from '@/components/themed-text';
+import {
+  ChipGroup,
+  ErrorText,
+  FormScreen,
+  HeaderButton,
+  PrimaryButton,
+  TextField,
+} from '@/components/ui';
 import { usePermissions } from '@/lib/permissions';
 import {
   BATS,
@@ -40,12 +49,15 @@ function NewPlayerForm({ teamId }: { teamId: string }) {
   // The player exists but is not on the roster (PlayerNotRosteredError): never save again.
   const [halfSaved, setHalfSaved] = useState(false);
   const inFlight = useRef(false);
+  const firstNameRef = useRef<TextInput>(null);
+  // The last player added with "Save and add another", confirmed above the emptied form (D-140).
+  const [added, setAdded] = useState<string | null>(null);
   const locked = createPlayer.isPending || halfSaved;
 
   const playerErrors = validatePlayerInput({ firstName, lastName }).errors ?? {};
   const entryErrors = validateRosterEntry({ jerseyNumber }).errors ?? {};
 
-  async function save() {
+  async function save(addAnother = false) {
     if (inFlight.current || halfSaved) return;
     setSubmitted(true);
     setSaveError(null);
@@ -62,7 +74,19 @@ function NewPlayerForm({ teamId }: { teamId: string }) {
         bats,
         throws,
       });
-      goBack();
+      if (addAnother) {
+        setAdded(`${firstName.trim()} ${lastName.trim()}`);
+        setFirstName('');
+        setLastName('');
+        setJerseyNumber('');
+        setPosition(null);
+        setBats(null);
+        setThrows(null);
+        setSubmitted(false);
+        firstNameRef.current?.focus();
+      } else {
+        goBack();
+      }
     } catch (e) {
       if (e instanceof PlayerNotRosteredError) setHalfSaved(true);
       setSaveError(rosterErrorMessage(e, 'Could not save the player.'));
@@ -81,7 +105,13 @@ function NewPlayerForm({ teamId }: { teamId: string }) {
           ),
         }}
       />
+      {added ? (
+        <ThemedText type="small" themeColor="onSurfaceVariant" accessibilityLiveRegion="polite">
+          Added {added}. Enter the next player.
+        </ThemedText>
+      ) : null}
       <TextField
+        ref={firstNameRef}
         label="First name"
         value={firstName}
         onChangeText={setFirstName}
@@ -113,6 +143,13 @@ function NewPlayerForm({ teamId }: { teamId: string }) {
       <ChipGroup label="Bats" options={BATS} value={bats} onChange={setBats} />
       <ChipGroup label="Throws" options={THROWS} value={throws} onChange={setThrows} />
       {saveError ? <ErrorText>{saveError}</ErrorText> : null}
+      {/* Save (in the header) closes the form; this one empties it for the next player. */}
+      <PrimaryButton
+        label="Save and add another"
+        disabled={locked}
+        loading={createPlayer.isPending}
+        onPress={() => void save(true)}
+      />
     </FormScreen>
   );
 }

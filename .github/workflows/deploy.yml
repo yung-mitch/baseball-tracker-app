@@ -59,6 +59,30 @@ jobs:
           CI: "true"
         run: supabase db push --db-url "$PROD_DB_URL" --yes
 
+  # The send-invite-emails Edge Function (D-143). Needs a Supabase access token and the project
+  # ref; until both secrets are set this job only warns, so the rest of the deploy still runs.
+  functions:
+    needs: migrate
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROD_PROJECT_REF: ${{ secrets.PROD_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.122.0
+      - name: Deploy Edge Functions
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ] || [ -z "$PROD_PROJECT_REF" ]; then
+            echo "::warning::SUPABASE_ACCESS_TOKEN or PROD_PROJECT_REF is not set: email invites were not deployed."
+            exit 0
+          fi
+          supabase functions deploy send-invite-emails --project-ref "$PROD_PROJECT_REF"
+
   web:
     needs: migrate
     runs-on: ubuntu-latest

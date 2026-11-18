@@ -217,6 +217,25 @@ it('lists games without times, under a banner, when the zone is unusable', async
   expect(ui.getByLabelText(/^Tigers 4, Bears 6/)).toBeTruthy();
 });
 
+describe('a league with no teams', () => {
+  beforeEach(() => (useTeams as jest.Mock).mockReturnValue(ok([])));
+
+  it('offers an owner "Create a team"', async () => {
+    as('owner');
+    const ui = await render(<HomeScreen />);
+
+    expect(ui.getByText('No teams yet')).toBeTruthy();
+    await fireEvent.press(ui.getByText('Create a team'));
+    expect(mockPush).toHaveBeenCalledWith('/rosters/new-team');
+  });
+
+  it.each(['scorer', 'viewer'] as const)('offers a %s nothing to create', async (persona) => {
+    as(persona);
+    const ui = await render(<HomeScreen />);
+    expect(ui.queryByText('Create a team')).toBeNull();
+  });
+});
+
 it('lets a viewer see everything, with no schedule shortcut', async () => {
   const ui = await render(<HomeScreen />);
 

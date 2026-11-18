@@ -1047,6 +1047,8 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 - Parents and new coaches read the Stats tab and do not all know GB or WHIP. A tap is cheaper than a glossary page, and the panel stays next to the table.
 - The user approved both on the design canvas.
 
+*2026-11-18:* the Form set is now labelled **Streak & splits** (id `splits`): "Form" did not say what STRK, HOME and AWAY are.
+
 **Trade-off:**
 - Comparing a number in one set with a number in another (wins against runs scored) takes a tap.
 - The set picked resets to Record when the screen remounts; it is not remembered.
@@ -1586,6 +1588,79 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 **Why:** Fewer passwords to remember lowers sign-up friction for coaches and parents. Returning to `/sign-in` reuses the signed-out gate, so there is no new route or gate value. Reusing the PKCE link machinery keeps one set of safety rules.
 
 **Trade-off:** Possible duplicate accounts when a GitHub email is unverified. Each provider needs its own OAuth app and secret per Supabase project, and the `/sign-in` URL on every redirect allow-list. A user who cancels at the provider sees the generic failure line, not the reason.
+
+## Usability pass (2026-11-18)
+
+### D-136 · Confirmations on web are an in-app dialog, not the browser's confirm
+*2026-11-18 · Active.*
+
+**Decision:** `confirmAction` and `confirmDestructive` (`src/lib/confirm.ts`) hand their request on web to `ConfirmHost` (`src/components/ConfirmHost.tsx`), a modal mounted once at the root: title, message, Cancel and the confirm button (a destructive one is outlined in the error colour). The scrim and Escape cancel. Native keeps the system alert. If no host is mounted (a screen rendered alone), web falls back to `window.confirm`.
+
+**Why:** The browser's confirm looked foreign ("End game?" in a grey system box), could be suppressed by the browser and cannot be styled. One registered host keeps every caller unchanged.
+
+**Trade-off:** The confirm module now holds one module-level host; the last one registered wins. Tests that mock `@/lib/confirm` are unaffected.
+
+### D-137 · Settings choices with more than two options are dropdowns
+*2026-11-18 · Active.*
+
+**Decision:** `SelectField` (`src/components/ui.tsx`) shows the current choice in a field; pressing it opens a sheet of options (radio rows, a check on the selected one). Same contract as `ChipGroup`, and options are announced the same way ("Role Viewer", or the formatted text). Used on the settings screens: Appearance, My team, Time zone (and `TimezoneField` in the league forms), the invite Role and Expires in, and member roles. Position, Bats, Throws and the season and team filters stay chips.
+
+**Why:** Long chip rows (time zones, a league's teams) wrapped into several lines and pushed the form down. The user scoped the rule to settings.
+
+**Trade-off:** One more tap to see the options. Picking the current value still calls `onChange`, as a chip did. Tests open a dropdown with `choose` / `openSelect` (`src/test/select-field.ts`).
+
+### D-138 · Team colours: palette, spectrum and hex, on both the new and the edit team forms
+*2026-11-18 · Active.*
+
+**Decision:** `ColorField` (`src/components/ColorField.tsx`, moved out of the edit screen) has the palette swatches, a "Custom colour" spectrum (a saturation and brightness square plus a hue bar, drawn with `react-native-svg` gradients and driven by responder events) and the hex field, all editing one `#RRGGBB` value. The New team form (`NewTeamForm`) now takes the abbreviation and both colours too, validated by `validateTeamInput` inside `useCreateTeam`. HSV maths is in `src/lib/color.ts`.
+
+**Why:** Teams were created colourless and had to be edited straight after. The palette cannot match every club's colours, and typing hex is not something most parents know.
+
+**Trade-off:** A hand-built picker (no gesture library): drag tracking uses the responder system and claims the gesture from the scroll view while dragging. The spectrum is hidden behind a button so the form stays short.
+
+### D-139 · Create a team from where it is needed
+*2026-11-18 · Active.*
+
+**Decision:** Owners get a "Create a team" action wherever a missing team blocks them: Home ("No teams yet"), the Schedule a game screen (fewer than two teams), and the new-game team picker (no side with a roster, or no rostered team in the league). The picker's route is `/new-game/new-team?side=` (it picks the new team for that side) and the schedule screen's `/games/new-team`, both modals in their own stack hosting the shared `NewTeamForm`. `/rosters/new-team` now opens the new team's roster after saving, so players can be added next. Scorers see a line asking an owner instead.
+
+**Why:** A new league had no way forward from the game screens except leaving for the Rosters tab and finding the way back.
+
+**Trade-off:** Three routes host the same form. Ad hoc lineups for the new (empty) team then rely on the existing "Add player" in the lineup step.
+
+### D-140 · "Save and add another" on the New player form
+*2026-11-18 · Active.*
+
+**Decision:** Under the New player form, "Save and add another" saves the player, empties every field, refocuses First name and confirms "Added <name>. Enter the next player." The header Save still saves and closes. A half-saved player (created, not rostered) locks the form as before.
+
+**Why:** Rosters are entered one player after another; reopening the form for each was the slowest part of setting up a team.
+
+### D-141 · The in-play screen starts with where the ball went
+*2026-11-18 · Active.*
+
+**Decision:** The "Where did it go" field card (with the ball-type chip and Skip location) is the first thing on the in-play screen, above the Hits and Outs and other groups.
+
+**Why:** The scorer sees where the ball goes before deciding what to record, and the field is the screen's largest target. Order only; nothing else changed.
+
+### D-142 · Pitcher availability lists every rostered player; members keep a private watchlist
+*2026-11-18 · Active.*
+
+**Decision:** With no filter, the pitcher board lists every active rostered player, no longer only those who have pitched or are rostered as P (`pitcherBoard(rows, { teamId, watched, watchlistOnly })`). Each row has a star that adds the player to the member's watchlist, table `pitcher_watchlist` (`20261118000100`): `(user_id, league_id, player_id)`, each member reads, adds and removes only their own rows in leagues they belong to, for that league's players. Starred players come first in both groups, and the filter sheet has "Watchlist only". Any member, a viewer included, can keep one. The star updates at once and is put back if the server refuses.
+
+**Why:** Youth teams pitch whoever is rested, and few players are rostered as P, so the default list hid most of the people a coach was looking for. A watchlist lets a coach narrow to their usual arms without depending on positions.
+
+**Trade-off:** The default list is long in a big league; the team filter and the watchlist are the way to narrow it. Saved per user on the server (not per device), so it follows them, at the cost of a table.
+
+### D-143 · Email invites through a Supabase Edge Function, join links and QR codes
+*2026-11-18 · Active.*
+
+**Decision:** Invites gain two ways in besides typing a code.
+- **Join links.** `<web app>/join?code=CODE` (`src/app/join.tsx`) is open signed in or not, outside the route gate. It previews the invite (`invite_preview`, callable by anon: league name and role for an open invite, nothing for any other code, never the address). Signed out, it keeps the code on the device (`src/lib/pending-invite.ts`) while the person creates an account or signs in (email, Google or GitHub); once signed in, `PendingInviteRedirect` at the root brings them back and one tap joins (`useJoinLeague`, shared with the code form). The link always points at the web app (`EXPO_PUBLIC_WEB_URL`, else the page's origin).
+- **QR codes.** A new code invite shows a QR code of its join link with Copy link, Copy and Share; each open code invite in the list has "Show QR code". Drawn with `qrcode` (matrix) and `react-native-svg`, black on white in every theme.
+- **Email.** "Invite by email" takes up to 20 addresses and a role. The app calls the Edge Function `send-invite-emails` (`supabase/functions/send-invite-emails/`) with the caller's session; it runs `create_email_invites` **as the caller**, so the ladder and the 20-open-invite cap apply unchanged, then sends each address its link through Resend's API. An invite whose email could not be sent is revoked. Each email invite is single use and bound to its address (`invites.email`, `20261118000200`): `redeem_invite` refuses it (`22023` "this invite is for a different email address") unless the caller's confirmed email matches.
+
+**Why (the alternatives):** Supabase Auth's `inviteUserByEmail` was rejected: it creates the account before the person agrees, needs the service-role key and does not grant a league role. A route on the Cloudflare Worker would have needed the service-role key and its own permission checks. Sending from the browser would expose the Resend key. The Edge Function keeps the key server-side, adds no new service or cost (free tier, the Resend account already used for auth mail) and leaves every permission decision in SQL. Binding to the address (the user's choice) makes a forwarded email useless to anyone else.
+
+**Trade-off:** A new deploy step and three function secrets (`RESEND_API_KEY`, `INVITE_FROM_EMAIL`, `APP_WEB_URL`), plus `SUPABASE_ACCESS_TOKEN` and `PROD_PROJECT_REF` for the workflow; until they are set the deploy warns and email invites answer "not set up yet". `invite_preview` lets anyone holding a live code learn the league's name. An emailed invite is not shown as a QR code (it only works for its address). Native builds have no join-link handling yet (D-135), so a QR scanned on a phone opens the web app.
 
 ## Sources
 

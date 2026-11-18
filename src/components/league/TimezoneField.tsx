@@ -1,4 +1,4 @@
-import { ChipGroup, TextField } from '@/components/ui';
+import { SelectField, TextField } from '@/components/ui';
 import {
   OTHER_TIMEZONE,
   resolveTimezone,
@@ -27,7 +27,7 @@ export function TimezoneField({
 }) {
   return (
     <>
-      <ChipGroup
+      <SelectField
         label="Timezone"
         options={TIMEZONE_LABELS}
         value={value.label}

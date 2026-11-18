@@ -147,7 +147,7 @@ function ColumnName({
 
 /**
  * The standings (D-83): rank and team stay put, and the other columns come in three sets (Record,
- * Runs, Form) picked with a segmented control, so the table never scrolls sideways. Every column
+ * Runs, Streak & splits) picked with a segmented control, so the table never scrolls sideways. Every column
  * name opens its one-line meaning below the table.
  */
 function StandingsTable({

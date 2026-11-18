@@ -1,4 +1,4 @@
-import { Stack, type Href } from 'expo-router';
+import { Stack, useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -403,6 +403,7 @@ function EditGame({ gameId, reschedule, timeZone, teams }: { gameId: string; res
  * with a month grid and 12-hour controls (D-37, D-110) and stored as UTC.
  */
 export function ScheduleGameScreen({ gameId, reschedule = false }: { gameId?: string; reschedule?: boolean }) {
+  const router = useRouter();
   const { canManageLeague } = usePermissions();
   const league = useLeagueDetails();
   const teams = useTeams();
@@ -432,7 +433,18 @@ export function ScheduleGameScreen({ gameId, reschedule = false }: { gameId?: st
   } else if (gameId) {
     body = <EditGame gameId={gameId} reschedule={reschedule} timeZone={league.data.timezone} teams={teams.data} />;
   } else if (teams.data.length < 2) {
-    body = <EmptyState title="Add teams first" body="A game needs two teams. Add them on the Rosters tab." />;
+    body = (
+      <EmptyState
+        title="Add teams first"
+        body={
+          teams.data.length === 0
+            ? 'A game needs two teams. Create them here, then add players on the Rosters tab.'
+            : 'A game needs two teams. Create one more to schedule a game.'
+        }
+        actionLabel="Create a team"
+        onAction={() => router.push('/games/new-team' as Href)}
+      />
+    );
   } else {
     body = <ScheduleForm mode={{ kind: 'create' }} timeZone={league.data.timezone} teams={teams.data} />;
   }

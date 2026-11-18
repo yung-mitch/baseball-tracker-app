@@ -5,7 +5,7 @@ import { Card, SectionTitle } from '@/components/league/settings-ui';
 import { NoAccess } from '@/components/role-ui';
 import { ThemedText } from '@/components/themed-text';
 import {
-  ChipGroup,
+  SelectField,
   ErrorText,
   FormScreen,
   ListError,
@@ -23,19 +23,114 @@ import {
   expiryInterval,
   INVITE_EXPIRY_DAYS,
   inviteErrorMessage,
-  inviteShareMessage,
   parseMaxUses,
   type InviteRow,
 } from '@/lib/invites';
-import { useCreateInvite, useInvites, useRevokeInvite } from '@/lib/league-api';
+import { inviteLinkShareMessage, joinUrl, MAX_INVITE_EMAILS, parseEmailList } from '@/lib/invite-links';
+import {
+  useCreateInvite,
+  useInvites,
+  useRevokeInvite,
+  useSendInviteEmails,
+  type EmailSendResult,
+} from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
 import { adminErrorMessage, roleLabel, settingsSections } from '@/lib/league-settings';
 import type { Caller } from '@/lib/members';
+import type { LeagueRole } from '@/lib/memberships';
 import { usePermissions } from '@/lib/permissions';
 
 export { COPY_FAILED_TEXT } from '@/components/league/invite-ui';
 
 const dayLabel = (d: number) => `${d} ${d === 1 ? 'day' : 'days'}`;
+
+/**
+ * Invite by email (D-143): addresses typed or pasted (up to 20), one role, Send. Each address gets
+ * a single-use link that works only for it; whoever has no account yet creates one from the link.
+ * The outcome per address is listed; a failed send leaves no invite behind.
+ */
+function EmailInviteCard({ roles }: { roles: readonly LeagueRole[] }) {
+  const send = useSendInviteEmails();
+  const [text, setText] = useState('');
+  const [chosenRole, setChosenRole] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [results, setResults] = useState<EmailSendResult[] | null>(null);
+  const roleLabels = roles.map((r) => roleLabel(r));
+  const role = roles.length === 1 ? roles[0] : chosenRole === null ? undefined : roles[roleLabels.indexOf(chosenRole)];
+
+  async function onSend() {
+    const { emails, invalid } = parseEmailList(text);
+    if (invalid.length > 0) {
+      setError(`Not an email address: ${invalid.join(', ')}`);
+      return;
+    }
+    if (emails.length === 0) {
+      setError('Enter at least one email address.');
+      return;
+    }
+    if (emails.length > MAX_INVITE_EMAILS) {
+      setError(`Send to at most ${MAX_INVITE_EMAILS} addresses at a time.`);
+      return;
+    }
+    if (!role) {
+      setError('Choose a role.');
+      return;
+    }
+    setError(null);
+    setResults(null);
+    try {
+      const sent = await send.mutateAsync({ role, emails });
+      setResults(sent);
+      // Keep only what failed in the box, so it can be sent again.
+      setText(sent.filter((r) => r.status === 'failed').map((r) => r.email).join(', '));
+    } catch (e) {
+      setError(inviteErrorMessage(e, 'Could not send the invites.'));
+    }
+  }
+
+  const sentTo = results?.filter((r) => r.status === 'sent').map((r) => r.email) ?? [];
+  const failed = results?.filter((r) => r.status === 'failed').map((r) => r.email) ?? [];
+  return (
+    <Card>
+      <ThemedText type="subtitle">Invite by email</ThemedText>
+      <ThemedText type="small" themeColor="onSurfaceVariant">
+        Each person gets a link that works only for their address. If they don&apos;t have an account yet, they
+        create one from the link.
+      </ThemedText>
+      <TextField
+        label="Email addresses"
+        value={text}
+        onChangeText={(next) => {
+          setText(next);
+          setError(null);
+        }}
+        placeholder="pat@example.com, sam@example.com"
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="email-address"
+        multiline
+      />
+      {roles.length > 1 ? (
+        <SelectField
+          label="Role for these invites"
+          options={roleLabels}
+          value={role ? roleLabel(role) : null}
+          onChange={setChosenRole}
+        />
+      ) : null}
+      {error ? <ErrorText>{error}</ErrorText> : null}
+      {sentTo.length > 0 ? (
+        <ThemedText type="small" accessibilityLiveRegion="polite">
+          Sent to {sentTo.join(', ')}.
+        </ThemedText>
+      ) : null}
+      {failed.length > 0 ? (
+        <ErrorText>Couldn&apos;t send to {failed.join(', ')}. Check the addresses and try again.</ErrorText>
+      ) : null}
+      <PrimaryButton label="Send invites" loading={send.isPending} onPress={() => void onSend()} />
+    </Card>
+  );
+}
 
 /**
  * Invites to the active league. A member invites at their own level or below (D-87): an owner
@@ -144,19 +239,23 @@ export default function InvitesScreen() {
 
   return (
     <FormScreen>
+      <EmailInviteCard roles={roles} />
       {created ? (
         <NewInviteCodeCard
           key={created}
           code={created}
-          shareMessage={inviteShareMessage(leagueName, created)}
+          shareMessage={inviteLinkShareMessage(leagueName, created, joinUrl(created))}
           onDone={() => setCreated(null)}
         />
       ) : null}
 
       {formOpen ? (
         <Card>
-          <ThemedText type="subtitle">New invite</ThemedText>
-          <ChipGroup
+          <ThemedText type="subtitle">New invite link</ThemedText>
+          <ThemedText type="small" themeColor="onSurfaceVariant">
+            A code with a link and a QR code. Anyone who has it can join, up to the number of uses.
+          </ThemedText>
+          <SelectField
             label="Role"
             options={roleLabels}
             value={role ? roleLabel(role) : null}
@@ -170,7 +269,7 @@ export default function InvitesScreen() {
             keyboardType="number-pad"
             maxLength={3}
           />
-          <ChipGroup
+          <SelectField
             label="Expires in"
             options={expiryLabels}
             value={expiry}
@@ -186,8 +285,9 @@ export default function InvitesScreen() {
           <SecondaryButton label="Cancel" onPress={() => setFormOpen(false)} />
         </Card>
       ) : (
-        <PrimaryButton
-          label="New invite"
+        <SecondaryButton
+          label="New invite link or QR code"
+          accessibilityLabel="New invite"
           onPress={() => {
             setFormOpen(true);
             setFormError(null);
