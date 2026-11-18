@@ -44,7 +44,7 @@ select is((select count(*)::int from information_schema.columns
   'invites has no team_id or organization_id');
 select is((select string_agg(column_name, ',' order by ordinal_position) from information_schema.columns
             where table_schema = 'public' and table_name = 'v_invites'),
-  'id,league_id,code,role,created_by,created_by_name,expires_at,max_uses,use_count,revoked_at,created_at',
+  'id,league_id,code,role,created_by,created_by_name,expires_at,max_uses,use_count,revoked_at,created_at,email',
   'v_invites has no team or organization columns');
 select is((select is_nullable from information_schema.columns
             where table_schema = 'public' and table_name = 'invites' and column_name = 'league_id'),

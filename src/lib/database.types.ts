@@ -1821,7 +1821,7 @@ isOneToOne: false
 { Args: { "p_away_name"?: string,"p_away_team"?: string,"p_home_name"?: string,"p_home_team"?: string,"p_season": string,"p_venue"?: string }; Returns: string
                            },
 "create_email_invites":
-{ Args: { "p_emails": string[],"p_expires_in"?: string,"p_league": string,"p_role": string }; Returns: {
+{ Args: { "p_emails": (string)[],"p_expires_in"?: string,"p_league": string,"p_role": string }; Returns: {
               "code": string,"email": string,"id": string
             }[]
                            },

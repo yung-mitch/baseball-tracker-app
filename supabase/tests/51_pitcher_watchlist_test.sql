@@ -57,7 +57,7 @@ select is((select count(*)::int from public.pitcher_watchlist), 0, 'stars are pr
 delete from public.pitcher_watchlist;
 
 set local request.jwt.claims = '{"sub":"51000000-0000-0000-0000-000000000001","role":"authenticated"}';
-select is((select count(*)::int from public.pitcher_watchlist), 1, "an owner's delete leaves someone else's star");
+select is((select count(*)::int from public.pitcher_watchlist), 1, 'an owner''s delete leaves someone else''s star');
 delete from public.pitcher_watchlist;
 select is((select count(*)::int from public.pitcher_watchlist), 0, 'the member removes their own star');
 

@@ -167,7 +167,7 @@ select is(
      from pg_attribute a
     where a.attrelid = to_regclass('public.v_invites') and a.attnum > 0 and not a.attisdropped),
   array['id','league_id','code','role','created_by','created_by_name',
-        'expires_at','max_uses','use_count','revoked_at','created_at'],
+        'expires_at','max_uses','use_count','revoked_at','created_at','email'],
   'INV: v_invites columns');
 
 select ok(
