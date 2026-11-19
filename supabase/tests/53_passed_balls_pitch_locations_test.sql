@@ -102,21 +102,21 @@ end;
 $$;
 
 -- Scoring steps, as the current caller.
-create function pg_temp.leadoff() returns void language plpgsql as $
+create function pg_temp.leadoff() returns void language plpgsql as $$
 begin
   perform public.record_pitch(p_game_id => pg_temp.g(), p_outcome => 'ball', p_zone_x => 0.2, p_zone_y => 0.3);
   perform public.record_pitch(p_game_id => pg_temp.g(), p_outcome => 'called_strike', p_zone_x => 0.5, p_zone_y => 0.5);
   perform public.record_pitch(p_game_id => pg_temp.g(), p_outcome => 'foul');
   perform public.record_free_base(p_game_id => pg_temp.g(), p_kind => 'intentional_walk');
 end;
-$;
-create function pg_temp.pb_then_undo() returns void language plpgsql as $
+$$;
+create function pg_temp.pb_then_undo() returns void language plpgsql as $$
 begin
   perform public.record_runner_event(pg_temp.g(), 'passed_ball',
     jsonb_build_array(jsonb_build_object('runner_id', pg_temp.p(7), 'from_base', 3, 'to_base', 4, 'is_out', false)));
   perform public.undo_last(pg_temp.g());
 end;
-$;
+$$;
 
 -- Read as postgres, whatever the caller's RLS shows.
 create function pg_temp.charged() returns text language sql security definer as $$
