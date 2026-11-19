@@ -139,7 +139,7 @@ set local request.jwt.claims = '{"sub":"53000000-0000-0000-0000-000000000001","r
 select lives_ok($$select public.start_game(pg_temp.g())$$, 'start G1');
 
 -- P7 leads off: two marked pitches, one unmarked, then a walk on an intentional walk.
-select lives_ok($select pg_temp.leadoff()$, 'LOC: P7 sees three pitches, two of them marked, and walks');
+select lives_ok($$select pg_temp.leadoff()$$, 'LOC: P7 sees three pitches, two of them marked, and walks');
 
 select lives_ok($$select public.record_runner_event(pg_temp.g(), 'passed_ball',
   jsonb_build_array(jsonb_build_object('runner_id', pg_temp.p(7), 'from_base', 1, 'to_base', 2, 'is_out', false)))$$,
@@ -159,7 +159,7 @@ select lives_ok($$select public.record_runner_event(pg_temp.g(), 'passed_ball',
 select is(pg_temp.charged(), '02,05', 'PB: the second goes to P5, the catcher now');
 
 -- A third, undone.
-select lives_ok($select pg_temp.pb_then_undo()$, 'PB: a third passed ball, undone');
+select lives_ok($$select pg_temp.pb_then_undo()$$, 'PB: a third passed ball, undone');
 
 select is(pg_temp.season_pb(), '', 'PB: nothing counts while the game is in progress');
 select lives_ok($$select public.end_game(pg_temp.g())$$, 'PB: end G1');
