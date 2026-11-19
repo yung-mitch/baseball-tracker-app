@@ -96,8 +96,8 @@ describe('useUpdateTeam', () => {
     });
     expect(c.eq).toHaveBeenCalledWith('id', 't1');
     expect(c.eq).toHaveBeenCalledWith('league_id', 'L1');
-    // Teams, games and game teams, plus the nine game-derived (totals, standings, stats) prefixes.
-    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(12));
+    // Teams, games and game teams, plus the eleven game-derived (totals, standings, stats) prefixes.
+    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(14));
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['game-totals', 'L1'] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['standings', 'L1'] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['teams', 'L1'] });

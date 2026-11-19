@@ -5,7 +5,14 @@ import { useLeague } from '@/lib/league-context';
 import { useTeams } from '@/lib/roster-api';
 import { useCurrentSeason } from '@/lib/season';
 import { useSeasons } from '@/lib/seasons-api';
-import { useSearchPlayers, useSeasonBatting, useSeasonPitching, useStandings } from '@/lib/stats-api';
+import {
+  usePitcherWatchlist,
+  useSearchPlayers,
+  useSeasonBatting,
+  useSeasonPitching,
+  useStandings,
+  useToggleWatch,
+} from '@/lib/stats-api';
 import { leagueContext, type PersonaName } from '@/test/personas';
 
 const mockPush = jest.fn();
@@ -29,7 +36,10 @@ jest.mock('@/lib/stats-api', () => ({
   useSearchPlayers: jest.fn(),
   useSeasonBatting: jest.fn(),
   useSeasonPitching: jest.fn(),
+  usePitcherWatchlist: jest.fn(),
+  useToggleWatch: jest.fn(),
 }));
+const toggleWatch = jest.fn();
 
 const as = (persona: PersonaName) => (useLeague as jest.Mock).mockReturnValue(leagueContext(persona));
 const ok = (data: unknown) => ({ isPending: false, isError: false, isSuccess: true, data, error: null, refetch: jest.fn() });
@@ -69,7 +79,33 @@ beforeEach(() => {
   (useSeasonBatting as jest.Mock).mockReturnValue(ok([hitter('p1', 'Ann Lee', 0.4), hitter('p2', 'Bo Fox', 0.3, false)]));
   (useSeasonPitching as jest.Mock).mockReturnValue(ok([arm('p3', 'Cy Young')]));
   (useSearchPlayers as jest.Mock).mockReturnValue(ok(PLAYERS));
+  (usePitcherWatchlist as jest.Mock).mockReturnValue(ok(new Set()));
+  (useToggleWatch as jest.Mock).mockReturnValue({ mutate: toggleWatch, isError: false });
   as('viewer');
+});
+
+describe('watchlist (D-146)', () => {
+  it('is hidden while nobody is starred, and the player list is not fetched for it', async () => {
+    const ui = await render(<StatsScreen />);
+    expect(ui.queryByText('Your watchlist')).toBeNull();
+    expect(useSearchPlayers).toHaveBeenLastCalledWith({ enabled: false });
+  });
+
+  it("lists starred players with this season's line, opens one and unstars one", async () => {
+    (usePitcherWatchlist as jest.Mock).mockReturnValue(ok(new Set(['p1', 'p3', 'sam'])));
+    const ui = await render(<StatsScreen />);
+
+    expect(useSearchPlayers).toHaveBeenLastCalledWith({ enabled: true });
+    expect(ui.getByText('Your watchlist')).toBeTruthy();
+    expect(ui.getByLabelText('Ann Lee, AVG .400 · HR 2 · RBI 4')).toBeTruthy();
+    expect(ui.getByLabelText('Cy Young, IP 4.2 · ERA 1.93 · K 6')).toBeTruthy();
+    expect(ui.getByLabelText('Sam Smith, No games this season')).toBeTruthy();
+
+    await fireEvent.press(ui.getByLabelText('Ann Lee, AVG .400 · HR 2 · RBI 4'));
+    expect(mockPush).toHaveBeenCalledWith('/stats/player/p1');
+    await fireEvent.press(ui.getByLabelText('Remove Cy Young from your watchlist'));
+    expect(toggleWatch).toHaveBeenCalledWith({ playerId: 'p3', watch: false });
+  });
 });
 
 it('lists a jersey-only light player among the leaders as "#7"', async () => {

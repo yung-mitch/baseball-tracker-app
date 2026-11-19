@@ -293,6 +293,18 @@ describe('MembersScreen', () => {
     expect(changeMutate).toHaveBeenLastCalledWith({ kind: 'remove-league', userId: 'v1' });
   });
 
+  it('offers Invite people to whoever can invite, and opens Invites', async () => {
+    const ui = await render(<MembersScreen />);
+    await fireEvent.press(ui.getByLabelText('Invite people'));
+    expect(mockPush).toHaveBeenLastCalledWith('/settings/invites');
+  });
+
+  it('offers Invite people to a viewer too: they invite viewers', async () => {
+    as('viewer');
+    const ui = await render(<MembersScreen />);
+    expect(ui.getByLabelText('Invite people')).toBeTruthy();
+  });
+
   it('shows the original owner as such, with no role chips and no Remove', async () => {
     const ui = await render(<MembersScreen />);
 

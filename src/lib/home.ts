@@ -125,6 +125,13 @@ export type TeamHome = {
   leaders: { avg: LeaderRow[]; hr: LeaderRow[]; rbi: LeaderRow[]; era: LeaderRow[]; k: LeaderRow[] };
 };
 
+/** Every game a team's Home section lists, so the league sections below can leave them out (D-144). */
+export function teamHomeGameIds(home: TeamHome): string[] {
+  return [home.live, home.next, ...home.upcoming, ...home.recent]
+    .filter((g): g is HomeGame => g !== null)
+    .map((g) => g.game.id);
+}
+
 const TEAM_UPCOMING_LIMIT = 5;
 const TEAM_RECENT_LIMIT = 5;
 const LEADER_LIMIT = 3;
