@@ -1,7 +1,8 @@
 import { useState } from 'react';
 
+import { QrScanner } from '@/components/QrScanner';
 import { ThemedText } from '@/components/themed-text';
-import { ErrorText, FormScreen, PrimaryButton, TextField } from '@/components/ui';
+import { ErrorText, FormScreen, PrimaryButton, SecondaryButton, TextField } from '@/components/ui';
 import { useJoinLeague } from '@/hooks/use-join-league';
 
 /**
@@ -12,6 +13,8 @@ import { useJoinLeague } from '@/hooks/use-join-league';
  */
 export function JoinLeagueForm({ onDone }: { onDone: () => void }) {
   const [code, setCode] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const [scanned, setScanned] = useState<string | null>(null);
   const { join, error, submitting, retrying } = useJoinLeague();
 
   async function onSubmit() {
@@ -21,7 +24,7 @@ export function JoinLeagueForm({ onDone }: { onDone: () => void }) {
   return (
     <FormScreen>
       <ThemedText themeColor="onSurfaceVariant">
-        Ask a league owner or scorer for an invite code, then enter it below.
+        Ask a league member for an invite code and enter it below, or scan their invite&apos;s QR code.
       </ThemedText>
       <TextField
         label="Invite code"
@@ -29,11 +32,31 @@ export function JoinLeagueForm({ onDone }: { onDone: () => void }) {
         autoComplete="off"
         autoCorrect={false}
         value={code}
-        onChangeText={(text) => setCode(text.toUpperCase())}
+        onChangeText={(text) => {
+          setScanned(null);
+          setCode(text.toUpperCase());
+        }}
         onSubmitEditing={onSubmit}
       />
+      <SecondaryButton label="Scan QR code" onPress={() => setScanning(true)} />
+      {scanned ? (
+        <ThemedText type="small" themeColor="onSurfaceVariant" accessibilityLiveRegion="polite">
+          Scanned code {scanned}. Tap Join league to join.
+        </ThemedText>
+      ) : null}
       {error ? <ErrorText>{error}</ErrorText> : null}
       <PrimaryButton label={retrying ? 'Try again' : 'Join league'} onPress={onSubmit} loading={submitting} />
+      {scanning ? (
+        <QrScanner
+          visible
+          onClose={() => setScanning(false)}
+          onCode={(next) => {
+            setScanning(false);
+            setCode(next);
+            setScanned(next);
+          }}
+        />
+      ) : null}
     </FormScreen>
   );
 }

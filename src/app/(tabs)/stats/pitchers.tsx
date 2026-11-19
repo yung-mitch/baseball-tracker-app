@@ -1,4 +1,3 @@
-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
@@ -6,6 +5,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-n
 import { FilterSheet } from '@/components/FilterSheet';
 import { ViewOnlyBadge } from '@/components/role-ui';
 import { TeamBadge } from '@/components/TeamBadge';
+import { WatchStar } from '@/components/WatchStar';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { ChipGroup, EmptyState, ListError, LoadingState, MIN_TOUCH, SwitchField } from '@/components/ui';
@@ -64,22 +64,7 @@ function PitcherRow({
         <ThemedText type="smallBold" style={styles.status}>
           {status}
         </ThemedText>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={
-            watched ? `Remove ${row.name} from your watchlist` : `Add ${row.name} to your watchlist`
-          }
-          accessibilityState={{ selected: watched }}
-          hitSlop={8}
-          onPress={onToggleWatch}
-          style={({ pressed }) => [styles.star, pressed && styles.pressed]}>
-          <MaterialIcons
-            name={watched ? 'star' : 'star-border'}
-            size={24}
-            color={watched ? theme.secondary : theme.onSurfaceVariant}
-            aria-hidden
-          />
-        </Pressable>
+        <WatchStar name={row.name} watched={watched} onToggle={onToggleWatch} />
       </View>
       <ThemedText type="small" themeColor="onSurfaceVariant">
         {last}
@@ -231,6 +216,5 @@ const styles = StyleSheet.create({
   row: { minHeight: MIN_TOUCH, borderRadius: Spacing.sm, padding: Spacing.sm, gap: Spacing.xxs },
   top: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   status: { marginLeft: 'auto' },
-  star: { width: MIN_TOUCH - 8, height: MIN_TOUCH - 8, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.6 },
 });

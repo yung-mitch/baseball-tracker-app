@@ -1662,6 +1662,54 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** A new deploy step and three function secrets (`RESEND_API_KEY`, `INVITE_FROM_EMAIL`, `APP_WEB_URL`), plus `SUPABASE_ACCESS_TOKEN` and `PROD_PROJECT_REF` for the workflow; until they are set the deploy warns and email invites answer "not set up yet". `invite_preview` lets anyone holding a live code learn the league's name. An emailed invite is not shown as a QR code (it only works for its address). Native builds have no join-link handling yet (D-135), so a QR scanned on a phone opens the web app.
 
+### D-144 · Home lists each game once
+*2026-11-19 · Active.*
+
+**Decision:** When Home shows a member's own team at the top (D-72, D-100) and the league sections below it (owners, or anyone with no team), the league sections ("Live now", "Today", "Coming up", "Recent results") leave out every game the team section already lists (`teamHomeGameIds`). Other teams' games still show there. "Needs attention" is untouched: the team section never lists those games. "No games this week" shows only when neither half has a game.
+
+**Why (the alternatives):** Dropping the league's "Live now" and "Recent results" for owners with a team would hide other teams' games from the people who run the league. Hiding the team's own sections would lose the record and leaders around them. Removing duplicates keeps both halves and keeps the copy at the top, as asked.
+
+**Trade-off:** A team's live game appears only under the team, so the league's "Live now" can be absent while a game is on.
+
+### D-145 · Scanning an invite QR code fills the code; it does not join
+*2026-11-19 · Active.*
+
+**Decision:** The join form (Settings → Account → Join another league, and onboarding's join) has "Scan QR code". It opens the camera (`expo-camera`, `CameraView` with `barcodeTypes: ['qr']`, web and native) in a sheet and asks for the camera only then. A scanned join link (`…/join?code=`, from any host) or a bare code fills the Invite code field and says so; the person still taps Join league. Anything else ("That QR code isn't an MLLB invite") keeps the camera open. A blocked camera says how to allow it or type the code (`inviteCodeFromScan`, `QrScanner`).
+
+**Why (the alternatives):** Joining on scan would act on whatever a camera happens to see. Opening the scanned URL would leave the app for a web page on native builds, which have no join-link handling yet (D-135). Accepting any host lets a QR code from another deployment of the app work too; the code is what matters and `redeem_invite` checks it.
+
+**Trade-off:** A new native dependency (`expo-camera`, config plugin with the iOS camera text). On the web the browser asks for the camera and needs HTTPS (the production site is).
+
+### D-146 · One watchlist, starred anywhere
+*2026-11-19 · Active.*
+
+**Decision:** The watchlist of D-142 is now the member's watchlist of players, not only of pitchers: a player's stats page has the same star (`WatchStar`), and the Stats tab opens with "Your watchlist", each starred player with this season's line (AVG, HR, RBI; IP, ERA, K), tapping through to their page. Same table (`pitcher_watchlist`, kept by name), same hooks, private to the member.
+
+**Why (the alternatives):** A second favourites list would make people star the same player twice and wonder which list a star belongs to. Renaming the table would churn a migration and the generated types for a name only.
+
+**Trade-off:** The table's name now undersells it.
+
+### D-147 · A player's game, play by play
+*2026-11-19 · Active.*
+
+**Decision:** A row of a player's game log opens `/stats/player-game/[playerId]/[gameId]` (the box score is one tap further, "Box score"). It shows their batting, pitching and fielding lines for that game, then their at-bats (with RBI and the pitcher), base running past first (steals, advances, runs, outs on the bases), plays in the field (each credit and its play) and batters faced (plus wild pitches and balks), and, for a pitcher, that game's pitch locations. Built client side (`fetchPlayerGame`, `buildPlayerGame`) from the game's live play-by-play feed plus the player's `plate_appearances`, `runner_advances`, `fielding_credits` and game log rows; a row whose event is not in the live feed (undone) is dropped. Runs scored are counted from runner rows, since no stats view carries R for batters.
+
+**Why (the alternatives):** A new view or RPC would duplicate what `v_play_by_play` already describes and need its own tests for undo; every row read here is already readable under the same RLS. The box score answers "how did the game go", not "what did this player do".
+
+**Trade-off:** Five small queries per open. A baserunning row's text says what the runner did; it does not name the batter unless the move happened on a plate appearance.
+
+### D-148 · Passed balls on the catcher, more counted columns, and pitch location charts
+*2026-11-19 · Active.*
+
+**Decision:** Balks, wild pitches, passed balls, errors and pitch locations were already recorded (`record_runner_event`, `fielding_credits`, `pitches.zone_x`/`zone_y`, each pitch charged by `v_pitch_pitcher`). What was missing was showing them, and a passed ball's catcher.
+- **Passed balls.** `passed_balls` (`20261119000100`): one row per `passed_ball` play naming the catcher behind the plate when it was recorded, written by an insert trigger on `plays` through `private.fielder_at(…, 'C')`, so a catcher who comes in mid-game is charged from then on. `v_season_passed_balls` counts them per season over counted games, ignoring undone plays. Passed balls recorded before the migration were charged to each game's catcher at migration time (exact for a game with one catcher).
+- **Columns.** A player's page shows every counted column the views carry: batting adds PA, 2B, 3B, BB, K, HBP and CS; pitching adds BF, R, WP, BK and pitches; a new Fielding table has PO, A, E, PB and fielding percentage, by season and career.
+- **Pitch locations.** `v_pitch_locations` lists each live marked pitch with its pitcher, batter, result and count. A pitcher's page shows a chart for the season picked under Game log, and a pitcher's game page for that game: strikes filled, balls hollow, balls in play as squares, filterable, with the share in the zone (`pitchChart`, `PitchChart`).
+
+**Why (the alternatives):** Charging passed balls at read time would need the catcher at an event `seq`, which no view can ask `fielder_at` (it answers for now). A `passed_ball` fielding credit would have changed `fielding_credits`' meaning and every view that sums it. Leaving team pages and leaderboards as they are keeps the Stats tab readable; the player page is where the detail belongs.
+
+**Trade-off:** A passed ball on a name-only defence, or with no C in the lineup, is charged to nobody. Pitch type is not recorded (not asked for). Charts include in-progress games, unlike season totals, since a location does not change when a game ends.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

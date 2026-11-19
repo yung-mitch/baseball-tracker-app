@@ -336,11 +336,21 @@ describe('My team', () => {
     const ui = await render(<HomeScreen />);
 
     expect(ui.getByLabelText(/^Bears, record 3-1-0/)).toBeTruthy();
-    expect(headers(ui)).toEqual([
-      'Live now', 'Upcoming', 'Recent results', 'Team leaders',
-      'Live now', 'Today', 'Needs attention', 'Coming up', 'Recent results',
-    ]);
+    // Every game here is the Bears', so the league sections keep only what the team section
+    // leaves out: the stale game that needs attention (D-144).
+    expect(headers(ui)).toEqual(['Live now', 'Upcoming', 'Recent results', 'Team leaders', 'Needs attention']);
+    expect(ui.queryByText('No games this week')).toBeNull();
     expect(ui.getByText('Schedule a game')).toBeTruthy();
+  });
+
+  it("keeps other teams' games in the league sections, and lists the team's games once", async () => {
+    ctx('owner', 'bears');
+    const other = { homeTeamId: 'cubs', awayTeamId: 'reds', homeName: 'Cubs', awayName: 'Reds' };
+    (useGames as jest.Mock).mockReturnValue(ok([...GAMES, game('other', noon(0), 'in_progress', other)]));
+    const ui = await render(<HomeScreen />);
+
+    expect(headers(ui)).toEqual(['Live now', 'Upcoming', 'Recent results', 'Team leaders', 'Live now']);
+    expect(ui.getAllByLabelText(/Cubs/)).toHaveLength(1);
   });
 
   it('shows league staff with no team only the league sections', async () => {

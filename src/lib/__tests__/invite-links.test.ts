@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 
 import { qrPath } from '@/components/QrCode';
-import { appWebUrl, inviteLinkShareMessage, joinUrl, parseEmailList } from '@/lib/invite-links';
+import { appWebUrl, inviteCodeFromScan, inviteLinkShareMessage, joinUrl, parseEmailList } from '@/lib/invite-links';
 import { redeemErrorMessage, WRONG_EMAIL_INVITE_MESSAGE } from '@/lib/league-onboarding';
 import { clearPendingInvite, PENDING_INVITE_KEY, readPendingInvite, savePendingInvite } from '@/lib/pending-invite';
 
@@ -69,6 +69,22 @@ describe('join links', () => {
     expect(inviteLinkShareMessage('Sunday League', 'ABCD2345', null)).toBe(
       'Join Sunday League on MLLB with code ABCD2345'
     );
+  });
+});
+
+describe('inviteCodeFromScan', () => {
+  it('reads the code from a join link on any host, or a bare code', () => {
+    expect(inviteCodeFromScan('https://mllb.example.com/join?code=abcd2345')).toBe('ABCD2345');
+    expect(inviteCodeFromScan('http://localhost:8081/join/?code=ABCD2345&x=1')).toBe('ABCD2345');
+    expect(inviteCodeFromScan('  abcd2345 ')).toBe('ABCD2345');
+  });
+
+  it('gives null for anything that is not an invite', () => {
+    expect(inviteCodeFromScan('https://example.com/menu?code=ABCD2345')).toBeNull();
+    expect(inviteCodeFromScan('https://mllb.example.com/join')).toBeNull();
+    expect(inviteCodeFromScan('https://mllb.example.com/join?code=<b>')).toBeNull();
+    expect(inviteCodeFromScan('WIFI:S:home;T:WPA;P:secret;;')).toBeNull();
+    expect(inviteCodeFromScan('hello world')).toBeNull();
   });
 });
 

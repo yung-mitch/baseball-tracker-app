@@ -11,7 +11,7 @@ import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { useGames, useGameTotals } from '@/lib/games-api';
-import { buildTeamHome, groupHomeGames, type HomeGame } from '@/lib/home';
+import { buildTeamHome, groupHomeGames, teamHomeGameIds, type HomeGame } from '@/lib/home';
 import { useLeagueDetails } from '@/lib/league-api';
 import { usePermissions } from '@/lib/permissions';
 import { useCurrentSeason } from '@/lib/season';
@@ -106,17 +106,63 @@ function HomeContent() {
   const zone = league.data?.timezone ?? null;
   const timeZone = zone !== null && isUsableTimeZone(zone) ? zone : null;
 
+  // The team's own games, built once: the team section shows them, and the league sections below
+  // leave them out so no game is listed twice (D-144).
+  let teamState: TeamHomeState | null = null;
+  if (selected) {
+    if (sharedError) {
+      // The league sections below show the same error when they are on screen.
+      teamState = { kind: 'error', ...sharedError };
+    } else if (standings.isError || batting.isError || pitching.isError) {
+      teamState = {
+        kind: 'error',
+        message: friendlyLoadError(
+          standings.error ?? batting.error ?? pitching.error,
+          "Couldn't load your team's numbers."
+        ),
+        onRetry: refetch,
+      };
+    } else if (sharedLoading || (!noSeason && (!standings.data || !batting.data || !pitching.data))) {
+      teamState = { kind: 'loading' };
+    } else {
+      teamState = {
+        kind: 'ready',
+        home: buildTeamHome({
+          teamId: selected.id,
+          // No current season: no games of this team's season (the league sections list every season).
+          games: noSeason ? [] : games.data,
+          totals: noSeason ? [] : totals.data,
+          standings: standings.data ?? [],
+          batting: batting.data ?? [],
+          pitching: pitching.data ?? [],
+          now: new Date(),
+          timeZone,
+        }),
+      };
+    }
+  }
+  const shownAbove = new Set(teamState?.kind === 'ready' ? teamHomeGameIds(teamState.home) : []);
+  const notAbove = (items: HomeGame[]) => items.filter((item) => !shownAbove.has(item.game.id));
+
   let body: ReactNode;
   if (sharedError) {
     body = <ListError message={sharedError.message} onRetry={sharedError.onRetry} />;
   } else if (sharedLoading) {
     body = <LoadingState />;
   } else {
-    const groups = groupHomeGames(games.data, totals.data, new Date(), timeZone);
+    const all = groupHomeGames(games.data, totals.data, new Date(), timeZone);
+    const groups = {
+      live: notAbove(all.live),
+      today: notAbove(all.today),
+      upcoming: notAbove(all.upcoming),
+      recent: notAbove(all.recent),
+    };
     // Only owners can act on a game stuck in the past, so only they see it (D-71).
-    const attention = canManageLeague ? groups.attention : [];
-    const empty =
-      groups.live.length + groups.today.length + groups.upcoming.length + groups.recent.length + attention.length === 0;
+    const attention = canManageLeague ? all.attention : [];
+    const listed =
+      groups.live.length + groups.today.length + groups.upcoming.length + groups.recent.length + attention.length;
+    // "No games this week" only when the team section above has none either.
+    const empty = listed === 0 && shownAbove.size === 0;
     body = (
       <>
         {canManageLeague && leagueTeams && leagueTeams.length === 0 ? (
@@ -141,7 +187,7 @@ function HomeContent() {
         ) : null}
         {empty ? (
           <EmptyState title="No games this week" body="Live games, today's games and recent results show up here." />
-        ) : (
+        ) : listed === 0 ? null : (
           <>
             <Section title="Live now" items={groups.live} timeZone={timeZone} onOpen={open} />
             <Section title="Today" items={groups.today} timeZone={timeZone} onOpen={open} />
@@ -155,38 +201,8 @@ function HomeContent() {
   }
 
   let teamSection: ReactNode = null;
-  if (selected) {
-    let state: TeamHomeState;
-    if (sharedError) {
-      // The league sections below show the same error when they are on screen.
-      state = { kind: 'error', ...sharedError };
-    } else if (standings.isError || batting.isError || pitching.isError) {
-      state = {
-        kind: 'error',
-        message: friendlyLoadError(
-          standings.error ?? batting.error ?? pitching.error,
-          "Couldn't load your team's numbers."
-        ),
-        onRetry: refetch,
-      };
-    } else if (sharedLoading || (!noSeason && (!standings.data || !batting.data || !pitching.data))) {
-      state = { kind: 'loading' };
-    } else {
-      state = {
-        kind: 'ready',
-        home: buildTeamHome({
-          teamId: selected.id,
-          // No current season: no games of this team's season (the league sections list every season).
-          games: noSeason ? [] : games.data,
-          totals: noSeason ? [] : totals.data,
-          standings: standings.data ?? [],
-          batting: batting.data ?? [],
-          pitching: pitching.data ?? [],
-          now: new Date(),
-          timeZone,
-        }),
-      };
-    }
+  if (selected && teamState) {
+    const state = teamState;
     // How the team looks comes from any game it plays in.
     const played = games.data?.find((g) => g.homeTeamId === selected.id || g.awayTeamId === selected.id);
     const look = played ? (played.homeTeamId === selected.id ? played.homeTeam : played.awayTeam) : null;

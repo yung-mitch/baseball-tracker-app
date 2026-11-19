@@ -10,6 +10,7 @@ export default function StatsLayout() {
       <Stack.Screen name="team/[id]" options={{ headerLeft: backHeaderLeft, title: 'Team' }} />
       <Stack.Screen name="player/[id]" options={{ headerLeft: backHeaderLeft, title: 'Player' }} />
       <Stack.Screen name="pitchers" options={{ headerLeft: backHeaderLeft, title: 'Pitcher availability' }} />
+      <Stack.Screen name="player-game/[playerId]/[gameId]" options={{ headerLeft: backHeaderLeft, title: 'Game' }} />
     </Stack>
   );
 }

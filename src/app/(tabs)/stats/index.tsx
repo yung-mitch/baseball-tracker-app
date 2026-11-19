@@ -7,6 +7,7 @@ import { isSearching, SearchField, SearchResults } from '@/components/LeagueSear
 import { FilterSheet } from '@/components/FilterSheet';
 import { ViewOnlyBadge } from '@/components/role-ui';
 import { TeamBadge } from '@/components/TeamBadge';
+import { WatchStar } from '@/components/WatchStar';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Card, ChipGroup, EmptyState, ListError, LoadingState, MIN_TOUCH, SecondaryButton } from '@/components/ui';
@@ -29,14 +30,17 @@ import {
 } from '@/lib/stat-definitions';
 import { fmtEra, fmtGb, fmtIp, fmtPct, fmtRate } from '@/lib/stat-format';
 import {
+  usePitcherWatchlist,
   useSeasonBatting,
   useSeasonPitching,
   useSearchPlayers,
   useStandings,
+  useToggleWatch,
   type BattingLine,
   type PitchingLine,
   type StandingRow,
 } from '@/lib/stats-api';
+import { watchlistRows, type WatchlistRow } from '@/lib/watchlist';
 
 export const NO_GAMES_TITLE = 'No finished games yet';
 export const STATS_ERROR = "Couldn't load the stats.";
@@ -363,6 +367,52 @@ function LeaderCard({
   );
 }
 
+/** The member's starred players with this season's line (D-146). Hidden while nobody is starred. */
+function WatchlistSection({
+  rows,
+  teams,
+  onOpen,
+  onUnwatch,
+}: {
+  rows: WatchlistRow[];
+  teams: Map<string, Team>;
+  onOpen: (id: string) => void;
+  onUnwatch: (id: string) => void;
+}) {
+  const theme = useTheme();
+  if (rows.length === 0) return null;
+  return (
+    <View style={styles.section}>
+      <ThemedText type="subtitle" accessibilityRole="header">
+        Your watchlist
+      </ThemedText>
+      {rows.map((r) => {
+        const team = r.teamId ? teams.get(r.teamId) : undefined;
+        return (
+          <View key={r.playerId} style={[styles.watchRow, { backgroundColor: theme.surfaceContainer }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${r.name}, ${r.summary}`}
+              onPress={() => onOpen(r.playerId)}
+              style={({ pressed }) => [styles.watchBody, pressed && styles.pressed]}>
+              <View style={styles.watchTop}>
+                {team ? <TeamBadge team={team} /> : null}
+                <ThemedText type="smallBold" numberOfLines={1} style={styles.flexShrink}>
+                  {r.name}
+                </ThemedText>
+              </View>
+              <ThemedText type="small" themeColor="onSurfaceVariant">
+                {r.summary}
+              </ThemedText>
+            </Pressable>
+            <WatchStar name={r.name} watched onToggle={() => onUnwatch(r.playerId)} />
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 /**
  * Standings and leaders for one season (games that are final or forfeited). The current season by
  * default; anyone can pick another live season. Rows open a team's or a player's stats page.
@@ -398,7 +448,11 @@ function StatsContent() {
   const batting = useSeasonBatting(ready ? seasonId : null);
   const pitching = useSeasonPitching(ready ? seasonId : null);
 
-  const players = useSearchPlayers({ enabled: searching });
+  const watchlist = usePitcherWatchlist();
+  const toggleWatch = useToggleWatch();
+  const watchedCount = watchlist.data?.size ?? 0;
+  // The search list also names the starred players, so it is fetched while anyone is starred.
+  const players = useSearchPlayers({ enabled: searching || watchedCount > 0 });
   const refresh = usePullRefresh(() => [teams.refetch, ...(searching ? [players.refetch] : []), ...(ready && seasonId ? [standings.refetch, batting.refetch, pitching.refetch] : [])]);
   const teamMap = new Map((teams.data ?? []).map((t) => [t.id, t]));
 
@@ -454,8 +508,15 @@ function StatsContent() {
       category,
       lines: topLeaders<LeaderLine>(sources[category.source], category),
     })).filter((c) => c.lines.length > 0);
+    const watched = watchlistRows(watchlist.data ?? new Set(), players.data ?? [], batting.data, pitching.data);
     body = (
       <>
+        <WatchlistSection
+          rows={watched}
+          teams={teamMap}
+          onOpen={(id) => router.push(`/stats/player/${id}` as Href)}
+          onUnwatch={(id) => toggleWatch.mutate({ playerId: id, watch: false })}
+        />
         <View style={styles.section}>
           <ThemedText type="subtitle" accessibilityRole="header">
             Standings
@@ -568,6 +629,15 @@ const styles = StyleSheet.create({
   close: { width: MIN_TOUCH, height: MIN_TOUCH, marginTop: -12, alignItems: 'center', justifyContent: 'center' },
   hint: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   pressed: { opacity: 0.6 },
+  watchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: Spacing.sm,
+    paddingRight: Spacing.xs,
+    minHeight: MIN_TOUCH,
+  },
+  watchBody: { flex: 1, padding: Spacing.sm, gap: Spacing.xxs },
+  watchTop: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
   card: { paddingHorizontal: Spacing.md, paddingTop: Spacing.xs, paddingBottom: Spacing.sm },
   leaderName: { paddingHorizontal: 0, alignItems: 'flex-start' },
   leaderHead: { flexDirection: 'row', alignItems: 'center', gap: 2 },

@@ -1,3 +1,4 @@
+import { useRouter, type Href } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
@@ -30,6 +31,7 @@ export default function MembersScreen() {
   const perms = usePermissions();
   const members = useLeagueMembers();
   const change = useChangeMember();
+  const router = useRouter();
   const scrollRef = useRef<ScrollView>(null);
   // The error sits at the top of the list: bring it into view when a change fails.
   useEffect(() => {
@@ -122,6 +124,9 @@ export default function MembersScreen() {
       style={{ backgroundColor: theme.surface }}
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.content}>
+      {settingsSections(perms).invites ? (
+        <SecondaryButton label="Invite people" onPress={() => router.push('/settings/invites' as Href)} />
+      ) : null}
       {change.isError ? (
         <ErrorText>{adminErrorMessage(change.error, 'Could not update the member.')}</ErrorText>
       ) : null}

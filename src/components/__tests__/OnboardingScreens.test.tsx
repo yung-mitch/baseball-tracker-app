@@ -13,6 +13,7 @@ import { useLeague } from '@/lib/league-context';
 import { FriendlyError } from '@/lib/friendly-error';
 import { LEAGUE_RELOAD_FAILED_MESSAGE } from '@/lib/league-onboarding';
 import { choose } from '@/test/select-field';
+import { CAMERA_DENIED_MESSAGE, NOT_AN_INVITE_MESSAGE } from '@/components/QrScanner';
 
 const mockPush = jest.fn();
 const mockDismissTo = jest.fn();
@@ -28,6 +29,25 @@ jest.mock('@/lib/supabase', () => ({ supabase: {} }));
 jest.mock('@/lib/auth', () => ({ useSession: jest.fn() }));
 jest.mock('@/lib/league-context', () => ({ useLeague: jest.fn() }));
 jest.mock('@/lib/league-api', () => ({ redeemInvite: jest.fn(), useCreateLeague: jest.fn() }));
+// The camera: granted unless a test says otherwise, with a CameraView that a test can "scan" with.
+let mockCameraPermission: { granted: boolean; canAskAgain: boolean } | null = { granted: true, canAskAgain: true };
+const mockRequestCamera = jest.fn();
+jest.mock('expo-camera', () => {
+  const { Pressable, Text } = jest.requireActual<typeof import('react-native')>('react-native');
+  return {
+    useCameraPermissions: () => [mockCameraPermission, mockRequestCamera],
+    CameraView: ({ onBarcodeScanned }: { onBarcodeScanned: (r: { data: string }) => void }) => (
+      <>
+        <Pressable accessibilityLabel="scan-link" onPress={() => onBarcodeScanned({ data: 'https://x.io/join?code=qr123456' })}>
+          <Text>scan</Text>
+        </Pressable>
+        <Pressable accessibilityLabel="scan-other" onPress={() => onBarcodeScanned({ data: 'https://example.com/menu' })}>
+          <Text>other</Text>
+        </Pressable>
+      </>
+    ),
+  };
+});
 
 const signOut = jest.fn();
 const refresh = jest.fn();
@@ -161,6 +181,36 @@ describe('create a league (onboarding)', () => {
 });
 
 describe('join league form', () => {
+  beforeEach(() => {
+    mockCameraPermission = { granted: true, canAskAgain: true };
+  });
+
+  it('scans an invite QR code into the code field, then joins on tap', async () => {
+    const ui = await render(<JoinLeagueScreen />);
+
+    await fireEvent.press(ui.getByLabelText('Scan QR code'));
+    await fireEvent.press(ui.getByLabelText('scan-other'));
+    expect(ui.getByText(NOT_AN_INVITE_MESSAGE)).toBeTruthy();
+    await fireEvent.press(ui.getByLabelText('scan-link'));
+
+    expect(ui.queryByLabelText('scan-link')).toBeNull();
+    expect(ui.getByLabelText('Invite code').props.value).toBe('QR123456');
+    expect(ui.getByText('Scanned code QR123456. Tap Join league to join.')).toBeTruthy();
+    expect(redeemInvite).not.toHaveBeenCalled();
+    await fireEvent.press(ui.getByLabelText('Join league'));
+    await waitFor(() => expect(redeemInvite).toHaveBeenCalledWith('QR123456'));
+  });
+
+  it('asks for the camera, and says what to do when it is blocked', async () => {
+    mockCameraPermission = { granted: false, canAskAgain: false };
+    const ui = await render(<OnboardingJoin />);
+
+    await fireEvent.press(ui.getByLabelText('Scan QR code'));
+    expect(ui.getByText(CAMERA_DENIED_MESSAGE)).toBeTruthy();
+    await fireEvent.press(ui.getByLabelText('Allow camera'));
+    expect(mockRequestCamera).toHaveBeenCalled();
+  });
+
   it('requires a code', async () => {
     const ui = await render(<OnboardingJoin />);
 

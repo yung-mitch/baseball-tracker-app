@@ -2,12 +2,14 @@ import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
+import { PitchChart } from '@/components/PitchChart';
 import { ViewOnlyBadge } from '@/components/role-ui';
 import { StatTable, type StatRow } from '@/components/stat-table';
 import { TeamBadge } from '@/components/TeamBadge';
+import { WatchStar } from '@/components/WatchStar';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { ChipGroup, EmptyState, ListError, LoadingState, MIN_TOUCH } from '@/components/ui';
+import { ChipGroup, EmptyState, ErrorText, ListError, LoadingState, MIN_TOUCH } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { usePullRefresh } from '@/hooks/use-pull-refresh';
@@ -22,24 +24,90 @@ import { fmtEra, fmtIp, fmtRate } from '@/lib/stat-format';
 import {
   useCareer,
   usePlayerGameLog,
+  usePitcherWatchlist,
+  usePitchLocations,
   usePlayerSeasonLines,
+  useToggleWatch,
   type BatTotals,
+  type FieldTotals,
   type PitTotals,
 } from '@/lib/stats-api';
 
 export const PLAYER_STATS_ERROR = "Couldn't load this player's stats.";
 export const NO_GAMES_YET = 'No games yet';
 
+// D-148: every counted column the stats views carry.
+const BAT_COLUMNS = [
+  { label: 'G', width: 32 },
+  { label: 'PA', width: 40 },
+  { label: 'AB', width: 40 },
+  { label: 'H', width: 36 },
+  { label: '2B', width: 36 },
+  { label: '3B', width: 36 },
+  { label: 'HR', width: 36 },
+  { label: 'RBI', width: 40 },
+  { label: 'BB', width: 36 },
+  { label: 'K', width: 36 },
+  { label: 'HBP', width: 40 },
+  { label: 'SB', width: 36 },
+  { label: 'CS', width: 36 },
+  { label: 'AVG', width: 52 },
+  { label: 'OBP', width: 52 },
+  { label: 'SLG', width: 52 },
+  { label: 'OPS', width: 52 },
+];
 const batCells = (b: BatTotals) => [
-  String(b.g), String(b.ab), String(b.h), String(b.hr), String(b.rbi), String(b.sb),
+  String(b.g), String(b.pa), String(b.ab), String(b.h), String(b.doubles), String(b.triples), String(b.hr),
+  String(b.rbi), String(b.bb), String(b.k), String(b.hbp), String(b.sb), String(b.cs),
   fmtRate(b.avg), fmtRate(b.obp), fmtRate(b.slg), fmtRate(b.ops),
 ];
-const pitCells = (p: PitTotals) => [
-  String(p.g), fmtIp(p.outsRecorded), String(p.h), String(p.er), String(p.bb), String(p.k),
-  fmtEra(p.era), fmtEra(p.whip),
+const PIT_COLUMNS = [
+  { label: 'G', width: 32 },
+  { label: 'IP', width: 44 },
+  { label: 'BF', width: 40 },
+  { label: 'H', width: 36 },
+  { label: 'R', width: 36 },
+  { label: 'ER*', width: 40 },
+  { label: 'BB', width: 36 },
+  { label: 'K', width: 36 },
+  { label: 'WP', width: 40 },
+  { label: 'BK', width: 40 },
+  { label: 'PIT', width: 44 },
+  { label: 'ERA*', width: 52 },
+  { label: 'WHIP', width: 52 },
 ];
+const pitCells = (p: PitTotals) => [
+  String(p.g), fmtIp(p.outsRecorded), String(p.bf), String(p.h), String(p.r), String(p.er), String(p.bb),
+  String(p.k), String(p.wp), String(p.bk), String(p.pitches), fmtEra(p.era), fmtEra(p.whip),
+];
+const FIELD_COLUMNS = [
+  { label: 'PO', width: 40 },
+  { label: 'A', width: 36 },
+  { label: 'E', width: 36 },
+  { label: 'PB', width: 36 },
+  { label: 'FPCT', width: 56 },
+];
+const fieldCells = (f: FieldTotals) => {
+  const chances = f.po + f.a + f.e;
+  return [String(f.po), String(f.a), String(f.e), String(f.pb), chances > 0 ? fmtRate((f.po + f.a) / chances) : '–'];
+};
 
-/** The game log for one season: a row per counted game, opening its box score. */
+/** Where this pitcher's marked pitches crossed the plate, in one season (D-148). */
+function PitchLocations({ playerId, seasonId }: { playerId: string; seasonId: string }) {
+  const locations = usePitchLocations(playerId, { seasonId });
+  if (locations.isError) {
+    return (
+      <ListError
+        message={friendlyLoadError(locations.error, PLAYER_STATS_ERROR)}
+        onRetry={() => void locations.refetch()}
+      />
+    );
+  }
+  if (locations.isPending || !locations.data) return <LoadingState />;
+  return <PitchChart pitches={locations.data} />;
+}
+
+/** The game log for one season: a row per counted game, opening the player's game (D-147). */
 function GameLog({
   playerId,
   seasonId,
@@ -91,7 +159,7 @@ function GameLog({
         key={`${kind}-${g.gameId}`}
         accessibilityRole="button"
         accessibilityLabel={`${when}, ${g.isHome ? 'vs' : 'at'} ${oppName}, ${summary}`}
-        onPress={() => router.push(`/game/${g.gameId}/box-score` as Href)}
+        onPress={() => router.push(`/stats/player-game/${playerId}/${g.gameId}` as Href)}
         style={({ pressed }) => [styles.logRow, { backgroundColor: theme.surfaceContainer }, pressed && styles.pressed]}>
         <View style={styles.logTop}>
           <ThemedText type="smallBold">{when}</ThemedText>
@@ -140,6 +208,9 @@ export default function PlayerStatsScreen() {
   const seasons = useSeasons();
   const currentSeason = useCurrentSeason();
   const [pickedSeasonId, setPickedSeasonId] = useState<string | null>(null);
+  const watchlist = usePitcherWatchlist();
+  const toggleWatch = useToggleWatch();
+  const watched = watchlist.data?.has(id) ?? false;
 
   // The game log below registers its own refetch here while it is shown.
   const logRefetch = useRef<(() => unknown) | null>(null);
@@ -193,12 +264,40 @@ export default function PlayerStatsScreen() {
     if (career.data.batting) batRows.push({ key: 'career', label: 'Career', cells: batCells(career.data.batting) });
     const pitRows: StatRow[] = pitching.map((l) => ({ key: l.seasonId, label: seasonName(l.seasonId), cells: pitCells(l) }));
     if (career.data.pitching) pitRows.push({ key: 'career', label: 'Career', cells: pitCells(career.data.pitching) });
+    // A season per row (a player who changed teams mid-season has their teams' lines added).
+    const fieldBySeason = new Map<string, FieldTotals>();
+    for (const f of lines.data.fielding) {
+      const t = fieldBySeason.get(f.seasonId) ?? { po: 0, a: 0, e: 0, pb: 0 };
+      fieldBySeason.set(f.seasonId, { po: t.po + f.po, a: t.a + f.a, e: t.e + f.e, pb: t.pb + f.pb });
+    }
+    const fieldSeasons = [...fieldBySeason.keys()].sort((a, b) => order(a) - order(b));
+    const fieldRows: StatRow[] = fieldSeasons.map((sid) => ({
+      key: sid,
+      label: seasonName(sid),
+      cells: fieldCells(fieldBySeason.get(sid) as FieldTotals),
+    }));
+    if (fieldSeasons.length > 0) {
+      const all = [...fieldBySeason.values()].reduce(
+        (t, f) => ({ po: t.po + f.po, a: t.a + f.a, e: t.e + f.e, pb: t.pb + f.pb }),
+        { po: 0, a: 0, e: 0, pb: 0 }
+      );
+      fieldRows.push({ key: 'career', label: 'Career', cells: fieldCells(all) });
+    }
 
     body = (
       <>
-        <ThemedText type="subtitle" accessibilityRole="header">
-          {player.data.firstName} {player.data.lastName}
-        </ThemedText>
+        <View style={styles.nameRow}>
+          <ThemedText type="subtitle" accessibilityRole="header" style={styles.flexShrink}>
+            {player.data.firstName} {player.data.lastName}
+          </ThemedText>
+          {/* The same watchlist as Pitcher availability and the Stats tab (D-146). */}
+          <WatchStar
+            name={`${player.data.firstName} ${player.data.lastName}`}
+            watched={watched}
+            onToggle={() => toggleWatch.mutate({ playerId: id, watch: !watched })}
+          />
+        </View>
+        {toggleWatch.isError ? <ErrorText>Could not update your watchlist. Try again.</ErrorText> : null}
         {batRows.length === 0 && pitRows.length === 0 ? (
           <EmptyState title="No finished games yet" body="Stats appear once a game this player was in is final." />
         ) : null}
@@ -210,18 +309,7 @@ export default function PlayerStatsScreen() {
             <StatTable
               title="Batting by season"
               labelWidth={112}
-              columns={[
-                { label: 'G', width: 32 },
-                { label: 'AB', width: 40 },
-                { label: 'H', width: 36 },
-                { label: 'HR', width: 36 },
-                { label: 'RBI', width: 40 },
-                { label: 'SB', width: 36 },
-                { label: 'AVG', width: 52 },
-                { label: 'OBP', width: 52 },
-                { label: 'SLG', width: 52 },
-                { label: 'OPS', width: 52 },
-              ]}
+              columns={BAT_COLUMNS}
               rows={batRows}
             />
           </View>
@@ -234,21 +322,34 @@ export default function PlayerStatsScreen() {
             <StatTable
               title="Pitching by season"
               labelWidth={112}
-              columns={[
-                { label: 'G', width: 32 },
-                { label: 'IP', width: 44 },
-                { label: 'H', width: 36 },
-                { label: 'ER*', width: 40 },
-                { label: 'BB', width: 36 },
-                { label: 'K', width: 36 },
-                { label: 'ERA*', width: 52 },
-                { label: 'WHIP', width: 52 },
-              ]}
+              columns={PIT_COLUMNS}
               rows={pitRows}
             />
             <ThemedText type="small" themeColor="onSurfaceVariant">
-              * Earned runs are approximate.
+              * Earned runs are approximate. PIT is pitches thrown.
             </ThemedText>
+          </View>
+        ) : null}
+        {fieldRows.length > 0 ? (
+          <View style={styles.section}>
+            <ThemedText type="subtitle" accessibilityRole="header">
+              Fielding
+            </ThemedText>
+            <StatTable title="Fielding by season" labelWidth={112} columns={FIELD_COLUMNS} rows={fieldRows} />
+            <ThemedText type="small" themeColor="onSurfaceVariant">
+              PB is passed balls while catching.
+            </ThemedText>
+          </View>
+        ) : null}
+        {pitRows.length > 0 && logSeasonId ? (
+          <View style={styles.section}>
+            <ThemedText type="subtitle" accessibilityRole="header">
+              Pitch locations
+            </ThemedText>
+            <ThemedText type="small" themeColor="onSurfaceVariant">
+              {seasonName(logSeasonId)}, every game. Pick another season under Game log.
+            </ThemedText>
+            <PitchLocations playerId={id} seasonId={logSeasonId} />
           </View>
         ) : null}
         <View style={styles.section}>
@@ -310,6 +411,7 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   section: { gap: Spacing.sm },
+  nameRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.sm },
   logRow: { minHeight: MIN_TOUCH, borderRadius: Spacing.sm, padding: Spacing.sm, gap: Spacing.xxs },
   logTop: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
   pressed: { opacity: 0.6 },

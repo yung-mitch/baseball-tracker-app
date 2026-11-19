@@ -25,6 +25,28 @@ export function joinUrl(code: string, base: string | null = appWebUrl()): string
 /** At most this many addresses per send (create_email_invites' limit). */
 export const MAX_INVITE_EMAILS = 20;
 
+const SCANNED_CODE = /^[A-Z0-9]{4,16}$/;
+
+/**
+ * The invite code in a scanned QR code (D-145): a join link's `code` (from any host, since a QR
+ * code made by another copy of the app may name another web address), or a bare code. Anything
+ * else, such as a link to another site, is not an invite and gives null.
+ */
+export function inviteCodeFromScan(data: string): string | null {
+  const text = data.trim();
+  let candidate: string | null = text;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(text)) {
+    try {
+      const url = new URL(text);
+      candidate = url.pathname.replace(/\/+$/, '').endsWith('/join') ? url.searchParams.get('code') : null;
+    } catch {
+      candidate = null;
+    }
+  }
+  const code = candidate?.trim().toUpperCase() ?? '';
+  return SCANNED_CODE.test(code) ? code : null;
+}
+
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**

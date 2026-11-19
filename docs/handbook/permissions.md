@@ -49,7 +49,8 @@ From the simple leagues spec (`docs/superpowers/specs/2026-11-04-simple-leagues-
 | Demote or remove the original owner | ✖ | ✖ | ✖ | ✖ | ✖ | ✖ |
 | Delete or restore the league | ✔ | ✔ | ✖ | ✖ | ✖ | ✖ |
 | Set your own default team (`my_team_id`) | – | ✔ | ✔ | ✔ | ✔ | ✖ |
-| Keep your own pitcher watchlist (`pitcher_watchlist`, private to you; D-142) | ✔ | ✔ | ✔ | ✔ | ✔ | ✖ |
+| Keep your own watchlist of players (`pitcher_watchlist`, private to you; starred on Pitcher availability or a player's stats page; D-142, D-146) | ✔ | ✔ | ✔ | ✔ | ✔ | ✖ |
+| Read passed balls and pitch locations (`passed_balls`, `v_season_passed_balls`, `v_pitch_locations`; written only by scoring; D-148) | ✔ | ✔ | ✔ | ✔ | ✔ | ✖ |
 | See what an open invite code is for (`invite_preview`: league name and role, signed out too; D-143) | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
 
 Every cell is checked persona by persona in `06_permission_matrix_test.sql`; the role RPCs and the original-owner guard in `41_simple_roles_test.sql`; the light-roster row (scorer allowed, viewer refused) in `45_light_roster_test.sql`. The invite ladder is in `42_simple_invites_test.sql` (see [Invites](#invites)). The watchlist row is in `51_pitcher_watchlist_test.sql`, and emailed invites and the preview in `52_email_invites_test.sql`.

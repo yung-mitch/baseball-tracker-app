@@ -173,10 +173,9 @@ export default function SettingsScreen() {
         <SecondaryButton label="Invites" onPress={() => push('/settings/invites')} />
       ) : null}
 
+      <SectionTitle>Account</SectionTitle>
       <SecondaryButton label="Join another league" onPress={() => push('/league/join')} />
       <SecondaryButton label="Create a league" onPress={() => push('/league/create')} />
-
-      <SectionTitle>Account</SectionTitle>
       {signOutError ? <ErrorText>{signOutError}</ErrorText> : null}
       <PrimaryButton label="Sign out" loading={signingOut} onPress={signOut} />
     </FormScreen>
