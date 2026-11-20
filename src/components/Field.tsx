@@ -81,7 +81,8 @@ export function Field({
   runners = [],
 }: {
   value: FieldPoint | null;
-  onChange: (next: FieldPoint) => void;
+  /** Leave out to draw the field read-only (a player's at-bat, D-154). */
+  onChange?: (next: FieldPoint) => void;
   runners?: readonly FieldRunner[];
 }) {
   const theme = useTheme();
@@ -100,7 +101,7 @@ export function Field({
 
   const onPress = (event: GestureResponderEvent) => {
     const point = tapPoint(event);
-    if (!point) return;
+    if (!point || !onChange) return;
     onChange(fieldFromTap(point.x / scale, point.y / scale, FIELD_VIEW));
   };
 
@@ -126,9 +127,11 @@ export function Field({
   return (
     <View testID="field-area" style={styles.area} onLayout={onLayout}>
       <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={FIELD_LABEL}
-        accessibilityValue={{ text: describeField(value) }}
+        accessible
+        accessibilityRole={onChange ? 'button' : 'image'}
+        accessibilityLabel={onChange ? FIELD_LABEL : `Where the ball went: ${describeField(value)}`}
+        accessibilityValue={onChange ? { text: describeField(value) } : undefined}
+        disabled={!onChange}
         onPress={onPress}
         style={{ width, height }}>
         <Svg

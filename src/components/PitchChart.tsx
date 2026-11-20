@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Svg, { Circle, Line, Rect } from 'react-native-svg';
+import Svg, { Circle, G, Line, Rect, Text as SvgText } from 'react-native-svg';
 
 import { ZONE_RECT, ZONE_VIEW } from '@/components/StrikeZone';
 import { ThemedText } from '@/components/themed-text';
 import { ChipGroup } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { PITCH_FILTERS, PITCH_FILTER_LABEL, pitchChart, type PitchFilter } from '@/lib/pitch-chart';
+import { PITCH_FILTERS, PITCH_FILTER_LABEL, pitchChart, pitchGroup, type PitchFilter } from '@/lib/pitch-chart';
+import type { AtBatPitch } from '@/lib/player-game';
 import type { PitchLocation } from '@/lib/stats-api';
 
 const DOT = 4.5;
@@ -123,6 +124,96 @@ export function PitchChart({ pitches }: { pitches: readonly PitchLocation[] }) {
       <ThemedText type="small" themeColor="onSurfaceVariant">
         {`${share} in the zone · ${chart.counts.strike} strikes (filled) · ${chart.counts.ball} balls (hollow) · ${chart.counts.in_play} in play (squares). Catcher's view.`}
       </ThemedText>
+    </View>
+  );
+}
+
+const OUTCOME_WORDS: Record<string, string> = {
+  ball: 'ball',
+  called_strike: 'called strike',
+  swinging_strike: 'swinging strike',
+  foul: 'foul',
+  foul_tip: 'foul tip',
+  in_play: 'in play',
+  hit_by_pitch: 'hit by pitch',
+};
+
+/** "1 ball, 2 called strike, 3 in play": an at-bat's marked pitches in order. */
+export function atBatPitchWords(pitches: readonly AtBatPitch[]): string {
+  return pitches.map((p) => `${p.pitchNumber} ${OUTCOME_WORDS[p.outcome] ?? p.outcome}`).join(', ');
+}
+
+const SMALL_WIDTH = 150;
+const NUMBERED_DOT = 8;
+
+/**
+ * One at-bat's marked pitches over the zone, catcher's view (D-154), each numbered as thrown:
+ * strikes filled, balls hollow, the ball put in play a square.
+ */
+export function AtBatPitchChart({ pitches }: { pitches: readonly AtBatPitch[] }) {
+  const theme = useTheme();
+  const height = (SMALL_WIDTH * ZONE_VIEW.height) / ZONE_VIEW.width;
+  const clamp = (v: number) => Math.min(1.5, Math.max(-0.5, v));
+  const at = (x: number, y: number) => ({
+    cx: ZONE_RECT.x + clamp(x) * ZONE_RECT.width,
+    cy: ZONE_RECT.y + clamp(y) * ZONE_RECT.height,
+  });
+  return (
+    <View accessible accessibilityRole="image" accessibilityLabel={`Pitches: ${atBatPitchWords(pitches)}`}>
+      <Svg width={SMALL_WIDTH} height={height} viewBox={`0 0 ${ZONE_VIEW.width} ${ZONE_VIEW.height}`}>
+        <Rect
+          x={1}
+          y={1}
+          width={ZONE_VIEW.width - 2}
+          height={ZONE_VIEW.height - 2}
+          rx={12}
+          fill={theme.surfaceContainer}
+          stroke={theme.outline}
+          strokeWidth={1}
+          strokeDasharray="4 3"
+        />
+        <Rect
+          x={ZONE_RECT.x}
+          y={ZONE_RECT.y}
+          width={ZONE_RECT.width}
+          height={ZONE_RECT.height}
+          rx={4}
+          fill={theme.surfaceContainerLowest}
+          stroke={theme.primaryContainer}
+          strokeWidth={2.5}
+        />
+        {pitches.map((p) => {
+          const { cx, cy } = at(p.zoneX, p.zoneY);
+          const group = pitchGroup(p.outcome);
+          const filled = group !== 'ball';
+          const fill = group === 'in_play' ? theme.surfaceTint : group === 'strike' ? theme.secondary : 'none';
+          return (
+            <G key={p.pitchNumber}>
+              {group === 'in_play' ? (
+                <Rect x={cx - NUMBERED_DOT} y={cy - NUMBERED_DOT} width={NUMBERED_DOT * 2} height={NUMBERED_DOT * 2} fill={fill} />
+              ) : (
+                <Circle
+                  cx={cx}
+                  cy={cy}
+                  r={NUMBERED_DOT}
+                  fill={fill}
+                  stroke={filled ? 'none' : theme.onSurfaceVariant}
+                  strokeWidth={filled ? 0 : 1.5}
+                />
+              )}
+              <SvgText
+                x={cx}
+                y={cy + 3.5}
+                textAnchor="middle"
+                fontSize={10}
+                fontWeight="700"
+                fill={filled ? theme.onSecondary : theme.onSurface}>
+                {String(p.pitchNumber)}
+              </SvgText>
+            </G>
+          );
+        })}
+      </Svg>
     </View>
   );
 }

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import type { ConvertMapping, NameOnlyPlaceholder } from '@/lib/convert-team';
 import { FriendlyError } from '@/lib/friendly-error';
 import { gamesKey } from '@/lib/games-api';
 import { invalidateGameDerived } from '@/lib/stats-api';
@@ -186,5 +187,35 @@ export function useCreateNameOnlyTeam() {
       return id;
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: teamsKey(leagueId ?? '') }),
+  });
+}
+
+/** A name-only team's placeholders that appear in games (D-155), Batter 1 first, the pitcher last. */
+export function useNameOnlyPlaceholders(teamId: string | null) {
+  const leagueId = useActiveLeagueId();
+  return useQuery({
+    queryKey: ['name-only-placeholders', leagueId ?? '', teamId ?? ''] as const,
+    enabled: teamId !== null && leagueId !== null,
+    queryFn: async (): Promise<NameOnlyPlaceholder[]> => {
+      const { data, error } = await supabase.rpc('name_only_placeholders', { p_team: teamId ?? '' });
+      if (error) throw error;
+      return (data ?? []).map((r) => ({ playerId: r.player_id, slot: r.slot, games: r.games }));
+    },
+  });
+}
+
+/**
+ * Makes a name-only team rostered and credits its past games to the picked players
+ * (`convert_name_only_team`, D-155; owners). Rosters, players, games and every stat change, so
+ * every cached query refetches.
+ */
+export function useConvertNameOnlyTeam() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ teamId, mappings }: { teamId: string; mappings: ConvertMapping[] }) => {
+      const { error } = await supabase.rpc('convert_name_only_team', { p_team: teamId, p_mappings: mappings });
+      if (error) throw error;
+    },
+    onSuccess: () => queryClient.invalidateQueries(),
   });
 }

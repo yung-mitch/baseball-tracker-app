@@ -22,6 +22,18 @@ export function joinUrl(code: string, base: string | null = appWebUrl()): string
   return `${base}/join?code=${encodeURIComponent(code)}`;
 }
 
+/**
+ * Whether "Invite by email" is switched on for this build (D-149): EXPO_PUBLIC_EMAIL_INVITES=on.
+ * Off by default, because sending needs a verified email domain and the deployed function; until
+ * then the card shows UNAVAILABLE_EMAIL_INVITES_TEXT and its inputs are disabled.
+ */
+export function emailInvitesEnabled(): boolean {
+  return process.env.EXPO_PUBLIC_EMAIL_INVITES?.trim().toLowerCase() === 'on';
+}
+
+export const UNAVAILABLE_EMAIL_INVITES_TEXT =
+  "Email invites aren't available in this test version yet. Share a code, link or QR code instead.";
+
 /** At most this many addresses per send (create_email_invites' limit). */
 export const MAX_INVITE_EMAILS = 20;
 

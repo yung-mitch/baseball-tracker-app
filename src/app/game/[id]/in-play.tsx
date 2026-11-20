@@ -249,7 +249,6 @@ function InPlayForm({
   // Fielders in tap order (an out) or the one who erred; cleared with the result.
   const [fielders, setFielders] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [pickingType, setPickingType] = useState(false);
   // The game version this draft began from. It is what a write is checked against, and it never
   // follows the cache: a draft built on an old at-bat must not be sent against a newer one.
   const [draftVersion] = useState(state.version);
@@ -381,7 +380,6 @@ function InPlayForm({
           .filter(Boolean)
           .join(' · ')
       : '';
-  const ballTypeLong = BALL_TYPES.find((b) => b.type === ballType)?.long ?? 'Ball type';
 
   const resultGroup = (title: string, items: readonly ResultChoice[], display: boolean) => (
     <View style={styles.group}>
@@ -410,19 +408,6 @@ function InPlayForm({
           <View style={styles.fieldHead}>
             <SectionLabel>Where did it go</SectionLabel>
             <View style={styles.flex} />
-            {result ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Ball type: ${ballTypeLong}. Change`}
-                accessibilityState={{ expanded: pickingType, disabled: pending }}
-                disabled={pending}
-                hitSlop={8}
-                onPress={() => setPickingType((open) => !open)}
-                style={[styles.typeChip, { borderColor: theme.tertiaryContainer, backgroundColor: theme.surfaceContainerLowest }]}>
-                <ThemedText style={styles.typeChipText}>{ballTypeLong}</ThemedText>
-                <MaterialIcons name={pickingType ? 'expand-less' : 'expand-more'} size={16} color={theme.onSurfaceVariant} aria-hidden />
-              </Pressable>
-            ) : null}
             <TextLink
               label={skipped ? 'Add location' : 'Skip location'}
               text={skipped ? 'Add' : 'Skip'}
@@ -434,25 +419,6 @@ function InPlayForm({
               }}
             />
           </View>
-          {pickingType && result ? (
-            <View style={styles.ballChoices} accessibilityRole="radiogroup" accessibilityLabel="Ball type">
-              {BALL_TYPES.map((b) => (
-                <ChoiceButton
-                  key={b.type}
-                  label={b.label}
-                  accessibilityLabel={`Ball type ${b.label}`}
-                  selected={ballType === b.type}
-                  disabled={pending}
-                  onPress={() => {
-                    setSendFailed(false);
-                    setBallTypeChoice(b.type);
-                  }}
-                  radio
-                  compact
-                />
-              ))}
-            </View>
-          ) : null}
           {skipped ? (
             <ThemedText type="small" themeColor="onSurfaceVariant" style={styles.skipped}>
               Location skipped.
@@ -471,6 +437,29 @@ function InPlayForm({
               />
             </View>
           )}
+        </View>
+
+        {/* The ball type sits right under the field, always open (D-153): filled in from the
+            result, and the scorer can pick it first or change it. */}
+        <View style={styles.group}>
+          <SectionLabel>Ball type</SectionLabel>
+          <View style={styles.ballChoices} accessibilityRole="radiogroup" accessibilityLabel="Ball type">
+            {BALL_TYPES.map((b) => (
+              <ChoiceButton
+                key={b.type}
+                label={b.label}
+                accessibilityLabel={`Ball type ${b.label}`}
+                selected={ballType === b.type}
+                disabled={pending}
+                onPress={() => {
+                  setSendFailed(false);
+                  setBallTypeChoice(b.type);
+                }}
+                radio
+                compact
+              />
+            ))}
+          </View>
         </View>
 
         {resultGroup('Hits', HITS, true)}
@@ -669,26 +658,8 @@ const styles = StyleSheet.create({
   grid: { flexDirection: 'row', gap: Spacing.sm },
   fieldCard: { borderRadius: Radius.lg, overflow: 'hidden' },
   fieldHead: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, minHeight: 44, paddingLeft: Spacing.md, paddingRight: Spacing.xs },
-  typeChip: {
-    minHeight: 32,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-    paddingLeft: 12,
-    paddingRight: Spacing.sm,
-    borderRadius: Radius.full,
-    borderWidth: 1,
-  },
-  typeChipText: {
-    fontFamily: FontFamily.display,
-    fontWeight: '600',
-    fontSize: 12,
-    lineHeight: 16,
-    letterSpacing: 0.48,
-    textTransform: 'uppercase',
-  },
   link: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' },
-  ballChoices: { flexDirection: 'row', gap: Spacing.xs, paddingHorizontal: Spacing.sm, paddingBottom: Spacing.sm },
+  ballChoices: { flexDirection: 'row', gap: Spacing.xs },
   fieldBox: { height: 200 },
   skipped: { paddingHorizontal: Spacing.md, paddingBottom: 12 },
   choice: {

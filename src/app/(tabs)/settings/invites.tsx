@@ -26,7 +26,14 @@ import {
   parseMaxUses,
   type InviteRow,
 } from '@/lib/invites';
-import { inviteLinkShareMessage, joinUrl, MAX_INVITE_EMAILS, parseEmailList } from '@/lib/invite-links';
+import {
+  emailInvitesEnabled,
+  inviteLinkShareMessage,
+  joinUrl,
+  MAX_INVITE_EMAILS,
+  parseEmailList,
+  UNAVAILABLE_EMAIL_INVITES_TEXT,
+} from '@/lib/invite-links';
 import {
   useCreateInvite,
   useInvites,
@@ -47,10 +54,12 @@ const dayLabel = (d: number) => `${d} ${d === 1 ? 'day' : 'days'}`;
 /**
  * Invite by email (D-143): addresses typed or pasted (up to 20), one role, Send. Each address gets
  * a single-use link that works only for it; whoever has no account yet creates one from the link.
- * The outcome per address is listed; a failed send leaves no invite behind.
+ * The outcome per address is listed; a failed send leaves no invite behind. Until the build
+ * switches email invites on (`emailInvitesEnabled`, D-149) the card says so and nothing in it works.
  */
 function EmailInviteCard({ roles }: { roles: readonly LeagueRole[] }) {
   const send = useSendInviteEmails();
+  const enabled = emailInvitesEnabled();
   const [text, setText] = useState('');
   const [chosenRole, setChosenRole] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,6 +68,7 @@ function EmailInviteCard({ roles }: { roles: readonly LeagueRole[] }) {
   const role = roles.length === 1 ? roles[0] : chosenRole === null ? undefined : roles[roleLabels.indexOf(chosenRole)];
 
   async function onSend() {
+    if (!enabled) return;
     const { emails, invalid } = parseEmailList(text);
     if (invalid.length > 0) {
       setError(`Not an email address: ${invalid.join(', ')}`);
@@ -97,8 +107,14 @@ function EmailInviteCard({ roles }: { roles: readonly LeagueRole[] }) {
         Each person gets a link that works only for their address. If they don&apos;t have an account yet, they
         create one from the link.
       </ThemedText>
+      {enabled ? null : (
+        <ThemedText type="smallBold" themeColor="onSurfaceVariant">
+          {UNAVAILABLE_EMAIL_INVITES_TEXT}
+        </ThemedText>
+      )}
       <TextField
         label="Email addresses"
+        editable={enabled}
         value={text}
         onChangeText={(next) => {
           setText(next);
@@ -116,6 +132,7 @@ function EmailInviteCard({ roles }: { roles: readonly LeagueRole[] }) {
           options={roleLabels}
           value={role ? roleLabel(role) : null}
           onChange={setChosenRole}
+          disabled={!enabled}
         />
       ) : null}
       {error ? <ErrorText>{error}</ErrorText> : null}
@@ -127,7 +144,7 @@ function EmailInviteCard({ roles }: { roles: readonly LeagueRole[] }) {
       {failed.length > 0 ? (
         <ErrorText>Couldn&apos;t send to {failed.join(', ')}. Check the addresses and try again.</ErrorText>
       ) : null}
-      <PrimaryButton label="Send invites" loading={send.isPending} onPress={() => void onSend()} />
+      <PrimaryButton label="Send invites" disabled={!enabled} loading={send.isPending} onPress={() => void onSend()} />
     </Card>
   );
 }

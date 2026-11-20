@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { DateField } from '@/components/DateField';
 import { Card, Pill, PillRow } from '@/components/league/settings-ui';
 import { ThemedText } from '@/components/themed-text';
 import {
@@ -112,21 +113,12 @@ export default function SeasonsScreen() {
               autoCapitalize="words"
               maxLength={MAX_SEASON_NAME_LENGTH}
             />
-            <TextField
-              label="Starts on"
-              value={form.startsOn}
-              onChangeText={(startsOn) => edit({ startsOn })}
-              placeholder="YYYY-MM-DD"
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            <TextField
+            <DateField label="Starts on" value={form.startsOn} onChange={(startsOn) => edit({ startsOn })} />
+            <DateField
               label="Ends on"
               value={form.endsOn}
-              onChangeText={(endsOn) => edit({ endsOn })}
-              placeholder="YYYY-MM-DD"
-              autoCapitalize="none"
-              autoCorrect={false}
+              onChange={(endsOn) => edit({ endsOn })}
+              openOn={form.startsOn || undefined}
             />
             <ThemedText type="small" themeColor="onSurfaceVariant">
               A new season is not current until you make it current.

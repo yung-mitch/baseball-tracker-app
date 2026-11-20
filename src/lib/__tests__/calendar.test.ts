@@ -1,4 +1,31 @@
-import { addMonths, gameDay, gamesByDay, initialCalendarMonth, monthMatrix, monthTitle, to12h, to24h } from '@/lib/calendar';
+import {
+  addMonths,
+  gameDay,
+  gamesByDay,
+  initialCalendarMonth,
+  monthMatrix,
+  monthTitle,
+  quarterHourTimes,
+  to12h,
+  to24h,
+} from '@/lib/calendar';
+
+describe('quarterHourTimes (D-151)', () => {
+  it('lists every quarter hour of the day in order', () => {
+    const times = quarterHourTimes();
+    expect(times).toHaveLength(96);
+    expect(times.slice(0, 3)).toEqual(['00:00', '00:15', '00:30']);
+    expect(times[times.length - 1]).toBe('23:45');
+  });
+
+  it("keeps an existing game's time off the quarter hour in its place", () => {
+    const times = quarterHourTimes('19:10');
+    expect(times).toHaveLength(97);
+    expect(times.slice(times.indexOf('19:00'), times.indexOf('19:00') + 3)).toEqual(['19:00', '19:10', '19:15']);
+    expect(quarterHourTimes('19:15')).toHaveLength(96);
+    expect(quarterHourTimes('')).toHaveLength(96);
+  });
+});
 
 describe('to12h / to24h', () => {
   it.each([

@@ -43,6 +43,8 @@ From the simple leagues spec (`docs/superpowers/specs/2026-11-04-simple-leagues-
 | Set a team's default lineup (`save_default_lineup`, `clear_default_lineup`) | ✔ | ✔ | ✔ | ✔ | ✖ | ✖ |
 | Score a game (start, pitches, plays, substitutions, undo, end) | ✔ | ✔ | ✔ | ✔ | ✖ | ✖ |
 | Name a name-only side's slots and add slots (its light roster) | ✔ | ✔ | ✔ | ✔ | ✖ | ✖ |
+| Convert a name-only team to a full roster, crediting its past games (`convert_name_only_team`; D-155) | ✔ | ✔ | ✔ | ✖ | ✖ | ✖ |
+| List a name-only team's placeholders (`name_only_placeholders`) | ✔ | ✔ | ✔ | ✔ | ✔ | ✖ |
 | Override a pitcher's rest | ✔ | ✔ | ✔ | ✖ | ✖ | ✖ |
 | Grant, change or remove roles; revoke anyone's invite | ✔ | ✔ | ✔ | ✖ | ✖ | ✖ |
 | Issue invites, at your own level or below (owner: owner, scorer, viewer; scorer: scorer, viewer; viewer: viewer); revoke your own | ✔ | ✔ | ✔ | ✔ | ✔ | ✖ |

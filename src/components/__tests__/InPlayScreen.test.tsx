@@ -131,9 +131,6 @@ beforeEach(() => {
   mockParams = { id: 'g1', zone_x: '1.2', zone_y: '0.5' };
 });
 
-/** The ball type is one chip on the field header; tapping it opens the five choices. */
-const openBallType = (utils: Awaited<ReturnType<typeof render>>) =>
-  fireEvent.press(utils.getByLabelText(/^Ball type: .*. Change$/));
 
 describe('InPlayScreen', () => {
   it('shows the batter, the situation and a row for the batter and each runner', async () => {
@@ -378,9 +375,9 @@ describe('InPlayScreen', () => {
       setup();
       const utils = await render(<InPlayScreen />);
 
+      // Always on screen below the field, nothing picked until a result or a tap (D-153).
+      expect(isSelected(utils.getByLabelText('Ball type Fly'))).toBe(false);
       await fireEvent.press(utils.getByLabelText('Fly out'));
-      expect(utils.getByLabelText('Ball type: Fly ball. Change')).toBeTruthy();
-      await openBallType(utils);
       expect(isSelected(utils.getByLabelText('Ball type Fly'))).toBe(true);
 
       await fireEvent.press(utils.getByLabelText('Ball type Pop up'));
@@ -401,9 +398,16 @@ describe('InPlayScreen', () => {
       const utils = await render(<InPlayScreen />);
 
       await fireEvent.press(utils.getByLabelText(result));
-      await openBallType(utils);
 
       expect(isSelected(utils.getByLabelText(`Ball type ${type}`))).toBe(true);
+    });
+
+    it('keeps a type picked before the result', async () => {
+      setup();
+      const utils = await render(<InPlayScreen />);
+      await fireEvent.press(utils.getByLabelText('Ball type Line'));
+      await fireEvent.press(utils.getByLabelText('Ground out'));
+      expect(isSelected(utils.getByLabelText('Ball type Line'))).toBe(true);
     });
 
     it('sends a home run as a fly ball by default', async () => {
@@ -424,7 +428,6 @@ describe('InPlayScreen', () => {
       await tapField(utils, FIELD_VIEW.width * 0.25, FIELD_VIEW.height * 0.5);
       await fireEvent.press(utils.getByLabelText('Single'));
       await fireEvent.press(utils.getByLabelText('On 1st: Sam R. to 3rd'));
-      await openBallType(utils);
       await fireEvent.press(utils.getByLabelText('Ball type Line'));
 
       const refetch = jest.fn();
@@ -615,7 +618,6 @@ describe('InPlayScreen', () => {
       await fireEvent.press(utils.getByLabelText('Fly out'));
       await fireEvent.press(utils.getByLabelText('On 3rd: Lou V. scores'));
 
-      await openBallType(utils);
       await fireEvent.press(utils.getByLabelText('Ball type Pop up'));
       expect(utils.queryByTestId('sac-fly-note')).toBeNull();
       await fireEvent.press(utils.getByLabelText('Ball type Line'));

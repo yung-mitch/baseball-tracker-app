@@ -22,7 +22,7 @@
 -- ============================================================
 
 begin;
-select plan(14);
+select plan(15);
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
 select '00000000-0000-0000-0000-000000000000',
@@ -175,6 +175,11 @@ select is(
      from public.v_pitch_locations where game_id = pg_temp.g()),
   '01:07:ball:0-0,01:07:called_strike:1-0',
   'LOC: a viewer reads the two marked pitches, thrown by P1 to P7, with the count before each');
+select is(
+  (select string_agg(pitch_number::text, ',' order by pitch_number) || ':' || count(distinct plate_appearance_id)::text
+     from public.v_pitch_locations where game_id = pg_temp.g()),
+  '1,2:1',
+  'LOC: each marked pitch names its plate appearance and its number in it (D-154)');
 
 set local request.jwt.claims = '{"sub":"53000000-0000-0000-0000-000000000003","role":"authenticated"}';
 select is(
