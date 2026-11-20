@@ -1818,6 +1818,15 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** Changing a postponed game's venue without rescheduling it is no longer possible; reschedule it with the change.
 
+### D-161 · The at-bat pitch chart has a key
+*2026-11-20 · Active.*
+
+**Decision:** Under an at-bat's pitch chart on a player's game page, `AtBatPitchLegend` shows a filled circle for Strike, a hollow circle for Ball and a square for In play, with "Numbered in pitch order · catcher's view". It is read aloud as one line.
+
+**Why (the alternatives):** The product owner asked for a legend; the marks meant nothing without one. The season chart (D-148) already explains its marks in a line of text with counts, so it is unchanged.
+
+**Trade-off:** The key repeats under every opened at-bat.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

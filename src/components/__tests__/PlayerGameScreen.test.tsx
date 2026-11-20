@@ -1,6 +1,7 @@
 import { fireEvent, render } from '@testing-library/react-native';
 
 import PlayerGameScreen, { PLAYER_GAME_ERROR } from '@/app/(tabs)/stats/player-game/[playerId]/[gameId]';
+import { AT_BAT_LEGEND_LABEL } from '@/components/PitchChart';
 import { useGameTeams, usePlayerMap } from '@/lib/game-api';
 import { useLeagueDetails } from '@/lib/league-api';
 import { usePlayerGame } from '@/lib/player-game-api';
@@ -93,6 +94,9 @@ it("opens an at-bat to its numbered pitches and where the ball went (D-154)", as
 
   await fireEvent.press(atBat);
   expect(ui.getByLabelText('Pitches: 1 ball, 2 in play')).toBeTruthy();
+  expect(ui.getByLabelText(AT_BAT_LEGEND_LABEL)).toBeTruthy();
+  expect(ui.getByText('Strike')).toBeTruthy();
+  expect(ui.getByText('In play')).toBeTruthy();
   expect(ui.getByText('Line drive')).toBeTruthy();
   expect(ui.getByLabelText(/^Where the ball went: /)).toBeTruthy();
 
