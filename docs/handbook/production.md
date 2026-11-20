@@ -110,6 +110,7 @@ Invite emails go out from the `send-invite-emails` Edge Function through Resend'
    - `INVITE_FROM_EMAIL`: the sender, for example `MLLB <no-reply@<domain>>` (a verified Resend domain);
    - `APP_WEB_URL`: the web app's address with no trailing slash, for example `<web URL>`. Invite links are `<APP_WEB_URL>/join?code=…`.
 3. Add `PROD_PROJECT_REF` and `SUPABASE_ACCESS_TOKEN` to the `production` Environment (step 2), then run the Deploy workflow: its `functions` job deploys the function.
+4. Switch the app's "Invite by email" on (D-149): in GitHub open **Settings, Secrets and variables, Actions, Variables** and add the repository variable `EMAIL_INVITES` with the value `on`, then run the Deploy workflow again. Without it the card says email invites aren't available yet and is disabled. Resend needs a domain you control the DNS of; a `workers.dev` address cannot be verified.
 
 Until all three secrets are set the function answers "Email invites are not set up yet." Code invites and QR codes work without it. Before a domain exists, Resend's test sender only delivers to the Resend account's own address.
 

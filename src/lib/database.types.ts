@@ -1378,7 +1378,7 @@ isOneToOne: false
                   ]
                 },"v_pitch_locations": {
                   Row: {
-                    "balls_before": number,"batter_id": string,"game_id": string,"game_status": string,"league_id": string,"outcome": string,"pitch_id": string,"pitcher_id": string,"season_id": string,"strikes_before": number,"zone_x": number | null,"zone_y": number | null
+                    "balls_before": number,"batter_id": string,"game_id": string,"game_status": string,"league_id": string,"outcome": string,"pitch_id": string,"pitch_number": number,"pitcher_id": string,"plate_appearance_id": string,"season_id": string,"strikes_before": number,"zone_x": number | null,"zone_y": number | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -1412,6 +1412,18 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "seasons"
       referencedColumns: ["id","league_id"]
+    },{
+      foreignKeyName: "pitches_plate_appearance_id_fkey"
+      columns: ["plate_appearance_id"]
+isOneToOne: false
+      referencedRelation: "plate_appearances"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pitches_plate_appearance_id_fkey"
+      columns: ["plate_appearance_id"]
+isOneToOne: false
+      referencedRelation: "v_scored_plate_appearances"
+      referencedColumns: ["id"]
     },{
       foreignKeyName: "pitching_appearances_pitcher_id_fkey"
       columns: ["pitcher_id"]
@@ -1943,6 +1955,9 @@ isOneToOne: false
 "clear_default_lineup":
 { Args: { "p_team_id": string }; Returns: undefined
                            },
+"convert_name_only_team":
+{ Args: { "p_mappings"?: Json,"p_team": string }; Returns: undefined
+                           },
 "create_adhoc_game":
 { Args: { "p_away_name"?: string,"p_away_team"?: string,"p_home_name"?: string,"p_home_team"?: string,"p_season": string,"p_venue"?: string }; Returns: string
                            },
@@ -1988,6 +2003,11 @@ isOneToOne: false
                            },
 "name_lineup_slot":
 { Args: { "p_expected_version": number,"p_first_name"?: string,"p_game_id": string,"p_jersey"?: string,"p_last_name"?: string,"p_player_id"?: string,"p_slot": number,"p_team_id": string }; Returns: string
+                           },
+"name_only_placeholders":
+{ Args: { "p_team": string }; Returns: {
+              "games": number,"player_id": string,"slot": number
+            }[]
                            },
 "prepare_name_only_lineup":
 { Args: { "p_game_id": string,"p_slots"?: number,"p_team_id": string }; Returns: undefined

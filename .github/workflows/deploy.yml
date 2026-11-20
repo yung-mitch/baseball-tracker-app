@@ -100,6 +100,8 @@ jobs:
         env:
           EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.PROD_SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.PROD_SUPABASE_ANON_KEY }}
+          # "on" once email invites are set up (D-149); a repository variable, not a secret.
+          EXPO_PUBLIC_EMAIL_INVITES: ${{ vars.EMAIL_INVITES }}
         run: npm run build:web
       # Deploy only uploads ./dist; it does not start workerd, so its unapproved postinstall is not needed.
       - name: Publish to Cloudflare

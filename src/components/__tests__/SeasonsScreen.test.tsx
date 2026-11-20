@@ -10,6 +10,7 @@ import {
   useSeasons,
   useSetCurrentSeason,
 } from '@/lib/seasons-api';
+import { pickCalendarDate } from '@/test/date-field';
 import { leagueContext, type PersonaName } from '@/test/personas';
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
@@ -163,14 +164,19 @@ describe('New season', () => {
 
     await fireEvent.press(ui.getByLabelText('New season'));
     await fireEvent.changeText(ui.getByLabelText('Season name'), '2028 Season');
-    await fireEvent.changeText(ui.getByLabelText('Starts on'), '2028-08-01');
-    await fireEvent.changeText(ui.getByLabelText('Ends on'), '2028-04-01');
+    await pickCalendarDate(ui, 'Starts on', '2028-08-01');
+    expect(ui.getByLabelText('Starts on: Tue, Aug 1, 2028')).toBeTruthy();
+    // The end date's calendar opens on the start date's month.
+    await fireEvent.press(ui.getByLabelText('Ends on: none chosen'));
+    expect(ui.getByRole('header', { name: 'August 2028' })).toBeTruthy();
+    await fireEvent.press(ui.getByLabelText('Ends on: none chosen'));
+    await pickCalendarDate(ui, 'Ends on', '2028-04-01');
     await fireEvent.press(ui.getByLabelText('Create season'));
 
     expect(ui.getByText("The end date can't be before the start date.")).toBeTruthy();
     expect(createSeason).not.toHaveBeenCalled();
 
-    await fireEvent.changeText(ui.getByLabelText('Ends on'), '2028-09-30');
+    await pickCalendarDate(ui, 'Ends on', '2028-09-30');
     await fireEvent.press(ui.getByLabelText('Create season'));
 
     await waitFor(() =>

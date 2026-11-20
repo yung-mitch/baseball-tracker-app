@@ -1,5 +1,5 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { useState, type PropsWithChildren, type ReactNode, type Ref } from 'react';
+import { useRef, useState, type PropsWithChildren, type ReactNode, type Ref } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -10,6 +10,7 @@ import {
   StyleSheet,
   Switch,
   TextInput,
+  useWindowDimensions,
   View,
   type StyleProp,
   type TextInputProps,
@@ -381,13 +382,14 @@ export function TextField({
       </ThemedText>
       <TextInput
         accessibilityLabel={label}
+        accessibilityState={input.editable === false ? { disabled: true } : undefined}
         placeholderTextColor={theme.onSurfaceVariant}
         style={[
           styles.input,
           inputFont,
           {
-            backgroundColor: theme.surfaceContainerLowest,
-            color: theme.onSurface,
+            backgroundColor: input.editable === false ? theme.surfaceVariant : theme.surfaceContainerLowest,
+            color: input.editable === false ? theme.onSurfaceVariant : theme.onSurface,
             borderColor: error ? theme.error : theme.outline,
           },
         ]}
@@ -460,6 +462,7 @@ export function SelectField<T extends string>({
   formatLabel,
   placeholder = 'Choose…',
   disabled,
+  scrollToWhenEmpty,
 }: {
   label: string;
   options: readonly T[];
@@ -469,15 +472,44 @@ export function SelectField<T extends string>({
   formatLabel?: (option: T) => string;
   placeholder?: string;
   disabled?: boolean;
+  /** A long list opens scrolled to the picked option, or to this one while nothing is picked. */
+  scrollToWhenEmpty?: T;
 }) {
   const theme = useTheme();
+  const { shadowCard, cardBorderWidth } = useElevation();
+  const window = useWindowDimensions();
+  const trigger = useRef<View>(null);
+  const list = useRef<ScrollView>(null);
+  const focusIndex = options.indexOf((value ?? scrollToWhenEmpty) as T);
+  const scrollToFocus = () => {
+    if (focusIndex <= 0) return;
+    // Rows are one touch target tall; show two above the focused one.
+    const y = Math.max(0, (focusIndex + (allowClear ? 1 : 0) - 2) * MIN_TOUCH);
+    list.current?.scrollTo?.({ y, animated: false });
+  };
   const [open, setOpen] = useState(false);
+  // Where the field sits on screen, so the menu opens right under it (D-150).
+  const [anchor, setAnchor] = useState<Anchor | null>(null);
   const text = (option: T) => (formatLabel ? formatLabel(option) : option);
   const current = value === null ? null : text(value);
-  const pick = (next: T | null) => {
+  const close = () => {
     setOpen(false);
+    setAnchor(null);
+  };
+  const pick = (next: T | null) => {
+    close();
     onChange(next);
   };
+  const openMenu = () => {
+    setOpen(true);
+    const node = trigger.current as (View & { measureInWindow?: View['measureInWindow'] }) | null;
+    if (typeof node?.measureInWindow === 'function') {
+      node.measureInWindow((x, y, width, height) => setAnchor({ x, y, width, height }));
+    } else {
+      setAnchor({ x: Spacing.md, y: window.height / 4, width: window.width - Spacing.md * 2, height: 0 });
+    }
+  };
+  const place = anchor ? menuPlacement(anchor, window) : null;
   return (
     <View style={styles.fieldTight}>
       <ThemedText type="labelSm" themeColor="onSurfaceVariant">
@@ -489,7 +521,8 @@ export function SelectField<T extends string>({
         accessibilityHint="Opens the list of choices"
         accessibilityState={{ disabled: !!disabled, expanded: open }}
         disabled={disabled}
-        onPress={() => setOpen(true)}
+        ref={trigger}
+        onPress={openMenu}
         style={({ pressed }) => [
           styles.input,
           styles.select,
@@ -504,26 +537,69 @@ export function SelectField<T extends string>({
         </ThemedText>
         <MaterialIcons name="expand-more" size={24} color={theme.onSurfaceVariant} aria-hidden />
       </Pressable>
-      <Sheet visible={open} title={label} onClose={() => setOpen(false)}>
-        <View accessibilityRole="radiogroup" accessibilityLabel={label}>
-          {allowClear ? (
-            <SelectRow text="None" selected={value === null} onPress={() => pick(null)} theme={theme} />
-          ) : null}
-          {options.map((option) => (
-            <SelectRow
-              key={option}
-              text={text(option)}
-              // Like ChipGroup: a formatted option is announced by its text, a raw one with the label.
-              accessibilityLabel={formatLabel ? text(option) : `${label} ${option}`}
-              selected={option === value}
-              onPress={() => pick(option)}
-              theme={theme}
-            />
-          ))}
+      {/* A true dropdown: no dimming, no sheet. Tapping anywhere outside closes it. */}
+      <Modal visible={open} transparent animationType="none" onRequestClose={close} statusBarTranslucent navigationBarTranslucent>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Close ${label}`} onPress={close} style={StyleSheet.absoluteFill} />
+        <View
+          accessibilityViewIsModal
+          style={[
+            styles.menu,
+            {
+              backgroundColor: theme.surfaceContainerLowest,
+              borderColor: theme.outline,
+              borderWidth: cardBorderWidth,
+              boxShadow: shadowCard,
+            },
+            place ?? { opacity: 0, left: 0, top: 0 },
+          ]}>
+          <ScrollView
+            ref={list}
+            keyboardShouldPersistTaps="handled"
+            onContentSizeChange={scrollToFocus}
+            style={place ? { maxHeight: place.maxHeight } : undefined}>
+            <View accessibilityRole="radiogroup" accessibilityLabel={label}>
+              {allowClear ? (
+                <SelectRow text="None" selected={value === null} onPress={() => pick(null)} theme={theme} />
+              ) : null}
+              {options.map((option) => (
+                <SelectRow
+                  key={option}
+                  text={text(option)}
+                  // Like ChipGroup: a formatted option is announced by its text, a raw one with the label.
+                  accessibilityLabel={formatLabel ? text(option) : `${label} ${option}`}
+                  selected={option === value}
+                  onPress={() => pick(option)}
+                  theme={theme}
+                />
+              ))}
+            </View>
+          </ScrollView>
         </View>
-      </Sheet>
+      </Modal>
     </View>
   );
+}
+
+type Anchor = { x: number; y: number; width: number; height: number };
+
+/** The tallest a dropdown menu grows before it scrolls. */
+const MENU_MAX_HEIGHT = 320;
+const MENU_GAP = 4;
+
+/**
+ * Where a dropdown menu goes: under its field, as wide as it, unless there is too little room below
+ * and more above, when it opens upward. It never runs off the window.
+ */
+export function menuPlacement(anchor: Anchor, window: { width: number; height: number }) {
+  const margin = Spacing.sm;
+  const below = window.height - (anchor.y + anchor.height) - MENU_GAP - margin;
+  const above = anchor.y - MENU_GAP - margin;
+  const width = Math.min(anchor.width, window.width - margin * 2);
+  const left = Math.max(margin, Math.min(anchor.x, window.width - width - margin));
+  if (below >= Math.min(MENU_MAX_HEIGHT, 200) || below >= above) {
+    return { left, width, top: anchor.y + anchor.height + MENU_GAP, maxHeight: Math.max(MIN_TOUCH, Math.min(MENU_MAX_HEIGHT, below)) };
+  }
+  return { left, width, bottom: window.height - anchor.y + MENU_GAP, maxHeight: Math.max(MIN_TOUCH, Math.min(MENU_MAX_HEIGHT, above)) };
 }
 
 function SelectRow({
@@ -727,6 +803,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.sm,
   },
   select: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  menu: { position: 'absolute', borderRadius: Radius.default, overflow: 'hidden', padding: Spacing.xs },
   selectRow: {
     flexDirection: 'row',
     alignItems: 'center',

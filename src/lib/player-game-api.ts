@@ -3,7 +3,7 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { fetchPlayByPlay } from '@/lib/game-api';
 import { useLeague } from '@/lib/league-context';
 import type { PlayByPlayRow } from '@/lib/play-by-play';
-import type { FieldingMove, RunnerMove } from '@/lib/player-game';
+import type { AtBatDetail, FieldingMove, RunnerMove } from '@/lib/player-game';
 import { supabase } from '@/lib/supabase';
 
 export type PlayerGameLine = {
@@ -28,6 +28,8 @@ export type PlayerGameData = {
   runnerMoves: RunnerMove[];
   fieldingMoves: FieldingMove[];
   line: PlayerGameLine;
+  /** Keyed by the at-bat's result event (D-154). */
+  atBatDetails: Map<string, AtBatDetail>;
 };
 
 /** Under the league, so a game ending or changing refreshes it with the other stats (`invalidateGameDerived`). */
@@ -42,11 +44,11 @@ const n = (v: number | null | undefined) => v ?? 0;
  * plays are dropped when the screen matches rows to the live feed.
  */
 export async function fetchPlayerGame(gameId: string, playerId: string): Promise<PlayerGameData> {
-  const [feed, pas, runs, credits, bat, pit] = await Promise.all([
+  const [feed, pas, runs, credits, bat, pit, pitches, hits] = await Promise.all([
     fetchPlayByPlay(gameId),
     supabase
       .from('plate_appearances')
-      .select('result_event_id, rbi')
+      .select('id, result_event_id, rbi')
       .eq('game_id', gameId)
       .eq('batter_id', playerId),
     supabase
@@ -69,17 +71,52 @@ export async function fetchPlayerGame(gameId: string, playerId: string): Promise
       .select('outs_recorded, bf, h, r, er, bb, k, pitches, wp, bk')
       .eq('game_id', gameId)
       .eq('player_id', playerId),
+    // Live marked pitches to this batter (undone pitches are not in the view).
+    supabase
+      .from('v_pitch_locations')
+      .select('plate_appearance_id, pitch_number, outcome, zone_x, zone_y')
+      .eq('game_id', gameId)
+      .eq('batter_id', playerId),
+    // Every hit location in the game; matched to this batter's at-bats by their result event.
+    supabase
+      .from('hit_locations')
+      .select('landing_x, landing_y, trajectory, play:plays!hit_locations_play_id_fkey!inner(event_id, game_id)')
+      .eq('play.game_id', gameId),
   ]);
-  for (const res of [pas, runs, credits, bat, pit]) if (res.error) throw res.error;
+  for (const res of [pas, runs, credits, bat, pit, pitches, hits]) if (res.error) throw res.error;
 
   const rbiByEvent = new Map<string, number>();
-  for (const pa of pas.data ?? []) if (pa.result_event_id) rbiByEvent.set(pa.result_event_id, pa.rbi ?? 0);
+  const eventOfPa = new Map<string, string>();
+  const atBatDetails = new Map<string, AtBatDetail>();
+  for (const pa of pas.data ?? []) {
+    if (!pa.result_event_id) continue;
+    rbiByEvent.set(pa.result_event_id, pa.rbi ?? 0);
+    eventOfPa.set(pa.id, pa.result_event_id);
+    atBatDetails.set(pa.result_event_id, { pitches: [], hit: null });
+  }
+  for (const pitch of pitches.data ?? []) {
+    const event = pitch.plate_appearance_id ? eventOfPa.get(pitch.plate_appearance_id) : undefined;
+    const detail = event ? atBatDetails.get(event) : undefined;
+    if (!detail || pitch.zone_x === null || pitch.zone_y === null) continue;
+    detail.pitches.push({
+      pitchNumber: pitch.pitch_number,
+      outcome: pitch.outcome,
+      zoneX: Number(pitch.zone_x),
+      zoneY: Number(pitch.zone_y),
+    });
+  }
+  for (const detail of atBatDetails.values()) detail.pitches.sort((a, b) => a.pitchNumber - b.pitchNumber);
+  for (const hit of hits.data ?? []) {
+    const detail = atBatDetails.get(hit.play.event_id);
+    if (detail) detail.hit = { x: Number(hit.landing_x), y: Number(hit.landing_y), trajectory: hit.trajectory };
+  }
 
   const b = bat.data?.[0];
   const p = pit.data?.[0];
   return {
     feed,
     rbiByEvent,
+    atBatDetails,
     runnerMoves: (runs.data ?? []).map((r) => ({
       eventId: r.play.event_id,
       fromBase: r.from_base,

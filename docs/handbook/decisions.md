@@ -1710,6 +1710,69 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** A passed ball on a name-only defence, or with no C in the lineup, is charged to nobody. Pitch type is not recorded (not asked for). Charts include in-progress games, unlike season totals, since a location does not change when a game ends.
 
+### D-149 · Email invites are switched off until the build says so
+*2026-11-20 · Active.*
+
+**Decision:** "Invite by email" (D-143) stays on the Invites screen but works only when the build sets `EXPO_PUBLIC_EMAIL_INVITES=on` (`emailInvitesEnabled` in `invite-links.ts`). Without it the card says "Email invites aren't available in this test version yet. Share a code, link or QR code instead." and its address box, role dropdown and Send button are disabled. The Deploy workflow passes the repository variable `EMAIL_INVITES` through.
+
+**Why (the alternatives):** Sending needs a verified email domain and the deployed `send-invite-emails` function; the pilot runs on the Workers address with no domain, so every send failed with "check your connection". Hiding the card would leave people wondering whether email invites exist; asking the function at load time would cost a request on every visit for a fact that changes once.
+
+**Trade-off:** Turning it on is a variable plus a redeploy, not a switch in the app.
+
+### D-150 · Dropdowns open as a menu under the field
+*2026-11-20 · Active.*
+
+**Decision:** `SelectField` (D-137) no longer opens a dimmed bottom sheet. It measures the field (`measureInWindow`) and opens a menu right under it, as wide as the field, scrolling past 320 pt, or above it when there is less room below (`menuPlacement`). Tapping outside or Back closes it. It sits in a transparent `Modal`, so it floats over scroll views and the tab bar. A long list opens scrolled to the picked option (`scrollToWhenEmpty` names where to start when nothing is picked). The game menu and other true sheets (`Sheet`) are unchanged.
+
+**Why (the alternatives):** People read the full-screen sheet as the screen going dark and coming back. A native picker differs on each platform and on the web.
+
+**Trade-off:** One extra measure before the menu shows; on a platform where it is unavailable the menu opens at a quarter of the window's height.
+
+### D-151 · A game's time is one dropdown of quarter hours
+*2026-11-20 · Active.*
+
+**Decision:** The schedule form's time (D-110) is a single dropdown, "Time", of every quarter hour from 12:00 AM to 11:45 PM (`quarterHourTimes` in `calendar.ts`, labelled by `timeLabel`), opening at 5:00 PM when nothing is picked. An existing game's time off the quarter hour (7:10 PM) stays on offer in its place. The hour, minute and AM/PM chips and the "Other minute" field are gone. Stored as before: 24-hour `HH:MM` in the league's zone.
+
+**Why (the alternatives):** Three chip rows and a number field took a lot of the screen for one value, and the product owner found them hard to use. Youth games start on the quarter hour.
+
+**Trade-off:** A new time off the quarter hour can no longer be typed.
+
+### D-152 · Season dates are picked on a calendar
+*2026-11-20 · Active.*
+
+**Decision:** New season's "Starts on" and "Ends on" are `DateField`s: the date as "Sat, Aug 1, 2028" (or "Pick a date"), and a tap opens `MonthGrid` (D-110) right below; picking a day closes it, and "Clear date" empties it (both dates stay optional). "Ends on" opens on the start date's month. The value is still `YYYY-MM-DD` and `validateSeasonInput` is unchanged.
+
+**Why (the alternatives):** Typing `YYYY-MM-DD` was error-prone. The schedule form already uses `MonthGrid`, so the two pickers match.
+
+**Trade-off:** A date years away takes several taps of the month arrows.
+
+### D-153 · The ball type is always on screen, under the field
+*2026-11-20 · Active.*
+
+**Decision:** On the ball-in-play screen the ball type (Ground, Line, Fly, Pop up, Bunt) is a row of buttons directly under the field, always shown, instead of a chip on the field's header that opened the row. It is filled in from the result (D-84's defaults) and the scorer can pick it first or change it; a pick made before the result is kept.
+
+**Why (the alternatives):** The collapsed chip was easy to miss, so the default went in unchecked.
+
+**Trade-off:** One more row above the results.
+
+### D-154 · A player's at-bats open to their pitches and where the ball went
+*2026-11-20 · Active.*
+
+**Decision:** On a player's game page (D-147) an at-bat with marked pitches or a hit location is a button: tapping it shows the at-bat's marked pitches over the zone, numbered as thrown (strikes filled, balls hollow, the ball in play a square: `AtBatPitchChart`), and, when it was put in play, the field with the landing spot and the ball type (`Field` read-only). `v_pitch_locations` gains `plate_appearance_id` and `pitch_number` (`20261120000100`, appended so other readers are unchanged); hit locations come from `hit_locations` through their play's event, matched to the at-bat's result event.
+
+**Why (the alternatives):** Showing both charts under every at-bat made the page long. A new view would repeat `v_pitch_locations`' undo and pitcher rules.
+
+**Trade-off:** Two more queries per page. Unmarked pitches are not drawn.
+
+### D-155 · Converting a name-only team, with its history
+*2026-11-20 · Active.*
+
+**Decision:** An owner can turn a name-only team (D-88) into a rostered one: "Convert to full roster" on its team page opens `team/[id]/convert`. It lists each placeholder its games used (Batter n, Pitcher, with a game count: `name_only_placeholders`) and, for each, "Leave as Batter n", a league player, or a new player by name. `convert_name_only_team` (`20261120000200`, security definer, owners) re-credits every row of every game that names a mapped placeholder (lineup slots, plate appearances as batter and pitcher, pitching appearances, runner rows, fielding credits, substitutions, passed balls, rest overrides, watchlist stars), puts each mapped player on the team's roster in the current season and every non-archived season the team played in, makes the team's light players ordinary players, and sets `kind = 'rostered'`. It refuses a team with a scheduled, in-progress or suspended game (as `teams_kind_guard`, D-105), a player for two batting slots (the pitcher may also bat, D-92), and a player who already played in one of the placeholder's games.
+
+**Why (the alternatives):** D-105 deferred the upgrade; the product owner asked for it with the history moved. A placeholder is shared across a team's games (D-89), so it is mapped once for all of them; mapping per game would need a screen per game. The re-credit runs while the team is still name-only, so `lineup_slots_position_required` accepts its position-less slots; the kind changes last.
+
+**Trade-off:** If "Batter 3" was different people in different games, one mapping credits them all to one player. It cannot be undone. A name-only defence's fielding credits were team-level (D-90) and stay so. Old lineups keep no fielding positions.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

@@ -1,15 +1,19 @@
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
-import { PitchChart } from '@/components/PitchChart';
+import { Field } from '@/components/Field';
+import { AtBatPitchChart, PitchChart } from '@/components/PitchChart';
 import { TeamBadge } from '@/components/TeamBadge';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Card, EmptyState, ListError, LoadingState, SecondaryButton } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { friendlyLoadError } from '@/lib/friendly-error';
 import { useGameTeams, usePlayerMap } from '@/lib/game-api';
-import { buildPlayerGame, type InsightItem } from '@/lib/player-game';
+import { buildPlayerGame, type AtBatDetail, type InsightItem } from '@/lib/player-game';
 import { usePlayerGame } from '@/lib/player-game-api';
 import { useLeagueDetails } from '@/lib/league-api';
 import { gameWhenLabel, isUsableTimeZone } from '@/lib/schedule';
@@ -19,7 +23,91 @@ import { usePitchLocations } from '@/lib/stats-api';
 export const PLAYER_GAME_ERROR = "Couldn't load this player's game.";
 const UNKNOWN_PLAYER = 'Unknown player';
 
-function ItemList({ title, items, empty }: { title: string; items: InsightItem[]; empty: string }) {
+const TRAJECTORY_WORDS: Record<string, string> = {
+  ground: 'Ground ball',
+  line: 'Line drive',
+  fly: 'Fly ball',
+  popup: 'Pop up',
+  bunt: 'Bunt',
+};
+
+function ItemText({ item }: { item: InsightItem }) {
+  return (
+    <>
+      {item.when ? (
+        <ThemedText type="labelSm" themeColor="onSurfaceVariant">
+          {item.when}
+        </ThemedText>
+      ) : null}
+      <ThemedText>{item.text}</ThemedText>
+      {item.tags.length > 0 ? (
+        <ThemedText type="small" themeColor="onSurfaceVariant">
+          {item.tags.join(' · ')}
+        </ThemedText>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * An at-bat that has marked pitches or a hit location opens (D-154) to its pitches over the zone,
+ * numbered as thrown, and, when put in play, where the ball went.
+ */
+function AtBatCard({ item, detail }: { item: InsightItem; detail: AtBatDetail }) {
+  const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  const label = [item.when, item.text, ...item.tags].filter(Boolean).join(', ');
+  return (
+    <Card>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityHint={open ? 'Hides the pitches and where the ball went' : 'Shows the pitches and where the ball went'}
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen(!open)}
+        style={styles.atBatHead}>
+        <View style={styles.flex}>
+          <ItemText item={item} />
+        </View>
+        <MaterialIcons name={open ? 'expand-less' : 'expand-more'} size={24} color={theme.onSurfaceVariant} aria-hidden />
+      </Pressable>
+      {open ? (
+        <View style={styles.atBatCharts}>
+          {detail.pitches.length > 0 ? (
+            <View style={styles.atBatChart}>
+              <ThemedText type="labelSm" themeColor="onSurfaceVariant">
+                Pitches
+              </ThemedText>
+              <AtBatPitchChart pitches={detail.pitches} />
+            </View>
+          ) : null}
+          {detail.hit ? (
+            <View style={styles.atBatChart}>
+              <ThemedText type="labelSm" themeColor="onSurfaceVariant">
+                {TRAJECTORY_WORDS[detail.hit.trajectory] ?? 'In play'}
+              </ThemedText>
+              <View style={styles.atBatField}>
+                <Field value={{ landing_x: detail.hit.x, landing_y: detail.hit.y }} />
+              </View>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+    </Card>
+  );
+}
+
+function ItemList({
+  title,
+  items,
+  empty,
+  details,
+}: {
+  title: string;
+  items: InsightItem[];
+  empty: string;
+  details?: ReadonlyMap<string, AtBatDetail>;
+}) {
   return (
     <View style={styles.section}>
       <ThemedText type="subtitle" accessibilityRole="header">
@@ -28,23 +116,19 @@ function ItemList({ title, items, empty }: { title: string; items: InsightItem[]
       {items.length === 0 ? (
         <ThemedText themeColor="onSurfaceVariant">{empty}</ThemedText>
       ) : (
-        items.map((item) => (
-          <Card key={item.key}>
-            <View accessible accessibilityLabel={[item.when, item.text, ...item.tags].filter(Boolean).join(', ')}>
-              {item.when ? (
-                <ThemedText type="labelSm" themeColor="onSurfaceVariant">
-                  {item.when}
-                </ThemedText>
-              ) : null}
-              <ThemedText>{item.text}</ThemedText>
-              {item.tags.length > 0 ? (
-                <ThemedText type="small" themeColor="onSurfaceVariant">
-                  {item.tags.join(' · ')}
-                </ThemedText>
-              ) : null}
-            </View>
-          </Card>
-        ))
+        items.map((item) => {
+          const detail = item.eventId ? details?.get(item.eventId) : undefined;
+          if (detail && (detail.pitches.length > 0 || detail.hit)) {
+            return <AtBatCard key={item.key} item={item} detail={detail} />;
+          }
+          return (
+            <Card key={item.key}>
+              <View accessible accessibilityLabel={[item.when, item.text, ...item.tags].filter(Boolean).join(', ')}>
+                <ItemText item={item} />
+              </View>
+            </Card>
+          );
+        })
       )}
     </View>
   );
@@ -166,7 +250,7 @@ export default function PlayerGameScreen() {
               </Card>
             ) : null}
 
-            <ItemList title="At-bats" items={insights.atBats} empty="No at-bats." />
+            <ItemList title="At-bats" items={insights.atBats} empty="No at-bats." details={data.data.atBatDetails} />
             <ItemList title="Base running" items={insights.running} empty="No base-running plays." />
             <ItemList title="In the field" items={insights.fielding} empty="No plays made in the field." />
             {insights.pitching.length > 0 ? (
@@ -207,4 +291,8 @@ const styles = StyleSheet.create({
   page: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', padding: Spacing.md, gap: Spacing.md },
   section: { gap: Spacing.sm },
   matchup: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
+  atBatHead: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  atBatCharts: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.md, paddingTop: Spacing.sm },
+  atBatChart: { gap: Spacing.xs, alignItems: 'center' },
+  atBatField: { width: 180, height: 154 },
 });

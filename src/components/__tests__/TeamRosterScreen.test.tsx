@@ -405,6 +405,17 @@ describe('a name-only team', () => {
     expect(ui.queryByText('Add player')).toBeNull();
   });
 
+  it('offers an owner Convert to full roster (D-155), and nobody else', async () => {
+    as('owner');
+    const ui = await render(<TeamScreen />);
+    await fireEvent.press(ui.getByLabelText('Convert to full roster'));
+    expect(mockPush).toHaveBeenCalledWith('/rosters/team/walkup/convert');
+
+    as('scorer');
+    await ui.rerender(<TeamScreen />);
+    expect(ui.queryByLabelText('Convert to full roster')).toBeNull();
+  });
+
   it('keeps Add player on a rostered team for the owner', async () => {
     as('owner');
     mockParams = { id: 'away' };

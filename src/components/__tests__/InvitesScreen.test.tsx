@@ -6,6 +6,7 @@ import InvitesScreen from '@/app/(tabs)/settings/invites';
 import { useSession } from '@/lib/auth';
 import { confirmDestructive } from '@/lib/confirm';
 import { FriendlyError } from '@/lib/friendly-error';
+import { UNAVAILABLE_EMAIL_INVITES_TEXT } from '@/lib/invite-links';
 import type { InviteRow } from '@/lib/invites';
 import { useCreateInvite, useInvites, useRevokeInvite, useSendInviteEmails } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
@@ -217,6 +218,13 @@ describe('InvitesScreen', () => {
   });
 
   describe('invite by email', () => {
+    beforeEach(() => {
+      process.env.EXPO_PUBLIC_EMAIL_INVITES = 'on';
+    });
+    afterEach(() => {
+      delete process.env.EXPO_PUBLIC_EMAIL_INVITES;
+    });
+
     it('sends each address once with the chosen role and lists the outcome', async () => {
       sendEmails.mockResolvedValue([
         { email: 'pat@x.io', status: 'sent' },
@@ -263,6 +271,16 @@ describe('InvitesScreen', () => {
       await fireEvent.press(ui.getByLabelText('Send invites'));
       expect(await ui.findByText("You can't send that invite.")).toBeTruthy();
     });
+  });
+
+  it('says email invites are unavailable and disables the whole card until switched on (D-149)', async () => {
+    const ui = await render(<InvitesScreen />);
+    expect(ui.getByText(UNAVAILABLE_EMAIL_INVITES_TEXT)).toBeTruthy();
+    expect(ui.getByLabelText('Email addresses').props.editable).toBe(false);
+    expect(ui.getByLabelText(/^Role for these invites/).props.accessibilityState.disabled).toBe(true);
+    expect(ui.getByLabelText('Send invites').props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(ui.getByLabelText('Send invites'));
+    expect(sendEmails).not.toHaveBeenCalled();
   });
 
   it('shows a way back when there is no active league', async () => {

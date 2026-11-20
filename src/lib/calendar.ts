@@ -58,6 +58,20 @@ export function to12h(time24: string): { hour: number; minute: number; meridiem:
   return { hour: h % 12 === 0 ? 12 : h % 12, minute, meridiem: h < 12 ? 'AM' : 'PM' };
 }
 
+/**
+ * The schedule form's time choices (D-151): every quarter hour of the day as 24-hour `HH:MM`, in
+ * order, plus `keep` (an existing game's time off the quarter hour) in its place.
+ */
+export function quarterHourTimes(keep?: string | null): string[] {
+  const times: string[] = [];
+  for (let h = 0; h < 24; h++) for (const m of [0, 15, 30, 45]) times.push(`${pad(h)}:${pad(m)}`);
+  if (keep && /^\d{2}:\d{2}$/.test(keep) && !times.includes(keep)) {
+    times.push(keep);
+    times.sort();
+  }
+  return times;
+}
+
 /** A 12-hour clock reading as `HH:MM`, the inverse of `to12h`. */
 export function to24h(hour: number, minute: number, meridiem: 'AM' | 'PM'): string {
   const h = (hour % 12) + (meridiem === 'PM' ? 12 : 0);

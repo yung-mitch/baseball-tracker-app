@@ -45,6 +45,18 @@ beforeEach(() => {
       rbiByEvent: new Map([['e2', 1]]),
       runnerMoves: [],
       fieldingMoves: [{ eventId: 'e5', position: 'C', creditType: 'putout' }],
+      atBatDetails: new Map([
+        [
+          'e2',
+          {
+            pitches: [
+              { pitchNumber: 1, outcome: 'ball', zoneX: -0.2, zoneY: 0.5 },
+              { pitchNumber: 2, outcome: 'in_play', zoneX: 0.5, zoneY: 0.5 },
+            ],
+            hit: { x: 0.7, y: 0.3, trajectory: 'line' },
+          },
+        ],
+      ]),
       line: {
         batting: { pa: 1, ab: 1, h: 1, hr: 0, rbi: 1, bb: 0, k: 0, sb: 0 },
         pitching: { outsRecorded: 3, bf: 3, h: 0, r: 0, er: 0, bb: 0, k: 1, pitches: 12, wp: 0, bk: 0 },
@@ -71,9 +83,24 @@ it("shows the player's line and each play of their game, and opens the box score
   expect(mockPush).toHaveBeenCalledWith('/game/g1/box-score');
 });
 
+it("opens an at-bat to its numbered pitches and where the ball went (D-154)", async () => {
+  const ui = await render(<PlayerGameScreen />);
+  const atBat = ui.getByLabelText('Top 1st, Ann Lee doubled, 1 RBI, vs Cy Young');
+  expect(atBat.props.accessibilityState).toMatchObject({ expanded: false });
+  expect(ui.queryByLabelText(/^Pitches: /)).toBeNull();
+
+  await fireEvent.press(atBat);
+  expect(ui.getByLabelText('Pitches: 1 ball, 2 in play')).toBeTruthy();
+  expect(ui.getByText('Line drive')).toBeTruthy();
+  expect(ui.getByLabelText(/^Where the ball went: /)).toBeTruthy();
+
+  await fireEvent.press(ui.getByLabelText('Top 1st, Ann Lee doubled, 1 RBI, vs Cy Young'));
+  expect(ui.queryByLabelText(/^Pitches: /)).toBeNull();
+});
+
 it('says when the player did nothing in the game', async () => {
   (usePlayerGame as jest.Mock).mockReturnValue(
-    ok({ feed: [], rbiByEvent: new Map(), runnerMoves: [], fieldingMoves: [], line: { batting: null, pitching: null } })
+    ok({ feed: [], rbiByEvent: new Map(), runnerMoves: [], fieldingMoves: [], atBatDetails: new Map(), line: { batting: null, pitching: null } })
   );
   const ui = await render(<PlayerGameScreen />);
   expect(ui.getByText('Nothing recorded')).toBeTruthy();

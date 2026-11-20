@@ -17,12 +17,13 @@ import {
   MIN_TOUCH,
   PrimaryButton,
   SecondaryButton,
+  SelectField,
   TextField,
 } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useGameTeams, type GameTeams } from '@/lib/game-api';
-import { to12h, to24h } from '@/lib/calendar';
+import { quarterHourTimes } from '@/lib/calendar';
 import { newId } from '@/lib/ids';
 import { useLeagueDetails } from '@/lib/league-api';
 import { useLeague } from '@/lib/league-context';
@@ -34,6 +35,7 @@ import {
   isUsableTimeZone,
   MAX_VENUE_LENGTH,
   scheduleErrorMessage,
+  timeLabel,
   unusableTimeZoneMessage,
   validateScheduleInput,
   type ScheduleInput,
@@ -152,11 +154,9 @@ function TeamPicker({
   );
 }
 
-type ClockParts = { hour: number | null; minute: number; minuteText: string; meridiem: 'AM' | 'PM' };
 
-const HOURS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
-const QUARTER_MINUTES = ['00', '15', '30', '45'];
-const MERIDIEMS = ['AM', 'PM'] as const;
+/** The time list opens here when no time is picked yet: early evening, when most games start. */
+const SUGGESTED_TIME = '17:00';
 
 type Mode =
   | { kind: 'create' }
@@ -186,16 +186,12 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
     awayTeamId: game?.awayTeamId ?? '',
     venue: game?.venue ?? '',
   }));
-  // The picker's month, and the clock's parts (the hour stays unpicked until chosen; `form.time` is
-  // their `HH:MM` 24-hour form, or '' while no hour is picked).
+  // The picker's month. The time is one dropdown of quarter hours (D-151); an existing game's
+  // time off the quarter hour stays on offer.
+  const [timeOptions] = useState(() => quarterHourTimes(local?.time));
   const [view, setView] = useState(() => {
     const [year, month] = (form.date || fromUtcIso(new Date().toISOString(), timeZone).date).split('-').map(Number);
     return { year, month };
-  });
-  const [clock, setClock] = useState<ClockParts>(() => {
-    if (!local) return { hour: null, minute: 0, minuteText: '', meridiem: 'PM' };
-    const t = to12h(local.time);
-    return { hour: t.hour, minute: t.minute, minuteText: t.minute % 15 === 0 ? '' : String(t.minute), meridiem: t.meridiem };
   });
   /** null: the game's season (an edit) or the league's current season (a new game). */
   const [seasonPick, setSeasonPick] = useState<string | null>(null);
@@ -208,15 +204,7 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
     setForm((f) => ({ ...f, ...patch }));
   };
 
-  const setClockPart = (patch: Partial<ClockParts>) => {
-    const next = { ...clock, ...patch };
-    setClock(next);
-    edit({ time: next.hour === null ? '' : to24h(next.hour, next.minute, next.meridiem) });
-  };
-  const clearWhen = () => {
-    setClock({ hour: null, minute: 0, minuteText: '', meridiem: 'PM' });
-    edit({ date: '', time: '' });
-  };
+  const clearWhen = () => edit({ date: '', time: '' });
 
   const liveSeasons = (seasons.data ?? []).filter((s) => !s.archivedAt);
   const currentSeasonId = liveSeasons.find((s) => s.isCurrent)?.id ?? null;
@@ -317,37 +305,14 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
         />
         {errors.date ? <ErrorText>{errors.date}</ErrorText> : null}
       </View>
-      <ChipGroup
-        label="Hour"
-        options={HOURS}
-        value={clock.hour === null ? null : String(clock.hour)}
-        onChange={(h) => h && setClockPart({ hour: Number(h) })}
-        allowClear={false}
-      />
-      <ChipGroup
-        label="Minute"
-        options={QUARTER_MINUTES}
-        value={clock.minuteText === '' ? QUARTER_MINUTES.find((m) => Number(m) === clock.minute) ?? null : null}
-        onChange={(m) => m && setClockPart({ minute: Number(m), minuteText: '' })}
-        allowClear={false}
-      />
-      <TextField
-        label="Other minute (0-59)"
-        value={clock.minuteText}
-        onChangeText={(text) => {
-          const digits = text.replace(/\D/g, '').slice(0, 2);
-          const n = Number(digits);
-          setClockPart(digits === '' ? { minute: 0, minuteText: '' } : n <= 59 ? { minute: n, minuteText: digits } : {});
-        }}
-        keyboardType="number-pad"
-        maxLength={2}
-      />
-      <ChipGroup
-        label="Time of day"
-        options={MERIDIEMS}
-        value={clock.meridiem}
-        onChange={(meridiem) => meridiem && setClockPart({ meridiem })}
-        allowClear={false}
+      <SelectField
+        label="Time"
+        options={timeOptions}
+        value={form.time || null}
+        onChange={(time) => edit({ time: time ?? '' })}
+        formatLabel={timeLabel}
+        placeholder="Pick a time"
+        scrollToWhenEmpty={SUGGESTED_TIME}
       />
       {errors.time ? <ErrorText>{errors.time}</ErrorText> : null}
       <ThemedText type="small" themeColor="onSurfaceVariant">

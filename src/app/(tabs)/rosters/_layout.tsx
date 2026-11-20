@@ -11,6 +11,7 @@ export default function RostersLayout() {
       <Stack.Screen name="team/[id]/edit" options={{ headerLeft: backHeaderLeft, title: 'Edit team' }} />
       <Stack.Screen name="team/[id]/staff" options={{ headerLeft: backHeaderLeft, title: 'Coaching staff' }} />
       <Stack.Screen name="team/[id]/default-lineup" options={{ headerLeft: backHeaderLeft, title: 'Default lineup' }} />
+      <Stack.Screen name="team/[id]/convert" options={{ headerLeft: backHeaderLeft, title: 'Convert to full roster' }} />
       <Stack.Screen name="players" options={{ headerLeft: backHeaderLeft, title: 'Players' }} />
       <Stack.Screen name="player/[id]" options={{ headerLeft: backHeaderLeft, title: 'Player' }} />
       <Stack.Screen name="new-team" options={{ title: 'New team', presentation: 'modal' }} />

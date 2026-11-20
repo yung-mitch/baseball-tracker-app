@@ -18,7 +18,15 @@ export type RunnerMove = {
 /** A fielding credit of one play (`fielding_credits`), with its play's event. */
 export type FieldingMove = { eventId: string; position: string | null; creditType: string };
 
-export type InsightItem = { key: string; when: string; text: string; tags: string[] };
+export type InsightItem = { key: string; when: string; text: string; tags: string[]; eventId?: string };
+
+/** One marked pitch of an at-bat, numbered as thrown (D-154). */
+export type AtBatPitch = { pitchNumber: number; outcome: string; zoneX: number; zoneY: number };
+/** What an at-bat's expanded row draws: its marked pitches and, when put in play, where the ball went. */
+export type AtBatDetail = {
+  pitches: AtBatPitch[];
+  hit: { x: number; y: number; trajectory: string } | null;
+};
 
 export type PlayerGameInsights = {
   atBats: InsightItem[];
@@ -87,7 +95,7 @@ export function buildPlayerGame(input: {
       const tags = [];
       if (rbi > 0) tags.push(rbi === 1 ? '1 RBI' : `${rbi} RBI`);
       if (r.pitcher_id) tags.push(`vs ${name(r.pitcher_id)}`);
-      return { key: `ab-${r.seq}`, when: when(r), text: describePlay(r, name), tags };
+      return { key: `ab-${r.seq}`, when: when(r), text: describePlay(r, name), tags, eventId: r.event_id ?? undefined };
     });
 
   let runs = 0;

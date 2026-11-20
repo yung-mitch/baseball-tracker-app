@@ -149,6 +149,8 @@ export default function TeamScreen() {
   const showDefaultLineup = team !== undefined && !nameOnly && permissions.canEditDefaultLineup;
   const defaultLineup = useDefaultLineup(showDefaultLineup ? id : null);
   const isStaff = permissions.canManageLeague;
+  // An owner can give a name-only team a full roster (D-155).
+  const canConvert = nameOnly && permissions.isOwner;
 
   // Staff may look at any season; everyone else sees the current one. Null: the current season.
   const [pickedSeasonId, setPickedSeasonId] = useState<string | null>(null);
@@ -210,6 +212,17 @@ export default function TeamScreen() {
           <SecondaryButton label="Coaching staff" onPress={openStaff} />
         )}
       </View>
+      {canConvert ? (
+        <View style={styles.defaultLineup}>
+          <ThemedText type="small" themeColor="onSurfaceVariant">
+            Want to track this team&apos;s players, lineups and pitch counts?
+          </ThemedText>
+          <SecondaryButton
+            label="Convert to full roster"
+            onPress={() => router.push(`/rosters/team/${id}/convert` as Href)}
+          />
+        </View>
+      ) : null}
       {showDefaultLineup ? (
         <View style={styles.defaultLineup}>
           <ThemedText type="smallBold">Default lineup</ThemedText>
