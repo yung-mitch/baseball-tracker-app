@@ -153,6 +153,7 @@ These have only been verified in code and tests, never on a real device or brows
 - [ ] **Scan QR code** (D-145). On a phone (Expo build) and in a phone browser over HTTPS: Settings > Account > Join another league > Scan QR code asks for the camera, reads an invite's QR code from another screen, fills the code and says "Scanned code …"; a QR code for another site says it isn't an invite; a denied camera shows how to allow it.
 - [ ] **Fielders on the field** (D-156). Ball in play, a ground out: Fielded by shows the diamond; tap SS, 2B, 1B and they show 1, 2, 3 with "Fielded by: 6-4-3"; Undo drops 1B; on a runner put out the same field reads "Put out by"; Reached on error picks one fielder.
 - [ ] **Convert folds** (D-157). On Convert to full roster, pick a league player for Batter 1: the row folds to "Batter 1 → <name>", the count reads "1 of n assigned", and Change reopens it.
+- [ ] **At-bat key** (D-161). Opening an at-bat with marked pitches shows Strike, Ball and In play swatches under the chart.
 - [ ] **Count was** (D-158). On a batter's game page each at-bat with pitches reads "Count was b-s" with the count before its last pitch.
 - [ ] **Head to head** (D-159). Schedule game: Away team on the left, Home team on the right, "@" between; "New name-only team…" in either dropdown adds a team on that side. Check it fits on a phone.
 - [ ] **Postponed actions** (D-160). A postponed game shows only Reschedule and Cancel game.
