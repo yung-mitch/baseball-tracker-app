@@ -1,6 +1,6 @@
 import { useLocalSearchParams, type Href } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { NoAccess } from '@/components/role-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -16,6 +16,7 @@ import {
   TextField,
 } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { confirmAction } from '@/lib/confirm';
 import {
   buildConvertMappings,
@@ -34,7 +35,10 @@ export const CONVERT_LOAD_ERROR = "Couldn't load this team's games.";
 const KEEP = 'keep';
 const NEW = 'new';
 
-/** One placeholder's pick: leave it, a league player, or a new player typed here. */
+/**
+ * One placeholder's pick: leave it, a league player, or a new player typed here. Once a league
+ * player is picked the row folds to one line with Change (D-157).
+ */
 function PlaceholderRow({
   placeholder,
   choice,
@@ -48,9 +52,32 @@ function PlaceholderRow({
   playerName: (id: string) => string;
   onChange: (next: ConvertChoice) => void;
 }) {
+  const theme = useTheme();
+  const [editing, setEditing] = useState(false);
   const label = placeholderLabel(placeholder.slot);
   const games = `${placeholder.games} ${placeholder.games === 1 ? 'game' : 'games'}`;
   const value = choice.kind === 'keep' ? KEEP : choice.kind === 'new' ? NEW : choice.playerId;
+  if (choice.kind === 'player' && !editing) {
+    const who = playerName(choice.playerId);
+    return (
+      <View style={[styles.done, { backgroundColor: theme.surfaceContainer }]}>
+        <ThemedText type="small" style={styles.flex} accessibilityLabel={`${label} is ${who}, ${games}`}>
+          <ThemedText type="smallBold">{`${label} → ${who}`}</ThemedText>
+          {` · ${games}`}
+        </ThemedText>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Change ${label}`}
+          hitSlop={8}
+          onPress={() => setEditing(true)}
+          style={styles.change}>
+          <ThemedText type="smallBold" style={{ color: theme.primary }}>
+            Change
+          </ThemedText>
+        </Pressable>
+      </View>
+    );
+  }
   return (
     <Card>
       <ThemedText type="smallBold">{`${label} · ${games}`}</ThemedText>
@@ -61,7 +88,10 @@ function PlaceholderRow({
         onChange={(next) => {
           if (next === null || next === KEEP) onChange({ kind: 'keep' });
           else if (next === NEW) onChange({ kind: 'new', firstName: '', lastName: '' });
-          else onChange({ kind: 'player', playerId: next });
+          else {
+            setEditing(false);
+            onChange({ kind: 'player', playerId: next });
+          }
         }}
         formatLabel={(option) =>
           option === KEEP ? `Leave as ${label}` : option === NEW ? 'A new player…' : playerName(option)
@@ -112,6 +142,7 @@ function ConvertForm({ team }: { team: Team }) {
   const playerIds = [...players.data]
     .sort((a, b) => (names.get(a.id) ?? '').localeCompare(names.get(b.id) ?? ''))
     .map((p) => p.id);
+  const assigned = placeholders.data.filter((ph) => (choices.get(ph.playerId)?.kind ?? 'keep') !== 'keep').length;
   const choose = (id: string, next: ConvertChoice) => {
     setError(null);
     setChoices(new Map(choices).set(id, next));
@@ -152,6 +183,9 @@ function ConvertForm({ team }: { team: Team }) {
           <ThemedText type="small" themeColor="onSurfaceVariant">
             Its past games were scored with placeholders. Pick who each one was to move their stats to that
             player and onto the roster, or leave it as it is.
+          </ThemedText>
+          <ThemedText type="smallBold" accessibilityLiveRegion="polite">
+            {`${assigned} of ${placeholders.data.length} assigned`}
           </ThemedText>
           {placeholders.data.map((ph) => (
             <PlaceholderRow
@@ -211,4 +245,14 @@ export default function ConvertTeamScreen() {
 
 const styles = StyleSheet.create({
   names: { gap: Spacing.sm },
+  flex: { flex: 1 },
+  done: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    borderRadius: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    minHeight: 48,
+  },
+  change: { minHeight: 32, justifyContent: 'center' },
 });

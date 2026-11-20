@@ -51,7 +51,14 @@ it('credits each placeholder to a picked or new player and converts after confir
   expect(ui.getByText('Pitcher · 1 game')).toBeTruthy();
   expect(ui.getByLabelText('Batter 1 is: Leave as Batter 1')).toBeTruthy();
 
+  expect(ui.getByText('0 of 2 assigned')).toBeTruthy();
   await choose(ui, 'Batter 1 is', 'Bo Fox');
+  // A picked player folds the row to one line (D-157).
+  expect(ui.getByLabelText('Batter 1 is Bo Fox, 2 games')).toBeTruthy();
+  expect(ui.queryByLabelText('Batter 1 is: Bo Fox')).toBeNull();
+  expect(ui.getByText('1 of 2 assigned')).toBeTruthy();
+  await fireEvent.press(ui.getByLabelText('Change Batter 1'));
+  expect(ui.getByLabelText('Batter 1 is: Bo Fox')).toBeTruthy();
   await choose(ui, 'Pitcher is', 'A new player…');
   await fireEvent.changeText(ui.getByLabelText('Pitcher first name'), 'Cy');
   await fireEvent.press(ui.getByLabelText('Convert to full roster'));

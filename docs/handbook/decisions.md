@@ -1773,6 +1773,51 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** If "Batter 3" was different people in different games, one mapping credits them all to one player. It cannot be undone. A name-only defence's fielding credits were team-level (D-90) and stay so. Old lineups keep no fielding positions.
 
+### D-156 · Fielders are picked on a drawn diamond
+*2026-11-20 · Active.*
+
+**Decision:** `FieldingPicker` ("Fielded by", "Put out by", "Error by" on the Ball in play and runner screens) draws a small field with the nine positions as round buttons where they stand. In a sequence each tap adds that position and its button shows its place in the sequence (6-4-3 numbers SS 1, 2B 2, 1B 3; a position tapped twice shows both numbers). Undo drops the last tap, Clear empties the sequence; "Error by" picks or clears one position. Each button keeps the label "<title> <number> <position>".
+
+**Why (the alternatives):** The product owner asked for the sequence to be picked visually rather than from a list. A drawing scorers recognise makes 6-4-3 a tap on each fielder in order. Tapping on the hit-location field was rejected: that control marks a spot, and the positions would crowd it.
+
+**Trade-off:** The field takes more height than the old row of chips.
+
+### D-157 · Convert to full roster folds assigned placeholders
+*2026-11-20 · Active.*
+
+**Decision:** On `team/[id]/convert` a placeholder mapped to a league player folds to one line ("Batter 1 → Bo Fox · 2 games") with Change, which reopens its dropdown. A placeholder left as it is or mapped to a new player stays open (the new player's name is typed there). A line above the list counts "n of m assigned".
+
+**Why (the alternatives):** With ten or more placeholders the full cards made the screen long and hard to scan. Moving assigned rows to a separate list was rejected: rows jumping position while you work is disorienting.
+
+**Trade-off:** A new-player row never folds.
+
+### D-158 · An at-bat shows the count it ended in
+*2026-11-20 · Active.*
+
+**Decision:** A player's game page tags each at-bat "Count was b-s": the `balls_before` and `strikes_before` of the at-bat's last live pitch (the pitch put in play, strike three, ball four). `fetchPlayerGame` reads the batter's live pitches in the game (`pitches` with their plate appearance and event, undone pitches left out) into `AtBatDetail.countWas`. An at-bat with no pitches recorded has no count.
+
+**Why (the alternatives):** The product owner asked for it. The count before the last pitch is what scorers mean by "the count was"; the count after it is the result. No new view: `pitches` is readable to league members and already holds the count.
+
+**Trade-off:** One more query when the page opens.
+
+### D-159 · Schedule game shows the matchup head to head
+*2026-11-20 · Active.*
+
+**Decision:** The Schedule game form shows away on the left and home on the right with "@" between them, each a dropdown of the league's teams under the team's badge. The last option, "New name-only team…", opens the add-a-team form for that side and picks the new team there.
+
+**Why (the alternatives):** The product owner asked for a head-to-head view and leaned towards dropdowns. Two columns of team buttons were rejected: long names wrap on a phone.
+
+**Trade-off:** You can't see every team at once; the dropdown lists them.
+
+### D-160 · A postponed game offers Reschedule and Cancel only
+*2026-11-20 · Active.*
+
+**Decision:** `allowedStatusActions` no longer offers Edit schedule on a postponed game; it shows Reschedule and Cancel game.
+
+**Why (the alternatives):** Reschedule opens the same form and also puts the game back on the schedule, so Edit was a confusing second way in. The product owner kept Cancel game so a postponed game can still be called off directly.
+
+**Trade-off:** Changing a postponed game's venue without rescheduling it is no longer possible; reschedule it with the change.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

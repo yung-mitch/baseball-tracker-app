@@ -116,8 +116,10 @@ function ItemList({
       {items.length === 0 ? (
         <ThemedText themeColor="onSurfaceVariant">{empty}</ThemedText>
       ) : (
-        items.map((item) => {
-          const detail = item.eventId ? details?.get(item.eventId) : undefined;
+        items.map((raw) => {
+          const detail = raw.eventId ? details?.get(raw.eventId) : undefined;
+          // The count the at-bat ended in (D-158), with its other tags.
+          const item = detail?.countWas ? { ...raw, tags: [`Count was ${detail.countWas}`, ...raw.tags] } : raw;
           if (detail && (detail.pitches.length > 0 || detail.hit)) {
             return <AtBatCard key={item.key} item={item} detail={detail} />;
           }

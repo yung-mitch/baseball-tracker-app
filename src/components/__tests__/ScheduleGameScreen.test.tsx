@@ -156,8 +156,8 @@ describe.each(['owner', 'originalOwner'] as const)('as %s', (persona) => {
 
     expect(ui.getByText(/America\/Chicago/)).toBeTruthy();
     await fill(ui, { date: '2026-03-08', time: '19:00', venue: ' Memorial Field ' });
-    await fireEvent.press(ui.getByLabelText('Home team: Bears'));
-    await fireEvent.press(ui.getByLabelText('Away team: Tigers'));
+    await choose(ui, 'Home team', 'Bears');
+    await choose(ui, 'Away team', 'Tigers');
     await fireEvent.press(ui.getByLabelText('Schedule game'));
 
     await waitFor(() => expect(mockBack).toHaveBeenCalled());
@@ -184,10 +184,12 @@ it('lists a name-only team among the choices and marks it', async () => {
   from.mockReturnValue(insert);
   const ui = await show(<ScheduleGameRoute />);
 
-  expect(ui.getAllByText('Name only').length).toBe(2);
+  expect(ui.queryByText('Name only')).toBeNull();
   await fill(ui, { date: '2026-03-08', time: '19:00' });
-  await fireEvent.press(ui.getByLabelText('Home team: Bears'));
-  await fireEvent.press(ui.getByLabelText('Away team: Visitors'));
+  await choose(ui, 'Home team', 'Bears');
+  await choose(ui, 'Away team', 'Visitors');
+  // Head to head (D-159): a picked name-only team is marked under its side.
+  expect(ui.getByText('Name only')).toBeTruthy();
   await fireEvent.press(ui.getByLabelText('Schedule game'));
   await waitFor(() => expect(insert.insert).toHaveBeenCalled());
   expect(insert.insert).toHaveBeenCalledWith(expect.objectContaining({ home_team_id: 'home', away_team_id: 'vis' }));
@@ -198,7 +200,8 @@ it('adds a name-only team from the form and picks it for that side', async () =>
   from.mockReturnValue(insert);
   const ui = await show(<ScheduleGameRoute />);
 
-  await fireEvent.press(ui.getAllByLabelText('New name-only team')[1]);
+  await choose(ui, 'Away team', 'New name-only team…');
+  expect(ui.getByText('New name-only team for away')).toBeTruthy();
   await fireEvent.changeText(ui.getByLabelText('Team name'), '  Visitors ');
   await fireEvent.press(ui.getByLabelText('Add team'));
 
@@ -221,8 +224,8 @@ it('defaults to the current season, offers the other unarchived ones, and sends 
   expect(ui.queryByLabelText('2025 Season')).toBeNull();
   await fireEvent.press(ui.getByLabelText('Fall 2026'));
   await fill(ui, { date: '2026-11-01', time: '19:00' });
-  await fireEvent.press(ui.getByLabelText('Home team: Hawks'));
-  await fireEvent.press(ui.getByLabelText('Away team: Bears'));
+  await choose(ui, 'Home team', 'Hawks');
+  await choose(ui, 'Away team', 'Bears');
   await fireEvent.press(ui.getByLabelText('Schedule game'));
 
   await waitFor(() => expect(insert.insert).toHaveBeenCalled());
@@ -248,8 +251,8 @@ it('schedules from the month grid and the time dropdown at the league-local inst
   expect(ui.getByLabelText('November 12, 2026').props.accessibilityState).toMatchObject({ selected: true });
   await choose(ui, 'Time', '7:30 PM');
   expect(ui.getByLabelText('Time: 7:30 PM')).toBeTruthy();
-  await fireEvent.press(ui.getByLabelText('Home team: Bears'));
-  await fireEvent.press(ui.getByLabelText('Away team: Tigers'));
+  await choose(ui, 'Home team', 'Bears');
+  await choose(ui, 'Away team', 'Tigers');
   await fireEvent.press(ui.getByLabelText('Schedule game'));
 
   await waitFor(() => expect(insert.insert).toHaveBeenCalled());
@@ -264,8 +267,8 @@ it('takes 12 AM as midnight', async () => {
   const ui = await show(<ScheduleGameRoute />);
 
   await fill(ui, { date: '2026-11-12', time: '00:00' });
-  await fireEvent.press(ui.getByLabelText('Home team: Bears'));
-  await fireEvent.press(ui.getByLabelText('Away team: Tigers'));
+  await choose(ui, 'Home team', 'Bears');
+  await choose(ui, 'Away team', 'Tigers');
   await fireEvent.press(ui.getByLabelText('Schedule game'));
 
   await waitFor(() => expect(insert.insert).toHaveBeenCalled());
@@ -277,8 +280,8 @@ it('takes 12 AM as midnight', async () => {
 it('validates inline and sends nothing until the form is right', async () => {
   const ui = await show(<ScheduleGameRoute />);
 
-  await fireEvent.press(ui.getByLabelText('Home team: Bears'));
-  await fireEvent.press(ui.getByLabelText('Away team: Bears'));
+  await choose(ui, 'Home team', 'Bears');
+  await choose(ui, 'Away team', 'Bears');
   await fireEvent.press(ui.getByLabelText('Schedule game'));
 
   // A new game opens on today's date, so only the time is missing.
@@ -297,8 +300,8 @@ it('shows friendly text, not the database message, when the insert is refused', 
   from.mockReturnValue(chain({ data: null, error: { code: '42501', message: 'new row violates row-level security policy' } }));
   const ui = await show(<ScheduleGameRoute />);
   await fill(ui, { date: '2026-03-08', time: '19:00' });
-  await fireEvent.press(ui.getByLabelText('Home team: Bears'));
-  await fireEvent.press(ui.getByLabelText('Away team: Tigers'));
+  await choose(ui, 'Home team', 'Bears');
+  await choose(ui, 'Away team', 'Tigers');
   await fireEvent.press(ui.getByLabelText('Schedule game'));
 
   expect(await ui.findByText('Only owners can change the schedule.')).toBeTruthy();
@@ -331,7 +334,7 @@ describe('editing (?gameId=)', () => {
     expect(ui.getByLabelText('March 8, 2026').props.accessibilityState).toMatchObject({ selected: true });
     expect(ui.getByLabelText('Time: 7:00 PM')).toBeTruthy();
     expect(ui.getByLabelText('Venue (optional)').props.value).toBe('Memorial Field');
-    expect(ui.getByLabelText('Home team: Bears').props.accessibilityState).toMatchObject({ selected: true });
+    expect(ui.getByLabelText('Home team: Bears')).toBeTruthy();
     await fill(ui, { time: '18:30' });
     await fireEvent.press(ui.getByLabelText('Save'));
 
@@ -422,7 +425,7 @@ describe('editing (?gameId=)', () => {
       chain({ data: null, error: { code: '55000', message: 'game g1 has lineups; clear them before changing its teams' } })
     );
     const ui = await show(<ScheduleGameRoute />);
-    await fireEvent.press(ui.getByLabelText('Away team: Hawks'));
+    await choose(ui, 'Away team', 'Hawks');
     await fireEvent.press(ui.getByLabelText('Save'));
 
     expect(await ui.findByText(LINEUPS_TEAM_CHANGE_MESSAGE)).toBeTruthy();

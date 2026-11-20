@@ -26,6 +26,8 @@ export type AtBatPitch = { pitchNumber: number; outcome: string; zoneX: number; 
 export type AtBatDetail = {
   pitches: AtBatPitch[];
   hit: { x: number; y: number; trajectory: string } | null;
+  /** The count before the at-bat's last live pitch, as "2-1" (D-158); null with no pitches recorded. */
+  countWas: string | null;
 };
 
 export type PlayerGameInsights = {
