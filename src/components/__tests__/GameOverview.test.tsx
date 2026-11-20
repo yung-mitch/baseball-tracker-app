@@ -528,7 +528,7 @@ describe('GameOverviewScreen schedule and status actions', () => {
 
   it.each([
     ['scheduled', ['Edit schedule', 'Postpone', 'Cancel game', 'Forfeit']],
-    ['postponed', ['Edit schedule', 'Cancel game', 'Reschedule']],
+    ['postponed', ['Cancel game', 'Reschedule']],
     ['cancelled', ['Edit schedule', 'Restore']],
     ['forfeited', ['Edit schedule']],
     ['final', ['Edit schedule', 'Forfeit', 'Reopen game']],
@@ -563,9 +563,13 @@ describe('GameOverviewScreen schedule and status actions', () => {
   });
 
   it('opens the edit screen inside the game, and the reschedule one', async () => {
+    // A postponed game has no Edit (D-160): Reschedule is its edit.
+    setup(NOT_STARTED);
+    const scheduled = await render(<GameOverviewScreen />);
+    await fireEvent.press(scheduled.getByLabelText('Edit schedule'));
+    await scheduled.unmount();
     setup({ ...NOT_STARTED, status: 'postponed' });
     const ui = await render(<GameOverviewScreen />);
-    await fireEvent.press(ui.getByLabelText('Edit schedule'));
     expect(mockPush).toHaveBeenCalledWith('/game/g1/schedule');
     await fireEvent.press(ui.getByLabelText('Reschedule'));
     expect(mockPush).toHaveBeenCalledWith('/game/g1/schedule?reschedule=1');

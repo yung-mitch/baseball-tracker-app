@@ -333,13 +333,13 @@ export const STATUS_ACTION_TARGET: Record<Exclude<StatusAction, 'edit'>, GameSta
  * transitions"). `forfeit` is offered on every status a game can be forfeited from, including a
  * started one (in progress, suspended, final), where the plays recorded so far are kept. Not
  * offered here: starting and ending a game (the scoring RPCs), and suspending and resuming one
- * (Phase 4 scoring). `edit` is on every status because the guard lets staff
+ * (Phase 4 scoring). `edit` is on every status but postponed (D-160: Reschedule is its edit) because the guard lets staff
  * change any column while the status stays the same; `canChangeTeams` narrows what the form
  * offers once a game is under way.
  */
 const ACTIONS: Record<GameStatus, StatusAction[]> = {
   scheduled: ['edit', 'postpone', 'cancel', 'forfeit'],
-  postponed: ['edit', 'reschedule', 'cancel'],
+  postponed: ['reschedule', 'cancel'],
   cancelled: ['edit', 'restore'],
   in_progress: ['edit', 'forfeit'],
   suspended: ['edit', 'forfeit'],

@@ -1,6 +1,6 @@
 import { Stack, useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { MonthGrid } from '@/components/MonthGrid';
 import { NoAccess, OTHER_LEAGUE_BODY, OTHER_LEAGUE_TITLE } from '@/components/role-ui';
@@ -14,7 +14,6 @@ import {
   HeaderButton,
   ListError,
   LoadingState,
-  MIN_TOUCH,
   PrimaryButton,
   SecondaryButton,
   SelectField,
@@ -58,27 +57,30 @@ function CancelHeader({ gameId }: { gameId?: string }) {
  * Adds a name-only team (an opponent with no roster) from the form and hands back its id to pick.
  * Owners only, like the rest of the screen.
  */
-function NewNameOnlyTeam({ onCreated }: { onCreated: (teamId: string) => void }) {
+function NewNameOnlyTeam({
+  side,
+  onCreated,
+  onCancel,
+}: {
+  side: string;
+  onCreated: (teamId: string) => void;
+  onCancel: () => void;
+}) {
   const create = useCreateNameOnlyTeam();
-  const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
-  if (!open) {
-    return <SecondaryButton label="New name-only team" onPress={() => setOpen(true)} />;
-  }
   const add = async () => {
     setError(null);
     try {
       const id = await create.mutateAsync({ name });
       onCreated(id);
-      setName('');
-      setOpen(false);
     } catch (e) {
       setError(scheduleErrorMessage(e, 'Could not add the team.'));
     }
   };
   return (
     <View style={styles.field}>
+      <ThemedText type="smallBold">{`New name-only team for ${side}`}</ThemedText>
       <TextField
         label="Team name"
         value={name}
@@ -93,67 +95,125 @@ function NewNameOnlyTeam({ onCreated }: { onCreated: (teamId: string) => void })
         error={error}
       />
       <PrimaryButton label="Add team" loading={create.isPending} disabled={name.trim() === ''} onPress={() => void add()} />
-      <SecondaryButton label="Cancel" accessibilityLabel="Cancel new team" onPress={() => setOpen(false)} />
+      <SecondaryButton label="Cancel" accessibilityLabel="Cancel new team" onPress={onCancel} />
     </View>
   );
 }
 
-/**
- * One team per chip, with its badge; a name-only team is marked. Each chip is announced as
- * "<label>: <team>". With `allowNewTeam` the owner can add a name-only team and pick it.
- */
-function TeamPicker({
+type PickTeam = Pick<Team, 'id' | 'name' | 'abbreviation' | 'primaryColor'> & { kind?: Team['kind'] };
+
+/** The dropdown option that opens the new name-only team form instead of picking a team. */
+const NEW_TEAM = '__new_team__';
+
+/** One side of the matchup: its badge, a dropdown of the league's teams, and its error. */
+function MatchupSide({
   label,
   teams,
   value,
   onChange,
+  onNewTeam,
   error,
-  allowNewTeam = false,
 }: {
   label: string;
-  teams: readonly (Pick<Team, 'id' | 'name' | 'abbreviation' | 'primaryColor'> & { kind?: Team['kind'] })[];
+  teams: readonly PickTeam[];
   value: string;
   onChange: (teamId: string) => void;
+  onNewTeam?: () => void;
   error?: string;
-  allowNewTeam?: boolean;
 }) {
   const theme = useTheme();
+  const team = teams.find((t) => t.id === value);
+  const names = new Map(teams.map((t) => [t.id, t.name]));
+  const options = [...teams.map((t) => t.id), ...(onNewTeam ? [NEW_TEAM] : [])];
   return (
-    <View style={styles.field}>
-      <ThemedText type="smallBold">{label}</ThemedText>
-      <View style={styles.chips} accessibilityRole="radiogroup">
-        {teams.map((team) => {
-          const selected = team.id === value;
-          return (
-            <Pressable
-              key={team.id}
-              accessibilityRole="radio"
-              accessibilityLabel={`${label}: ${team.name}`}
-              accessibilityState={{ selected }}
-              onPress={() => onChange(team.id)}
-              style={({ pressed }) => [
-                styles.teamChip,
-                { backgroundColor: selected ? theme.surfaceContainerHighest : theme.surfaceContainer },
-                { borderColor: selected ? theme.primaryContainer : 'transparent' },
-                pressed && styles.pressed,
-              ]}>
-              <TeamBadge team={team} />
-              <ThemedText style={styles.teamName}>{team.name}</ThemedText>
-              {team.kind === 'name_only' ? (
-                <ThemedText type="small" themeColor="onSurfaceVariant">
-                  Name only
-                </ThemedText>
-              ) : null}
-            </Pressable>
-          );
-        })}
+    <View style={styles.side}>
+      <View style={[styles.sideBadge, { backgroundColor: theme.surfaceContainer }]}>
+        {team ? (
+          <TeamBadge team={team} size="lg" />
+        ) : (
+          <ThemedText type="headlineSm" themeColor="onSurfaceVariant" aria-hidden>
+            ?
+          </ThemedText>
+        )}
       </View>
-      {allowNewTeam ? <NewNameOnlyTeam onCreated={onChange} /> : null}
+      <SelectField
+        label={label}
+        options={options}
+        value={team ? team.id : null}
+        onChange={(next) => {
+          if (next === NEW_TEAM) onNewTeam?.();
+          else if (next) onChange(next);
+        }}
+        formatLabel={(id) => (id === NEW_TEAM ? 'New name-only team…' : (names.get(id) ?? 'Team'))}
+        placeholder="Pick a team"
+      />
+      {team?.kind === 'name_only' ? (
+        <ThemedText type="small" themeColor="onSurfaceVariant" style={styles.centered}>
+          Name only
+        </ThemedText>
+      ) : null}
       {error ? <ErrorText>{error}</ErrorText> : null}
     </View>
   );
 }
 
+/**
+ * The matchup head to head (D-159): away on the left, home on the right, "@" between them. Each
+ * side is a dropdown; with `allowNewTeam` its last option adds a name-only team and picks it there.
+ */
+function MatchupPicker({
+  teams,
+  awayTeamId,
+  homeTeamId,
+  onChange,
+  errors,
+  allowNewTeam = false,
+}: {
+  teams: readonly PickTeam[];
+  awayTeamId: string;
+  homeTeamId: string;
+  onChange: (next: { awayTeamId?: string; homeTeamId?: string }) => void;
+  errors: { awayTeamId?: string; homeTeamId?: string };
+  allowNewTeam?: boolean;
+}) {
+  const [adding, setAdding] = useState<'away' | 'home' | null>(null);
+  return (
+    <View style={styles.field}>
+      <View style={styles.matchup}>
+        <MatchupSide
+          label="Away team"
+          teams={teams}
+          value={awayTeamId}
+          onChange={(id) => onChange({ awayTeamId: id })}
+          onNewTeam={allowNewTeam ? () => setAdding('away') : undefined}
+          error={errors.awayTeamId}
+        />
+        <ThemedText type="headlineSm" themeColor="onSurfaceVariant" style={styles.at} aria-hidden>
+          @
+        </ThemedText>
+        <MatchupSide
+          label="Home team"
+          teams={teams}
+          value={homeTeamId}
+          onChange={(id) => onChange({ homeTeamId: id })}
+          onNewTeam={allowNewTeam ? () => setAdding('home') : undefined}
+          error={errors.homeTeamId}
+        />
+      </View>
+      {adding ? (
+        <NewNameOnlyTeam
+          key={adding}
+          side={adding}
+          onCreated={(id) => {
+            onChange(adding === 'away' ? { awayTeamId: id } : { homeTeamId: id });
+            setAdding(null);
+          }}
+          onCancel={() => setAdding(null)}
+        />
+      ) : null}
+    </View>
+  );
+}
 
 /** The time list opens here when no time is picked yet: early evening, when most games start. */
 const SUGGESTED_TIME = '17:00';
@@ -265,20 +325,12 @@ function ScheduleForm({ mode, timeZone, teams }: { mode: Mode; timeZone: string;
               formatLabel={(id) => seasonNames.get(id) ?? 'This season'}
             />
           ) : null}
-          <TeamPicker
-            label="Home team"
+          <MatchupPicker
             teams={teams}
-            value={form.homeTeamId}
-            onChange={(homeTeamId) => edit({ homeTeamId })}
-            error={errors.homeTeamId}
-            allowNewTeam
-          />
-          <TeamPicker
-            label="Away team"
-            teams={teams}
-            value={form.awayTeamId}
-            onChange={(awayTeamId) => edit({ awayTeamId })}
-            error={errors.awayTeamId}
+            awayTeamId={form.awayTeamId}
+            homeTeamId={form.homeTeamId}
+            onChange={edit}
+            errors={errors}
             allowNewTeam
           />
         </>
@@ -423,16 +475,16 @@ export function ScheduleGameScreen({ gameId, reschedule = false }: { gameId?: st
 
 const styles = StyleSheet.create({
   field: { gap: Spacing.sm },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
-  teamChip: {
-    minHeight: MIN_TOUCH,
-    flexDirection: 'row',
+  matchup: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm },
+  side: { flex: 1, minWidth: 0, gap: Spacing.sm },
+  sideBadge: {
+    alignSelf: 'center',
+    width: 64,
+    height: 64,
+    borderRadius: 32,
     alignItems: 'center',
-    gap: Spacing.sm,
-    borderRadius: Spacing.sm,
-    borderWidth: 2,
-    paddingHorizontal: Spacing.sm,
+    justifyContent: 'center',
   },
-  teamName: { fontWeight: '600' },
-  pressed: { opacity: 0.6 },
+  at: { marginTop: 18 },
+  centered: { textAlign: 'center' },
 });

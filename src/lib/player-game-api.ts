@@ -44,7 +44,7 @@ const n = (v: number | null | undefined) => v ?? 0;
  * plays are dropped when the screen matches rows to the live feed.
  */
 export async function fetchPlayerGame(gameId: string, playerId: string): Promise<PlayerGameData> {
-  const [feed, pas, runs, credits, bat, pit, pitches, hits] = await Promise.all([
+  const [feed, pas, runs, credits, bat, pit, pitches, hits, counts] = await Promise.all([
     fetchPlayByPlay(gameId),
     supabase
       .from('plate_appearances')
@@ -82,8 +82,17 @@ export async function fetchPlayerGame(gameId: string, playerId: string): Promise
       .from('hit_locations')
       .select('landing_x, landing_y, trajectory, play:plays!hit_locations_play_id_fkey!inner(event_id, game_id)')
       .eq('play.game_id', gameId),
+    // Every live pitch to this batter, marked or not: the last one's count is the at-bat's "count was" (D-158).
+    supabase
+      .from('pitches')
+      .select(
+        'plate_appearance_id, pitch_number, balls_before, strikes_before, pa:plate_appearances!pitches_plate_appearance_id_fkey!inner(game_id, batter_id), event:game_events!pitches_event_id_fkey!inner(undone_at)'
+      )
+      .eq('pa.game_id', gameId)
+      .eq('pa.batter_id', playerId)
+      .is('event.undone_at', null),
   ]);
-  for (const res of [pas, runs, credits, bat, pit, pitches, hits]) if (res.error) throw res.error;
+  for (const res of [pas, runs, credits, bat, pit, pitches, hits, counts]) if (res.error) throw res.error;
 
   const rbiByEvent = new Map<string, number>();
   const eventOfPa = new Map<string, string>();
@@ -92,7 +101,7 @@ export async function fetchPlayerGame(gameId: string, playerId: string): Promise
     if (!pa.result_event_id) continue;
     rbiByEvent.set(pa.result_event_id, pa.rbi ?? 0);
     eventOfPa.set(pa.id, pa.result_event_id);
-    atBatDetails.set(pa.result_event_id, { pitches: [], hit: null });
+    atBatDetails.set(pa.result_event_id, { pitches: [], hit: null, countWas: null });
   }
   for (const pitch of pitches.data ?? []) {
     const event = pitch.plate_appearance_id ? eventOfPa.get(pitch.plate_appearance_id) : undefined;
@@ -106,6 +115,18 @@ export async function fetchPlayerGame(gameId: string, playerId: string): Promise
     });
   }
   for (const detail of atBatDetails.values()) detail.pitches.sort((a, b) => a.pitchNumber - b.pitchNumber);
+  const lastPitch = new Map<string, { n: number; count: string }>();
+  for (const p of counts.data ?? []) {
+    const seen = lastPitch.get(p.plate_appearance_id);
+    if (!seen || p.pitch_number > seen.n) {
+      lastPitch.set(p.plate_appearance_id, { n: p.pitch_number, count: `${p.balls_before}-${p.strikes_before}` });
+    }
+  }
+  for (const [paId, last] of lastPitch) {
+    const event = eventOfPa.get(paId);
+    const detail = event ? atBatDetails.get(event) : undefined;
+    if (detail) detail.countWas = last.count;
+  }
   for (const hit of hits.data ?? []) {
     const detail = atBatDetails.get(hit.play.event_id);
     if (detail) detail.hit = { x: Number(hit.landing_x), y: Number(hit.landing_y), trajectory: hit.trajectory };

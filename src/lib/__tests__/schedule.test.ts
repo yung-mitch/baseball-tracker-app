@@ -321,7 +321,7 @@ describe('allowedStatusActions', () => {
 
   it.each([
     ['scheduled', ['edit', 'postpone', 'cancel', 'forfeit']],
-    ['postponed', ['edit', 'reschedule', 'cancel']],
+    ['postponed', ['reschedule', 'cancel']],
     ['cancelled', ['edit', 'restore']],
     ['in_progress', ['edit', 'forfeit']],
     ['suspended', ['edit', 'forfeit']],
