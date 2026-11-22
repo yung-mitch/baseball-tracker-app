@@ -53,7 +53,8 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "test": "jest",
-    "build:web": "expo export --platform web --output-dir dist"
+    "build:web": "expo export --platform web --output-dir dist",
+    "seed:demo": "node scripts/seed-demo.js"
   },
   "private": true,
   "jest": {
