@@ -81,6 +81,7 @@ How to run all of it is on the [Testing](testing.md) page.
 
 ## Environment and configuration
 
+- `DEMO_OWNER_EMAIL` (in the git-ignored `.env.local`, read only by `npm run seed:demo`): the demo league owner's login (D-162). Unset, it is `demo-owner@example.test`. Not an app variable.
 - `EXPO_PUBLIC_EMAIL_INVITES=on` switches "Invite by email" on (D-149); the Deploy workflow sets it from the repository variable `EMAIL_INVITES`. Off (unset) by default.
 - `.env.development` holds `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` for the local stack. `.env.example` shows the shape. `.gitignore` covers only `.env` and `.env*.local`, so `.env.development` is not ignored: commit it only while it holds the public local demo values (the product owner decides), and keep a hosted project's keys in a git-ignored `.env.local`. **Never commit real project keys.**
 - `supabase/config.toml` is the local backend configuration. The auth redirect allow-list holds exact URLs only. Developers add their own LAN or tunnel Expo URL locally and don't commit it. A hosted project must never list `exp://` URLs.

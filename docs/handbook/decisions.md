@@ -1827,6 +1827,15 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** The key repeats under every opened at-bat.
 
+### D-162 · A separate, local-only demo seed
+*2026-11-22 · Active.*
+
+**Decision:** `npm run seed:demo` loads a full demo league (`supabase/seeds/demo.sql`, checked by `demo_check.sql`) on top of the normal seed, after `npx supabase db reset`. It is not in `sql_paths` and CI never runs it. The runner only talks to the local database container. Every game is scored through the public RPCs from deterministic hashes. The owner's login comes from `DEMO_OWNER_EMAIL` in `.env.local`, so no real address is committed.
+
+**Why (the alternatives):** The product owner wanted to demo the app with full-season stats. Growing `seed.sql` would slow every CI run and break the pgTAP tests that rely on its exact shape. Direct inserts or a dump would be fast but skip the guards and triggers, so the stats views could disagree with the plays. A TypeScript script calling the API would be slower still and a second engine to maintain.
+
+**Trade-off:** It takes about 15 minutes, because each `record_pitch` costs 70 to 100 ms locally (it re-reads the game's plate appearances and line score several times). It must be loaded again after every reset. A few games use a rest override, as a short-handed league would.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

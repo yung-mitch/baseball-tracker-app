@@ -46,7 +46,7 @@ The handbook is updated **in the same change as the code it describes**, not aft
 | adds a route, a provider, a `src/lib` module, or changes a main flow | [Architecture](architecture.md) |
 | changes how to run, seed, or test anything, or adds a manual check | [Testing](testing.md) |
 | changes the deploy or backup workflows, the production secrets, or the hosting setup | [Production runbook](production.md), and [Tech stack](tech-stack.md) ("Web hosting") |
-| changes the seed logins or data (`supabase/seed.sql`) | [Testing](testing.md) ("Seed logins" and the manual checks) and [Data model](data-model.md) ("Seed data") |
+| changes the seed logins or data (`supabase/seed.sql`, or the demo seed in `supabase/seeds/`) | [Testing](testing.md) ("Seed logins", "Demo data" and the manual checks), [Data model](data-model.md) ("Seed data") and the README |
 | adds a pgTAP file under `supabase/tests/` | [Testing](testing.md) ("What each suite covers") |
 | changes CI (`.github/workflows/ci.yml`) or the commands the root `README.md` names | [Testing](testing.md) ("CI"), and the root `README.md` |
 | introduces a new domain term | [Overview and glossary](overview.md) |
