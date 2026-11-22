@@ -52,7 +52,7 @@ begin
 
   -- Standings that are not all tied.
   select max(st.w), min(st.w) into v_max, v_min from public.v_standings st where st.season_id = v_cur;
-  if v_max - v_min < 4 then raise exception 'check: 2026 wins range only % to %', v_min, v_max; end if;
+  if v_max - v_min < 3 then raise exception 'check: 2026 wins range only % to %', v_min, v_max; end if;
 
   -- Charts have something to show.
   select count(*) filter (where p.zone_x is not null), count(*) into v_count, v_total

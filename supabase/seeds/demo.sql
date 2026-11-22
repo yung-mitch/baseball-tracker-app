@@ -260,10 +260,13 @@ language sql immutable as $$
 $$;
 
 -- Where a ball to fielder p_dir lands, p_depth times as far from home plate (0.5, 0.946) as that
--- fielder's spot (the drawing's coordinates, D-68), nudged sideways by p_wiggle (-1 to 1).
+-- fielder's spot (the drawing's coordinates, D-68), nudged sideways by p_wiggle (-1 to 1); a ball to
+-- a corner (3B, 1B, LF, RF) is only nudged toward the middle, so it stays fair.
 create function pg_temp.demo_spot(p_dir int, p_depth numeric, p_wiggle numeric) returns numeric[]
 language sql immutable as $$
-  select array[round(least(0.98, greatest(0.02, 0.5 + (x - 0.5) * p_depth + p_wiggle * 0.05)), 3),
+  select array[round(least(0.98, greatest(0.02, 0.5 + (x - 0.5) * p_depth
+                 + case when p_dir in (5, 7) then abs(p_wiggle) when p_dir in (3, 9) then -abs(p_wiggle)
+                        else p_wiggle end * 0.05)), 3),
                round(least(0.98, greatest(0.02, 0.946 + (y - 0.946) * p_depth)), 3)]
     from (select (array[0.50, 0.50, 0.66, 0.60, 0.34, 0.40, 0.22, 0.50, 0.78])[p_dir] as x,
                  (array[0.80, 0.93, 0.70, 0.60, 0.70, 0.60, 0.40, 0.28, 0.40])[p_dir] as y) f;
@@ -641,7 +644,7 @@ begin
 
       -- A pinch hitter, about one game in three: the DH bats for the 7th to 9th hitter in the 5th.
       v_ph := v_half.inning_number = 5
-              and pg_temp.demo_hash('ph' || p_n || v_half.batting_team_id) < 0.35;
+              and pg_temp.demo_hash('ph' || p_n || (select t.idx from demo_teams t where t.team_id = v_half.batting_team_id)) < 0.35;
       if v_ph then
         select l.player_id, l.fielding_position, p12.player_id as dh into v_slot
           from public._current_batter(g.game_id) b
@@ -746,7 +749,8 @@ begin
   perform pg_temp.demo_as(null);
 
   -- The scorer and viewer follow the 2026 leaders.
-  select st.team_id into v_best from public.v_standings st where st.season_id = v_cur order by st.rank, st.w desc limit 1;
+  select st.team_id into v_best from public.v_standings st join demo_teams t on t.team_id = st.team_id
+   where st.season_id = v_cur order by st.rank, st.w desc, t.idx limit 1;
   perform pg_temp.demo_as('demo-scorer@example.test');
   perform public.set_my_team(v_league, v_best);
   perform pg_temp.demo_as('demo-viewer@example.test');
@@ -759,7 +763,7 @@ begin
     from public.v_season_pitching sp
     cross join (select id from auth.users where lower(email) = lower(v_owner)) u
    where sp.season_id = v_cur and sp.outs_recorded >= 45
-   order by sp.era, sp.outs_recorded desc
+   order by sp.era, sp.outs_recorded desc, (select p.last_name || p.first_name from public.players p where p.id = sp.player_id)
    limit 3;
 
   -- Each team's saved default lineup: jerseys 1 to 9 at their positions (written directly; the
