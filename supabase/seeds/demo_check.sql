@@ -23,6 +23,11 @@ begin
   select count(*) into v_count from public.games g where g.league_id = v_league and g.deleted_at is null;
   if v_count <> 84 then raise exception 'check: % games, expected 84', v_count; end if;
 
+  -- Every player has a name of their own (leaders, search and box scores tell them apart).
+  select count(*) - count(distinct (p.first_name, p.last_name)) into v_count
+    from public.players p where p.league_id = v_league and p.deleted_at is null;
+  if v_count > 0 then raise exception 'check: % players share a name with another', v_count; end if;
+
   -- Played games.
   select count(*) into v_count from public.games g where g.season_id = v_prev and g.status = 'final';
   if v_count <> 28 then raise exception 'check: % final 2025 games, expected 28', v_count; end if;

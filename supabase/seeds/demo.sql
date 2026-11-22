@@ -113,7 +113,7 @@ begin
   for j in 1..12 loop
     v_k := p_idx * 12 + j - 1;
     insert into public.players (league_id, first_name, last_name, bats, throws)
-    values (p_league, c_first[(v_k * 7) % 40 + 1], c_last[(v_k * 11 + 3) % 40 + 1],
+    values (p_league, c_first[(v_k * 7) % 40 + 1], c_last[(v_k * 11 + 3 + v_k / 40) % 40 + 1],
             case when pg_temp.demo_hash('bats' || v_k) < 0.25 then 'L'
                  when pg_temp.demo_hash('bats' || v_k) < 0.30 then 'S' else 'R' end,
             case when pg_temp.demo_hash('throws' || v_k) < 0.2 then 'L' else 'R' end)
