@@ -2,6 +2,7 @@ import { useRouter, type Href } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BrandLogo } from '@/components/BrandLogo';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { ErrorText, PrimaryButton, SecondaryButton } from '@/components/ui';
@@ -16,6 +17,7 @@ export default function OnboardingScreen() {
     <ThemedView style={styles.root}>
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.body}>
+          <BrandLogo />
           <ThemedText type="title">Welcome to MLLB</ThemedText>
           <ThemedText themeColor="onSurfaceVariant">
             You are not in a league yet. Create your own, or join one with an invite code from its

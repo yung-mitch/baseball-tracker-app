@@ -1827,6 +1827,15 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** The key repeats under every opened at-bat.
 
+### D-163 · The MLLB logo: a cream tile, one artwork for every size
+*2026-11-24 · Active.*
+
+**Decision:** The logo (`assets/images/logo.png`, with its wordmark) is the splash image. Its batter-and-arc mark (`logo-mark.png`, cropped) is the app icon, the Android adaptive foreground and the favicon, each on the logo's own cream (#FDFAF1), which is also the splash and Android icon background. In the app, `BrandLogo` shows the mark as a rounded cream tile on the sign-in, create-account and welcome screens, in every theme.
+
+**Why (the alternatives):** The artwork has an opaque cream background. Recolouring it per theme would mean redrawing it; the tile keeps it legible on the dark theme with no extra files. The Expo template's icons, the iOS Icon Composer file and the unused Android background and monochrome images were removed.
+
+**Trade-off:** On dark screens the tile is a bright block. There is no monochrome Android icon, so themed icons fall back to the system's default.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions
