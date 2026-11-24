@@ -4,6 +4,7 @@ import { StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { OAuthButtons } from '@/components/OAuthButtons';
+import { BrandLogo } from '@/components/BrandLogo';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { ErrorText, FormScreen, PrimaryButton, SecondaryButton, TextField } from '@/components/ui';
@@ -76,6 +77,7 @@ export default function SignUpScreen() {
 
   return (
     <Shell>
+      <BrandLogo />
       <ThemedText type="title">Create account</ThemedText>
       <TextField
         label="Name"

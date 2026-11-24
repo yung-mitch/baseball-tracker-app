@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DismissKeyboard } from '@/components/DismissKeyboard';
 import { OAuthButtons } from '@/components/OAuthButtons';
+import { BrandLogo } from '@/components/BrandLogo';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { inputFont, MIN_TOUCH, SecondaryButton } from '@/components/ui';
@@ -54,6 +55,7 @@ export default function SignInScreen() {
     <ThemedView style={styles.root}>
       <DismissKeyboard style={styles.dismiss}>
       <SafeAreaView style={styles.safeArea}>
+        <BrandLogo />
         <ThemedText type="title">Sign in</ThemedText>
         <TextInput
           style={inputStyle}
