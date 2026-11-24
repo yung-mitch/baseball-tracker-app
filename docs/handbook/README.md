@@ -28,6 +28,7 @@ It exists to keep **comprehension debt** low. Every feature adds code; the handb
 | `docs/handbook/` (here) | Durable explanation of how the system works now | Everyone |
 | `docs/superpowers/specs/` | Design specs written before each phase; the record of intent at the time | Builders |
 | `docs/superpowers/plans/` | Task-by-task build plans for each phase | Builders |
+| `docs/portfolio/` | Portfolio pack: case study, personas, features, storyboards with screenshots, ERDs | Presenting the project |
 | `docs/HANDOFF.md` | Current build status and what's next; for resuming work | Builders |
 | `supabase/migrations/` | The schema as executable SQL; the final authority on the database | Builders |
 
@@ -49,6 +50,7 @@ The handbook is updated **in the same change as the code it describes**, not aft
 | changes the seed logins or data (`supabase/seed.sql`, or the demo seed in `supabase/seeds/`) | [Testing](testing.md) ("Seed logins", "Demo data" and the manual checks), [Data model](data-model.md) ("Seed data") and the README |
 | adds a pgTAP file under `supabase/tests/` | [Testing](testing.md) ("What each suite covers") |
 | changes CI (`.github/workflows/ci.yml`) or the commands the root `README.md` names | [Testing](testing.md) ("CI"), and the root `README.md` |
+| adds or reshapes a main screen, persona or feature | The portfolio pack (`docs/portfolio/`): features, storyboards and screenshots |
 | introduces a new domain term | [Overview and glossary](overview.md) |
 
 A test, `src/lib/__tests__/handbook.test.ts`, enforces the mechanical part. It fails when:
