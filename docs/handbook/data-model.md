@@ -450,6 +450,8 @@ The Rockets also have a saved default lineup (`team_default_lineups`): jerseys 1
 
 **Hawks Spring 2026** (original owner `solo@`): a single-team league, the Hawks (11 players) and a scheduled game in 2 days against the name-only Lakeside.
 
+**Demo league (optional, D-162).** `supabase/seeds/demo.sql` is not in `sql_paths`; `npm run seed:demo` loads it after a reset. It builds Metro Youth Baseball 12U (America/Chicago, six innings, 85 pitches a day, rest ladder 66/51/36/21 pitches for 4/3/2/1 days): 8 rostered teams of 12 (jerseys 1, 10 and 11 pitch, 12 is the DH), the archived 2025 Season (a single round robin, 28 finals) and the 2026 Season (a double round robin: 40 finals, one game in progress in the top of the 4th, one postponed, one cancelled, 13 scheduled). Plate appearances come from `pg_temp.demo_hash` (md5 of a fixed key) weighted by batter and pitcher skill, never `random()`, and every game goes through the scoring RPCs as `demo-scorer@`. Starters are the most rested eligible arm (`game_pitcher_rest`); relievers come in at 75 pitches (starter), 50 (reliever) or five runs, and the owner overrides rest for a short-handed team when no one else is eligible. The owner (`DEMO_OWNER_EMAIL` or `demo-owner@`) stars three pitchers; every team has a default lineup.
+
 **Seed logins.** Every account uses the password `devtest123` and an `@example.test` address. These are local test accounts only.
 
 | Login | Role |

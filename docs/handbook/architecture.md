@@ -83,6 +83,7 @@ Two small pieces keep that project healthy:
 | `supabase/migrations/` | The database schema as SQL, applied in file-name order. |
 | `supabase/tests/` | Database tests (pgTAP). |
 | `supabase/seed.sql` | Demo data for local development. |
+| `supabase/seeds/demo.sql`, `demo_check.sql`, `scripts/seed-demo.js` | The optional full demo league, loaded by `npm run seed:demo` (D-162). |
 | `docs/` | This handbook, the design specs and plans, and the build handoff. |
 
 ### `src/lib` modules by role

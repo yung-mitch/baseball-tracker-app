@@ -14,6 +14,7 @@ MLLB ("Major Little League Baseball") is a phone app for running a youth basebal
 npm install
 npx supabase start       # first run downloads images and takes a few minutes
 npx supabase db reset    # applies every migration and supabase/seed.sql
+npm run seed:demo        # optional: a full demo league (see "Demo data" below)
 npm start                # then press i (iOS), a (Android) or w (web)
 ```
 
@@ -24,34 +25,49 @@ npm start                # then press i (iOS), a (Android) or w (web)
 - **Android emulator:** the emulator cannot reach the computer's `127.0.0.1`; use `http://10.0.2.2:54321` as the Supabase URL.
 - **Physical phone:** use the computer's LAN IP as the Supabase URL (`http://<LAN IP>:54321`), on the same network.
 
-## Seed logins
+## Seed data
 
-The seed is a fixed script, so every reset gives the same data, all scored through the real scoring RPCs. It creates three organizations:
+`npx supabase db reset` loads `supabase/seed.sql`, a small fixed script that the database tests rely on. It gives the same data on every reset, scored through the real scoring functions:
 
-- **Springfield Little League**, with two leagues:
-  - **Springfield Majors**: five teams and 12 finals over the past three weeks (one in extra innings, one ended by the mercy rule), a forfeit, a live game in the 1st and a nearly finished one (bottom of the 6th, home down 1, two out, the tying run on second).
-  - **Springfield Minors**: two teams, two finals and three scheduled games.
-- **Shelbyville Little League**: one league, two teams, two finals.
-- **Ogdenville LL**: one league with one team.
+- **Riverside Rec 10U**: one full-roster team, the Riverside Rockets, two finished games against name-only opponents and two scheduled ones.
+- **Hawks Spring 2026**: a single-team league with one scheduled game.
 
-Every account uses the password `devtest123` and an `@example.test` address.
+Every account uses the password `devtest123` and an `@example.test` address. These are local test accounts only.
 
 | Account | Persona |
 |---|---|
 | `super@` | Super admin |
-| `commish@` | Owner of Springfield Little League (and Majors commissioner) |
-| `orgadmin@` | Admin of Springfield Little League (league admin in both leagues) |
-| `orgviewer@` | Viewer of Springfield Little League (viewer in both leagues) |
-| `leagueadmin@` | League admin of Springfield Majors |
-| `viewer@` | Viewer of Springfield Majors |
-| `manager.<team>@` (for example `manager.tigers@`) | Team manager (Majors) |
-| `scorer.<team>@` (for example `scorer.hawks@`) | Team admin (scorer, Majors) |
-| `minors.commish@` | Commissioner of Springfield Minors |
-| `mixed@` | Owner of Ogdenville LL, viewer in Shelbyville Majors, commissioner of Springfield Minors |
-| `dev-test1@` | Owner of Shelbyville Little League (also a Springfield Majors commissioner) |
-| `dev-test2@`, `dev-test3@` | No league; they see onboarding |
+| `owner@` | Original owner of Riverside Rec 10U |
+| `owner2@` | Owner of Riverside Rec 10U |
+| `scorer@` | Scorer of Riverside Rec 10U (my team: Rockets) |
+| `viewer@` | Viewer of Riverside Rec 10U (my team: Rockets) |
+| `solo@` | Owner of Hawks Spring 2026, viewer of Riverside Rec 10U |
+| `dev-test1@`, `dev-test2@`, `dev-test3@` | No league; they see onboarding |
 
-Majors teams: tigers, hawks, bears, sharks, eagles.
+### Demo data (optional)
+
+For showing the app off with a full season of stats, load the demo league on top of a fresh reset:
+
+```sh
+npx supabase db reset    # start from a clean database
+npm run seed:demo        # takes about 15 minutes
+```
+
+It adds **Metro Youth Baseball 12U**: 8 teams of 12 players, an archived 2025 season (28 finished games) and the current 2026 season (40 finished games, one in progress, one postponed, one cancelled and 13 still to play). Every game goes through the real scoring functions, so the standings, stat leaders, player pages, pitch charts and spray charts all have data. It gives the same data every time it is loaded, with dates relative to the day you load it.
+
+| Account | Persona |
+|---|---|
+| `demo-owner@example.test` | Original owner of the demo league |
+| `demo-scorer@example.test` | Scorer (my team: the 2026 leaders) |
+| `demo-viewer@example.test` | Viewer (my team: the 2026 leaders) |
+
+The password is `devtest123`. To sign in as the owner with your own address instead, put it in `.env.local` (git-ignored) before loading:
+
+```sh
+DEMO_OWNER_EMAIL=you+demo@example.com
+```
+
+`npm run seed:demo` only ever talks to the local database container, never a hosted one. It refuses to run twice: reset first to load it again or to remove it. It needs the local backend running (`npx supabase start`).
 
 ## Tests
 

@@ -45,6 +45,15 @@ This page covers how to run the app locally, how to run every test suite, how to
 
 The manual checks below use these v2 logins. Older checks that named v1 logins (`commish@`, `manager.tigers@`, `scorer.sharks@`) or Springfield Majors have been rewritten for the v2 seed.
 
+## Demo data
+
+`npm run seed:demo` (after `npx supabase db reset`) loads a full demo league for showing the app off (D-162): Metro Youth Baseball 12U, 8 teams of 12, the archived 2025 season (28 finals) and the 2026 season (40 finals, one game in the top of the 4th, one postponed, one cancelled, 13 to play). It takes about 15 minutes.
+
+- `scripts/seed-demo.js` pipes `supabase/seeds/demo.sql` into the local database container (`docker exec … psql`), then `supabase/seeds/demo_check.sql`, which raises if the data is off (game counts, team averages .200 to .330, ERAs 1.0 to 10.0, no pitcher over 85 pitches, a spread of at least three wins in the standings, pitch and landing locations, the rarer plays, the archive, the live game, my team, watchlist stars, default lineups) and prints the 2026 standings. It takes no host or URL, so it cannot reach a hosted database.
+- Logins (password `devtest123`): the owner is `DEMO_OWNER_EMAIL` from `.env.local` (git-ignored), else `demo-owner@example.test`; `demo-scorer@example.test` and `demo-viewer@example.test` (my team: the 2026 leaders).
+- Loading it twice is refused ("The demo league is already loaded. Run `npx supabase db reset` first."). It runs in one transaction, so a failure leaves nothing behind.
+- Not in `config.toml`'s `sql_paths` and not run by CI: the pgTAP tests rely on the small seed. `scripts/__tests__/seed-demo-lib.test.js` covers the runner's helpers.
+
 ## What each suite covers
 
 ### Database (pgTAP, `supabase/tests/`)
@@ -153,6 +162,7 @@ These have only been verified in code and tests, never on a real device or brows
 - [ ] **Scan QR code** (D-145). On a phone (Expo build) and in a phone browser over HTTPS: Settings > Account > Join another league > Scan QR code asks for the camera, reads an invite's QR code from another screen, fills the code and says "Scanned code …"; a QR code for another site says it isn't an invite; a denied camera shows how to allow it.
 - [ ] **Fielders on the field** (D-156). Ball in play, a ground out: Fielded by shows the diamond; tap SS, 2B, 1B and they show 1, 2, 3 with "Fielded by: 6-4-3"; Undo drops 1B; on a runner put out the same field reads "Put out by"; Reached on error picks one fielder.
 - [ ] **Convert folds** (D-157). On Convert to full roster, pick a league player for Batter 1: the row folds to "Batter 1 → <name>", the count reads "1 of n assigned", and Change reopens it.
+- [ ] **Demo league** (D-162). After `npm run seed:demo`, sign in as `demo-owner@example.test`: Games shows the live, postponed, cancelled and upcoming games; Standings, stat leaders, a player page and a player's game (pitch chart, at-bat cards, count was) have data; the 2025 season shows as archived.
 - [ ] **At-bat key** (D-161). Opening an at-bat with marked pitches shows Strike, Ball and In play swatches under the chart.
 - [ ] **Count was** (D-158). On a batter's game page each at-bat with pitches reads "Count was b-s" with the count before its last pitch.
 - [ ] **Head to head** (D-159). Schedule game: Away team on the left, Home team on the right, "@" between; "New name-only team…" in either dropdown adds a team on that side. Check it fits on a phone.
