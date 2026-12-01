@@ -39,6 +39,8 @@ export default function TabsLayout() {
           backgroundColor: theme.surfaceContainerLowest,
           borderTopColor: theme.chalkLine,
         },
+        // Wide screens default to the label beside the icon; always stack it below, as on mobile.
+        tabBarLabelPosition: 'below-icon',
         tabBarLabelStyle: styles.label,
       }}>
       {TABS.map((tab) => (
