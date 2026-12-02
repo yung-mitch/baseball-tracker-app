@@ -387,7 +387,7 @@ Row-level security policies and the RPCs above ask these small functions "may th
 | `private.is_league_scorer(league)` | Owner or scorer there, or super admin (league exists). Since `20261104000100`. |
 | `private.trim_name(text)` | Not a yes/no helper: trims with the [trim set](#conventions). Used by `create_league`. Executable by `authenticated` since `20261104000300` (the name-only helpers call it from invoker code), not by `anon`. |
 | `private.is_league_member(league)` | Has any role there, or is a super admin. The single-league check for RPCs and write policies; the SELECT policies use the set form below. |
-| `private.member_league_ids()` / `private.member_game_ids()` | The ids of the leagues `is_league_member` allows for the caller (their `league_memberships`, or every league for a super admin), and of their games. The league-scoped SELECT policies use them as `x in (select ...)`, computed once per query (D-80). Since `20261028000700`. |
+| `private.member_league_ids()` | The ids of the leagues `is_league_member` allows for the caller (their `league_memberships`, or every league for a super admin). The league-scoped SELECT policies use it as `x in (select ...)`, computed once per query (D-80). A game-scoped table's SELECT policy is `exists` on its parent row (its game, event or play), so `games_select` decides (since `20261202000100`, D-164, which dropped `private.member_game_ids()`). Since `20261028000700`; plpgsql since `20261202000100`. |
 | `private.is_league_staff(league)` | Owner there, or super admin (`is_league_owner`; the name is kept so the policies and guards built on it follow). |
 | `private.is_commissioner(league)` | The same as `is_league_owner` (name kept). |
 | `private.is_team_manager(team)` | Owner of the team's league (name kept). |
@@ -499,7 +499,7 @@ These are true of the database today. Most were conscious deferrals. Phase 3 Tas
 - No RPC writes corrections.
 - Fielding credits (D-57) are only what the scorer sends: a strikeout carries no fielders, so the catcher's strikeout putout is never credited and catchers' PO are low; a multi-out play (a double play) is credited only as far as the scorer enters it; credits are optional on every play, so PO, A and E undercount when a scorer skips them. Positions are resolved from the lineup and its substitutions, not from a separate defensive alignment: a fielder who came in to pitch leaves his old position empty until a substitution fills it.
 - No `pitches.outcome` value for catcher's interference or a pitch-clock violation.
-- No index on `roster_entries.player_id` alone, and no partial index on live events; neither matters at current scale.
+- No index on `roster_entries.player_id` alone, and no general partial index on live events (only on live `inning_end` events, `20261202000100`); neither matters at current scale.
 
 Closed since the original follow-up list: lineup and half-inning team columns are now tied to the game's teams by trigger, and the "append into another owner's game with a leaked id" hole is gone (inserts into game tables now require the right to score that game).
 
@@ -567,6 +567,7 @@ Migrations run in file-name order. The v1 entries (organizations, team roles, bi
 | `20261118000100_pitcher_watchlist.sql` | Pitcher watchlist (D-142): table `pitcher_watchlist` with its own-rows RLS (select, insert in your leagues for that league's players, delete) and grants. |
 | `20261118000200_email_invites.sql` | Email invites and join links (D-143): `invites.email` with `invites_email_shape` and `invites_email_single_use`; `create_email_invites`; `redeem_invite` refuses an emailed invite for any other or unconfirmed address; `invite_preview` (anon); `v_invites` gains `email`. |
 | `20261120000200_convert_name_only_team.sql` | Converting a name-only team (D-155): `name_only_placeholders`, `convert_name_only_team` and the private helpers `private.batted_in_game`, `private.pitched_in_game`, `private.played_against`. |
+| `20261202000100_scoring_performance.sql` | Scoring performance (issue 8, D-164): indexes `game_events_live_inning_end_idx`, `plate_appearances_half_inning_id_idx` and `substitutions_game_id_team_id_idx`; `v_linescore` and `v_pitch_pitcher` also join on the game; `_open_pa` looks up each result event; `private.member_league_ids` and `private.is_super_admin` in plpgsql; the game-scoped SELECT policies become `exists` on the parent row; `private.member_game_ids` dropped. Same rows and answers as before. |
 | `20261120000100_pitch_locations_by_at_bat.sql` | `v_pitch_locations` gains `plate_appearance_id` and `pitch_number` (D-154). |
 | `20261119000100_passed_balls_pitch_locations.sql` | Passed balls on the catcher and pitch locations (D-148): table `passed_balls` with select-only RLS, trigger `plays_charge_passed_ball` (`private.charge_passed_ball`), back-fill of earlier passed balls; views `v_season_passed_balls` and `v_pitch_locations`. |
 

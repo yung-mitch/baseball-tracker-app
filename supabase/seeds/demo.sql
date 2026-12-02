@@ -699,6 +699,7 @@ declare
   k  jsonb := '{}'::jsonb;
   hk int;
   ak int;
+  played int := 0;
 begin
   for g in select * from demo_games where state = 'final' order by day, n loop
     hk := coalesce((k ->> (g.season_id::text || g.home))::int, 0);
@@ -718,6 +719,14 @@ begin
          where p.player_id::text = substring(sqlerrm from 'pitcher ([0-9a-f-]{36})'));
     end;
     k := k || jsonb_build_object(g.season_id::text || g.home, hk + 1, g.season_id::text || g.away, ak + 1);
+    -- The seed is one transaction, so autovacuum cannot see its rows. Without fresh statistics
+    -- the planner takes the scorebook tables for empty and scans them whole (D-164).
+    played := played + 1;
+    if played in (1, 4) or played % 12 = 0 then
+      analyze public.game_events, public.half_innings, public.plate_appearances, public.pitches,
+              public.plays, public.runner_advances, public.fielding_credits, public.substitutions,
+              public.pitching_appearances, public.lineup_slots, public.games;
+    end if;
   end loop;
 end $$;
 
