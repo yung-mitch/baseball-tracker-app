@@ -1,8 +1,8 @@
 -- Set-based read policies (20261028000700, D-80): private.member_league_ids()
--- and private.member_game_ids() give exactly the leagues and games that
--- private.is_league_member allows, for every user, so the SELECT policies
--- built on them read the same rows as before. Since 20261104000100 both read
--- league_memberships only. Reads the seeded users (the v2 seed, Task 6), so it
+-- gives exactly the leagues that private.is_league_member allows, for every
+-- user, so the SELECT policies built on it read the same rows as before. Since
+-- 20261104000100 it reads league_memberships only. The game-scoped policies
+-- follow games_select instead (20261202000100, test 55). Reads the seeded users (the v2 seed, Task 6), so it
 -- needs a fresh `supabase db reset`; adds one league of its own.
 begin;
 select plan(8);
@@ -19,11 +19,7 @@ begin
     if exists (select l.id from public.leagues l where private.is_league_member(l.id)
                except select private.member_league_ids())
        or exists (select private.member_league_ids()
-                  except select l.id from public.leagues l where private.is_league_member(l.id))
-       or exists (select g.id from public.games g where private.is_league_member(g.league_id)
-                  except select private.member_game_ids())
-       or exists (select private.member_game_ids()
-                  except select g.id from public.games g where private.is_league_member(g.league_id)) then
+                  except select l.id from public.leagues l where private.is_league_member(l.id)) then
       return next u.email;
     end if;
   end loop;
@@ -45,7 +41,7 @@ select '40a00000-0000-0000-0000-000000000001', id, 'owner' from auth.users where
 select ok((select count(*) from auth.users) >= 4, 'the seeded users are present');
 
 select is(array(select pg_temp.membership_mismatches()), '{}'::text[],
-  'member_league_ids and member_game_ids match is_league_member for every user');
+  'member_league_ids matches is_league_member for every user');
 
 set local request.jwt.claims = '{"role":"authenticated"}';
 select is((select count(*) from private.member_league_ids()), 0::bigint,

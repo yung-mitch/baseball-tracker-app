@@ -993,7 +993,7 @@ Formatting lives in the app's one formatter (`src/lib/stat-format.ts`): PCT, AVG
 - The token player lives only in the seed. It is not a public or tested API, and the app never uses it.
 
 ### D-80 · League read policies test membership against a set computed once per query
-*2026-11-02 · Active.*
+*2026-11-02 · Active; game-scoped tables changed by D-164.*
 
 **Decision:** every league-scoped `<table>_select` policy checks the row's league or game against `private.member_league_ids()` or `private.member_game_ids()` with `x in (select f())`, instead of calling `private.is_league_member` per row (`20261028000700`). `member_league_ids()` returns exactly the leagues `is_league_member` allows: a direct league role, an organization role (organization not soft-deleted), a team role in the league, or super admin. `is_league_member` stays for the RPCs and write policies, which check one league.
 
@@ -1834,7 +1834,7 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Why (the alternatives):** The product owner wanted to demo the app with full-season stats. Growing `seed.sql` would slow every CI run and break the pgTAP tests that rely on its exact shape. Direct inserts or a dump would be fast but skip the guards and triggers, so the stats views could disagree with the plays. A TypeScript script calling the API would be slower still and a second engine to maintain.
 
-**Trade-off:** It takes about 15 minutes, because each `record_pitch` costs 70 to 100 ms locally (it re-reads the game's plate appearances and line score several times). It must be loaded again after every reset. A few games use a rest override, as a short-handed league would.
+**Trade-off:** It takes minutes (about 15 at first, about 5 since D-164), because every pitch goes through `record_pitch`, which rebuilds the whole game state. It must be loaded again after every reset. A few games use a rest override, as a short-handed league would.
 
 ### D-163 · The MLLB logo: a cream tile, one artwork for every size
 *2026-11-24 · Active.*
@@ -1844,6 +1844,21 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 **Why (the alternatives):** The artwork has an opaque cream background. Recolouring it per theme would mean redrawing it; the tile keeps it legible on the dark theme with no extra files. The Expo template's icons, the iOS Icon Composer file and the unused Android background and monochrome images were removed.
 
 **Trade-off:** On dark screens the tile is a bright block. There is no monochrome Android icon, so themed icons fall back to the system's default.
+
+### D-164 · Scoring cost depends on the game, not the league's history
+*2026-12-02 · Active.*
+
+**Decision:** (`20261202000100`, issue 8) A game-scoped table's SELECT policy is `exists` on its parent row (game, event or play) instead of `in (select private.member_game_ids())`, which is dropped. `v_linescore` and `v_pitch_pitcher` also join on the game, three indexes cover the lookups per half inning and per game, `_open_pa` looks up each result event, and `member_league_ids` and `is_super_admin` are plpgsql. The demo seed runs `ANALYZE` as it goes, since it is one transaction autovacuum cannot see into.
+
+**Why:**
+- With about 85 games, `record_pitch` took about 120 ms for a signed-in scorer: every statement built the set of every game in the caller's leagues, once per table it read, and several scanned whole tables. Both grow with history. It now takes about 20 to 25 ms.
+- A lookup per row read costs the same however many games the league has. The old set had to be built from all of them first.
+
+**Why not the alternatives:**
+- Running the scoring RPCs as `security definer` would skip row level security and move every check into the functions.
+- Computing the line score once per call and building the game state in one pass would cut the remaining time, but means rewriting the scoring functions. It is not done.
+
+**Trade-off:** Season-wide views read many rows, so the per-row lookup makes them slower: with two demo leagues (173 games), `v_season_batting` went from about 180 to 320 ms, `v_standings` 100 to 210 ms, `v_season_fielding` 60 to 140 ms and `v_season_pitching` 1.1 to 1.45 s. Issue 8 also asked for the demo seed in a minute; it takes about 5 (from 17). Most of what is left is `get_game_state`, rebuilt after every call.
 
 ## Sources
 
