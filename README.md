@@ -106,3 +106,7 @@ NODE_OPTIONS=--max-old-space-size=3072 npx tsc --noEmit
 ## Docs
 
 The handbook explains the architecture, tech stack, decision log, data model, permissions and testing: [docs/handbook/README.md](docs/handbook/README.md).
+
+## Demo video
+
+A walkthrough of the app in its current state: [watch on YouTube](https://www.youtube.com/watch?v=6xd2i9XtDqw).
