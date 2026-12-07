@@ -97,7 +97,7 @@ The web app is the static Expo export (`app.json` `web.output: "static"`), serve
 |---|---|---|
 | Supabase Free project | Postgres, Auth, REST and Realtime for production (D-124) | Project URL, anon key and session-pooler URL in secrets of the GitHub `production` Environment (D-133): `PROD_SUPABASE_URL`, `PROD_SUPABASE_ANON_KEY`, `PROD_DB_URL`. The anon key is public by design (it ships in the web bundle); the database URL holds the password. |
 | Cloudflare | Hosts `mllb-web` and the keep-alive Worker; later the domain (D-125) | `production` Environment secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. The keep-alive's URL and anon key are Worker secrets set with `wrangler secret put`. |
-| GitHub Actions | `Deploy` (manual) and `Backup` (nightly) workflows | The `production` Environment (deployment branches limited to `main`) holds the secrets above, plus `BACKUP_PASSPHRASE` (also stored offline by the owner). |
+| GitHub Actions | `Deploy` (manual) here; `Backup` (nightly) in the private `yung-mitch/mllb-backups` repository (D-165) | The `production` Environment (deployment branches limited to `main`) holds the secrets above. The backup repository has its own `PROD_DB_URL` and `BACKUP_PASSPHRASE` (also stored offline by the owner). |
 | Resend | Sends sign-up, reset and other Auth emails from the domain, and invite emails (D-143) | Its SMTP key lives only in Supabase's SMTP settings; the invite function's API key, sender and app URL are Supabase Edge Function secrets (`RESEND_API_KEY`, `INVITE_FROM_EMAIL`, `APP_WEB_URL`). |
 
 No production value is ever written to a file in the repository: `.env.example` is only a template and `.env.development` is the local stack. Setup is in the [Production runbook](production.md).
@@ -107,4 +107,4 @@ No production value is ever written to a file in the repository: `.env.example` 
 - `package.json`, `app.json`, `tsconfig.json`, `eslint.config.js`, `jest.setup.js`, `jest.timezone-env.js`
 - `src/lib/supabase.ts`, `src/lib/query-client.tsx`, `src/lib/ids.ts`
 - `supabase/config.toml`
-- `wrangler.jsonc`, `workers/keep-alive/`, `.github/workflows/deploy.yml`, `.github/workflows/backup.yml`
+- `wrangler.jsonc`, `workers/keep-alive/`, `.github/workflows/deploy.yml`

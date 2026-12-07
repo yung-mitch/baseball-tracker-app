@@ -37,9 +37,9 @@ Two details matter for `PROD_DB_URL`:
 4. Add them as secrets of the `production` Environment: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 5. A new account may need its `workers.dev` subdomain claimed before a non-interactive `wrangler deploy` works: open **Workers and Pages** once in the dashboard and accept the subdomain prompt.
 
-## 4. Add the backup passphrase
+## 4. Set up the backup repository
 
-Choose a long passphrase. Store it **offline as well as in a password manager** (printed and kept somewhere safe is fine): without it every backup is unreadable, and nobody can recover it. Add it as the `production` Environment secret `BACKUP_PASSPHRASE`. The backup also reads `PROD_DB_URL` from that Environment; the scheduled run uses `main`, which the Environment allows.
+Backups run in the private [`yung-mitch/mllb-backups`](https://github.com/yung-mitch/mllb-backups) repository, not this one (D-165). Choose a long passphrase and store it **offline as well as in a password manager** (printed and kept somewhere safe is fine): without it every backup is unreadable, and nobody can recover it. In that repository open **Settings, Secrets and variables, Actions** and add two repository secrets: `PROD_DB_URL` (the same session pooler string as above) and `BACKUP_PASSPHRASE`. Keep the repository private.
 
 ## 5. First deploy
 
@@ -136,19 +136,20 @@ where id = (select id from auth.users where email = '<your email>');
 
 Do this before the pilot starts, so a restore is not tried for the first time in an emergency.
 
-1. After the first nightly run (07:30 UTC), or after running **Actions, Backup, Run workflow**, download the `mllb-backup` artifact and unzip it.
+1. After the first nightly run (07:30 UTC), or after running **Actions, Backup, Run workflow** in the backup repository, download the `mllb-backup` artifact and unzip it.
 2. Run `bash scripts/restore-backup.sh path/to/mllb-YYYY-MM-DD.dump.gpg` with Docker running (details on the [Testing](testing.md) page, "Restoring a backup").
 3. Compare the printed row counts with production.
 
 ## 14. Known risks
 
-- **Scheduled workflows switch off.** GitHub disables scheduled workflows after 60 days without repository activity. It emails a warning; re-enable the **Backup** workflow in the Actions tab. The keep-alive runs on Cloudflare, so it is not affected (D-128).
+- **Scheduled workflows switch off.** GitHub can disable a scheduled workflow after 60 days without repository activity, and the backup repository rarely changes. If it warns by email, re-enable **Backup** in that repository's Actions tab. The keep-alive runs on Cloudflare, so it is not affected (D-128).
 - **Backups live only in GitHub.** They are 30-day encrypted artifacts. If the repository or the account is lost, so are they. Download one now and then and keep it offline with the passphrase (D-129).
+- **The backup repository must stay private.** Any GitHub user can download a public repository's artifacts, so its workflow fails unless it is private (D-165).
 - **The keep-alive depends on Supabase's current pausing rule.** If Supabase changes how it decides a project is idle and the project pauses anyway, the fallback is Supabase Pro.
 
 ## Sources
 
-- `.github/workflows/deploy.yml`, `.github/workflows/backup.yml`, `scripts/deploy-guard.sh`, `scripts/restore-backup.sh`
+- `.github/workflows/deploy.yml`, `scripts/deploy-guard.sh`, `scripts/restore-backup.sh`
 - `wrangler.jsonc`, `workers/keep-alive/`
 - `.env.example`, `supabase/config.toml`
 - `docs/superpowers/specs/2026-11-12-web-pilot-hosting-design.md`

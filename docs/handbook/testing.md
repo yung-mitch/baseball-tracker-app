@@ -234,6 +234,7 @@ Run `npx expo start --web`, sign in as `owner@example.test` and `viewer@example.
 | `types` | Starts the stack, generates types, and diffs them against `src/lib/database.types.ts` |
 | `web` | `npx expo export --platform web --output-dir dist-ci`, with the public local demo URL and anon key |
 
+- **Actions are pinned.** Both workflows name each action by commit SHA, with the release in a comment (D-165). To update one, change both.
 - **Reading a failure.** Open the run under the repository's Actions tab, then the red job and its first red step. `app` and `web` fail the same way locally (`tsc`, `lint`, `jest`, `expo export`). `db` shows the pgTAP file and test number. `types` prints a unified diff: run `npx supabase gen types typescript --local > src/lib/database.types.ts` after the migration and commit the result.
 - **`tsc` needs `expo-env.d.ts`.** The file (`/// <reference types="expo/types" />`) is git-ignored because Expo writes it on `expo start`, so the `app` job writes it before `tsc`. Without it the `.css` imports have no declaration. `.expo/types` (typed routes) is also absent in CI; that only loosens `Href`.
 - **The stack in CI** leaves out Studio, imgproxy, Mailpit, the edge runtime, logs, vector, supavisor, storage and realtime. Realtime is not needed: the `supabase_realtime` publication is a Postgres object that the migrations create. Postgres-meta stays, because `gen types` uses it.
@@ -258,11 +259,11 @@ Run `npx expo start --web`, sign in as `owner@example.test` and `viewer@example.
 
 ## Restoring a backup
 
-`.github/workflows/backup.yml` (named `Backup`) runs nightly at 07:30 UTC and on demand. It dumps the `public`, `auth` and `private` schemas of production with `pg_dump -Fc` (client 17, matching the server), encrypts the dump with `gpg` (AES256, symmetric, passphrase from the `BACKUP_PASSPHRASE` secret; both it and `PROD_DB_URL` come from the `production` Environment) and uploads only the `.gpg` file as an artifact kept for 30 days. Auth is included so restored accounts still sign in. If the dump hits permission errors on Supabase-owned objects in `auth`, switch that schema to `--data-only`.
+The `Backup` workflow lives in the private [`yung-mitch/mllb-backups`](https://github.com/yung-mitch/mllb-backups) repository (D-165). It runs nightly at 07:30 UTC and on demand. It first fails unless that repository is private, then dumps the `public`, `auth` and `private` schemas of production with `pg_dump -Fc` (client 17, matching the server), encrypts the dump with `gpg` (AES256, symmetric, passphrase from the `BACKUP_PASSPHRASE` secret; both it and `PROD_DB_URL` are secrets of that repository) and uploads only the `.gpg` file as an artifact kept for 30 days. Auth is included so restored accounts still sign in. If the dump hits permission errors on Supabase-owned objects in `auth`, switch that schema to `--data-only`.
 
 To check that a backup restores:
 
-1. Download the artifact from the run's page under the Actions tab and unzip it.
+1. Download the artifact from the run's page under the backup repository's Actions tab and unzip it.
 2. Start Docker Desktop, then run `bash scripts/restore-backup.sh path/to/mllb-YYYY-MM-DD.dump.gpg`. `gpg` asks for the passphrase; it is never an argument.
 3. The script decrypts to a temporary folder, runs `supabase db reset --no-seed` on the local stack, loads the data with `pg_restore --data-only --disable-triggers --no-owner` connected as the local `supabase_admin` role, since `--disable-triggers` needs a superuser (a non-zero exit only prints a warning; D-132), and prints the row counts of `leagues`, `games`, `players`, `profiles`, `league_memberships` and `auth.users`. Compare them with production.
 
@@ -281,5 +282,5 @@ The script overwrites the local database, so run it only on a stack you can lose
 ## Sources
 
 - `package.json` (scripts), `jest.setup.js`, `jest.timezone-env.js`, `supabase/config.toml`, `supabase/seed.sql`
-- `.github/workflows/deploy.yml`, `.github/workflows/backup.yml`, `scripts/deploy-guard.sh`, `scripts/restore-backup.sh`
+- `.github/workflows/deploy.yml`, `scripts/deploy-guard.sh`, `scripts/restore-backup.sh`
 - `supabase/tests/`, `src/lib/__tests__/`, `src/components/__tests__/`, `src/test/personas.ts`
