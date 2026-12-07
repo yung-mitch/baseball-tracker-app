@@ -1860,6 +1860,21 @@ It is the only substitution a name-only side has. Trigger `substitutions_name_on
 
 **Trade-off:** Season-wide views read many rows, so the per-row lookup makes them slower: with two demo leagues (173 games), `v_season_batting` went from about 180 to 320 ms, `v_standings` 100 to 210 ms, `v_season_fielding` 60 to 140 ms and `v_season_pitching` 1.1 to 1.45 s. Issue 8 also asked for the demo seed in a minute; it takes about 5 (from 17). Most of what is left is `get_game_state`, rebuilt after every call.
 
+### D-165 · Safe to publish: backups in their own private repository, pinned actions
+*2026-12-07 · Active. Changes where D-129 stores backups and D-133 keeps their secrets.*
+
+**Decision:** The `Backup` workflow moved to the private [`yung-mitch/mllb-backups`](https://github.com/yung-mitch/mllb-backups) repository, with its own `PROD_DB_URL` and `BACKUP_PASSPHRASE` repository secrets. It fails, before reading the database, unless GitHub says that repository is private. The artifacts stored here were deleted. Every action in the workflows is pinned to a full commit SHA, with its release in a comment.
+
+**Why:**
+- This repository is to be made public, and any GitHub user can download a public repository's artifacts. The dump holds accounts and league data, so the passphrase would be its only protection, open to unlimited offline guessing.
+- A tag such as `v4` can be moved to other code, which would then run in jobs that hold production secrets.
+
+**Why not the alternatives:**
+- A stronger passphrase alone still publishes the encrypted dump.
+- Another storage service needs a new account and credentials.
+
+**Trade-off:** The production database URL is now held in two places and must be changed in both. The restore script stays here, away from the workflow that makes its input. Pinned actions get no fixes until the SHA is updated by hand.
+
 ## Sources
 
 - `docs/superpowers/specs/`: the design specs (data model, frontend scoring core, platform design) behind the early and tenancy decisions

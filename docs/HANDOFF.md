@@ -88,7 +88,7 @@ The user asked Claude to **own the design and build end to end, using best judgm
   - Implementers must never `git stash`, reset or touch files they didn't change.
   - No `String.replace` replacement strings on Markdown: one corrupted a handbook page.
   - The DB must enforce every value the app validates. Brief this up front.
-- **Scripts** live in `C:/Users/eldri/.claude/plugins/cache/claude-plugins-official/superpowers/7.0.0/skills/subagent-driven-development/scripts/`:
+- **Scripts** live in `~/.claude/plugins/cache/claude-plugins-official/superpowers/7.0.0/skills/subagent-driven-development/scripts/`:
   - `task-brief PLAN N`
   - `review-package PLAN BASE HEAD`, which prints the diff path
   - `sdd-workspace PLAN`
